@@ -499,7 +499,6 @@ fn network_install_check_pin(
   binding: NetworkInstallBindingEvidence,
   decided_at: std.types.EpochMs
 ) -> NetworkInstallDispatch {
-  let pin = gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: disk)
   let reported_serial = extdeps.storage.device_identification.device_identification_token_text(token: gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: disk))
   if (reported_serial as String) != (expected_serial as String) {
     NetworkInstallDispatchRefused {
@@ -521,10 +520,10 @@ fn network_install_check_pin(
               cause: InstalledOsAlreadyObserved { host: host, evidence: evidence },
             }
             InstalledOsNotObserved => network_install_admitted_dispatch(
-              host: host, subject: subject, disk: disk, pin: pin, decided_at: decided_at, binding: binding
+              host: host, subject: subject, disk: disk, decided_at: decided_at, binding: binding
             )
             InstalledOsUnreadable { detail: _ } => network_install_admitted_dispatch(
-              host: host, subject: subject, disk: disk, pin: pin, decided_at: decided_at, binding: binding
+              host: host, subject: subject, disk: disk, decided_at: decided_at, binding: binding
             )
           }
       }
@@ -536,7 +535,6 @@ fn network_install_admitted_dispatch(
   host: product.host_identity.HostIdentity,
   subject: gunbc.host.install_boot_subject.InstallBootSubject,
   disk: gunbc.provisioning.install_target_disk.InstallTargetDisk,
-  pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin,
   decided_at: std.types.EpochMs,
   binding: NetworkInstallBindingEvidence
 ) -> NetworkInstallDispatch {
@@ -546,14 +544,14 @@ fn network_install_admitted_dispatch(
     subject: subject,
     disk: disk,
     serial: serial_text,
-    model: network_install_pin_model_text(pin: pin),
+    model: network_install_reported_model_text(disk: disk),
     decided_at: decided_at,
     binding: binding,
   }
 }
 
-fn network_install_pin_model_text(pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_model(pin: pin) {
+fn network_install_reported_model_text(disk: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match gunbc.provisioning.install_target_disk.install_target_disk_reported_model(disk: disk) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: model } => std.optional.Present { value: extdeps.storage.device_identification.device_identification_token_text(token: model) }
   }
@@ -1990,22 +1988,33 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
     InstallerReadingNotTaken { host: host, device: device, read_to_do: read_to_do } =>
       join(["the installer's udev view of the target disk was never read (", host as String, " ", device as String, "); read it with: ", read_to_do as String], "")
     InstallerViewIsNotThisDisk { host: host, device: device, reported_sn: reported_sn, id_serial_short: id_serial_short } =>
-      join(
-        [
-          "the installer's udev answer for ",
-          device as String,
-          " on host ",
-          host as String,
-          " is another disk's: the recorded SN is ",
-          reported_sn,
-          ", the installer's ID_SERIAL_SHORT is ",
-          match id_serial_short {
-            std.optional.Absent => "nothing"
-            std.optional.Present { value: short } => short
-          },
-        ],
-        ""
-      )
+      match id_serial_short {
+        std.optional.Absent => join(
+          [
+            "the installer's udev answer for ",
+            device as String,
+            " on host ",
+            host as String,
+            " does not establish which disk it is: the recorded SN is ",
+            reported_sn,
+            " and the answer carries no ID_SERIAL_SHORT",
+          ],
+          ""
+        )
+        std.optional.Present { value: short } => join(
+          [
+            "the installer's udev answer for ",
+            device as String,
+            " on host ",
+            host as String,
+            " is another disk's: the recorded SN is ",
+            reported_sn,
+            ", the installer's ID_SERIAL_SHORT is ",
+            short,
+          ],
+          ""
+        )
+      }
     InstallerViewRefused { host: host, cause: cause } =>
       join(["the installer's udev view of the target disk was refused (", host as String, ": ", extdeps.storage.installer_disk_serial.installer_disk_serial_refusal_text(refusal: cause), ")"], "")
     InstallerViewAnswerRefused { host: host, device: device, cause: cause } =>

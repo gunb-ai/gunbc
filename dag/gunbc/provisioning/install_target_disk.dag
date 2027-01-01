@@ -50,6 +50,7 @@ type InstallTargetDisk sole_constructor {
   host: product.host_identity.HostIdentity
   device: std.types.NonEmptyStr
   serial: extdeps.storage.device_identification.DeviceIdentificationToken
+  reported_model: std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken>
   pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin
   source: DiskIdentitySource
   read_at: std.types.EpochMs
@@ -66,6 +67,10 @@ fn install_target_disk_read_at(disk: InstallTargetDisk) -> std.types.EpochMs {
 
 fn install_target_disk_serial(disk: InstallTargetDisk) -> extdeps.storage.device_identification.DeviceIdentificationToken {
   disk.serial
+}
+
+fn install_target_disk_reported_model(disk: InstallTargetDisk) -> std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken> {
+  disk.reported_model
 }
 
 fn installer_view_udev_read_to_do(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
@@ -119,6 +124,7 @@ fn install_target_disk_admitted(
   host: product.host_identity.HostIdentity,
   device: std.types.NonEmptyStr,
   sn_token: extdeps.storage.device_identification.DeviceIdentificationToken,
+  reported_model: std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken>,
   pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin,
   source: DiskIdentitySource,
   read_at: std.types.EpochMs,
@@ -131,6 +137,7 @@ fn install_target_disk_admitted(
     host: host,
     device: device,
     serial: sn_token,
+    reported_model: reported_model,
     pin: pin,
     source: source,
     read_at: read_at,
@@ -232,6 +239,7 @@ fn admit_install_target_disk(
                               host: host,
                               device: device,
                               sn_token: sn_token,
+                              reported_model: extdeps.storage.device_identification.reported_device_identity_model(identity: admitted_identity),
                               pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(serial: serial, model: std.optional.Absent),
                               source: source,
                               read_at: read_at,
@@ -243,6 +251,7 @@ fn admit_install_target_disk(
                               host: host,
                               device: device,
                               sn_token: sn_token,
+                              reported_model: extdeps.storage.device_identification.reported_device_identity_model(identity: admitted_identity),
                               pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(serial: serial, model: std.optional.Present { value: model_token }),
                               source: source,
                               read_at: read_at,

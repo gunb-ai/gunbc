@@ -7,15 +7,71 @@ fn property_line(key: String, stated: std.optional.Optional<String>) -> String {
   }
 }
 
-fn recorded_answer(
+fn device_path_for(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr =
+  (join(["/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/", device as String], "") as std.types.NonEmptyStr)
+
+fn disk_answer_head(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr =
+  (join(["DEVPATH=", device_path_for(device: device) as String, "\nDEVNAME=/dev/", device as String, "\nDEVTYPE=disk\n"], "") as std.types.NonEmptyStr)
+
+fn answer_of(
   device: std.types.NonEmptyStr,
+  devpath: std.types.NonEmptyStr,
+  device_type: std.optional.Optional<String>,
   id_serial: std.optional.Optional<String>,
   id_serial_short: std.optional.Optional<String>,
   id_model: std.optional.Optional<String>,
   udev_version: std.types.NonEmptyStr,
 ) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
   extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
-    text: (join(["DEVNAME=/dev/", device as String, "\n", property_line(key: "ID_SERIAL", stated: id_serial), property_line(key: "ID_SERIAL_SHORT", stated: id_serial_short), property_line(key: "ID_MODEL", stated: id_model), udev_version as String], "") as std.types.NonEmptyStr),
+    text: (join([
+      "DEVPATH=", devpath as String, "\n",
+      "DEVNAME=/dev/", device as String, "\n",
+      property_line(key: "DEVTYPE", stated: device_type),
+      property_line(key: "ID_SERIAL", stated: id_serial),
+      property_line(key: "ID_SERIAL_SHORT", stated: id_serial_short),
+      property_line(key: "ID_MODEL", stated: id_model),
+      udev_version as String,
+    ], "") as std.types.NonEmptyStr),
+  }
+}
+
+fn recorded_answer(
+  device: std.types.NonEmptyStr,
+  id_serial: std.optional.Optional<String>,
+  id_serial_short: std.optional.Optional<String>,
+  id_model: std.optional.Optional<String>,
+  udev_version: std.types.NonEmptyStr,
+) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture =
+  answer_of(
+    device: device,
+    devpath: device_path_for(device: device),
+    device_type: std.optional.Present { value: "disk" },
+    id_serial: id_serial,
+    id_serial_short: id_serial_short,
+    id_model: id_model,
+    udev_version: udev_version,
+  )
+
+fn answer_of_two_disks(
+  device: std.types.NonEmptyStr,
+  other_device: std.types.NonEmptyStr,
+  id_serial: String,
+  id_serial_short: String,
+  id_model: std.optional.Optional<String>,
+  udev_version: std.types.NonEmptyStr,
+) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+  extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+    text: (join([
+      "DEVPATH=", device_path_for(device: device) as String, "\n",
+      "DEVNAME=/dev/", device as String, "\n",
+      "DEVTYPE=disk\n",
+      "ID_SERIAL=", id_serial, "\n",
+      "ID_SERIAL_SHORT=", id_serial_short, "\n",
+      "DEVPATH=", device_path_for(device: other_device) as String, "\n",
+      "DEVTYPE=disk\n",
+      property_line(key: "ID_MODEL", stated: id_model),
+      udev_version as String,
+    ], "") as std.types.NonEmptyStr),
   }
 }
 

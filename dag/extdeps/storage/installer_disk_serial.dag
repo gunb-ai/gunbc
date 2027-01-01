@@ -16,8 +16,11 @@ type InstallerUdevAnswerRefusal
   = AnswerPropertyStandsTwice { device: std.types.NonEmptyStr, property: std.types.NonEmptyStr }
   | AnswerDeviceNameMissing { asked: std.types.NonEmptyStr }
   | AnswerDeviceNameDiffers { asked: std.types.NonEmptyStr, answered: std.types.NonEmptyStr }
+  | AnswerDeviceTypeMissing { device: std.types.NonEmptyStr }
+  | AnswerDeviceTypeNotDisk { device: std.types.NonEmptyStr, device_type: String }
   | AnswerUdevVersionMissing { device: std.types.NonEmptyStr }
   | AnswerUdevVersionStandsTwice { device: std.types.NonEmptyStr }
+  | AnswerUdevVersionLineNotLast { device: std.types.NonEmptyStr, version: String }
 
 type InstallerUdevAnswerAdmission
   = AnswerAdmitted { reading: InstallerUdevDiskReading }
@@ -27,6 +30,7 @@ type InstallerUdevAnswerVersionLine
   = VersionLineAbsent
   | VersionLineOnce { version: String }
   | VersionLineTwice
+  | VersionLineNotLast { version: String }
 
 type InstallerDiskSerial
   sole_constructor {
@@ -69,14 +73,32 @@ fn installer_udev_recorded_property(lines: std.types.List<String>, key: std.type
     std.optional.Present { value: line } => std.optional.Present { value: installer_udev_line_value(line: line, key: key) }
   }
 
-fn installer_udev_key_stands_twice(lines: std.types.List<String>, key: std.types.NonEmptyStr) -> Bool =
-  std.algebra.count_where(xs: lines, predicate: l => installer_udev_line_carries_key(line: l, key: key)) > 1
-
-fn installer_udev_repeated_key(lines: std.types.List<String>) -> std.optional.Optional<std.types.NonEmptyStr> =
-  match std.algebra.list_at_optional(xs: filter(["DEVNAME", "ID_SERIAL", "ID_SERIAL_SHORT", "ID_MODEL"], k => installer_udev_key_stands_twice(lines: lines, key: k)), index: 0) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: key } => std.optional.Present { value: key }
+fn installer_udev_line_key(line: String) -> String =
+  match std.algebra.list_at_optional(xs: split(s: line, delimiter: "="), index: 0) {
+    std.optional.Absent => line
+    std.optional.Present { value: key } => key
   }
+
+fn installer_udev_property_lines(lines: std.types.List<String>) -> std.types.List<String> =
+  filter(lines, l => string_contains(s: l, pattern: "="))
+
+fn installer_udev_duplicate_key(lines: std.types.List<String>) -> std.optional.Optional<std.types.NonEmptyStr> {
+  let properties = installer_udev_property_lines(lines: lines)
+  match std.algebra.list_at_optional(
+    xs: filter(properties, l => std.algebra.count_where(xs: properties, other => installer_udev_line_key(line: other) == installer_udev_line_key(line: l)) > 1),
+    index: 0
+  ) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: line } => std.optional.Present { value: (installer_udev_line_key(line: line) as std.types.NonEmptyStr) }
+  }
+}
+
+fn installer_udev_last_line_is_bare(lines: std.types.List<String>) -> Bool {
+  match std.algebra.list_at_optional(xs: lines, index: std.algebra.length(xs: lines) - 1) {
+    std.optional.Absent => false
+    std.optional.Present { value: last } => !string_contains(s: last, pattern: "=")
+  }
+}
 
 fn installer_udev_bare_lines(lines: std.types.List<String>) -> std.types.List<String> =
   filter(lines, l => !string_contains(s: l, pattern: "="))
@@ -90,6 +112,8 @@ fn installer_udev_answer_version_line(lines: std.types.List<String>) -> Installe
         VersionLineTwice
       } else if (std.algebra.trim(s: first) as String) == "" {
         VersionLineAbsent
+      } else if !installer_udev_last_line_is_bare(lines: lines) {
+        VersionLineNotLast { version: std.algebra.trim(s: first) as String }
       } else {
         VersionLineOnce { version: std.algebra.trim(s: first) as String }
       }
@@ -106,7 +130,7 @@ fn installer_udev_answered_device_name(name: String) -> std.types.NonEmptyStr =
 fn installer_udev_disk_reading_admit(capture: InstallerUdevDiskCapture, device: std.types.NonEmptyStr) -> InstallerUdevAnswerAdmission {
   let lines = installer_udev_answer_lines(capture: capture)
   let asked = installer_udev_answered_device_name(name: device as String)
-  match installer_udev_repeated_key(lines: lines) {
+  match installer_udev_duplicate_key(lines: lines) {
     std.optional.Present { value: key } =>
       AnswerRefused { cause: AnswerPropertyStandsTwice { device: asked, property: key } }
     std.optional.Absent => match installer_udev_recorded_property(lines: lines, key: "DEVNAME") {
@@ -116,18 +140,29 @@ fn installer_udev_disk_reading_admit(capture: InstallerUdevDiskCapture, device: 
         if installer_udev_answered_device_name(name: answered) != asked {
           AnswerRefused { cause: AnswerDeviceNameDiffers { asked: asked, answered: installer_udev_answered_device_name(name: answered) } }
         } else {
-          match installer_udev_answer_version_line(lines: lines) {
-            VersionLineAbsent =>
-              AnswerRefused { cause: AnswerUdevVersionMissing { device: asked } }
-            VersionLineTwice =>
-              AnswerRefused { cause: AnswerUdevVersionStandsTwice { device: asked } }
-            VersionLineOnce { version: version } =>
-              AnswerAdmitted {
-                reading: InstallerUdevDiskReading {
-                  id_serial: installer_udev_recorded_property(lines: lines, key: "ID_SERIAL"),
-                  id_serial_short: installer_udev_recorded_property(lines: lines, key: "ID_SERIAL_SHORT"),
-                  id_model: installer_udev_recorded_property(lines: lines, key: "ID_MODEL"),
-                  udev_version: (version as std.types.NonEmptyStr),
+          match installer_udev_recorded_property(lines: lines, key: "DEVTYPE") {
+            std.optional.Absent =>
+              AnswerRefused { cause: AnswerDeviceTypeMissing { device: asked } }
+            std.optional.Present { value: device_type } =>
+              if device_type != "disk" {
+                AnswerRefused { cause: AnswerDeviceTypeNotDisk { device: asked, device_type: device_type } }
+              } else {
+                match installer_udev_answer_version_line(lines: lines) {
+                  VersionLineAbsent =>
+                    AnswerRefused { cause: AnswerUdevVersionMissing { device: asked } }
+                  VersionLineTwice =>
+                    AnswerRefused { cause: AnswerUdevVersionStandsTwice { device: asked } }
+                  VersionLineNotLast { version: version } =>
+                    AnswerRefused { cause: AnswerUdevVersionLineNotLast { device: asked, version: version } }
+                  VersionLineOnce { version: version } =>
+                    AnswerAdmitted {
+                      reading: InstallerUdevDiskReading {
+                        id_serial: installer_udev_recorded_property(lines: lines, key: "ID_SERIAL"),
+                        id_serial_short: installer_udev_recorded_property(lines: lines, key: "ID_SERIAL_SHORT"),
+                        id_model: installer_udev_recorded_property(lines: lines, key: "ID_MODEL"),
+                        udev_version: (version as std.types.NonEmptyStr),
+                      }
+                    }
                 }
               }
           }
@@ -166,10 +201,16 @@ fn installer_udev_answer_refusal_text(refusal: InstallerUdevAnswerRefusal) -> St
       join(["the udev answer for ", asked as String, " records no DEVNAME, so it cannot be bound to the device it was asked about"], "")
     AnswerDeviceNameDiffers { asked: asked, answered: answered } =>
       join(["the udev answer for ", asked as String, " names DEVNAME ", answered as String, ", another device than the one asked about"], "")
+    AnswerDeviceTypeMissing { device: device } =>
+      join(["the udev answer for ", device as String, " records no DEVTYPE, so it cannot be shown to describe a whole disk"], "")
+    AnswerDeviceTypeNotDisk { device: device, device_type: device_type } =>
+      join(["the udev answer for ", device as String, " describes DEVTYPE ", device_type, ", which is not a whole disk"], "")
     AnswerUdevVersionMissing { device: device } =>
       join(["the udev answer for ", device as String, " carries no udev package version line; capture it in the same answer with dpkg-query -W -f='", "$", "{", "Version", "}' udev"], "")
     AnswerUdevVersionStandsTwice { device: device } =>
       join(["the udev answer for ", device as String, " carries more than one udev package version line, so the answering system cannot be named"], "")
+    AnswerUdevVersionLineNotLast { device: device, version: version } =>
+      join(["the udev answer for ", device as String, " carries the udev package version ", version, " before the properties end, so it is not one answer about one device"], "")
   }
 }
 
