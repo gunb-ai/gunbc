@@ -83,7 +83,7 @@ fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> Roadma
   } else {
     let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template as std.types.FilePath)
     let path: String = made.path as String
-    if !made.success {
+    if !made.success || path == "" {
       RoadmapEventCarrierMintRefused { detail: concat("mktemp could not mint a scratch from template ", template as String), arm: MintArm_by_mktemp }
     } else if !roadmap_carrier_root_is_minted_scratch(root: path) {
       let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: path as std.types.FilePath).success
@@ -281,7 +281,7 @@ fn roadmap_event_carrier_provision(instance: gunbc.roadmap.roadmap_dashboard_ins
 
 test fn the_wet_carrier_refuses_to_call_an_unstat_able_scratch_swept() -> Bool {
   let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_statcheck.XXXXXX" as std.types.FilePath)
-  if !made.success {
+  if !made.success || (made.path as String) == "" {
     claim("the harness could not mint its own parent directory under /tmp/", false)
   } else {
     let parent: String = made.path as String
@@ -329,7 +329,7 @@ fn roadmap_carrier_statcheck_teardown(parent: String, scratch: RoadmapEventCarri
 
 test fn the_wet_carrier_reclaims_its_own_root_when_the_sweep_refuses() -> Bool {
   let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_salvage.XXXXXX" as std.types.FilePath)
-  if !made.success {
+  if !made.success || (made.path as String) == "" {
     claim("the harness could not mint its own parent directory under /tmp/", false)
   } else {
     let parent: String = made.path as String
@@ -433,7 +433,7 @@ test fn a_template_outside_the_admitted_shape_is_refused_and_leaves_nothing_behi
   let root: String = parent.path as String
   let calibration_path = join([root, "/", leak_control_calibration_name], "")
   let leak_template = join([root, "/", leak_control_stem, "XXXXXX"], "")
-  if !parent.success {
+  if !parent.success || root == "" {
     claim(join(["the control could not create its own private parent under /var/tmp, so it can observe nothing at all; it created no child path either: mktemp -d ", leak_control_parent_template], ""), false)
   } else {
   let made_calibration = claim(join(["the calibration directory could not be created at ", calibration_path, "; the scan is therefore untested"], ""), extdeps.shell.shell.Mkdir.NewOwnerOnly(path: calibration_path as std.types.FilePath).success)
