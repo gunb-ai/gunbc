@@ -1,6 +1,5 @@
 module gunbc.machine_intake.supermicro_h11ssl_unit_identity
 
-
 data supermicro_h11ssl_unit1_bmc_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 245, octet6: 123)
 data supermicro_h11ssl_unit2_bmc_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 34)
 data supermicro_h11ssl_unit3_bmc_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 114, octet6: 22)
@@ -11,127 +10,52 @@ data supermicro_h11ssl_unit4_live_image: gunbc.fleet.unit_live_image.UnitLiveIma
   machine: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
   architecture: extdeps.toolchain.types.X86_64,
   console_device: "ttyS1" as std.types.NonEmptyStr,
-  console_speed: std.optional.Absent,
-}
-
-data unit_live_image_observe_receipt_path: String = "target/unit-live-image-observe-receipt.txt"
-
-fn supermicro_h11ssl_unit4_record_unread() -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolution {
-  gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: "this entry dispatches no record read" }
-}
-
-fn supermicro_h11ssl_unit4_size_unmeasured() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "this entry measures no file" }
-}
-
-fn supermicro_h11ssl_unit4_room_unread() -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
-  gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: "this entry reads no file system" }
-}
-
-fn supermicro_h11ssl_unit4_sol_info_undispatched() -> gunbc.host_command_binding.HostCommandOutcome {
-  gunbc.host_command_binding.HostCommandNotDispatched { reason: "this entry dispatches no board management controller read" }
-}
-
-fn supermicro_h11ssl_unit4_observe() -> gunbc.fleet.unit_live_image.UnitLiveImageRun {
-  match gunbc.fleet.unit_live_image.unit_live_image_asked_build_key(unit: supermicro_h11ssl_unit4_live_image, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice.ReleaseNotBakedOnThisUnit) {
-    std.optional.Present { value: key } =>
-      gunbc.fleet.unit_live_image.unit_live_image_observe_run(
-        unit: supermicro_h11ssl_unit4_live_image,
-        asked_build_key: key,
-        resolution: supermicro_h11ssl_unit4_record_unread(),
-        standing_size: supermicro_h11ssl_unit4_size_unmeasured(),
-        room: supermicro_h11ssl_unit4_room_unread(),
-        sol_info: supermicro_h11ssl_unit4_sol_info_undispatched,
-      )
-    std.optional.Absent =>
-      gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.ConsoleSpeedMissing { unit: supermicro_h11ssl_unit4_live_image }, read: [] }
-  }
-}
-
-fn supermicro_h11ssl_unit4_observe_wet() -> std.process.ProcessExit {
-  let run = supermicro_h11ssl_unit4_observe()
-  match run {
-    gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.StandingImage { unit: _, built: _, path: _, size: _ }, read: _ } => std.process.ExitSuccess
-    _ => std.process.exit_failure(reason: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run))
-  }
-}
-
-data gunbc_ci_unit_live_image_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
-  module: "gunbc.machine_intake.supermicro_h11ssl_unit_identity",
-  function: "supermicro_h11ssl_unit4_observe_wet",
-)
-
-fn gunbc_ci_unit_live_image_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
-  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
-    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
-    target: gunbc_ci_unit_live_image_observe_target,
-    receipt_rel: std.optional.Present { value: unit_live_image_observe_receipt_path },
-  )
+  console_speed_reading: std.optional.Absent,
 }
 
 data supermicro_h11ssl_unit4_stage_attempt_raw: String = "supermicro-h11ssl-unit4-live-image-stage"
 
 data supermicro_h11ssl_unit4_stage_receipt_path: String = "target/unit-live-image-stage-receipt.txt"
 
-type SupermicroH11sslUnit4Mode
-  = ObserveOnly
-  | BuildAndCopyToEdge
-
-type SupermicroH11sslUnit4PublicationFacts
-  = PublicationFacts { path: std.types.NonEmptyStr, image_name: std.types.NonEmptyStr, size: std.measure.ByteSize }
-  | PublicationFactsMissing
-
-fn supermicro_h11ssl_unit4_publication_facts(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> SupermicroH11sslUnit4PublicationFacts {
-  match gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_path(p: publication) {
-    std.optional.Present { value: path } =>
-      match publication {
-        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } } =>
-          if (m.path as String) == (path as String) {
-            PublicationFacts { path: path, image_name: b.image_name, size: m.size }
-          } else {
-            PublicationFactsMissing
-          }
-        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } } =>
-          if (m.path as String) == (path as String) {
-            PublicationFacts { path: path, image_name: b.image_name, size: m.size }
-          } else {
-            PublicationFactsMissing
-          }
-        _ => PublicationFactsMissing
-      }
-    std.optional.Absent => PublicationFactsMissing
+fn supermicro_h11ssl_unit4_plan() -> gunbc.fleet.unit_live_image.UnitLiveImageStagePlan {
+  gunbc.fleet.unit_live_image.UnitLiveImageStagePlan {
+    unit: supermicro_h11ssl_unit4_live_image,
+    baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice.ReleaseNotBakedOnThisUnit,
+    export_target: gunbc.host.boot_medium.bmc_boot_image_export.target,
+    served_root: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_root() as std.types.NonEmptyStr,
+    relation: gunbc.fleet.unit_live_image.FileSystemRelationUnobserved,
   }
 }
 
-type SupermicroH11sslUnit4Entry
-  = NothingStaged { run: gunbc.fleet.unit_live_image.UnitLiveImageRun }
-  | SshContextRefused { run: gunbc.fleet.unit_live_image.UnitLiveImageRun, cause: String }
-  | EdgeSubjectRefused { run: gunbc.fleet.unit_live_image.UnitLiveImageRun, cause: String }
-  | ImageNotPublishedOnExportHost { run: gunbc.fleet.unit_live_image.UnitLiveImageRun, build: gunbc.fleet.unit_live_image.UnitLiveImageBuild }
-  | StagedOnEdge { run: gunbc.fleet.unit_live_image.UnitLiveImageRun, build: gunbc.fleet.unit_live_image.UnitLiveImageBuild, copy: gunbc.fleet.unit_live_image.UnitLiveImageCopy }
-
-fn supermicro_h11ssl_unit4_wants_build(run: gunbc.fleet.unit_live_image.UnitLiveImageRun) -> Bool {
-  match run {
-    gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.NotBuiltYet { unit: _, asked_build_key: _, room: _ }, read: _ } => true
-    _ => false
-  }
+fn supermicro_h11ssl_unit4_pull(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, published: std.types.NonEmptyStr, local_path: std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.host_command(
+    host: gunbc.host_command_binding.LocalCommandHost,
+    command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_download_command(context: context, target: gunbc.host.boot_medium.bmc_boot_image_export.target, remote_path: published, local_path: local_path),
+  )
 }
 
-fn supermicro_h11ssl_unit4_acquire_runner_scratch() -> gunbc.host_command_binding.ScratchAcquisition {
+fn supermicro_h11ssl_unit4_push(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, edge_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, local_path: std.types.NonEmptyStr, remote_path: std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.host_command(
+    host: gunbc.host_command_binding.LocalCommandHost,
+    command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_upload_command(context: context, target: edge_target, local_path: local_path, remote_path: remote_path),
+  )
+}
+
+fn supermicro_h11ssl_unit4_runner_scratch() -> gunbc.host_command_binding.ScratchAcquisition {
   gunbc.fleet.unit_live_image.unit_live_image_acquire_scratch(
     kind: gunbc.host_command_binding.host_transport_kind(host: gunbc.host_command_binding.LocalCommandHost),
     host: gunbc.host_command_binding.LocalCommandHost,
   )
 }
 
-fn supermicro_h11ssl_unit4_acquire_edge_scratch(edge: gunbc.host_command_binding.CommandHost) -> gunbc.host_command_binding.ScratchAcquisition {
+fn supermicro_h11ssl_unit4_edge_scratch(edge: gunbc.host_command_binding.CommandHost) -> gunbc.host_command_binding.ScratchAcquisition {
   gunbc.fleet.unit_live_image.unit_live_image_acquire_scratch(
     kind: gunbc.host_command_binding.host_transport_kind(host: edge),
     host: edge,
   )
 }
 
-fn supermicro_h11ssl_unit4_remove_runner_scratch(dir: std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome {
+fn supermicro_h11ssl_unit4_runner_cleanup(dir: std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome {
   gunbc.host_command_binding.scratch_removal_of(
     kind: gunbc.host_command_binding.host_transport_kind(host: gunbc.host_command_binding.LocalCommandHost),
     dir: dir,
@@ -139,7 +63,7 @@ fn supermicro_h11ssl_unit4_remove_runner_scratch(dir: std.types.NonEmptyStr) -> 
   )
 }
 
-fn supermicro_h11ssl_unit4_remove_edge_scratch(edge: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome {
+fn supermicro_h11ssl_unit4_edge_cleanup(edge: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome {
   gunbc.host_command_binding.scratch_removal_of(
     kind: gunbc.host_command_binding.host_transport_kind(host: edge),
     dir: dir,
@@ -147,121 +71,25 @@ fn supermicro_h11ssl_unit4_remove_edge_scratch(edge: gunbc.host_command_binding.
   )
 }
 
-fn supermicro_h11ssl_unit4_copy_to_edge(
-  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
-  edge: gunbc.host_command_binding.CommandHost,
-  edge_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
-  published: std.types.NonEmptyStr,
-  image_name: std.types.NonEmptyStr,
-  size: std.measure.ByteSize,
-  publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication,
-  receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?,
-  runner_scratch: gunbc.host_command_binding.ScratchAcquisition,
-  edge_scratch: gunbc.host_command_binding.ScratchAcquisition,
-) -> gunbc.fleet.unit_live_image.UnitLiveImageCopy {
-  gunbc.fleet.unit_live_image.unit_live_image_copy_to_edge(
-    unit: supermicro_h11ssl_unit4_live_image,
-    image_name: image_name,
-    needed: size,
-    runner_scratch: runner_scratch,
-    edge_scratch: edge_scratch,
-    pull: fn(local) { gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_download_command(context: context, target: gunbc.host.boot_medium.bmc_boot_image_export.target, remote_path: published, local_path: local)) },
-    read_room: fn(dir) { gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: edge, dir: dir) },
-    relation: gunbc.fleet.unit_live_image.FileSystemRelationUnobserved,
-    push: (local, edge_scratch_dir) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_upload_command(context: context, target: edge_target, local_path: local, remote_path: join([edge_scratch_dir as String, "/", image_name as String], "") as std.types.NonEmptyStr)),
-    stage: fn(pushed) { gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_on(host: edge, mode: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRealize, root: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_root() as std.types.NonEmptyStr, source: pushed, publication: publication, receipt: receipt) },
-    runner_cleanup: supermicro_h11ssl_unit4_remove_runner_scratch,
-    edge_cleanup: fn(dir) { supermicro_h11ssl_unit4_remove_edge_scratch(edge: edge, dir: dir) },
+fn supermicro_h11ssl_unit4_stage(mode: gunbc.fleet.unit_live_image.UnitLiveImageStagingMode) -> gunbc.fleet.unit_live_image.UnitLiveImageStage {
+  gunbc.fleet.unit_live_image.unit_live_image_stage(
+    plan: supermicro_h11ssl_unit4_plan(),
+    mode: mode,
+    ssh_context: fn() { gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: supermicro_h11ssl_unit4_stage_attempt_raw) },
+    edge_subject: fn() { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) },
+    runner_scratch: supermicro_h11ssl_unit4_runner_scratch,
+    edge_scratch: supermicro_h11ssl_unit4_edge_scratch,
+    pull: supermicro_h11ssl_unit4_pull,
+    push: supermicro_h11ssl_unit4_push,
+    runner_cleanup: supermicro_h11ssl_unit4_runner_cleanup,
+    edge_cleanup: supermicro_h11ssl_unit4_edge_cleanup,
   )
 }
 
-fn supermicro_h11ssl_unit4_stage_route(
-  run: gunbc.fleet.unit_live_image.UnitLiveImageRun,
-  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
-  edge_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
-) -> SupermicroH11sslUnit4Entry {
-  let export = gunbc.host_command_binding.FleetSshCommandHost { target: gunbc.host.boot_medium.bmc_boot_image_export.target, context: context }
-  let edge = gunbc.host_command_binding.FleetSshCommandHost { target: edge_target, context: context }
-  let build = gunbc.fleet.unit_live_image.unit_live_image_build(unit: supermicro_h11ssl_unit4_live_image, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice.ReleaseNotBakedOnThisUnit, export: export)
-  match build {
-    gunbc.fleet.unit_live_image.BuildRefused { unit: _, why: _ } => ImageNotPublishedOnExportHost { run: run, build: build }
-    gunbc.fleet.unit_live_image.ImageBuilt { unit: _, publication: publication, receipt: receipt } =>
-      match supermicro_h11ssl_unit4_publication_facts(publication: publication) {
-        PublicationFactsMissing => ImageNotPublishedOnExportHost { run: run, build: build }
-        PublicationFacts { path: published, image_name: image_name, size: size } =>
-          match gunbc.fleet.unit_live_image.unit_live_image_acquire_scratch_pair(
-            runner: supermicro_h11ssl_unit4_acquire_runner_scratch,
-            edge: fn() { supermicro_h11ssl_unit4_acquire_edge_scratch(edge: edge) },
-          ) {
-            gunbc.fleet.unit_live_image.ScratchPairAcquired { runner_dir: runner_dir, edge_dir: edge_dir } =>
-              StagedOnEdge {
-                run: run,
-                build: build,
-                copy: supermicro_h11ssl_unit4_copy_to_edge(context: context, edge: edge, edge_target: edge_target, published: published, image_name: image_name, size: size, publication: publication, receipt: receipt, runner_scratch: gunbc.host_command_binding.ScratchAcquired { dir: runner_dir }, edge_scratch: gunbc.host_command_binding.ScratchAcquired { dir: edge_dir }),
-              }
-            gunbc.fleet.unit_live_image.RunnerDirMissing { outcome: outcome } =>
-              StagedOnEdge {
-                run: run,
-                build: build,
-                copy: supermicro_h11ssl_unit4_copy_to_edge(context: context, edge: edge, edge_target: edge_target, published: published, image_name: image_name, size: size, publication: publication, receipt: receipt, runner_scratch: gunbc.host_command_binding.ScratchNotAcquired { outcome: outcome }, edge_scratch: gunbc.host_command_binding.ScratchNotAcquired { outcome: gunbc.host_command_binding.CreationNotRequested }),
-              }
-            gunbc.fleet.unit_live_image.EdgeDirMissing { runner_dir: runner_dir, outcome: outcome } =>
-              StagedOnEdge {
-                run: run,
-                build: build,
-                copy: supermicro_h11ssl_unit4_copy_to_edge(context: context, edge: edge, edge_target: edge_target, published: published, image_name: image_name, size: size, publication: publication, receipt: receipt, runner_scratch: gunbc.host_command_binding.ScratchAcquired { dir: runner_dir }, edge_scratch: gunbc.host_command_binding.ScratchNotAcquired { outcome: outcome }),
-              }
-          }
-      }
-  }
-}
-
-fn supermicro_h11ssl_unit4_enter(mode: SupermicroH11sslUnit4Mode) -> SupermicroH11sslUnit4Entry {
-  let run = supermicro_h11ssl_unit4_observe()
-  if mode == ObserveOnly || !supermicro_h11ssl_unit4_wants_build(run: run) {
-    NothingStaged { run: run }
-  } else {
-    match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: supermicro_h11ssl_unit4_stage_attempt_raw) {
-      gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => SshContextRefused { run: run, cause: c }
-      gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
-        match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) {
-          gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: c } => EdgeSubjectRefused { run: run, cause: c }
-          gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: edge_target } => supermicro_h11ssl_unit4_stage_route(run: run, context: context, edge_target: edge_target)
-        }
-    }
-  }
-}
-
-fn supermicro_h11ssl_unit4_entry_text(entry: SupermicroH11sslUnit4Entry) -> String {
-  match entry {
-    NothingStaged { run: run } => gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run)
-    SshContextRefused { run: run, cause: c } =>
-      join([gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), "; no fleet Secure Shell context was prepared for the staged route: ", c], "")
-    EdgeSubjectRefused { run: run, cause: c } =>
-      join([gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), "; the site edge refused the staged route: ", c], "")
-    ImageNotPublishedOnExportHost { run: run, build: build } =>
-      join([gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), "; ", gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: build)], "")
-    StagedOnEdge { run: run, build: build, copy: copy } =>
-      join([gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), "; ", gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: build), "; ", gunbc.fleet.unit_live_image.unit_live_image_copy_text(answer: copy)], "")
-  }
-}
-
-fn supermicro_h11ssl_unit4_staging_holds(entry: SupermicroH11sslUnit4Entry) -> Bool {
-  match entry {
-    StagedOnEdge { copy: gunbc.fleet.unit_live_image.Copied { staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: _, record_path: _, receipt_path: _, size: _, leftovers: l, cause: _ }, unit: _, image_name: _, needed: _, route: _, runner_scratch_removed: _, edge_scratch_removed: _ } } => count(l) == 0
-    _ => false
-  }
-}
-
-fn supermicro_h11ssl_unit4_stage_wet() -> std.process.ProcessExit {
-  let entry = supermicro_h11ssl_unit4_enter(mode: BuildAndCopyToEdge)
-  let rendered = supermicro_h11ssl_unit4_entry_text(entry: entry)
-  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: supermicro_h11ssl_unit4_stage_receipt_path, content: rendered)
-  if !written.success {
-    std.process.exit_failure(reason: concat("unit live image stage: the receipt could not be written: ", written.error, "\n", rendered))
-  } else if supermicro_h11ssl_unit4_staging_holds(entry: entry) {
-    std.process.ExitSuccess
-  } else {
-    std.process.exit_failure(reason: concat("unit live image stage did not hold:\n", rendered))
+fn supermicro_h11ssl_unit4_observe_wet() -> std.process.ProcessExit {
+  let stage = supermicro_h11ssl_unit4_stage(mode: gunbc.fleet.unit_live_image.ObserveOnly)
+  match gunbc.fleet.unit_live_image.unit_live_image_stage_observation(stage: stage) {
+    std.optional.Present { value: gunbc.fleet.unit_live_image.StandingImage { unit: _, built: _, path: _, size: _ } } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: gunbc.fleet.unit_live_image.unit_live_image_stage_text(stage: stage))
   }
 }
