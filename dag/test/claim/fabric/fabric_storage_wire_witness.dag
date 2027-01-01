@@ -333,39 +333,39 @@ fn closure_route_fault_words(line: String) -> String {
 }
 
 test fn a_served_unreachable_refusal_prints_our_own_words_and_not_the_served_detail() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: "SPLINTER-uno served detail" as std.types.NonEmptyStr } })) == "store unreachable: the door says its store was unreachable"
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused unreachable SPLINTER-uno served detail") == "store unreachable: the door says its store was unreachable"
 }
 
 test fn a_served_corrupt_refusal_prints_our_own_words_and_keeps_only_the_object() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricObjectCorrupt { object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a()), detail: "SPLINTER-corr served detail" as std.types.NonEmptyStr } })) == join(["object corrupt: ", std.fabric_storage.fabric_object_ref_wire(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())) as String, " the door says its stored object is corrupt"], "")
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused corrupt d96dd5a60da085bc SPLINTER-corr served detail") == join(["object corrupt: ", std.fabric_storage.fabric_object_ref_wire(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())) as String, " the door says its stored object is corrupt"], "")
 }
 
 test fn a_served_head_name_refusal_prints_our_own_words_and_not_the_served_name() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricHeadNameRefused { name: "SPLINTER served name" as std.types.NonEmptyStr } })) == "head name refused: a head name the door refused"
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused name SPLINTER served name") == "head name refused: a head name the door refused"
 }
 
 test fn a_served_store_publish_refusal_prints_our_own_words_and_not_the_served_detail() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "SPLINTER-pub served detail" as std.types.NonEmptyStr } } })) == "store refused publication: the door says its store refused publication"
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-publish SPLINTER-pub served detail") == "store refused publication: the door says its store refused publication"
 }
 
 test fn a_served_store_malformed_refusal_prints_our_own_words_and_not_the_served_detail() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: "SPLINTER-malf served detail" as std.types.NonEmptyStr } } } })) == "store could not read the head: malformed: the door says its stored head is unreadable"
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-malformed SPLINTER-malf served detail") == "store could not read the head: malformed: the door says its stored head is unreadable"
 }
 
 test fn a_served_store_read_refusal_prints_our_own_words_and_not_the_served_detail() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "SPLINTER-read served detail" as std.types.NonEmptyStr } } } })) == "store could not read the head: read refused: the door says its store refused the head read"
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-read-refused SPLINTER-read served detail") == "store could not read the head: read refused: the door says its store refused the head read"
 }
 
 test fn a_served_writer_login_refusal_gives_no_login_and_prints_our_own_words() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: "SPLINTERlogin" as std.types.NonEmptyStr } } })) == "writer refused: login the door saw is not a rostered fabric writer"
+  test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: "fabric_storage/1 advance refused writer-login SPLINTERlogin") == "writer refused: login the door saw is not a rostered fabric writer"
 }
 
 test fn a_served_writer_peer_refusal_gives_no_account_and_prints_our_own_words() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: "SPLINTERacct" as std.types.NonEmptyStr } } })) == "writer refused: local account the door saw is not a rostered fabric writer"
+  test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: "fabric_storage/1 advance refused writer-peer SPLINTERacct") == "writer refused: local account the door saw is not a rostered fabric writer"
 }
 
 test fn a_served_writer_partition_refusal_gives_no_account_or_head_and_prints_our_own_words() -> Bool {
-  test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: "SPLINTERacct" as std.types.NonEmptyStr, head: "SPLINTERhead" as std.types.NonEmptyStr } } })) == "writer refused: local account the door saw may not advance head the door saw, which is outside the partition it writes"
+  test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: "fabric_storage/1 advance refused writer-partition SPLINTERacct SPLINTERhead") == "writer refused: local account the door saw may not advance head the door saw, which is outside the partition it writes"
 }
 
 test fn a_transport_refusal_prints_our_curl_exit_name_through_the_fault_words() -> Bool {
@@ -459,7 +459,7 @@ test fn a_store_unreachable_refusal_sends_its_kind_alone() -> Bool {
 }
 
 test fn a_missing_object_sends_its_kind_and_ref() -> Bool {
-  let ref_word = gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a()))
+  let ref_word = "d96dd5a60da085bc"
   let fault = std.fabric_storage.FabricObjectMissing { object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a()) }
   let head = test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault)
   let advance = test.claim.fabric.fabric_storage_wire_witness.advance_refused_line(fault: fault)
@@ -473,7 +473,7 @@ test fn a_missing_object_sends_its_kind_and_ref() -> Bool {
 }
 
 test fn a_corrupt_object_sends_its_kind_and_ref() -> Bool {
-  let ref_word = gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a()))
+  let ref_word = "d96dd5a60da085bc"
   let fault = std.fabric_storage.FabricObjectCorrupt { object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a()), detail: "MARKER text" as std.types.NonEmptyStr }
   let head = test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault)
   let advance = test.claim.fabric.fabric_storage_wire_witness.advance_refused_line(fault: fault)
@@ -533,10 +533,15 @@ test fn a_head_name_refusal_sends_its_kind_alone() -> Bool {
 
 test fn a_writer_absent_refusal_sends_one_word() -> Bool {
   let fault = std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginAbsent }
-  test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault) == "fabric_storage/1 head refused writer-absent"
-    && test.claim.fabric.fabric_storage_wire_witness.advance_refused_line(fault: fault) == "fabric_storage/1 advance refused writer-absent"
-    && test.claim.fabric.fabric_storage_wire_witness.closure_refused_line(fault: fault) == "fabric_storage/1 closure refused writer-absent"
-    && test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault)) == "writer refused: no login was presented"
+  let head = test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault)
+  let advance = test.claim.fabric.fabric_storage_wire_witness.advance_refused_line(fault: fault)
+  let closure = test.claim.fabric.fabric_storage_wire_witness.closure_refused_line(fault: fault)
+  head == "fabric_storage/1 head refused writer-absent"
+    && advance == "fabric_storage/1 advance refused writer-absent"
+    && closure == "fabric_storage/1 closure refused writer-absent"
+    && test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: head) == "writer refused: no login was presented"
+    && test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: advance) == "writer refused: no login was presented"
+    && test.claim.fabric.fabric_storage_wire_witness.closure_route_fault_words(line: closure) == "writer refused: no login was presented"
 }
 
 test fn a_writer_login_refusal_sends_its_kind_and_one_withheld_word() -> Bool {
@@ -573,10 +578,15 @@ test fn a_writer_peer_refusal_sends_its_kind_and_one_withheld_word() -> Bool {
 
 test fn a_writer_unattested_refusal_sends_one_word() -> Bool {
   let fault = std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnattested }
-  test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault) == "fabric_storage/1 head refused writer-unattested"
-    && test.claim.fabric.fabric_storage_wire_witness.advance_refused_line(fault: fault) == "fabric_storage/1 advance refused writer-unattested"
-    && test.claim.fabric.fabric_storage_wire_witness.closure_refused_line(fault: fault) == "fabric_storage/1 closure refused writer-unattested"
-    && test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault)) == "writer refused: no kernel-attested peer"
+  let head = test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault)
+  let advance = test.claim.fabric.fabric_storage_wire_witness.advance_refused_line(fault: fault)
+  let closure = test.claim.fabric.fabric_storage_wire_witness.closure_refused_line(fault: fault)
+  head == "fabric_storage/1 head refused writer-unattested"
+    && advance == "fabric_storage/1 advance refused writer-unattested"
+    && closure == "fabric_storage/1 closure refused writer-unattested"
+    && test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: head) == "writer refused: no kernel-attested peer"
+    && test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: advance) == "writer refused: no kernel-attested peer"
+    && test.claim.fabric.fabric_storage_wire_witness.closure_route_fault_words(line: closure) == "writer refused: no kernel-attested peer"
 }
 
 test fn a_writer_partition_refusal_sends_its_kind_and_two_withheld_words() -> Bool {
@@ -647,7 +657,7 @@ test fn a_store_malformed_refusal_sends_its_kind_alone() -> Bool {
 test fn a_store_content_missing_refusal_sends_its_kind_and_digest() -> Bool {
   match std.content_hash.content_hash_from_structural_digest(digest: "0f1e2d3c4b5a6978") {
     std.optional.Present { value: digest } =>
-      let words = std.content_hash.serialize_content_hash(hash: digest) as String
+      let words = "0f1e2d3c4b5a6978"
       let fault = std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableContentMissing { referenced: digest } } }
       let head = test.claim.fabric.fabric_storage_wire_witness.head_refused_line(fault: fault)
       let advance = test.claim.fabric.fabric_storage_wire_witness.advance_refused_line(fault: fault)
