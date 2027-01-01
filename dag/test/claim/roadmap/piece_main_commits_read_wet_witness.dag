@@ -44,6 +44,7 @@ fn build_main(dir: String) -> Bool {
     && test.claim.roadmap.piece_main_commits_read_wet_witness.write_commit(dir: dir, date: "2026-12-15 10:00:00 +0000", message: "side")
     && test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: concat(test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git checkout -q main"))
     && test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "GIT_AUTHOR_DATE='2026-12-16 12:00:00 +0000' GIT_COMMITTER_DATE='2026-12-16 12:00:00 +0000' git ", test.claim.roadmap.piece_main_commits_read_wet_witness.identity(), " merge -q --no-ff side -m 'merge'"], ""))
+    && test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: concat(test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git checkout -q side"))
 }
 
 fn layout_for(dir: String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
@@ -55,7 +56,7 @@ fn rev(dir: String, what: String) -> String {
 }
 
 fn shallow_clone(dir: String) -> String {
-  if test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git clone -q --depth 1 file://", dir, " b-clone"], "")) { concat(dir, "/b-clone") } else { "" }
+  if test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git clone -q --depth 1 --branch main file://", dir, " b-clone"], "")) { concat(dir, "/b-clone") } else { "" }
 }
 
 fn masked_git(dir: String) -> Bool {
@@ -70,7 +71,7 @@ fn lying_git(dir: String) -> Bool {
   let path = concat(dir, "/lying-git")
   test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: dir, script: join([
     test.claim.roadmap.piece_main_commits_read_wet_witness.calm(),
-    "printf '#!/bin/sh\\nif [ $1 = rev-list ]; then echo not-a-commit-id; exit 0; fi\\nexec env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null /usr/bin/git \"$@\"\\n' > ",
+    "printf '#!/bin/sh\\nif [ \"$2\" = rev-list ]; then echo not-a-commit-id; exit 0; fi\\nexec env -i PATH=/usr/bin:/bin HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null /usr/bin/git \"$@\"\\n' > ",
     path, " && chmod +x ", path], ""))
 }
 
@@ -196,6 +197,31 @@ test fn a_tip_that_is_not_a_commit_reads_unreadable() -> Bool {
       && match gunbc.roadmap.piece_store.main_commits_read(layout: test.claim.roadmap.piece_main_commits_read_wet_witness.layout_for(dir: root), tip: tree, since: "2026-12-15") {
         gunbc.roadmap.piece_store.Unreadable { reason } => reason == "main first-parent history unread"
         gunbc.roadmap.piece_store.Commits { shas: _ } => false }
+  })
+}
+
+test fn a_blank_answer_reads_unreadable() -> Bool {
+  match gunbc.roadmap.piece_store.main_commits_answer(stdout: "  \n") {
+    gunbc.roadmap.piece_store.Unreadable { reason } => reason == "main first-parent history unread"
+    gunbc.roadmap.piece_store.Commits { shas: _ } => false }
+}
+
+test fn the_read_gives_every_commit_the_store_holds() -> Bool {
+  test.claim.roadmap.piece_main_commits_read_wet_witness.scoped(body: fn(root) {
+    let init = test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: root, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git init -q -b main '", root, "'"], ""))
+    let a_ok = test.claim.roadmap.piece_main_commits_read_wet_witness.write_commit(dir: root, date: "2026-12-16 01:00:00 +0000", message: "first")
+    let a = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: root, what: "HEAD")
+    let b_ok = test.claim.roadmap.piece_main_commits_read_wet_witness.write_commit(dir: root, date: "2026-12-16 02:00:00 +0000", message: "second")
+    let b = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: root, what: "HEAD")
+    let c_ok = test.claim.roadmap.piece_main_commits_read_wet_witness.write_commit(dir: root, date: "2026-12-16 03:00:00 +0000", message: "third")
+    let c = test.claim.roadmap.piece_main_commits_read_wet_witness.rev(dir: root, what: "HEAD")
+    let tree = test.claim.roadmap.piece_main_commits_read_wet_witness.sh_out(dir: root, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git cat-file commit ", c, " | sed -n 's/^tree //p'"], ""))
+    let twin = test.claim.roadmap.piece_main_commits_read_wet_witness.sh_out(dir: root, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "GIT_AUTHOR_DATE='2026-12-16 03:00:00 +0000' GIT_COMMITTER_DATE='2026-12-16 03:00:00 +0000' git ", test.claim.roadmap.piece_main_commits_read_wet_witness.identity(), " commit-tree ", tree, " -p ", a, " -m skip"], ""))
+    let replaced = test.claim.roadmap.piece_main_commits_read_wet_witness.sh(dir: root, script: join([test.claim.roadmap.piece_main_commits_read_wet_witness.calm(), "git ", test.claim.roadmap.piece_main_commits_read_wet_witness.identity(), " replace ", c, " ", twin], ""))
+    init && a_ok && b_ok && c_ok && a != "" && b != "" && c != "" && tree != "" && twin != "" && replaced && a != b && b != c
+      && match gunbc.roadmap.piece_store.main_commits_read(layout: test.claim.roadmap.piece_main_commits_read_wet_witness.layout_for(dir: root), tip: c, since: "2026-12-15") {
+        gunbc.roadmap.piece_store.Commits { shas } => shas == [c, b, a]
+        gunbc.roadmap.piece_store.Unreadable { reason: _ } => false }
   })
 }
 

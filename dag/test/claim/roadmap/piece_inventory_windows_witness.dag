@@ -46,6 +46,32 @@ fn row_doc(number: Int, url: String) -> extdeps.languages.json.emit.JsonValue {
     extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.JsonString { value: "MERGED" }),
     extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.JsonString { value: "Piece: witness" }),
     extdeps.languages.json.emit.json_kv(key: "headRefOid", value: extdeps.languages.json.emit.JsonString { value: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
+    extdeps.languages.json.emit.json_kv(key: "mergedAt", value: extdeps.languages.json.emit.JsonString { value: "2026-12-09T09:00:00Z" }),
+    extdeps.languages.json.emit.json_kv(key: "mergeCommit", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "oid", value: extdeps.languages.json.emit.json_string(s: "0000000000000000000000000000000000000001"))]))
+  ] }
+}
+
+fn row_doc_state(number: Int, url: String, state: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.JsonObject { members: [
+    extdeps.languages.json.emit.json_kv(key: "number", value: extdeps.languages.json.emit.json_int(n: number)),
+    extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.JsonString { value: url }),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: state)),
+    extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.JsonString { value: "Piece: witness" }),
+    extdeps.languages.json.emit.json_kv(key: "headRefOid", value: extdeps.languages.json.emit.JsonString { value: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
+    extdeps.languages.json.emit.json_kv(key: "mergedAt", value: extdeps.languages.json.emit.JsonString { value: "2026-12-09T09:00:00Z" }),
+    extdeps.languages.json.emit.json_kv(key: "mergeCommit", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "oid", value: extdeps.languages.json.emit.json_string(s: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))]))
+  ] }
+}
+
+fn row_doc_no_merge_commit(number: Int, url: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.JsonObject { members: [
+    extdeps.languages.json.emit.json_kv(key: "number", value: extdeps.languages.json.emit.json_int(n: number)),
+    extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.JsonString { value: url }),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.JsonString { value: "MERGED" }),
+    extdeps.languages.json.emit.json_kv(key: "body", value: extdeps.languages.json.emit.JsonString { value: "Piece: witness" }),
+    extdeps.languages.json.emit.json_kv(key: "headRefOid", value: extdeps.languages.json.emit.JsonString { value: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
     extdeps.languages.json.emit.json_kv(key: "mergedAt", value: extdeps.languages.json.emit.JsonString { value: "2026-12-09T09:00:00Z" })
   ] }
 }
@@ -63,8 +89,8 @@ fn page_full_text() -> String {
   gunbc.roadmap.piece_store.inventory_window_refusal(window: gunbc.roadmap.piece_store.InventoryWindow { from: "2026-12-01" as std.types.NonEmptyStr, to: "2026-12-07" as std.types.NonEmptyStr })
 }
 
-fn decide(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> gunbc.roadmap.piece_store.Inventory {
-  gunbc.roadmap.piece_store.inventory_page_decision(elements: elements, baseline: test.claim.roadmap.piece_inventory_windows_witness.empty_baseline(), full: test.claim.roadmap.piece_inventory_windows_witness.page_full_text())
+fn decide(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, asked: String) -> gunbc.roadmap.piece_store.Inventory {
+  gunbc.roadmap.piece_store.inventory_page_decision(elements: elements, baseline: test.claim.roadmap.piece_inventory_windows_witness.empty_baseline(), full: test.claim.roadmap.piece_inventory_windows_witness.page_full_text(), asked: asked)
 }
 
 
@@ -132,7 +158,7 @@ test fn a_padded_date_refuses_as_malformed() -> Bool {
 }
 
 test fn a_page_of_one_thousand_refuses_with_both_dates() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 1000, acc: [])) {
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 1000, acc: []), asked: "MERGED") {
     gunbc.roadmap.piece_store.ListingFailed { reason } => reason == test.claim.roadmap.piece_inventory_windows_witness.page_full_text()
       && std.algebra.string_contains(s: reason, pattern: "2026-12-01") && std.algebra.string_contains(s: reason, pattern: "2026-12-07")
     gunbc.roadmap.piece_store.Listed { pulls: _ } => false
@@ -140,7 +166,7 @@ test fn a_page_of_one_thousand_refuses_with_both_dates() -> Bool {
 }
 
 test fn a_page_of_nine_hundred_ninety_nine_is_listed() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 999, acc: [])) {
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 999, acc: []), asked: "MERGED") {
     gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
     gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 999
   }
@@ -148,7 +174,7 @@ test fn a_page_of_nine_hundred_ninety_nine_is_listed() -> Bool {
 
 test fn a_malformed_row_refuses_with_the_other_reason() -> Bool {
   let elements = concat(test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 2, acc: []), [test.claim.roadmap.piece_inventory_windows_witness.row_doc(number: 3, url: "")])
-  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements) {
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements, asked: "MERGED") {
     gunbc.roadmap.piece_store.ListingFailed { reason } => reason == gunbc.roadmap.piece_store.inventory_malformed_refusal()
       && reason != test.claim.roadmap.piece_inventory_windows_witness.page_full_text()
     gunbc.roadmap.piece_store.Listed { pulls: _ } => false
@@ -313,19 +339,19 @@ fn read_inventory(shas: std.types.List<std.types.NonEmptyStr>, first: extdeps.la
 }
 
 test fn a_merge_on_main_not_listed_refuses_naming_its_sha() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: ["aaaa", "bbbb"], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaa", body: "Piece: listed"), second: extdeps.languages.json.emit.json_null()) {
-    gunbc.roadmap.piece_store.ListingFailed { reason } => test.claim.roadmap.piece_inventory_windows_witness.has_prefix(s: reason, prefix: "a merge on main isn't listed yet: bbbb; it isn't in the list of merged pull requests")
+  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: "Piece: listed"), second: extdeps.languages.json.emit.json_null()) {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => test.claim.roadmap.piece_inventory_windows_witness.has_prefix(s: reason, prefix: "a merge on main isn't listed yet: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; it isn't in the list of merged pull requests")
     gunbc.roadmap.piece_store.Listed { pulls: _ } => false }
 }
 
 test fn every_listed_merge_passes_the_completeness_gate() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: ["aaaa", "bbbb"], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaa", body: "Piece: listed"), second: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 102, sha: "bbbb", body: "Piece: listed")) {
+  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: "Piece: listed"), second: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 102, sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", body: "Piece: listed")) {
     gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
     gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, pr => pr.number) == [102, 101] }
 }
 
 test fn a_merge_that_names_no_piece_still_covers_its_merge_commit_in_the_gate() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: ["aaaa", "cccc"], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaa", body: "Piece: listed"), second: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 102, sha: "cccc", body: "no piece named here")) {
+  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "cccccccccccccccccccccccccccccccccccccccc"], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: "Piece: listed"), second: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 102, sha: "cccccccccccccccccccccccccccccccccccccccc", body: "no piece named here")) {
     gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
     gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, pr => pr.number) == [101] }
 }
@@ -334,18 +360,18 @@ test fn an_unreadable_main_history_refuses_with_its_reason_not_the_empty_list() 
   match gunbc.roadmap.piece_store.inventory_with(
       baseline: test.claim.roadmap.piece_inventory_windows_witness.cutover_baseline(), today: "2026-12-22",
       commits: gunbc.roadmap.piece_store.MainCommitsRead.Unreadable { reason: "main history is shallow, the start day is not reachable" },
-      lister: test.claim.roadmap.piece_inventory_windows_witness.stand_in(first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaa", body: "Piece: listed"), second: extdeps.languages.json.emit.json_null())) {
+      lister: test.claim.roadmap.piece_inventory_windows_witness.stand_in(first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: "Piece: listed"), second: extdeps.languages.json.emit.json_null())) {
     gunbc.roadmap.piece_store.ListingFailed { reason } => reason == "main history is shallow, the start day is not reachable"
     gunbc.roadmap.piece_store.Listed { pulls: _ } => false }
 }
 
 test fn the_commits_are_read_from_the_tip_utc_at_the_first_second() -> Bool {
   gunbc.roadmap.piece_store.main_commits_argv(tip: "c1c1c1", since: "2026-12-15")
-    == ["rev-list", "--first-parent", "--since-as-filter=2026-12-15 00:00:00 +0000", "c1c1c1^0"]
+    == ["--no-replace-objects", "rev-list", "--first-parent", "--since-as-filter=2026-12-15 00:00:00 +0000", "c1c1c1^0"]
 }
 
 test fn a_listed_merge_beyond_the_commits_read_adds_no_refusal() -> Bool {
-  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: [], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaa", body: "Piece: listed"), second: extdeps.languages.json.emit.json_null()) {
+  match test.claim.roadmap.piece_inventory_windows_witness.read_inventory(shas: [], first: test.claim.roadmap.piece_inventory_windows_witness.merged_row(number: 101, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body: "Piece: listed"), second: extdeps.languages.json.emit.json_null()) {
     gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
     gunbc.roadmap.piece_store.Listed { pulls } => map(pulls, pr => pr.number) == [101] }
 }
@@ -360,6 +386,38 @@ test fn a_start_day_that_is_no_day_is_unreadable_before_any_command() -> Bool {
   match gunbc.roadmap.piece_store.main_commits_read(layout: test.claim.roadmap.piece_inventory_windows_witness.fake_layout(), tip: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", since: "2026-13-40") {
     gunbc.roadmap.piece_store.Unreadable { reason } => test.claim.roadmap.piece_inventory_windows_witness.has_text(s: reason, needle: "cutover since is not a UTC day")
     gunbc.roadmap.piece_store.Commits { shas: _ } => false }
+}
+
+test fn an_open_row_on_a_merged_page_refuses_as_malformed() -> Bool {
+  let elements = concat(test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 2, acc: []), [test.claim.roadmap.piece_inventory_windows_witness.row_doc_state(number: 3, url: "https://github.com/gunb-ai/gunbc/pull/3", state: "OPEN")])
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements, asked: "MERGED") {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == gunbc.roadmap.piece_store.inventory_malformed_refusal()
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn an_open_row_on_an_open_page_is_listed() -> Bool {
+  let elements = [test.claim.roadmap.piece_inventory_windows_witness.row_doc_state(number: 1, url: "https://github.com/gunb-ai/gunbc/pull/1", state: "OPEN"), test.claim.roadmap.piece_inventory_windows_witness.row_doc_state(number: 2, url: "https://github.com/gunb-ai/gunbc/pull/2", state: "OPEN"), test.claim.roadmap.piece_inventory_windows_witness.row_doc_state(number: 3, url: "https://github.com/gunb-ai/gunbc/pull/3", state: "OPEN")]
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements, asked: "OPEN") {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 3
+  }
+}
+
+test fn a_merged_row_without_a_merge_commit_refuses_as_malformed() -> Bool {
+  let elements = concat(test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 2, acc: []), [test.claim.roadmap.piece_inventory_windows_witness.row_doc_no_merge_commit(number: 3, url: "https://github.com/gunb-ai/gunbc/pull/3")])
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements, asked: "MERGED") {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => reason == gunbc.roadmap.piece_store.inventory_malformed_refusal()
+    gunbc.roadmap.piece_store.Listed { pulls: _ } => false
+  }
+}
+
+test fn a_merged_row_with_a_merge_commit_is_listed() -> Bool {
+  let elements = concat(test.claim.roadmap.piece_inventory_windows_witness.row_list(count: 2, acc: []), [test.claim.roadmap.piece_inventory_windows_witness.row_doc(number: 3, url: "https://github.com/gunb-ai/gunbc/pull/3")])
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements, asked: "MERGED") {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 3
+  }
 }
 
 test fn the_second_unlisted_commit_is_named_and_the_third_is_not() -> Bool {
