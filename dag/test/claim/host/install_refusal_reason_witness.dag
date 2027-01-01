@@ -874,6 +874,22 @@ fn run_outcome_with_boot_nic(
   }
 }
 
+fn boot_nic_run_refusal_text(
+  call: test.claim.host.network_install_witness.RunGateCall,
+  boot_nic_carrier: gunbc.host.network_install.BootNicCarrier,
+) -> std.optional.Optional<String> {
+  match run_outcome_with_boot_nic(
+    call: call,
+    boot_nic_readings: boot_nic_disagreeing_edge_readings_for(host: call.host),
+    boot_nic_carrier: boot_nic_carrier,
+    request: std.optional.Present { value: staging_request(mac: client) }
+  ) {
+    gunbc.host.network_install.NetworkInstallRunRefused { receipt: receipt } => std.optional.Present { value: receipt.refusal as String }
+    gunbc.host.network_install.NetworkInstallRunWithheld { receipt: _ } => std.optional.Absent
+    gunbc.host.network_install.NetworkInstallRunCompleted { receipt: _ } => std.optional.Absent
+  }
+}
+
 test fn a_run_refuses_by_name_for_a_disagreement_in_the_boot_nic_readings_it_was_given() -> Bool {
   match test.claim.host.network_install_witness.run_gate_call(
     ports: hold_answering_ports(hold: gunbc.host.network_install.HoldFree),
@@ -884,18 +900,19 @@ test fn a_run_refuses_by_name_for_a_disagreement_in_the_boot_nic_readings_it_was
   ) {
     std.optional.Absent => false
     std.optional.Present { value: call } =>
-      match run_outcome_with_boot_nic(
-        call: call,
-        boot_nic_readings: boot_nic_disagreeing_edge_readings_for(host: call.host),
-        boot_nic_carrier: gunbc.host.network_install.CarrierNoCarryingPort { host: call.host },
-        request: std.optional.Present { value: staging_request(mac: client) }
-      ) {
-        gunbc.host.network_install.NetworkInstallRunRefused { receipt: receipt } =>
-          std.algebra.string_contains(s: receipt.refusal as String, pattern: "the boot-NIC readings disagree on the boot port")
-            && std.algebra.string_contains(s: receipt.refusal as String, pattern: "00:25:90:00:00:02")
-            && std.algebra.string_contains(s: receipt.refusal as String, pattern: "00:25:90:00:00:03")
-        gunbc.host.network_install.NetworkInstallRunWithheld { receipt: _ } => false
-        gunbc.host.network_install.NetworkInstallRunCompleted { receipt: _ } => false
+      match boot_nic_run_refusal_text(call: call, boot_nic_carrier: gunbc.host.network_install.CarrierNotRead) {
+        std.optional.Present { value: refusal } =>
+          std.algebra.string_contains(s: refusal, pattern: "the boot-NIC readings disagree on the boot port")
+            && std.algebra.string_contains(s: refusal, pattern: "00:25:90:00:00:02")
+            && std.algebra.string_contains(s: refusal, pattern: "00:25:90:00:00:03")
+            && match boot_nic_run_refusal_text(
+              call: call,
+              boot_nic_carrier: gunbc.host.network_install.CarrierNoCarryingPort { host: call.host },
+            ) {
+              std.optional.Present { value: carrying } => std.algebra.string_contains(s: carrying, pattern: "no board port carries a link")
+              std.optional.Absent => false
+            }
+        std.optional.Absent => false
       }
   }
 }
