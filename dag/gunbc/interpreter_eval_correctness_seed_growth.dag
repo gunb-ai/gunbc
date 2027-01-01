@@ -101,6 +101,18 @@ data interpreter_argv_seed_growth: gunbc.seed_growth.SeedGrowthJustification = g
   current_boundary: "src/v1/stage0/src/v1_interpreter.rs",
 }
 
+data interpreter_dispatch_seed_growth: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "DeclarationHandler", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "declaration_handler", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "eval_native_fold", field: std.decl_ref.WholeDeclaration }
+  ],
+  reason: "The generated lookup selects a primitive within a family. Only the interpreter has the declaration owner, captured environment and live arguments needed to select that family and run a fold.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Delete these declarations when emitted evaluation binds the owner and applies the fold to the captured values.",
+  current_boundary: "src/v1/stage0/src/v1_interpreter.rs uses one lookup for the execution decision and its recorded implementation. The handler matches the generated arm for that site."
+}
+
 data interpreter_insert_seed_growth: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "push_list_item", field: std.decl_ref.WholeDeclaration },
@@ -110,9 +122,10 @@ data interpreter_insert_seed_growth: gunbc.seed_growth.SeedGrowthJustification =
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "non_string_list", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "collection_len", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "insert_map_entry", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter.witness_carrier", decl_name: "witness_context", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "map_insert_calls", field: std.decl_ref.WholeDeclaration },
   ],
-  reason: "Field readers use the spelling already carried by each value without modifying the symbol table. The interpreter reads the size of a collection from its native carrier when possible. Both call forms and list addition must agree on the treatment of strings, lists and singleton appends within each primitive and preserve existing key evidence on insert, push and concatenation. The map fixture also counts actual insertions through the test_hooks feature. Tests start with isolated scope indexes before installing any declarations or observations.",
+  reason: "Field readers use the spelling already carried by each value without modifying the symbol table. The interpreter reads the size of a collection from its native carrier when possible. Both call forms and list addition must agree on the treatment of strings, lists and singleton appends within each primitive and preserve existing key evidence on insert, push and concatenation. The suffix and append cost tests build fresh contexts from the same graph setup. The map fixture also counts actual insertions through the test_hooks feature. Tests start with isolated scope indexes before installing any declarations or observations.",
   owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete the collection readers, constructors and scope fixture with the seed interpreter. Remove the test getter when the map insert cost control retires.",
   current_boundary: "src/v1/stage0/src/v1_interpreter.rs and the map_insert_record_shaped_refusal_test Cargo suite",

@@ -145,7 +145,7 @@ pub struct ModuleDeclarationRecord {
 
 /// The names an `import m { X }` may legitimately claim — the same surface
 /// `v1.03_resolve` `get_exported_names` admits, minus the kernel types it appends to
-/// `std.types` alone (handled by the caller, `import_member_is_kernel_named`).
+/// `std.types` alone (handled by the caller, `check_import_members`).
 pub fn import_surface_has(record: &ModuleDeclarationRecord, name: &str) -> bool {
     record.declared.contains(name)
         || record.variants.contains(name)
@@ -700,11 +700,11 @@ pub struct DeclarationIndex {
     duplicates: Vec<(String, String, String)>,
     /// The first segment of every module path the sweep observed. It is what makes an
     /// absent cited module DECIDABLE rather than an authored exception list — see
-    /// `citation_is_outside_index`.
+    /// `outside_namespace`.
     namespace_roots: BTreeSet<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeclarationIndexPopulation {
     pub modules: usize,
     pub declarations: usize,
@@ -725,7 +725,7 @@ pub struct DeclarationIndexPopulation {
     pub cited_and_called_without_import_edges: Vec<String>,
     pub cited_not_called_without_import_edges: Vec<String>,
     /// Import members admitted ONLY because they name a kernel type, over `std.types`, which
-    /// declares no such name. Counted rather than skipped — see `import_member_findings`.
+    /// declares no such name. Counted rather than skipped — see `check_import_members`.
     pub import_members_kernel_named: usize,
     pub lens_modules: usize,
 }
@@ -764,13 +764,24 @@ pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation 
         .filter_map(|import| resolve_cited_module(index, &import.target))
         .map(|target| &target.module_path)
         .collect();
+    let mut counts = DeclarationIndexPopulation {
+        modules: index.modules.len(),
+        import_members_kernel_named: check_import_members(index, None),
+        ..Default::default()
+    };
     let mut unimported = BTreeMap::new();
-    for record in index.modules.values().filter(|r| !r.is_fixture_carrier) {
+    for record in index.modules.values() {
+        counts.declarations += record.declared.len();
+        counts.citations += record.cited.len();
+        counts.lens_modules += usize::from(is_top_level_lens_module(&record.module_path));
         for cited in &record.cited {
             let Some(target) = resolve_cited_module(index, &cited.module_path) else {
+                counts.citations_outside_index +=
+                    usize::from(outside_namespace(index, &cited.module_path));
                 continue;
             };
-            if !target.is_fixture_carrier
+            if !record.is_fixture_carrier
+                && !target.is_fixture_carrier
                 && target.module_path != record.module_path
                 && !imported.contains(&target.module_path)
             {
@@ -779,37 +790,18 @@ pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation 
             }
         }
     }
-    let mut called = Vec::new();
-    let mut not_called = Vec::new();
-    let mut all = Vec::with_capacity(unimported.len());
-    for (target, is_called) in unimported {
-        all.push(target.clone());
-        if is_called {
-            called.push(target.clone());
+    for (target, called) in unimported {
+        counts
+            .cited_authorities_without_import_edges
+            .push(target.clone());
+        let group = if called {
+            &mut counts.cited_and_called_without_import_edges
         } else {
-            not_called.push(target.clone());
-        }
+            &mut counts.cited_not_called_without_import_edges
+        };
+        group.push(target.clone());
     }
-    DeclarationIndexPopulation {
-        modules: index.modules.len(),
-        declarations: index.modules.values().map(|r| r.declared.len()).sum(),
-        citations: index.modules.values().map(|r| r.cited.len()).sum(),
-        citations_outside_index: index
-            .modules
-            .values()
-            .flat_map(|r| r.cited.iter())
-            .filter(|c| citation_is_outside_index(index, &c.module_path))
-            .count(),
-        cited_authorities_without_import_edges: all,
-        cited_and_called_without_import_edges: called,
-        cited_not_called_without_import_edges: not_called,
-        import_members_kernel_named: import_member_kernel_named_count(index),
-        lens_modules: index
-            .modules
-            .keys()
-            .filter(|m| is_top_level_lens_module(m))
-            .count(),
-    }
+    counts
 }
 
 /// A citation may name a module by its LOGICAL path — `v2.` stripped — the identity
@@ -825,89 +817,26 @@ pub(crate) fn resolve_cited_module<'a>(
         .or_else(|| index.modules.get(&format!("v2.{module_path}")))
 }
 
-/// WHETHER AN ABSENT CITED MODULE IS A REFUSAL OR A COVERAGE BOUNDARY, decided from the
-/// index rather than from an authored allowlist.
-///
-/// The corpus cites modules that are not `.dag` — `v1_compiler.cli_run` and siblings name
-/// hand-Rust, a namespace no `.dag` file declares. Such a citation is TRUE and UNRESOLVABLE at
-/// once, which `std.decl_ref` `CitationIndexCoverage` models: resolution answers "does this
-/// name a real declaration", coverage "is it inside the universe the index covers". Refusing
-/// them would refuse correct citations.
-///
-/// The decidable line is the NAMESPACE ROOT. If some swept module declares the citation's
-/// first segment, the citation is inside the `.dag` namespace and its module must exist — so
-/// a DELETED `.dag` module still refuses, the rot gunbc.design_argument::single_authority's rule exists to catch. If no module
-/// declares that root, the citation names another universe and is counted as outside the
-/// index, never dropped.
-///
-/// NOT A THRESHOLD OR A HEURISTIC (gunbc.design_argument::closed_grounded_substrate — a heuristic is never necessary in a closed
-/// system): a namespace root is declared by a swept module or it is not; the predicate is
-/// total and derived from the same one index.
-fn citation_is_outside_index(index: &DeclarationIndex, module_path: &str) -> bool {
-    if resolve_cited_module(index, module_path).is_some() {
-        return false;
-    }
+/// Check the root only after trying both spellings of the module. Missing
+/// modules inside a swept namespace are errors. A citation of host Rust
+/// such as `v1_compiler.cli_run` instead counts as outside the index.
+fn outside_namespace(index: &DeclarationIndex, module_path: &str) -> bool {
     let root = module_path.split('.').next().unwrap_or(module_path);
     !index.namespace_roots.contains(root)
 }
 
-/// Whether an import member is admitted ONLY by the kernel-type escape below.
+/// Count uses of the resolver's kernel exception and optionally collect
+/// missing members. An absent module can be outside the sweep, so only judge
+/// imports whose target we found. A real export always takes precedence.
 ///
-/// THE HOLE, NARROWED TO ONE MODULE. `v1.03_resolve` `get_exported_names` used to append
-/// `map_keys(kernel_type_set)` to EVERY module's export surface, so `import m { Int }` was
-/// admitted whatever `m` was. It now appends them only to `std.types`
-/// (`module_exports_kernel_spellings`), the module that declares `kernel_type_set`; a kernel
-/// name claimed from any other module that neither declares nor imports it refuses at resolve
-/// with `MissingExport`, so the index refuses it here too as an ordinary `ImportMemberAbsent`.
-/// The cost that forced the cut: 337 `import std.logic { Bool }`-shaped clauses bound nothing,
-/// and once the Rust emitter read what an import names, each emitted `use crate::std_logic::Bool`
-/// (E0432) -- the fleet-converge release-bins build of `approval_device_crypto_serve` from
-/// 2026-12-07.
-///
-/// THE RESIDUAL SPECIMEN IS NOT SYNTHETIC. `std.types` declares no `Int`, `String` or `Float` —
-/// it names them as KEYS of `kernel_type_set`, a different fact — and thousands of modules
-/// author `import std.types { Int, String }`. Every such claim is false about `std.types`;
-/// counted rather than refused because refusing them is the per-type home migration, not a
-/// resolver edit. A bare `continue` would zero the deficit by construction so the class never
-/// ranks for fixing (gunbc.design_argument::fail_closed); counted, it can be burned down.
-///
-/// NEXT-RUNG TRIGGER: each kernel name's declaration reaches its home and the `std.types`
-/// clauses move with it, at which point `module_exports_kernel_spellings` and this predicate
-/// delete and the members it admits become ordinary `ImportMemberAbsent` findings.
-fn import_member_is_kernel_named(target: &ModuleDeclarationRecord, name: &str) -> bool {
-    target.module_path == "std.types"
-        && !import_surface_has(target, name)
-        && crate::std_types::kernel_type_set().contains_key(name)
-}
-
-fn import_member_kernel_named_count(index: &DeclarationIndex) -> usize {
-    let mut n = 0;
-    for record in index.modules.values() {
-        for claim in &record.imports {
-            let Some(target) = index_get(index, &claim.target) else {
-                continue;
-            };
-            for (name, _) in &claim.members {
-                if import_member_is_kernel_named(target, name) {
-                    n += 1;
-                }
-            }
-        }
-    }
-    n
-}
-
-/// (1) Import-member claim integrity.
-///
-/// A target ABSENT from the index is not reported here — a denominator reason, not leniency:
-/// the sweep's roots are the authored `.dag` roots, so an absent target is a module never
-/// observed, and "member absent" over it would assert a fact about text never read. Module
-/// existence is a different question — the compiler's `UnresolvedImport`.
-///
-/// The kernel-type escape is the one admission that is NOT a fact about the target module;
-/// counted as `import_members_kernel_named`, receipt on `import_member_is_kernel_named`.
-pub fn import_member_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = Vec::new();
+/// Only `std.types` admits an undeclared kernel name. Extending this to
+/// `std.logic` once admitted `Bool` imports that failed in generated Rust.
+/// Remove the exception when each kernel type has its own declaration.
+fn check_import_members(
+    index: &DeclarationIndex,
+    mut findings: Option<&mut Vec<DeclarationIntegrityFinding>>,
+) -> usize {
+    let mut count = 0;
     for record in index.modules.values() {
         for claim in &record.imports {
             let Some(target) = index_get(index, &claim.target) else {
@@ -917,43 +846,29 @@ pub fn import_member_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegr
                 if import_surface_has(target, name) {
                     continue;
                 }
-                if import_member_is_kernel_named(target, name) {
-                    continue;
+                if target.module_path == "std.types"
+                    && crate::std_types::kernel_type_set().contains_key(name)
+                {
+                    count += 1;
+                } else if let Some(out) = &mut findings {
+                    out.push(DeclarationIntegrityFinding {
+                        kind: DeclarationIntegrityKind::ImportMemberAbsent,
+                        rel_path: record.rel_path.clone(),
+                        offset: span_offset_in(location, &record.rel_path),
+                        message: format!(
+                            "`{}` imports `{name}` from `{}`, which declares no such name",
+                            record.module_path, claim.target
+                        ),
+                    });
                 }
-                out.push(DeclarationIntegrityFinding {
-                    kind: DeclarationIntegrityKind::ImportMemberAbsent,
-                    rel_path: record.rel_path.clone(),
-                    offset: span_offset_in(location, &record.rel_path),
-                    message: format!(
-                        "`{}` imports `{name}` from `{}`, which declares no such name",
-                        record.module_path, claim.target
-                    ),
-                });
             }
         }
     }
-    out
+    count
 }
 
-/// Whether a citation names one of the enumerated pre-existing targets.
-/// Whether a citation is enrolled in `roster`, at SITE grain — the citing module included.
-/// See the module header for why the target alone is not an identity a roster may key on.
-///
-/// The roster is a parameter because an enrolled-debt roster is a fact about ONE corpus, and
-/// a predicate reading it from module scope makes its behaviour unauthorable by any fixture.
-fn citation_in_roster(
-    citing_module: &str,
-    cited: &CitedSymbol,
-    roster: &[CitationSiteRow],
-) -> bool {
-    roster
-        .iter()
-        .any(|row| *row == citation_site(citing_module, cited))
-}
-
-/// A citation's SITE identity — who cites, and what is cited. Every roster row is one of these;
-/// the first field is the whole content of this change: a row exempts the site that authored
-/// it, never the target it names.
+/// The citing module and declaration are part of the identity. A row for
+/// one use must never suppress another citation of the same target.
 fn citation_site<'a>(
     citing_module: &'a str,
     cited: &'a CitedSymbol,
@@ -967,159 +882,83 @@ fn citation_site<'a>(
     )
 }
 
-/// THE CONTRACT'S OWN REFUSAL — a roster row that no longer reproduces.
-///
-/// Without this the roster is the "quieter snapshot" gunbc.design_argument::fail_closed rejects: rows survive their
-/// subjects, the population drifts from the corpus, and a reader takes a memory for a
-/// measurement. With it the roster is monotone by construction: removing a violation means
-/// repairing it AND deleting its row, and keeping a row means the violation is still there.
-pub fn citation_debt_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    citation_debt_findings_against(index, &PRE_EXISTING_CITATION_DEBT)
+/// A roster row suppresses one refusing site. Each roster gives a
+/// different meaning to a site which no longer refuses.
+pub enum RosterCheck<'a> {
+    Debt(&'a str),
+    Control,
+    Trigger,
 }
 
-/// Spent-roster join: citations that USED to refuse and now resolve.
-///
-/// Three contracts share this traversal — debt rows that must shrink, planted controls that
-/// must keep refusing, next-rung trigger citations whose resolve is the stamp firing — and
-/// they share nothing else. Kind and message are parameters; copying the fold would mint a
-/// fourth authority for the same question (gunbc.design_argument::minimize_redundancy).
-fn resolved_roster_findings(
+/// Resolve a citation once. Use the same five fields to decide both whether
+/// to report the citation and whether its roster row still earns its place.
+/// Keep the original slices for reporting so order and duplicate rows survive.
+fn review_citations(
     index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-    kind: DeclarationIntegrityKind,
-    message: impl Fn(&str, &str, &str, &str, &str) -> String,
+    rosters: &[(&[CitationSiteRow], RosterCheck<'_>)],
 ) -> Vec<DeclarationIntegrityFinding> {
-    let still_refusing = refusing_sites(index);
-    roster
-        .iter()
-        .filter(|row| !still_refusing.contains(&site_owned(row)))
-        .map(
-            |(citer, in_decl, module, decl, field)| DeclarationIntegrityFinding {
-                kind: kind.clone(),
-                rel_path: "src/v1/stage0/src/declaration_index.rs".to_string(),
-                offset: None,
-                message: message(citer, in_decl, module, decl, field),
-            },
-        )
-        .collect()
-}
-
-fn citation_field_suffix(field: &str) -> String {
-    if field.is_empty() {
-        String::new()
-    } else {
-        format!(" field `{field}`")
+    let mut enrolled = BTreeMap::new();
+    for (rows, _) in rosters {
+        for &site in *rows {
+            enrolled.insert(site, false);
+        }
     }
-}
-
-/// A control that has STOPPED refusing has lost its discriminating power, and that is a red in
-/// its own right — the inverse of a spent debt row, and the reason these are a separate roster.
-pub fn planted_control_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    planted_control_findings_against(index, &PLANTED_CONTROL_CITATIONS)
-}
-
-pub fn planted_control_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    resolved_roster_findings(
-        index,
-        roster,
-        DeclarationIntegrityKind::PlantedControlNoLongerRefuses,
-        |citer, in_decl, module, decl, field| {
-            format!(
-                "PLANTED_CONTROL_CITATIONS lists `{citer}` `{in_decl}` citing `{module}` `{decl}`{} as a \
-                 control that must NOT resolve, and it no longer refuses — the control has \
-                 lost its discriminating power and the mechanism it proves is now unevidenced",
-                citation_field_suffix(field)
-            )
-        },
-    )
-}
-
-pub fn next_rung_trigger_citation_findings(
-    index: &DeclarationIndex,
-) -> Vec<DeclarationIntegrityFinding> {
-    next_rung_trigger_citation_findings_against(index, &NEXT_RUNG_TRIGGER_CITATIONS)
-}
-
-pub fn next_rung_trigger_citation_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    resolved_roster_findings(
-        index,
-        roster,
-        DeclarationIntegrityKind::NextRungTriggerCitationResolved,
-        |citer, in_decl, module, decl, field| {
-            format!(
-                "NEXT_RUNG_TRIGGER_CITATIONS lists `{citer}` `{in_decl}` citing `{module}` `{decl}`{} as \
-                 an OutsideModeledGuarantee required_capability that must not exist yet, and it \
-                 now resolves — the stamp's climb has fired; delete this row and take the stamp \
-                 off OutsideModeledGuarantee",
-                citation_field_suffix(field)
-            )
-        },
-    )
-}
-
-/// The debt join, over an EXPLICIT roster.
-///
-/// The roster is a parameter rather than a constant read from inside, which is what makes this
-/// arm's red authorable at the fixture boundary. A fixture tree of a few `probe.*` modules
-/// joined against the 42-row production roster makes every row trivially absent, and the arm
-/// reports 38 stale rows saying nothing about the fixture. Passing the roster lets a fixture
-/// author a ONE-ROW roster and plant both directions — a row whose citation still refuses
-/// (live, no finding) and one whose does not (spent, one finding) — the discriminating pair,
-/// unauthorable while the roster is baked in.
-pub fn citation_debt_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    citation_debt_findings_named(index, roster, "PRE_EXISTING_CITATION_DEBT")
-}
-
-/// The same arm, told which roster carried the row, so the diagnostic names the list the
-/// reader must edit rather than sending them to a file that does not contain the row.
-pub fn citation_debt_findings_named(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-    roster_name: &str,
-) -> Vec<DeclarationIntegrityFinding> {
-    resolved_roster_findings(
-        index,
-        roster,
-        DeclarationIntegrityKind::CitationDebtRowStale,
-        |citer, in_decl, module, decl, field| {
-            format!(
-                "{roster_name} still lists `{citer}` `{in_decl}` citing `{module}` `{decl}`{} — that \
-                 citation no longer refuses, so the row is spent and must be deleted; the \
-                 roster only shrinks",
-                citation_field_suffix(field)
-            )
-        },
-    )
-}
-
-/// A suppression is valid only for the corpus that enrolled it. Fixtures pass
-/// an empty slice and judge every citation. The corpus caller explicitly
-/// supplies the live exemptions and checks every row in the same sweep.
-pub fn cited_symbol_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = Vec::new();
+    let mut findings = Vec::new();
     for record in index.modules.values() {
         for cited in &record.cited {
-            if citation_in_roster(&record.module_path, cited, roster) {
-                continue;
-            }
             if let Some(finding) = citation_resolution_refusal(index, record, cited) {
-                out.push(finding);
+                match enrolled.get_mut(&citation_site(&record.module_path, cited)) {
+                    Some(refuses) => *refuses = true,
+                    None => findings.push(finding),
+                }
             }
         }
     }
-    out
+    for (rows, check) in rosters {
+        for row in *rows {
+            if enrolled[row] {
+                continue;
+            }
+            let (citer, in_decl, module, decl, field) = row;
+            let mut site = format!("`{citer}` `{in_decl}` citing `{module}` `{decl}`");
+            if !field.is_empty() {
+                site.push_str(&format!(" field `{field}`"));
+            }
+            let (kind, message) = match check {
+                RosterCheck::Debt(name) => (
+                    DeclarationIntegrityKind::CitationDebtRowStale,
+                    format!(
+                        "{name} still lists {site} — that citation no longer refuses, so the \
+                         row is spent and must be deleted; the roster only shrinks"
+                    ),
+                ),
+                RosterCheck::Control => (
+                    DeclarationIntegrityKind::PlantedControlNoLongerRefuses,
+                    format!(
+                        "PLANTED_CONTROL_CITATIONS lists {site} as a control that must NOT \
+                         resolve, and it no longer refuses — the control has lost its \
+                         discriminating power and the mechanism it proves is now unevidenced"
+                    ),
+                ),
+                RosterCheck::Trigger => (
+                    DeclarationIntegrityKind::NextRungTriggerCitationResolved,
+                    format!(
+                        "NEXT_RUNG_TRIGGER_CITATIONS lists {site} as an OutsideModeledGuarantee \
+                         required_capability that must not exist yet, and it now resolves — the \
+                         stamp's climb has fired; delete this row and take the stamp off \
+                         OutsideModeledGuarantee"
+                    ),
+                ),
+            };
+            findings.push(DeclarationIntegrityFinding {
+                kind,
+                message,
+                rel_path: "src/v1/stage0/src/declaration_index.rs".to_owned(),
+                offset: None,
+            });
+        }
+    }
+    findings
 }
 
 /// The typed refusal one citation earns, or `None` if it resolves.
@@ -1128,49 +967,42 @@ fn citation_resolution_refusal(
     record: &ModuleDeclarationRecord,
     cited: &CitedSymbol,
 ) -> Option<DeclarationIntegrityFinding> {
-    let Some(target) = resolve_cited_module(index, &cited.module_path) else {
-        if citation_is_outside_index(index, &cited.module_path) {
+    let refuse = |kind, message| {
+        Some(DeclarationIntegrityFinding {
+            kind,
+            message,
+            rel_path: record.rel_path.clone(),
+            offset: span_offset_in(&cited.location, &record.rel_path),
+        })
+    };
+    let (citer, _, module, decl, _) = citation_site(&record.module_path, cited);
+    let Some(target) = resolve_cited_module(index, module) else {
+        if outside_namespace(index, module) {
             return None;
         }
-        return Some(DeclarationIntegrityFinding {
-            kind: DeclarationIntegrityKind::CitedModuleAbsent,
-            rel_path: record.rel_path.clone(),
-            offset: span_offset_in(&cited.location, &record.rel_path),
-            message: format!(
-                "`{}` cites `{}` `{}`, and no module declares `{}`",
-                record.module_path, cited.module_path, cited.decl_name, cited.module_path
-            ),
-        });
+        return refuse(
+            DeclarationIntegrityKind::CitedModuleAbsent,
+            format!("`{citer}` cites `{module}` `{decl}`, and no module declares `{module}`"),
+        );
     };
-    if !target.declared.contains(&cited.decl_name) && !target.variants.contains(&cited.decl_name) {
-        return Some(DeclarationIntegrityFinding {
-            kind: DeclarationIntegrityKind::CitedDeclarationAbsent,
-            rel_path: record.rel_path.clone(),
-            offset: span_offset_in(&cited.location, &record.rel_path),
-            message: format!(
-                "`{}` cites `{}` `{}`, which that module does not declare",
-                record.module_path, cited.module_path, cited.decl_name
-            ),
-        });
+    if !target.declared.contains(decl) && !target.variants.contains(decl) {
+        return refuse(
+            DeclarationIntegrityKind::CitedDeclarationAbsent,
+            format!("`{citer}` cites `{module}` `{decl}`, which that module does not declare"),
+        );
     }
-    if let Some(field) = cited.field.as_ref() {
-        let present = target
-            .decl_fields
-            .get(&cited.decl_name)
-            .is_some_and(|fields| fields.contains(field));
-        if !present {
-            return Some(DeclarationIntegrityFinding {
-                kind: DeclarationIntegrityKind::CitedFieldAbsent,
-                rel_path: record.rel_path.clone(),
-                offset: span_offset_in(&cited.location, &record.rel_path),
-                message: format!(
-                    "`{}` cites field `{field}` of `{}` `{}`, which has no such field",
-                    record.module_path, cited.module_path, cited.decl_name
-                ),
-            });
-        }
+    let field = cited.field.as_ref()?;
+    if target
+        .decl_fields
+        .get(decl)
+        .is_some_and(|fields| fields.contains(field))
+    {
+        return None;
     }
-    None
+    refuse(
+        DeclarationIntegrityKind::CitedFieldAbsent,
+        format!("`{citer}` cites field `{field}` of `{module}` `{decl}`, which has no such field"),
+    )
 }
 
 /// (3) Module authorship — one module's fact, from one module's source.
@@ -1231,56 +1063,39 @@ pub fn import_syntax_specimen(path: &str) -> bool {
         || path.starts_with("fixtures/free_call_pool_binding/")
 }
 
-/// A fixture supplies its own citation allowances. Only the corpus sweep adds
-/// the live debt, control, and exemption rosters and checks their continued use.
+/// A fixture supplies its own rosters. Only the corpus sweep enrolls the
+/// live debt, controls, triggers and exemptions.
 pub fn index_findings(
     index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
+    rosters: &[(&[CitationSiteRow], RosterCheck<'_>)],
 ) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = duplicate_findings(index);
-    out.extend(import_member_findings(index));
-    out.extend(cited_symbol_findings_against(index, roster));
+    let mut out = review_citations(index, rosters);
+    out.extend(duplicate_findings(index));
+    check_import_members(index, Some(&mut out));
     out.extend(lens_authorship_findings(index));
     out.sort();
     out
 }
 
-/// PAIRED INVERSE ARMS MUST RUN IN ONE REPORT OVER ONE SUBJECT SET.
-///
-/// Four arms in two inverse pairs, the pairing load-bearing. `cited_symbol_findings_against`
-/// SUPPRESSES what a roster enrolls; `citation_debt_findings` refuses a roster row nothing
-/// enrolls; `planted_control_findings` reads the same trigger as the latter in the opposite
-/// direction. Each arm is a partial answer, individually honest.
-///
-/// SPLITTING A PAIR ACROSS SEPARATE CHECKS DOES NOT WEAKEN IT, IT DESTROYS IT — different jobs,
-/// cadences, or roster arguments all have that effect, usually for good job-granularity
-/// reasons. The receipt: one roster row with an empty field where its citation carries
-/// `NamedField { "price" }` desynchronized the arms — the suppression arm reported the citation
-/// as UNENROLLED DEBT while the staleness arm reported its row as SPENT, in one run. Both
-/// locally correct, both wrong. NEITHER COULD DETECT IT ALONE; the only observable is the two
-/// answers present together and disagreeing.
-///
-/// So the arms share this one entry point and subject set, and the desynchronization is
-/// asserted rather than left to a reader noticing two report lines:
-/// `a_roster_row_on_the_wrong_identity_desynchronizes_both_arms` plants the exact mismatch and
-/// requires BOTH findings, then repairs the row and requires NEITHER.
-///
-/// What a run OVER THIS REPOSITORY must answer: everything the index derives, plus the debt
-/// contract, whose subject universe is this corpus. This is what the required run and the
-/// standalone sweep call; nothing else should.
+/// A wrong identity must report both the unlisted citation and the spent
+/// row in the same run. A different part of the citation, even its field,
+/// changes the identity. Do not split these checks across separate runs.
 pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
     let mut out = index_findings(
         index,
         &[
-            &PRE_EXISTING_CITATION_DEBT[..],
-            &PLANTED_CONTROL_CITATIONS[..],
-            &NEXT_RUNG_TRIGGER_CITATIONS[..],
-            &FIXTURE_CARRIER_CITATION_EXEMPTIONS[..],
-        ]
-        .concat()[..],
+            (
+                &PRE_EXISTING_CITATION_DEBT,
+                RosterCheck::Debt("PRE_EXISTING_CITATION_DEBT"),
+            ),
+            (
+                &FIXTURE_CARRIER_CITATION_EXEMPTIONS,
+                RosterCheck::Debt("FIXTURE_CARRIER_CITATION_EXEMPTIONS"),
+            ),
+            (&PLANTED_CONTROL_CITATIONS, RosterCheck::Control),
+            (&NEXT_RUNG_TRIGGER_CITATIONS, RosterCheck::Trigger),
+        ],
     );
-    // Source policy for the live corpus. Dedicated grammar fixtures and
-    // historical inputs still use the parser and its import-member checks.
     for record in index.modules.values() {
         if import_syntax_specimen(&record.rel_path) {
             continue;
@@ -1297,14 +1112,6 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
             });
         }
     }
-    out.extend(citation_debt_findings(index));
-    out.extend(citation_debt_findings_named(
-        index,
-        &FIXTURE_CARRIER_CITATION_EXEMPTIONS,
-        "FIXTURE_CARRIER_CITATION_EXEMPTIONS",
-    ));
-    out.extend(planted_control_findings(index));
-    out.extend(next_rung_trigger_citation_findings(index));
     out.sort();
     out
 }
@@ -1312,121 +1119,47 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
 /// A span's offset when it names the file the record came from; `None` otherwise, so a
 /// synthetic span renders as the path alone rather than as a fabricated `1:1`.
 fn span_offset_in(location: &SourceLocation, rel_path: &str) -> Option<i64> {
-    if location.file == rel_path
-        || location.file.ends_with(rel_path)
-        || rel_path.ends_with(&location.file)
-    {
-        Some(location.offset)
-    } else {
-        None
-    }
+    (location.file.ends_with(rel_path) || rel_path.ends_with(&location.file))
+        .then_some(location.offset)
 }
 
-/// Render one finding as a typed, LOCATED refusal line.
-///
-/// THE LOCATION IS THE AUTHORITY'S, not this module's. It used to do its own arithmetic here --
-/// `build_newline_index` then `byte_to_line_col`, then `format!("{}:{}:{}", path, lc.line, lc.col)`
-/// -- which is a SECOND renderer in host Rust, the exact fork this PR removes (gunbc.design_argument::earliest_unjustified_boundary: one
-/// authority owns the arithmetic AND the format). It now calls the function emitted from the seed's
-/// span authority, through the stream entry, so a file that lexes to nothing but trivia gets the
-/// authority's typed unlocated phrase naming its own file rather than a position the file does not
-/// have. The file is read only when a finding exists -- a finding is rare, and holding the corpus
-/// resident so a green run could render nothing is the cost shape this module exists to remove.
+/// An unlocated finding names only its path. For a known start, let the
+/// compiler distinguish missing source, trivia and a position in a token stream.
 pub fn render_finding(
     workspace: &std::path::Path,
     finding: &DeclarationIntegrityFinding,
 ) -> String {
-    let located = match finding.offset {
-        Some(offset) => match std::fs::read_to_string(workspace.join(&finding.rel_path)) {
+    let path = &finding.rel_path;
+    let located = if let Some(offset) = finding.offset {
+        let span = Rc::new(SourceSpan {
+            file: path.clone(),
+            start: offset,
+            end: offset,
+        });
+        match std::fs::read_to_string(workspace.join(path)) {
             Ok(content) => {
                 let tokens = crate::v1_compiler_tokenize::tokenize(
                     content.clone(),
-                    finding.rel_path.clone(),
+                    path.clone(),
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                 );
-                let index = crate::v1_std_core::build_newline_index(
-                    finding.rel_path.clone(),
-                    content.clone(),
-                );
-                let mut source_indices: im::HashMap<
-                    String,
-                    std::rc::Rc<crate::v1_std_core::NewlineIndex>,
-                > = im::HashMap::new();
-                source_indices.insert(finding.rel_path.clone(), index);
-                let span = crate::v1_std_core::SourceSpan {
-                    file: finding.rel_path.clone(),
-                    // A finding carries ONE offset: the site's start. End is the same boundary --
-                    // the renderer's start arm is what an author reads, and the authority, not this
-                    // number, decides whether a position exists at all.
-                    start: offset,
-                    end: offset,
-                };
-                // THE STREAM SAYS WHETHER THE FILE HAS ANY LEXEME; the authority says what that
-                // means, in its own words. This module never formats a position.
+                let index = crate::v1_std_core::build_newline_index(path.clone(), content);
                 crate::v1_compiler_tokenize::render_span_location_in_stream(
-                    std::rc::Rc::new(span),
+                    span,
                     tokens,
-                    std::rc::Rc::new(source_indices),
+                    Rc::new(im::hashmap! { path.clone() => index }),
                 )
             }
-            // THE FILE COULD NOT BE READ, so there is genuinely no source index for it. That is
-            // the authority's `NoSourceIndex` cause, and it renders as
-            // `<path>: (no position: no source index for this file)` -- typed, and it keeps the
-            // file name. Not a bare path (which reads as a location with the position missing) and
-            // not a `1:1`.
-            Err(_) => crate::v1_std_core::render_span_location(
-                std::rc::Rc::new(crate::v1_std_core::SourceSpan {
-                    file: finding.rel_path.clone(),
-                    start: offset,
-                    end: offset,
-                }),
-                std::rc::Rc::new(im::HashMap::new()),
-            ),
-        },
-        // NO OFFSET AT ALL: this finding carries no site, so there is no position to render and
-        // nothing to dress one up from. The path alone, as before -- it carries no digit-after-colon
-        // run, so it does not read as a location.
-        None => finding.rel_path.clone(),
+            Err(_) => crate::v1_std_core::render_span_location(span, Rc::default()),
+        }
+    } else {
+        path.clone()
     };
     format!(
         "{} {}: {}",
         integrity_kind_label(&finding.kind),
         located,
         finding.message
-    )
-}
-
-/// Every citation SITE in the corpus that currently refuses, as owned identities.
-///
-/// ONE SET, BOTH INVERSE ARMS. The debt arm and the planted-control arm read it in opposite
-/// directions and must read the SAME subject set — two separately-built sets are the easiest
-/// way to reintroduce the desynchronization receipt on `corpus_findings`.
-fn refusing_sites(index: &DeclarationIndex) -> BTreeSet<(String, String, String, String, String)> {
-    let mut out = BTreeSet::new();
-    for record in index.modules.values() {
-        for cited in &record.cited {
-            if citation_resolution_refusal(index, record, cited).is_some() {
-                let (a, b, c, d, e) = citation_site(&record.module_path, cited);
-                out.insert((
-                    a.to_string(),
-                    b.to_string(),
-                    c.to_string(),
-                    d.to_string(),
-                    e.to_string(),
-                ));
-            }
-        }
-    }
-    out
-}
-
-fn site_owned(row: &(&str, &str, &str, &str, &str)) -> (String, String, String, String, String) {
-    (
-        row.0.to_string(),
-        row.1.to_string(),
-        row.2.to_string(),
-        row.3.to_string(),
-        row.4.to_string(),
     )
 }
 

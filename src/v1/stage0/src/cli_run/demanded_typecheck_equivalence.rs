@@ -892,44 +892,25 @@ fn sdo_observe_refusal_present(messages: &[String]) -> bool {
 // its reader fold, and every fold the row lists are in `realized`. RED at main (no instance, no
 // row); GREEN once the registry (runtime_key_readers, loaded_index_keyed_call) seeds them.
 
-/// The ONE authority for the host's by-name key set is the .dag row; these tests read the row
-/// from its source file and read the host's call sites from the host source -- no test ever
-/// transcribes the set (review 93610: a third copy is a fork with extra steps).
+/// Read the host's Rust string literals independently of the declared key row.
 fn scan_by_name_literals(text: &str) -> std::collections::BTreeSet<String> {
-    let mut out = std::collections::BTreeSet::new();
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'"' {
-            let mut j = i + 1;
-            while j < bytes.len() && bytes[j] != b'"' {
-                j += 1;
-            }
-            let lit = &text[i + 1..j];
-            if lit.starts_with("http_ingress_")
-                && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-            {
-                out.insert(lit.to_string());
-            }
-            i = j + 1;
-        } else {
-            i += 1;
-        }
-    }
-    out
+    text.split('"')
+        .skip(1)
+        .step_by(2)
+        .filter(|s| {
+            s.starts_with("http_ingress_") && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 fn declared_key_row_names() -> std::collections::BTreeSet<String> {
-    let text = std::fs::read_to_string(corpus_root().join("dag/gunbc/http_ingress.dag"))
-        .expect("the declaring .dag file must exist");
-    let start = text
-        .find("data http_ingress_host_read_folds: std.types.List<String> = [")
-        .expect("the declared key row must exist in the .dag");
-    let end = text[start..]
-        .find(']')
-        .map(|e| start + e)
-        .expect("the declared key row must close");
-    scan_by_name_literals(&text[start..end])
+    let file = "dag/gunbc/http_ingress.dag";
+    let text = std::fs::read_to_string(corpus_root().join(file)).unwrap();
+    super::string_list_data_from_module_source(file, &text, "http_ingress_host_read_folds", false)
+        .expect("the host must declare a nonempty list of literal keys")
+        .into_iter()
+        .collect()
 }
 
 /// The serve entry must realize the row itself, its reader fold, and every fold the row LISTS --
@@ -994,173 +975,70 @@ pub(super) fn corpus_root() -> std::path::PathBuf {
     }
 }
 
-fn served_handler_row_declarations() -> Vec<(String, String, String, Vec<String>)> {
-    // (file relative to the corpus root, module id, row name, the keys the row lists)
-    let root = corpus_root();
-    let mut found: Vec<(String, String, String, Vec<String>)> = Vec::new();
-    let mut stack = vec![root.join("dag")];
-    while let Some(dir) = stack.pop() {
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
+fn served_handler_row_declarations(
+    sources: &super::ModuleSourceIndex,
+) -> Vec<(String, String, String, Vec<String>)> {
+    let mut rows = Vec::new();
+    for (module, source) in sources {
+        if !source.content.contains("_served_handlers") {
+            continue;
+        }
+        // Discover the row independently of the registry. Let the parser
+        // read its value, including multiline lists and qualified type names.
+        for line in source.content.lines() {
+            let Some((row, _)) = line.strip_prefix("data ").and_then(|s| s.split_once(':')) else {
                 continue;
-            }
-            if path.extension().and_then(|e| e.to_str()) != Some("dag") {
-                continue;
-            }
-            let file = path
-                .strip_prefix(&root)
-                .unwrap_or(&path)
-                .display()
-                .to_string();
-            let text = std::fs::read_to_string(&path).expect("a corpus .dag file must be readable");
-            // A declared row is a `data <name>: std.types.List<String> = [` line at the START of a
-            // line -- an identifier holds no whitespace -- so prose that merely mentions `data` or the
-            // shape cannot be read as one, and the row's keys are the quoted literals up to where it
-            // closes. The type is matched in BOTH spellings: #18431 qualified `List` to
-            // `std.types.List` and a scan that knew only the bare one found no row at all, which the
-            // count floor below turns red rather than letting it pass over nothing.
-            let mut lines = text.lines();
-            while let Some(line) = lines.next() {
-                let Some(rest) = line.strip_prefix("data ") else {
-                    continue;
-                };
-                let Some((open, shape)) = [": std.types.List<String> = [", ": List<String> = ["]
-                    .iter()
-                    .find_map(|shape| rest.find(shape).map(|open| (open, *shape)))
-                else {
-                    continue;
-                };
-                let row = rest[..open].to_string();
-                if !row.ends_with("_served_handlers")
-                    || row.chars().any(|c| !c.is_alphanumeric() && c != '_')
-                {
-                    continue;
-                }
-                let mut body = String::from(&rest[open + shape.len()..]);
-                if !body.contains(']') {
-                    for next in lines.by_ref() {
-                        body.push('\n');
-                        body.push_str(next);
-                        if next.contains(']') {
-                            break;
-                        }
-                    }
-                }
-                let body = match body.find(']') {
-                    Some(end) => &body[..end],
-                    None => continue,
-                };
-                let keys = scan_quoted_literals(body);
-                let module = file
-                    .trim_start_matches("dag/")
-                    .trim_end_matches(".dag")
-                    .replace('/', ".");
-                found.push((file.clone(), module, row, keys));
+            };
+            let row = row.trim();
+            if row.ends_with("_served_handlers") {
+                let keys = super::string_list_data_from_module_source(
+                    &source.path,
+                    &source.content,
+                    row,
+                    false,
+                )
+                .unwrap_or_else(|cause| panic!("{cause}"));
+                rows.push((source.path.clone(), module.clone(), row.to_owned(), keys));
             }
         }
     }
-    found.sort();
-    found
+    rows.sort();
+    rows
 }
 
-/// THE HANDLER MODULE AN ENTRY COMMITS TO: the `handler_module:` literals it passes to
-/// `http_ingress_binding`. The row's names are checked against the functions THAT module declares, so a
-/// name written in a row cannot be invented (review 95559: a written row is only honest if every element
-/// of it is decided by something other than the person writing it).
+fn scan_quoted_literals<'a>(text: &'a str, marker: &'a str) -> impl Iterator<Item = &'a str> {
+    text.split(marker).skip(1).map(move |tail| {
+        tail.split_once('"')
+            .unwrap_or_else(|| panic!("unclosed literal after {marker}"))
+            .0
+    })
+}
+
 fn handler_module_literals(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cursor = 0;
-    while let Some(rel) = text[cursor..].find("handler_module: \"") {
-        let start = cursor + rel + "handler_module: \"".len();
-        cursor = start;
-        let end = text[start..]
-            .find('"')
-            .expect("an opened handler_module literal must close");
-        let module = text[start..start + end].to_string();
-        if !out.contains(&module) {
-            out.push(module);
+    let mut names = Vec::new();
+    for name in scan_quoted_literals(text, "handler_module: \"") {
+        if !names.iter().any(|m| m == name) {
+            names.push(name.to_owned());
         }
     }
-    out
+    names
 }
 
-/// THE FILE A MODULE ID LIVES IN, found by reading each corpus file's own `module` line -- never by
-/// guessing a path from the id, which is how a check ends up reading a file that is not the one the run
-/// resolves.
-fn module_source_path(root: &std::path::Path, module: &str) -> Option<std::path::PathBuf> {
-    let mut stack = vec![root.join("dag")];
-    while let Some(dir) = stack.pop() {
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            if path.extension().and_then(|e| e.to_str()) != Some("dag") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).expect("a corpus .dag file must be readable");
-            if super::extract_module_path_public(&text).as_deref() == Some(module) {
-                return Some(path);
-            }
-        }
-    }
-    None
-}
-
-/// THE STRING A `data <name>: String = "..."` LINE DECLARES, read from source.
 fn declared_string_data(text: &str, name: &str) -> Option<String> {
-    let needle = format!("data {name}: String = \"");
-    let rel = text.find(&needle)?;
-    let start = rel + needle.len();
-    let end = start + text[start..].find('"')?;
-    Some(text[start..end].to_string())
+    scan_quoted_literals(text, &format!("data {name}: String = \""))
+        .next()
+        .map(str::to_owned)
 }
 
-fn scan_quoted_literals(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'"' {
-            let mut j = i + 1;
-            while j < bytes.len() && bytes[j] != b'"' {
-                j += 1;
-            }
-            out.push(text[i + 1..j].to_string());
-            i = j + 1;
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
-/// The functions a serve entry module DEFINES are what a demanded run of that entry is asked for; the
-/// names are read from the file, never transcribed.
-fn defined_function_names(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cursor = 0;
-    while let Some(rel) = text[cursor..].find("\nfn ") {
-        let start = cursor + rel + 4;
-        cursor = start;
-        let end = text[start..]
-            .find(|c: char| !c.is_alphanumeric() && c != '_')
-            .map(|e| start + e)
-            .unwrap_or(text.len());
-        out.push(text[start..end].to_string());
-    }
-    out
+fn defined_function_names(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("fn "))
+        .map(|rest| {
+            rest.split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+                .next()
+                .unwrap()
+        })
+        .collect()
 }
 
 /// WHICH ENTRIES CARRY A ROW is the scan's business, not this test's: every `*_served_handlers` row in
@@ -1185,7 +1063,13 @@ fn defined_function_names(text: &str) -> Vec<String> {
 #[test]
 fn serve_entries_realize_the_handlers_their_rows_declare() {
     on_demand_stack(512, || {
-        let rows = served_handler_row_declarations();
+        let root = corpus_root();
+        // A single index gives us both the entries and the modules declaring
+        // their handlers. The module header determines each source's owner.
+        let sources =
+            super::try_build_module_index(&[root.join("dag").display().to_string()], false)
+                .expect("read the handler corpus");
+        let rows = served_handler_row_declarations(&sources);
         assert!(
                 rows.len() >= 4,
                 "the scan must find the serve entries' declared handler rows (roadmap, fabric storage, \
@@ -1194,7 +1078,6 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                  worse than a red)",
                 rows.len()
             );
-        let root = corpus_root();
         let registry = std::fs::read_to_string(root.join("src/v1/04_infer.dag"))
             .expect("the runtime-key registry seed must exist");
         for (file, module, row, keys) in &rows {
@@ -1206,10 +1089,7 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                      nothing, and the entry that declares it refuses its own launch"
             );
             assert!(!keys.is_empty(), "{module} {row} lists no handler to serve");
-            let text = std::fs::read_to_string(root.join(file))
-                .expect("the declaring entry file must exist");
-            let entry_fns = defined_function_names(&text);
-            let seeds: Vec<&str> = entry_fns.iter().map(|s| s.as_str()).collect();
+            let seeds = defined_function_names(&sources[module].content);
             let FixtureGraph { graph, si, .. } = graph_from(file);
             let modules = graph.modules.clone();
             let demand = grain_demand(&modules, &seeds, &si);
@@ -1252,17 +1132,9 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
         let roster =
             std::fs::read_to_string(root.join("dag/gunbc/roadmap/roadmap_dashboard_instance.dag"))
                 .expect("the roadmap instance roster must exist");
-        let mut served: Vec<String> = Vec::new();
-        let mut cursor = 0;
-        while let Some(rel) = roster[cursor..].find("serve_function: \"") {
-            let start = cursor + rel + "serve_function: \"".len();
-            cursor = start;
-            let end = roster[start..]
-                .find('"')
-                .map(|e| start + e)
-                .expect("an opened serve_function literal must close");
-            served.push(roster[start..end].to_string());
-        }
+        let served: Vec<_> = scan_quoted_literals(&roster, "serve_function: \"")
+            .map(str::to_owned)
+            .collect();
         assert!(
             !served.is_empty(),
             "the roster must declare serve_function values"
@@ -1336,9 +1208,8 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                  this check stop knowing what a door handler name is)"
         );
         for (file, module, row, keys) in &rows {
-            let text = std::fs::read_to_string(root.join(file))
-                .expect("the declaring entry file must exist");
-            let handler_modules = handler_module_literals(&text);
+            let text = &sources[module].content;
+            let handler_modules = handler_module_literals(text);
             assert!(
                     !handler_modules.is_empty(),
                     "{module} {row}: an entry that declares a served-handler row must say which module \
@@ -1360,16 +1231,13 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
             let mut undeclared: Vec<String> = Vec::new();
             for key in keys {
                 let declared = bare_of(key).is_some_and(|(m, f)| {
-                    module_source_path(&root, &m)
-                        .and_then(|p| std::fs::read_to_string(p).ok())
-                        .map(|t| {
-                            t.lines().any(|line| {
-                                line.strip_prefix("fn ")
-                                    .map(|rest| rest.split('(').next().unwrap_or("") == f)
-                                    .unwrap_or(false)
-                            })
+                    sources.get(&m).is_some_and(|source| {
+                        source.content.lines().any(|line| {
+                            line.strip_prefix("fn ")
+                                .and_then(|rest| rest.split_once('('))
+                                .is_some_and(|(name, _)| name == f)
                         })
-                        .unwrap_or(false)
+                    })
                 });
                 if !declared {
                     undeclared.push(key.clone());

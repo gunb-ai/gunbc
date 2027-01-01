@@ -5,6 +5,62 @@ use crate::v1_std_core::{
     diagnostic_to_message, diagnostic_to_span, node_name_span, CompilerDiagnostic, SourceSpan,
 };
 
+/// A keyed read needs the whole declaration, including its value. Keep
+/// malformed input distinct from a file with no module header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DagParseRefusal {
+    ParseDiagnostic {
+        file: String,
+        message: String,
+        located: String,
+    },
+    ModuleHeadAbsent {
+        file: String,
+    },
+}
+
+/// Unlike the module binding walk, a literal reader must parse bodies.
+/// Use the token artifact for both parsing and diagnostics.
+pub fn parse_dag_content_checked(
+    content: &str,
+    filename: &str,
+) -> Result<Rc<crate::v1_std_core::Node>, DagParseRefusal> {
+    use crate::v1_compiler_tokenize::{module_tokens, tokenize_artifact};
+    use crate::v1_std_core::{byte_to_line_col, newline_index_from_chars};
+
+    let lexed = tokenize_artifact(
+        content.to_string(),
+        filename.to_string(),
+        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+    );
+    let source_index = newline_index_from_chars(filename.to_string(), lexed.source_chars.clone());
+    let source_indices = Rc::new(im::hashmap! { filename.to_string() => source_index.clone() });
+    let result = crate::v1_compiler_parse::parse(module_tokens(lexed), source_indices);
+    if let Some(error) = result.error.as_ref() {
+        // Preserve the parser's message and span. Only locate spans from
+        // this file, since a synthetic position would misidentify the error.
+        let message = diagnostic_to_message(error.diagnostic.clone());
+        let span = diagnostic_to_span(error.diagnostic.clone());
+        let located = if span.file == filename {
+            let lc = byte_to_line_col(source_index, span.start);
+            format!("{filename}:{}:{}", lc.line, lc.col)
+        } else {
+            filename.to_string()
+        };
+        return Err(DagParseRefusal::ParseDiagnostic {
+            file: filename.to_string(),
+            message,
+            located,
+        });
+    }
+    result
+        .module
+        .clone()
+        .ok_or_else(|| DagParseRefusal::ModuleHeadAbsent {
+            file: filename.to_owned(),
+        })
+}
+
 /// One parse-derived module⇄path row for manifest emission (host binding authority).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedModuleBinding {
@@ -195,26 +251,6 @@ pub fn parse_module_binding(
 
 #[cfg(test)]
 mod tests {
-    //! THESE TESTS DO NOT CURRENTLY EXECUTE, and must not be read as coverage.
-    //!
-    //! The lib test target does not build: `compiler_tests.rs` imports
-    //! `crate::v1_tests_claim_caret_parse_smoke_test`, a module file that does not
-    //! exist, so `cargo test -p v1-compiler --lib` fails with E0432 before reaching
-    //! anything here. That break is pre-existing and unrelated to this module (the
-    //! Rust suite was removed from CI 2026-07-11 and is tolerated-red).
-    //!
-    //! This notice is in the test module rather than only in the PR body because
-    //! two independent reviews of this change read the tests as covering the
-    //! discriminating pair. Compiling is not running; a test that cannot execute
-    //! establishes nothing (gunbc.design_argument::fail_closed, specification-without-execution).
-    //!
-    //! The behavior below IS established, by end-to-end runs through `gunbc
-    //! compile` recorded on the PR: a recognized-header parse failure refuses typed
-    //! and located with no panic; two offenders sharing a basename are both named
-    //! and counted; a genuine fragment and a valid module still compile clean.
-    //!
-    //! DISSOLVE-ON: when the lib test target builds, delete this notice — these
-    //! become ordinary executing tests and the end-to-end runs become redundant.
     use super::*;
 
     // The four cases the partition must keep separate. Cases 1 and 2 are the

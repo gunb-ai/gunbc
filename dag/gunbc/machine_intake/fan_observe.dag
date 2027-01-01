@@ -164,11 +164,12 @@ fn fan_observe_with(host: FanObserveHost, password_file: std.types.NonEmptyStr, 
   fan_observe_under_unit_hold(
     hold_acquire: fn(run_id) { gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: host.host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) },
     observe: fn() {
+      let cipher_suite = extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: host.observation)
       let run_verbose = gunbc.machine_intake.bmc_fan_observation.observe_verbose_repository(
         bmc_host: host.observation.endpoint.host,
         username: host.account,
         password_file: password_file,
-        cipher_suite: extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: host.observation),
+        cipher_suite: cipher_suite,
       )
       FanHeldObservation {
         series: gunbc.machine_intake.bmc_fan_observation.observe_fan_policy(
@@ -177,7 +178,7 @@ fn fan_observe_with(host: FanObserveHost, password_file: std.types.NonEmptyStr, 
           password_file: password_file,
           rounds: policy.rounds,
           interval: policy.interval,
-          cipher_suite: extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: host.observation),
+          cipher_suite: cipher_suite,
         ),
         run_verbose: run_verbose,
       }

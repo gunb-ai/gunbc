@@ -114,7 +114,7 @@ fn baseline_display() -> product.electrical.bench_session.ResistanceDisplay {
   product.electrical.bench_session.DisplayAtProbeBaseline { shown: "supplied 0.3", baseline: product.electrical.bench_session.ShortedProbeBaseline { full_scale_ohms: 2000, shown: "supplied 0.3", evidence: product.electrical.continuity.OperatorStatement { stated_on: "supplied", verbatim: "supplied" } } }
 }
 
-fn a1_only(display: product.electrical.bench_session.ResistanceDisplay, times: Nat) -> std.types.List<product.electrical.bench_session.ResistanceObservation> {
+fn a1_only(display: product.electrical.bench_session.ResistanceDisplay, times: std.nat.Nat) -> std.types.List<product.electrical.bench_session.ResistanceObservation> {
   map(filter([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], i => i <= times), i => product.p4261.e1_b.e1_j24_read(n: "A1", display: display))
 }
 
@@ -137,7 +137,7 @@ test fn the_least_of_nothing_is_nothing() -> Bool {
     && match product.p4261.readings.least_of(vs: [500, 300, 400]) { Present { value: v } => v == 300, Absent => false }
 }
 
-fn a_stored_frame() -> Photograph? {
+fn a_stored_frame() -> product.electrical.photograph.Photograph? {
   std.list.first_where(product.p4261.e1_photographs.e1_photographs, p => match p.origin { product.electrical.photograph.CapturedFrame { surface: _, capture: _, taken_on: _ } => true product.electrical.photograph.GeneratedImage { depicts: _, drawn_by: _, drawn_on: _, atlas_revision: _ } => false })
 }
 

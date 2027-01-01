@@ -44,7 +44,7 @@ fn ev(
 fn trunk_push(head_sha: String) -> extdeps.github.workflow_run_event.WorkflowRunEvent {
   ev(
     activity: "completed",
-    workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+    workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
     conclusion: extdeps.github.workflow_runs.Success,
     head_sha: head_sha,
     head_branch: "main",
@@ -57,7 +57,7 @@ fn trunk_push(head_sha: String) -> extdeps.github.workflow_run_event.WorkflowRun
 fn pull_request_run(head_sha: String) -> extdeps.github.workflow_run_event.WorkflowRunEvent {
   ev(
     activity: "completed",
-    workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+    workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
     conclusion: extdeps.github.workflow_runs.Success,
     head_sha: head_sha,
     head_branch: "topic/experiment",
@@ -117,7 +117,7 @@ test fn a_push_to_a_topic_branch_is_refused_by_the_branch_fact() -> Bool {
   match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_revision(
     event: ev(
       activity: "completed",
-      workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+      workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
       conclusion: extdeps.github.workflow_runs.Success,
       head_sha: sha_a,
       head_branch: "topic/experiment",
@@ -193,13 +193,13 @@ test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
     evidence: github_evidence,
   ) {
     gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiWorkflowNotTheRequiredFloor { observed_path: p, required_path: q } } =>
-      p == ".github/workflows/fleet-converge.yml" && q == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact)
+      p == ".github/workflows/fleet-converge.yml" && q == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)
     _ => false
   }
     && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "completed",
-        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
         conclusion: extdeps.github.workflow_runs.Success,
         head_sha: sha_a,
         head_branch: "main",
@@ -216,7 +216,7 @@ test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
     && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "completed",
-        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
         conclusion: extdeps.github.workflow_runs.Success,
         head_sha: sha_a,
         head_branch: "main",
@@ -233,7 +233,7 @@ test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
     && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "requested",
-        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
         conclusion: extdeps.github.workflow_runs.Success,
         head_sha: sha_a,
         head_branch: "main",
@@ -252,7 +252,7 @@ test fn only_a_successful_conclusion_admits_and_the_others_are_named() -> Bool {
   match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
     event: ev(
       activity: "completed",
-      workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+      workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
       conclusion: extdeps.github.workflow_runs.Failure,
       head_sha: sha_a,
       head_branch: "main",
@@ -272,7 +272,7 @@ test fn only_a_successful_conclusion_admits_and_the_others_are_named() -> Bool {
     && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "completed",
-        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
         conclusion: extdeps.github.workflow_runs.Cancelled,
         head_sha: sha_a,
         head_branch: "main",
@@ -313,7 +313,7 @@ test fn a_failed_run_of_the_wrong_workflow_refuses_as_the_wrong_workflow() -> Bo
 test fn the_contract_identity_is_the_emitted_workflow_not_a_phase_roster() -> Bool {
   match gunbc.fleet.fleet_revision_acceptance.required_ci_contract() {
     gunbc.fleet.fleet_revision_acceptance.RequiredCiContractReady { identity: identity } =>
-      (identity.name as String) == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact)
+      (identity.name as String) == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)
         && (identity.name as String) == ".github/workflows/witnesses.yml"
         && (identity.surface as String) == "gunb-ai/gunbc"
         && (identity.epoch as String) == gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value()

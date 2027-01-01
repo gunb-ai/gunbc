@@ -197,16 +197,25 @@ fn room_condition(room: gunbc.land_use.types.AccessoryRoom?, activity: SiteActiv
   }
 }
 
-fn customer_condition(own_use_only: Bool, activity: SiteActivity) -> Condition {
+fn away_condition(activity: SiteActivity) -> Condition {
+  match activity.reaches_off_site {
+    std.optional.Present { value: away } => if away { open_on(question: "whether serving your own people somewhere else still counts as own use") } else { ConditionMet }
+    std.optional.Absent => open_on(question: "whether it serves people or equipment somewhere else")
+  }
+}
+
+fn customer_condition(serves: gunbc.land_use.types.AccessoryServes, activity: SiteActivity) -> Condition {
   let sells = known(fact: activity.outside_customers, question: "whether anyone outside pays to use it")
   match sells {
     ConditionOpen { missing: _ } => sells
-    ConditionMet => if own_use_only { ConditionNotMet } else { open_on(question: "whether selling the service still counts as secondary to the main use") }
-    ConditionNotMet => if !own_use_only { ConditionMet } else {
-      match activity.reaches_off_site {
-        std.optional.Present { value: away } => if away { open_on(question: "whether serving your own people somewhere else still counts as own use") } else { ConditionMet }
-        std.optional.Absent => open_on(question: "whether it serves people or equipment somewhere else")
-      }
+    ConditionMet => match serves {
+      gunbc.land_use.types.OnlyTheMainUse => ConditionNotMet
+      gunbc.land_use.types.MostlyTheMainUse => open_on(question: "whether it still mostly supports the main use and is not run as a separate business")
+      gunbc.land_use.types.ServesAnyone => open_on(question: "whether selling the service still counts as secondary to the main use")
+    }
+    ConditionNotMet => match serves {
+      gunbc.land_use.types.ServesAnyone => ConditionMet
+      _ => away_condition(activity: activity)
     }
   }
 }
@@ -216,10 +225,10 @@ fn exemption(definition: gunbc.land_use.types.DataCenterDefinition, activity: Si
   match definition.accessory {
     gunbc.land_use.types.AccessoryIncluded => ConditionNotMet
     gunbc.land_use.types.AccessorySilent => every_condition(conditions: [secondary, open_on(question: "whether the town treats equipment like this as part of the main use, because its rule does not say")])
-    gunbc.land_use.types.AccessoryExcluded { place: p, own_use_only: own, room: r } => every_condition(conditions: [
+    gunbc.land_use.types.AccessoryExcluded { place: p, serves: who, room: r } => every_condition(conditions: [
       secondary,
       place_condition(place: p, placement: activity.placement),
-      customer_condition(own_use_only: own, activity: activity),
+      customer_condition(serves: who, activity: activity),
       room_condition(room: r, activity: activity),
     ])
   }

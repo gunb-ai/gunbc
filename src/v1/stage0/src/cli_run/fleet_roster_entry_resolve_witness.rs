@@ -54,6 +54,10 @@
 //! mirror, deferred to the landing lane named by the tracking row
 //! gunbc.integration_concern::grain_witness_tests_are_hand_written_rust_in_the_stage0_mirror
 //! (follow-up node adhoc-0eedbb6e-a35), same as demanded_typecheck_equivalence.rs.
+use super::demanded_typecheck_equivalence::{
+    corpus_root, grain_demand, graph_from_scoped, on_demand_stack,
+};
+
 /// The EXACT `--source-root` argv the production fleet-converge dry-run steps pass to
 /// `gunbc run` for the witnessed entries (.github/workflows/fleet-converge.yml:
 /// `gunbc run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry
@@ -64,43 +68,43 @@ fn run_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
 }
 
-/// The production run interface, up to the point of the observed failure: the exact scoped
-/// demand-acquired resolve `gunbc run --entry <entry_file> --function <function>` performs
-/// (main.rs's run arm). Ok(()) means resolve settled with no blocking diagnostic; Err carries the
-/// joined refusal text, which is what srv1 receipts quote.
-fn production_run_resolve(entry_file: &str, function: &str) -> Result<(), String> {
-    let path = super::demanded_typecheck_equivalence::corpus_root().join(entry_file);
-    let requested = vec![function.to_string()];
-    crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
-        &run_source_roots(),
-        path.to_str().unwrap(),
-        &requested,
-    )
-    .map(|_| ())
-}
+// Resolve and inspect exactly the same entry and function in both halves of each control.
+type RunEntry = (&'static str, &'static str);
+const JIT_SWEEP: RunEntry = (
+    "dag/gunbc/runner/runner_jit_dead_sweep_run.dag",
+    "jit_dead_sweep_dry_run_wet",
+);
+const OBSERVE: RunEntry = (
+    "dag/gunbc/fleet/organization_runner_roster_read.dag",
+    "organization_runner_roster_observe_wet",
+);
+const LOST_BOOT: RunEntry = (
+    "dag/gunbc/runner/runner_lost_boot_sweep_run.dag",
+    "lost_boot_sweep_dry_run_wet",
+);
+const CONNECTIVITY: RunEntry = (
+    "dag/gunbc/fleet/runner_connectivity_observe_wet.dag",
+    "runner_connectivity_observe_wet",
+);
 
-fn assert_run_resolves(entry_file: &str, function: &str) {
-    match production_run_resolve(entry_file, function) {
-        Ok(()) => {}
-        Err(cause) => {
-            panic!("{function} (entry {entry_file}) refused on the run demand grain: {cause}")
+fn assert_run_resolves((entry_file, function): RunEntry) {
+    on_demand_stack(512, move || {
+        let path = corpus_root().join(entry_file);
+        if let Err(cause) = super::resolve_entry_graph_demand_acquired_scoped(
+            &run_source_roots(),
+            path.to_str().unwrap(),
+            &[function.to_owned()],
+        ) {
+            panic!("{function} (entry {entry_file}) refused on the run demand grain: {cause}");
         }
-    }
+    });
 }
 
-/// THE PAIRING CONTROLS (`witness_one_interface` inhabitance claim). The rest-route witnesses
-/// green by ABSENCE OF REFUSAL -- a route deleted from the entry would green them too. These
-/// controls assert the demanded grain genuinely reaches the named refusal-site route out of each
-/// real entry (and the shell route out of the canary): deleting an integration (or letting the
-/// demanded set shrink below it) makes THIS fail.
-/// REUSES `demanded_typecheck_equivalence`'s shared grain helpers -- `graph_from` (the one
-/// closure/parse/resolve pipeline) and `grain_demand` (the one census + realization rule) --
-/// per root_generalization: this file adds no second grain implementation.
-fn assert_route_realized_from(entry_file: &str, seeds: &[&str], expected: &[&str]) {
-    let input =
-        super::demanded_typecheck_equivalence::graph_from_scoped(entry_file, &run_source_roots());
-    let demand =
-        super::demanded_typecheck_equivalence::grain_demand(&input.graph.modules, seeds, &input.si);
+/// Resolution alone would pass even if the entry no longer called this route.
+fn assert_route_realized_from((entry_file, function): RunEntry, expected: &[&str]) {
+    let input = graph_from_scoped(entry_file, &run_source_roots());
+    let seeds = &[function];
+    let demand = grain_demand(&input.graph.modules, seeds, &input.si);
     let realization = match &*demand {
         crate::v1_compiler_infer::DeclarationDemand::OnlyDeclarations { realization, .. } => {
             realization.clone()
@@ -128,12 +132,7 @@ fn assert_route_realized_from(entry_file: &str, seeds: &[&str], expected: &[&str
 /// fix landed.
 #[test]
 fn the_jit_dead_sweep_dry_run_entry_resolves_under_the_run_demand_grain() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
-        assert_run_resolves(
-            "dag/gunbc/runner/runner_jit_dead_sweep_run.dag",
-            "jit_dead_sweep_dry_run_wet",
-        );
-    });
+    assert_run_resolves(JIT_SWEEP);
 }
 
 /// THE OLDER GREEN CANARY. fleet-converge mode `org_runner_roster_observe` predates P8d and reads
@@ -148,12 +147,7 @@ fn the_jit_dead_sweep_dry_run_entry_resolves_under_the_run_demand_grain() {
 /// shell-transport service surface on the demanded grain.
 #[test]
 fn the_org_runner_roster_observe_entry_resolves_under_the_run_demand_grain() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
-        assert_run_resolves(
-            "dag/gunbc/fleet/organization_runner_roster_read.dag",
-            "organization_runner_roster_observe_wet",
-        );
-    });
+    assert_run_resolves(OBSERVE);
 }
 
 /// A REST-ROUTE SIBLING OLDER THAN P8d. fleet-converge mode `lost_boot_registration_sweep`
@@ -165,12 +159,7 @@ fn the_org_runner_roster_observe_entry_resolves_under_the_run_demand_grain() {
 /// REST route and not to any one entry, which is what makes a line-874 patch the wrong fix.
 #[test]
 fn the_lost_boot_sweep_dry_run_entry_resolves_under_the_run_demand_grain() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
-        assert_run_resolves(
-            "dag/gunbc/runner/runner_lost_boot_sweep_run.dag",
-            "lost_boot_sweep_dry_run_wet",
-        );
-    });
+    assert_run_resolves(LOST_BOOT);
 }
 
 /// THE REST-ROUTE THIRD SIBLING, older than P8d: the runner-connectivity observe entry
@@ -184,12 +173,7 @@ fn the_lost_boot_sweep_dry_run_entry_resolves_under_the_run_demand_grain() {
 /// permanent regression control: the entry must resolve.
 #[test]
 fn the_runner_connectivity_observe_entry_resolves_under_the_run_demand_grain() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
-        assert_run_resolves(
-            "dag/gunbc/fleet/runner_connectivity_observe_wet.dag",
-            "runner_connectivity_observe_wet",
-        );
-    });
+    assert_run_resolves(CONNECTIVITY);
 }
 
 /// THE DISCRIMINATING FIXTURE PAIR (shape attribution, offered to #16279's fixture family; mgr
@@ -201,12 +185,10 @@ fn the_runner_connectivity_observe_entry_resolves_under_the_run_demand_grain() {
 /// resolver conclusion may be drawn from the sibling witness below.
 #[test]
 fn the_named_carrier_rest_consumer_fixture_resolves_under_the_run_demand_grain() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
-        assert_run_resolves(
-            "dag/test/fixture/demanded_scope/rest_carrier_wire_rows_grain_consumer_named.dag",
-            "roster_carrier_page_count_named",
-        );
-    });
+    assert_run_resolves((
+        "dag/test/fixture/demanded_scope/rest_carrier_wire_rows_grain_consumer_named.dag",
+        "roster_carrier_page_count_named",
+    ));
 }
 
 /// The un-named arm: wire rows + the two carrier ARMS imported, the carrier identity itself
@@ -220,12 +202,10 @@ fn the_named_carrier_rest_consumer_fixture_resolves_under_the_run_demand_grain()
 /// else about the call shape.
 #[test]
 fn the_unnamed_carrier_rest_consumer_fixture_resolves_under_the_run_demand_grain() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
-        assert_run_resolves(
-            "dag/test/fixture/demanded_scope/rest_carrier_wire_rows_grain_consumer.dag",
-            "roster_carrier_page_count",
-        );
-    });
+    assert_run_resolves((
+        "dag/test/fixture/demanded_scope/rest_carrier_wire_rows_grain_consumer.dag",
+        "roster_carrier_page_count",
+    ));
 }
 
 /// The inhabitance controls: no witness may be greened by its route going unreachable. Each
@@ -235,31 +215,16 @@ fn the_unnamed_carrier_rest_consumer_fixture_resolves_under_the_run_demand_grain
 /// watched nothing.
 #[test]
 fn the_rest_roster_route_is_demanded_from_the_rest_route_entries() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
-        assert_route_realized_from(
-            "dag/gunbc/runner/runner_jit_dead_sweep_run.dag",
-            &["jit_dead_sweep_dry_run_wet"],
-            &[
-                "organization_runner_roster_report_via_rest",
-                "rest_roster_page",
-            ],
-        );
-        assert_route_realized_from(
-            "dag/gunbc/runner/runner_lost_boot_sweep_run.dag",
-            &["lost_boot_sweep_dry_run_wet"],
-            &[
-                "organization_runner_roster_report_via_rest",
-                "rest_roster_page",
-            ],
-        );
-        assert_route_realized_from(
-            "dag/gunbc/fleet/runner_connectivity_observe_wet.dag",
-            &["runner_connectivity_observe_wet"],
-            &[
-                "organization_runner_roster_report_via_rest",
-                "rest_roster_page",
-            ],
-        );
+    on_demand_stack(512, || {
+        for entry in [JIT_SWEEP, LOST_BOOT, CONNECTIVITY] {
+            assert_route_realized_from(
+                entry,
+                &[
+                    "organization_runner_roster_report_via_rest",
+                    "rest_roster_page",
+                ],
+            );
+        }
     });
 }
 
@@ -268,10 +233,9 @@ fn the_rest_roster_route_is_demanded_from_the_rest_route_entries() {
 /// witness watched an empty grain.
 #[test]
 fn the_gh_shell_route_is_demanded_from_the_observe_entry() {
-    super::demanded_typecheck_equivalence::on_demand_stack(512, || {
+    on_demand_stack(512, || {
         assert_route_realized_from(
-            "dag/gunbc/fleet/organization_runner_roster_read.dag",
-            &["organization_runner_roster_observe_wet"],
+            OBSERVE,
             &["organization_runner_roster_report", "roster_walk_pump"],
         );
     });

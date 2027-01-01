@@ -54,31 +54,10 @@ thread_local! {
 // so a fact recorded on another thread is not lost to the key. `None` when no store is collecting.
 static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::Mutex::new(None);
 
-/// The read-set facts an acquisition recorded, and for each directory and file what it held when the
-/// acquisition first read it, so a publication can refuse a fact that moved after it was read.
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AcquiredReads {
-    pub facts: BTreeSet<(String, String)>,
-    pub observed: std::collections::BTreeMap<(String, String), String>,
-}
-
-impl AcquiredReads {
-    fn insert(&mut self, kind: &str, path: &str, observation: Option<&str>) {
-        self.facts.insert((kind.to_string(), path.to_string()));
-        if let Some(observation) = observation {
-            self.observed
-                .entry((kind.to_string(), path.to_string()))
-                .or_insert_with(|| observation.to_string());
-        }
-    }
-
-    pub(crate) fn observed(&self, kind: &str, path: &str) -> Option<&str> {
-        self.observed
-            .get(&(kind.to_string(), path.to_string()))
-            .map(String::as_str)
-    }
-}
-
+/// Each (kind, path) consulted, in replay order. A probe has no observation.
+/// Keep the first available file or directory observation so a later read
+/// cannot hide a change between acquisition and publication.
+pub(crate) type AcquiredReads = BTreeMap<(String, String), Option<String>>;
 pub(crate) type ReadFacts = Rc<AcquiredReads>;
 
 thread_local! {
@@ -119,8 +98,8 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    for (kind, path) in &reads.facts {
-        read_set_record_acquired(out.clone(), kind, path, reads.observed(kind, path));
+    for ((kind, path), observation) in reads {
+        read_set_record_acquired(out.as_deref(), kind, path, observation.as_deref());
     }
 }
 
@@ -170,7 +149,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path, consumed);
+    read_set_record_to(out.as_deref(), kind, path, consumed);
     let root = workspace_root();
     let original = root.join(path);
     if original
@@ -200,7 +179,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
         }
         if let Ok(target) = current.read_link() {
             read_set_record_to(
-                out.clone(),
+                out.as_deref(),
                 "file",
                 &super::module_index_path_key(&current),
                 None,
@@ -222,12 +201,17 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(out, kind, &super::module_index_path_key(&current), consumed);
+        read_set_record_to(
+            out.as_deref(),
+            kind,
+            &super::module_index_path_key(&current),
+            consumed,
+        );
     }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
-fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+fn read_set_record_to(out: Option<&str>, kind: &str, path: &str, consumed: Option<&str>) {
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
@@ -244,15 +228,17 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Opt
     read_set_record_acquired(out, kind, path, observation.as_deref());
 }
 
-fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
-    READ_FACT_FRAMES.with(|frames| {
-        for frame in frames.borrow_mut().iter_mut() {
-            frame.insert(kind, path, listing);
+fn read_set_record_acquired(out: Option<&str>, kind: &str, path: &str, observation: Option<&str>) {
+    let remember = |reads: &mut AcquiredReads| {
+        let prior = reads.entry((kind.to_owned(), path.to_owned())).or_default();
+        if prior.is_none() {
+            *prior = observation.map(str::to_owned);
         }
-    });
+    };
+    READ_FACT_FRAMES.with(|frames| frames.borrow_mut().iter_mut().for_each(remember));
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
         if let Some(reads) = slot.as_mut() {
-            reads.insert(kind, path, listing);
+            remember(reads);
         }
     }
     let Some(out) = out.filter(|o| !o.is_empty()) else {
@@ -267,7 +253,7 @@ fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing
     let written = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&out)
+        .open(out)
         .and_then(|mut f| writeln!(f, "{line}"));
     if let Err(e) = written {
         // A receipt that silently lost a fact would let a skip decision trust an incomplete read set.
@@ -897,12 +883,8 @@ impl DeclarationWork {
                         targets.entry(owner).or_default().extend(op.service.clone());
                     }
                 }
-                references = refs
-                    .bare
-                    .iter()
+                references = super::bare_reference_names(&refs.positions)
                     .chain(refs.authored_types.iter())
-                    .chain(refs.positions.undotted.iter())
-                    .chain(refs.positions.dotted_heads.iter())
                     .cloned()
                     .collect();
                 let declared = local_names.keys().cloned().collect();
@@ -1362,10 +1344,8 @@ impl DemandAcquisition {
             .map(|(_, path)| path.clone())
             .collect();
         let facts = build_import_adjacency(
-            closure
-                .sources
-                .iter()
-                .map(|(module, source)| (module.as_str(), source.path.as_str())),
+            &closure.sources,
+            |source| source.path.as_str(),
             closure
                 .imports
                 .iter()
@@ -1387,39 +1367,36 @@ impl DemandAcquisition {
             .any(|r| super::same_canonical_file(r, &spelling))
             && !source_root_is_governed_layout(&spelling);
         let mut seeds = Vec::new();
+        let mut policy = None;
+        let mut consider = |name: String, source: Rc<SourceFile>| {
+            if name == "v1.compiler.seed_host_policy" {
+                policy = Some(source.clone());
+            }
+            if crate::v1_compiler_seed_host_policy::seed_module_starts_closure(name) {
+                seeds.push(source);
+            }
+        };
         if retained {
             let ws = workspace_root();
-            for source in self.custom.values() {
+            for (name, source) in &self.custom {
                 if under_source_roots(std::slice::from_ref(&spelling), &ws.join(&source.path)) {
-                    seeds.push(source.clone());
+                    consider(name.clone(), source.clone());
                 }
             }
         } else {
-            let mut entries = Vec::new();
             read_set_record("dir", &workspace_relative_repo_path(&spelling));
-            super::collect_dag_files_result(root, &mut entries)?;
-            for entry in entries {
-                let path = super::module_index_path_key(entry.path());
-                let content = entry
-                    .read()
+            for entry in super::collect_dag_files_result(root)? {
+                let source = read_acquired_source(&entry)
                     .map_err(|e| format!("read {}: {e}", entry.path().display()))?;
-                if !entry.is_derived() {
-                    read_set_record_consumed(&path, &content);
-                }
-                if extract_module_path(&content).is_some() {
-                    seeds.push(Rc::new(SourceFile { path, content }));
+                if let Some(name) = extract_module_path(&source.content) {
+                    consider(name, Rc::new(source));
                 }
             }
         }
         // Calls from the Rust host and its generated entry points are invisible
         // to the DAG reference walk. Give only seed assembly these extra entry
         // modules. Their own dependencies follow the ordinary closure below.
-        let policy = seeds
-            .iter()
-            .find(|source| {
-                extract_module_path(&source.content).as_deref()
-                    == Some("v1.compiler.seed_host_policy")
-            })
+        let policy = policy
             .ok_or_else(|| "seed assembly requires v1.compiler.seed_host_policy".to_owned())?;
         let inputs = super::string_list_data_from_module_source(
             &policy.path,
@@ -1860,14 +1837,6 @@ impl DemandAcquisition {
         &self,
         path: &str,
         functions: &[impl AsRef<str>],
-    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        self.resolve_path_checking(path, functions, None)
-    }
-
-    pub(super) fn resolve_path_checking(
-        &self,
-        path: &str,
-        functions: &[impl AsRef<str>],
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
@@ -1944,6 +1913,19 @@ impl DemandAcquisition {
     }
 }
 
+// A derived roster is built from the reads of its members. Recording the
+// synthetic path as a file would make a replay seek a file that never existed.
+fn read_acquired_source(
+    file: &super::derived_row_roster::AcquiredDag,
+) -> std::io::Result<SourceFile> {
+    let path = super::module_index_path_key(file.path());
+    let content = file.read()?;
+    if !file.is_derived() {
+        read_set_record_consumed(&path, &content);
+    }
+    Ok(SourceFile { path, content })
+}
+
 fn claim_source_collision(first: &str, second: &str) -> String {
     super::claim_source_refusal_rendered(
         second,
@@ -2004,41 +1986,26 @@ fn layout_modules_beneath(
             read_set_record("probe", &dir_rel);
             continue;
         }
-        let mut files = Vec::new();
-        super::collect_dag_files_result(&dir, &mut files)?;
-        for acquired in files {
-            let path = acquired.path();
-            let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
-                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
-            let Some(declared) = extract_module_path(&content) else {
+        for acquired in super::collect_dag_files_result(&dir)? {
+            let source = read_acquired_source(&acquired)
+                .map_err(|e| format!("failed to read {}: {e}", acquired.path().display()))?;
+            let rel = &source.path;
+            let Some(declared) = extract_module_path(&source.content) else {
                 return Err(format!(
                     "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
                      package declares no module"
                 ));
             };
-            if acquired.is_derived() {
-                found.push((
-                    declared,
-                    Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-                ));
-                continue;
+            if !acquired.is_derived() {
+                let expected = module_storage_relative(&declared)?;
+                if expected != *rel {
+                    return Err(format!(
+                        "cause=ModuleOffLayoutPath module={declared} path={rel} expected={expected} \
+                         -- a module is found by its layout path, so one stored elsewhere refuses"
+                    ));
+                }
             }
-            let expected = module_storage_relative(&declared)?;
-            if expected != rel {
-                return Err(format!(
-                    "cause=ModuleOffLayoutPath module={declared} path={rel} expected={expected} \
-                     -- a module is found by its layout path, so one stored elsewhere refuses"
-                ));
-            }
-            found.push((
-                declared,
-                Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-            ));
+            found.push((declared, Rc::new(source)));
         }
     }
     Ok(found)
@@ -2088,29 +2055,26 @@ fn demanded_module_names(
     Ok((names, imports))
 }
 
-/// The layout trees are the governed roots; every other `--source-root` is a custom
-/// tree whose files are not at `<root(a)>/b/c.dag` under the workspace. The spellings are the
-/// projection of `gunbc.source_layout` `layout_governed_roots`, so admission and the layout have
-/// one authority.
-pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
-    let spelling = root.trim_end_matches('/');
-    if layout_root_is_governed(spelling) {
-        return true;
+// A governed spelling or another path to the same directory uses layout
+// lookup. Validate a custom root once, before the caller walks its files.
+fn custom_source_root(root: &str) -> Result<Option<String>, String> {
+    if layout_root_is_governed(root.trim_end_matches('/')) {
+        return Ok(None);
     }
-    let anchored = super::anchor_source_root(root);
-    let abs = Path::new(&anchored);
-    let abs = if abs.is_absolute() {
-        abs.to_path_buf()
-    } else {
-        workspace_root().join(abs)
-    };
-    let Ok(canon) = abs.canonicalize() else {
-        return false;
-    };
-    let ws = workspace_root();
-    LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
-        matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
-    })
+    let anchored = super::admit_source_root(root)?;
+    if let Ok(canon) = Path::new(&anchored).canonicalize() {
+        let ws = workspace_root();
+        if LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
+            matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
+        }) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(anchored))
+}
+
+pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
+    matches!(custom_source_root(root), Ok(None))
 }
 
 /// Walk only non-governed roots. A wet `gunbc run --source-root dag --source-root src/v2`
@@ -2156,27 +2120,15 @@ fn custom_root_census_walk(
     let mut by_module: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>> =
         std::collections::HashMap::new();
     for root in source_roots {
-        if source_root_is_governed_layout(root) {
+        let Some(anchored) = custom_source_root(root)? else {
             continue;
-        }
-        // A ROOT THAT IS NOT A DIRECTORY REFUSES; IT IS NOT SKIPPED. Skipping dropped a typo'd or
-        // uncommitted root from the population silently (review 90892); the admission is the
-        // whole-tree builder's own (`admit_source_root`).
-        let anchored = super::admit_source_root(root)?;
+        };
         read_set_record("dir", &workspace_relative_repo_path(&anchored));
-        let root_path = Path::new(&anchored);
-        let mut files = Vec::new();
-        super::collect_dag_files_result(root_path, &mut files)?;
-        for acquired in files {
+        for acquired in super::collect_dag_files_result(Path::new(&anchored))? {
             let path = acquired.path();
-            let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
+            let source = read_acquired_source(&acquired)
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
-            let Some(name) = extract_module_path(&content) else {
+            let Some(name) = extract_module_path(&source.content) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
                 {
@@ -2187,39 +2139,34 @@ fn custom_root_census_walk(
                 }
                 continue;
             };
-            let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if existing.path != src.path {
+                if existing.path != source.path {
                     match duplicates {
                         CustomRootDuplicate::Refuse
                             if population == CustomRootPopulation::ClaimSources =>
                         {
-                            return Err(claim_source_collision(&existing.path, &src.path))
+                            return Err(claim_source_collision(&existing.path, &source.path))
                         }
                         CustomRootDuplicate::Refuse => {
                             return Err(format!(
                                 "module {name} is declared in both {} and {}",
-                                existing.path, src.path
+                                existing.path, source.path
                             ))
                         }
                         CustomRootDuplicate::FirstRootWins => continue,
                     }
                 }
             }
-            by_module.insert(name, src);
+            by_module.insert(name, Rc::new(source));
         }
     }
     Ok(by_module)
 }
 
-/// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
-/// whether it holds `name` -- a governed root through the layout path (`read_governed_layout_module`),
-/// a custom root through the custom census (only a file that lies under that root). The first root
-/// that holds it owns it under `FirstRootWins`; under `Refuse` a second DISTINCT file in another root
-/// is the duplicate refusal, whichever kinds the two roots are. This is the whole-tree builders'
-/// meaning (`try_build_module_index[_primary_precedence]`), which the census-first read had changed:
-/// the custom census skips governed roots, so a governed/custom duplicate was never seen and custom
-/// won silently under either policy and either root order. `gunbc run` (Refuse) shares the rule.
+/// Follow the same source-root order as `try_build_module_index`. Consult
+/// governed roots by layout path and custom roots through their census.
+/// Reading the custom census first would hide governed duplicates from
+/// `Refuse` and give a later custom root precedence under `FirstRootWins`.
 fn read_layout_module(
     source_roots: &[String],
     custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
@@ -2404,14 +2351,25 @@ mod tests {
         let dir = crate::cli_run::test_directory();
         let out = dir.join("read-set.txt");
         let _ = std::fs::remove_file(&out);
-        let dest = Some(out.to_string_lossy().into_owned());
+        let dest = out.to_str();
         super::read_set_record_to(None, "file", "dag/never/recorded.dag", None);
-        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag", None);
+        super::read_set_record_to(Some(""), "file", "dag/never/recorded.dag", None);
         assert!(!out.exists(), "no destination must write nothing");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
-        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None);
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest, "file", "dag/a.dag", None);
+        super::read_set_record_to(dest, "probe", "dag/b.dag", None);
+        super::read_set_record_to(dest, "file", "dag/a.dag", None);
         super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None);
+        let (_, reads) = super::with_read_facts(|| {
+            for seen in [None, Some("first"), Some("changed")] {
+                super::read_set_record_acquired(None, "file", "dag/a.dag", seen);
+            }
+            super::read_set_record_acquired(None, "probe", "dag/a.dag", None);
+        });
+        assert_eq!(
+            reads[&("file".into(), "dag/a.dag".into())].as_deref(),
+            Some("first")
+        );
+        assert_eq!(reads[&("probe".into(), "dag/a.dag".into())], None);
         let text = std::fs::read_to_string(&out).expect("receipt written");
         assert_eq!(
             text,

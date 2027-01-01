@@ -179,24 +179,29 @@ fn closed_demand_decline(
   }
 }
 
-fn read_unobserved_cause(read: ConsumerRead) -> std.types.List<ConsumerReadCause> {
-  match read {
-    WholeValue => []
-    ProjectedField { field: _ } => []
-    ConsumerReadUnobserved { cause: k } => [k]
-  }
+type WholeReaders {
+  claims: std.types.Map<String, Bool>
+  occurrences: Int
+  unread: std.types.List<ConsumerReadCause>
 }
 
-fn unobserved_read_causes(reads: std.types.List<ClaimConsumerRead>) -> std.types.List<ConsumerReadCause> {
-  std.algebra.list_flat_map(xs: reads, f: fn(r) { read_unobserved_cause(read: r.read) })
+fn observe_input(acc: WholeReaders, claim: String, input: std.computation.InputUse) -> WholeReaders {
+  if std.computation.needs_whole_input(input: input) {
+    WholeReaders {
+      claims: std.algebra.map_insert(acc.claims, claim, true),
+      occurrences: acc.occurrences + 1,
+      unread: acc.unread
+    }
+  } else { acc }
 }
 
-fn whole_value_readers(reads: std.types.List<ClaimConsumerRead>) -> std.types.Map<String, Bool> {
-  reads |> fold(init: std.algebra.empty_map(), f: fn(acc, r) {
+fn whole_value_readers(reads: std.types.List<ClaimConsumerRead>) -> WholeReaders {
+  reads |> fold(init: WholeReaders { claims: std.algebra.empty_map(), occurrences: 0, unread: [] }, f: fn(acc, r) {
     match r.read {
-      WholeValue => std.algebra.map_insert(acc, r.claim, true)
-      ProjectedField { field: _ } => acc
-      ConsumerReadUnobserved { cause: _ } => acc
+      WholeValue => observe_input(acc: acc, claim: r.claim, input: std.computation.InputWhole)
+      ProjectedField { field: _ } => observe_input(acc: acc, claim: r.claim, input: std.computation.InputProjected)
+      ConsumerReadUnobserved { cause: k } =>
+        WholeReaders { claims: acc.claims, occurrences: acc.occurrences, unread: concat(acc.unread, [k]) }
     }
   })
 }
@@ -260,8 +265,7 @@ fn add_projection_count(state: ShareCountState, wholes: std.types.Map<String, Bo
   }
 }
 
-fn share_count_state(reads: std.types.List<ClaimConsumerRead>) -> ShareCountState {
-  let wholes = whole_value_readers(reads: reads)
+fn share_count_state(reads: std.types.List<ClaimConsumerRead>, wholes: std.types.Map<String, Bool>) -> ShareCountState {
   reads |> fold(init: ShareCountState { counts: std.algebra.empty_map(), unread: [] }, f: fn(acc, r) {
     match r.read {
       ProjectedField { field: f } =>
@@ -272,14 +276,7 @@ fn share_count_state(reads: std.types.List<ClaimConsumerRead>) -> ShareCountStat
   })
 }
 
-fn sole_projections_from_state(reads: std.types.List<ClaimConsumerRead>, counts: std.types.Map<String, Int>) -> std.types.List<String> {
-  let whole_count = length(xs: filter(xs: reads, predicate: fn(r) {
-    match r.read {
-      WholeValue => true
-      ProjectedField { field: _ } => false
-      ConsumerReadUnobserved { cause: _ } => false
-    }
-  }))
+fn sole_projections_from_state(reads: std.types.List<ClaimConsumerRead>, counts: std.types.Map<String, Int>, whole_count: Int) -> std.types.List<String> {
   std.algebra.list_flat_map(xs: reads, f: fn(r) {
     match r.read {
       ProjectedField { field: f } =>
@@ -302,15 +299,15 @@ fn bundle_decline(claims: std.types.List<String>, reads: std.types.List<ClaimCon
   if length(xs: claims) < 2 {
     []
   } else {
-    let unobserved = unobserved_read_causes(reads: reads)
-    if length(xs: unobserved) > 0 {
-      std.algebra.list_map(xs: unobserved, f: fn(k) { ConsumerReadUnknown { cause: k } })
+    let wholes = whole_value_readers(reads: reads)
+    if length(xs: wholes.unread) > 0 {
+      std.algebra.list_map(xs: wholes.unread, f: fn(k) { ConsumerReadUnknown { cause: k } })
     } else {
-      let state = share_count_state(reads: reads)
+      let state = share_count_state(reads: reads, wholes: wholes.claims)
       if length(xs: state.unread) > 0 {
         std.algebra.list_map(xs: state.unread, f: fn(k) { ConsumerReadUnknown { cause: k } })
       } else {
-        let sole = sole_projections_from_state(reads: reads, counts: state.counts)
+        let sole = sole_projections_from_state(reads: reads, counts: state.counts, whole_count: wholes.occurrences)
         if length(xs: sole) > 0 {
           [BundleOfDisjointProjections { sole_projections: sole }]
         } else {

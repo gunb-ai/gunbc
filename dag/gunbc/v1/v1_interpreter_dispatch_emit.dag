@@ -318,20 +318,8 @@ fn render_dispatch_generated_rs(rows: std.types.List<gunbc.v1.v1_interpreter_pri
   )
 }
 
-fn bridge_family_module_of(row: gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
-  match row.dispatch_emit_site {
-    EvalCallBridgeFamilySite { module: bridge_module } => std.optional.optional_present(value: bridge_module)
-    gunbc.v1.v1_interpreter_primitive_surface.EvalBuiltinInnerSite => std.optional.optional_absent()
-    EvalAlgebraMethodInnerSite => std.optional.optional_absent()
-    EvalCallNativeInterceptSite => std.optional.optional_absent()
-    TryV2StdCollectionMapPrimitiveGroundingSite => std.optional.optional_absent()
-    EvalMethodCallShortCircuitSite => std.optional.optional_absent()
-    EvalServiceCallCarveOutSite => std.optional.optional_absent()
-  }
-}
-
 fn any_bridge_family_naming_collision(rows: std.types.List<gunbc.v1.v1_interpreter_primitive_surface.InterpreterPrimitiveDispatchArm>) -> Bool {
-  let modules = rows |> flat_map(r => match bridge_family_module_of(row: r) {
+  let modules = rows |> flat_map(r => match gunbc.v1.v1_interpreter_primitive_surface.bridge_family_module_of(row: r) {
     std.optional.Present { value: m } => [m]
     std.optional.Absent => []
   })
@@ -369,7 +357,7 @@ fn v1_interpreter_dispatch_generated_rs_artifact_generated() -> gunbc.generated_
 }
 
 data v1_interpreter_dispatch_generated_rs_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
-  artifact: gunbc.generated_artifact.v1_interpreter_dispatch_generated_rs_artifact,
+  artifact: gunbc.generated_artifact.V1InterpreterDispatchGeneratedRsArtifact,
   generate: v1_interpreter_dispatch_generated_rs_artifact_generated,
   extra_valid: gunbc.generated_artifact_production.artifact_generation_produced,
   provenance: none,

@@ -1,5 +1,6 @@
 #[cfg(test)]
 use crate::cli_run::CliInterpreterContext;
+use crate::v1_interpreter_dispatch_generated as dispatch;
 use crate::v1_rt::VecCompat;
 use im::HashMap;
 use std::cell::{Cell, RefCell};
@@ -39,14 +40,14 @@ use crate::v1_std_core::{
     field_access_field_at, field_binding_name_at, field_binding_pattern, field_init_node_name_at,
     field_init_node_value, find_property, foreach_body, foreach_collection, foreach_variable_at,
     if_condition, if_else_branch, if_then_branch, import_is_all, import_specific_names_at,
-    index_base, index_expr, is_file_transport, is_rest_transport, is_shell_transport, lambda_body,
-    lambda_param_names_at, let_binding_name_at, let_body, let_value, match_arm_nodes,
-    match_scrutinee, method_arg_nodes, method_receiver, param_node_default_value,
-    param_node_name_at, param_node_type_expr, qualified_last_segment, record_lit_type_name_at,
-    return_value, slice_base, slice_end, slice_start, transport_stdin, transport_wall_deadline,
-    type_name_compatible, unaryop_operand, Cardinality, Connective, ExprData, FieldAccessStyle,
-    FieldSummary, FieldValueShape, InferredNode, MatchPattern, MethodSemantics, NewlineIndex, Node,
-    StringPart, UnaryOpKind, VarBindingKind,
+    index_base, index_expr, inferred_to_node, is_file_transport, is_rest_transport,
+    is_shell_transport, lambda_body, lambda_param_names_at, let_binding_name_at, let_body,
+    let_value, match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
+    param_node_default_value, param_node_name_at, param_node_type_expr, qualified_last_segment,
+    record_lit_type_name_at, return_value, slice_base, slice_end, slice_start, transport_stdin,
+    transport_wall_deadline, type_name_compatible, unaryop_operand, Cardinality, Connective,
+    ExprData, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode, MatchPattern,
+    MethodSemantics, NewlineIndex, Node, StringPart, UnaryOpKind, VarBindingKind,
 };
 
 #[path = "bounded_shell_host_drain.rs"]
@@ -1343,13 +1344,18 @@ pub fn value_depth_guarded<R>(walk: impl FnOnce() -> R) -> R {
     stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, walk)
 }
 
+// Display and Debug must agree across processes even when the hash seeds differ.
+fn ordered_entries(
+    entries: &HamtMap<CanonKey, Value>,
+) -> Result<Vec<(&Value, &Value)>, fmt::Error> {
+    canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect()).map_err(|_| fmt::Error)
+}
+
 struct DebugEntries<'a>(Vec<(&'a Value, &'a Value)>);
 
 impl fmt::Debug for DebugEntries<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map()
-            .entries(self.0.iter().map(|(k, v)| (*k, *v)))
-            .finish()
+        f.debug_map().entries(self.0.iter().copied()).finish()
     }
 }
 
@@ -1363,10 +1369,7 @@ impl fmt::Debug for Value {
             Value::Str(s) => f.debug_tuple("Str").field(s).finish(),
             Value::List(items) => f.debug_tuple("List").field(items).finish(),
             Value::Map(entries) => {
-                // Debug renders in the same canonical order as Display: a debug dump that
-                // differs per process is a host-order path too.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
+                let ordered = ordered_entries(entries)?;
                 f.debug_tuple("Map").field(&DebugEntries(ordered)).finish()
             }
             Value::Set(members) => f.debug_tuple("Set").field(members).finish(),
@@ -1397,6 +1400,22 @@ impl fmt::Debug for Value {
     }
 }
 
+fn fmt_delimited<T>(
+    f: &mut fmt::Formatter<'_>,
+    [open, separator, close]: [&str; 3],
+    items: impl IntoIterator<Item = T>,
+    render: impl Fn(&mut fmt::Formatter<'_>, T) -> fmt::Result,
+) -> fmt::Result {
+    f.write_str(open)?;
+    for (i, item) in items.into_iter().enumerate() {
+        if i > 0 {
+            f.write_str(separator)?;
+        }
+        render(f, item)?;
+    }
+    f.write_str(close)
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         value_depth_guarded(|| match self {
@@ -1406,67 +1425,35 @@ impl fmt::Display for Value {
             Value::Float(n) => write!(f, "{}", n),
             Value::Str(s) => write!(f, "{}", s),
             Value::List(items) => {
-                write!(f, "[")?;
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", item)?;
-                }
-                write!(f, "]")
+                fmt_delimited(f, ["[", ", ", "]"], items.iter(), |f, v| write!(f, "{v}"))
             }
-            Value::Map(entries) => {
-                // Canonical content order, never `HamtMap` iteration order (which is
-                // per-process RandomState). Keys are reflexive, so no key holds a closure and
-                // the order is total over every renderable map.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
-                write!(f, "{{")?;
-                for (i, (k, v)) in ordered.into_iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}: {}", k, v)?;
-                }
-                write!(f, "}}")
+            Value::Set(items) => {
+                fmt_delimited(f, ["{", ", ", "}"], items.iter(), |f, v| write!(f, "{v}"))
             }
-            Value::Set(members) => {
-                write!(f, "{{")?;
-                for (i, k) in members.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", k)?;
-                }
-                write!(f, "}}")
-            }
-            Value::Record { type_name, fields } => {
-                write!(f, "{} {{", type_name.0)?;
-                for (i, (k, v)) in fields.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ",")?;
-                    }
-                    write!(f, " {}: {}", k.0, v)?;
-                }
-                write!(f, " }}")
-            }
+            Value::Map(entries) => fmt_delimited(
+                f,
+                ["{", ", ", "}"],
+                ordered_entries(entries)?,
+                |f, (k, v)| write!(f, "{k}: {v}"),
+            ),
             Value::Variant {
-                type_name: _,
                 variant_name,
                 fields,
+                ..
+            } if fields.is_empty() => f.write_str(variant_name.0),
+            Value::Record {
+                type_name: name,
+                fields,
+            }
+            | Value::Variant {
+                variant_name: name,
+                fields,
+                ..
             } => {
-                if fields.is_empty() {
-                    write!(f, "{}", variant_name.0)
-                } else {
-                    write!(f, "{} {{", variant_name.0)?;
-                    for (i, (k, v)) in fields.iter().enumerate() {
-                        if i > 0 {
-                            write!(f, ",")?;
-                        }
-                        write!(f, " {}: {}", k.0, v)?;
-                    }
-                    write!(f, " }}")
-                }
+                f.write_str(name.0)?;
+                fmt_delimited(f, [" {", ",", " }"], fields.iter(), |f, (k, v)| {
+                    write!(f, " {}: {v}", k.0)
+                })
             }
             Value::Closure { .. } => write!(f, "<closure>"),
             Value::Fn { node } => write!(f, "<fn {}>", node.name),
@@ -2051,11 +2038,6 @@ pub enum InterpError {
         parent: String,
         at: String,
     },
-    /// A REST response value did not inhabit the coproduct its declared output type names.
-    /// Raised by `decode_json_by_declared_type`; see `RestResponseDecodeRefusal`.
-    RestResponseUndecodable {
-        refusal: RestResponseDecodeRefusal,
-    },
     DivisionByZero,
     /// A native `Int` binop's true result does not fit `i64` (`std/integer.dag`'s
     /// `Compose<Int, MachineWidth<64>>` row). Wrapping would answer a different number — the
@@ -2198,20 +2180,8 @@ pub enum InterpError {
         callee: String,
         detail: String,
     },
-    /// A HOST EFFECT THAT THE HERMETIC ROUTE HAS NO ARM FOR — a fact about which EXECUTION
-    /// ROUTE the caller must supply, never a fact about the caller's verdict.
-    ///
-    /// Its own variant for the reason `TimedOut`/`HostToolUnresolved` are at the witness
-    /// boundary: a route fact recovered by substring-matching prose is one fact in two
-    /// representations (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority). Previously the three refusal sites below all produced
-    /// `TypeError { msg: "hermetic mode: …" }`, so telling "ASSERTED false" from "never given a
-    /// runnable route" meant matching the sentence or conflating them; the required floor
-    /// conflated them by not executing the population at all.
-    ///
-    /// `ground` carries WHY, because the remedies differ: an unpublished mock case is closed by
-    /// publishing it, a missing `mock_response` by authoring one, a filesystem REMOVAL by a wet
-    /// route (removal has no mock arm). One sentence for all three is the state-space
-    /// conflation DESIGN's recurring-failure list names.
+    /// The selected execution mode cannot realize this operation. Keep the
+    /// ground typed so the runner can report an unobserved claim and its remedy.
     HostEffectRefused {
         operation: String,
         ground: EffectRefusalGround,
@@ -2269,12 +2239,7 @@ pub enum EffectRefusalGround {
     /// The operation node carries no `mock_response` property, so the hermetic arm would
     /// have to fabricate a Unit — the fabricated-plausible-output failure gunbc.design_argument::fail_closed forbids.
     NoMockResponse,
-    /// A filesystem REMOVAL. Distinct from the two above because there is no mock arm to
-    /// author: the operation's whole content is the effect, so only a wet route can run it.
-    FilesystemRemoval,
-    /// A witness frame whose modeled realization is admitted only under Hermetic execution,
-    /// reached by a run that dispatches real effects. The one ground refused UNDER a non-hermetic
-    /// mode, so its remedy is the opposite of the three above: run it hermetically.
+    /// A modeled witness frame can only be realized in Hermetic mode.
     FrameNotRealizableUnderMode,
 }
 
@@ -2398,9 +2363,6 @@ impl fmt::Display for InterpError {
             InterpError::MatchGuardNotBool { at, found } => {
                 write!(f, "match guard at {} has a value of type {}, not a Bool", at, found)
             }
-            InterpError::RestResponseUndecodable { refusal } => {
-                write!(f, "REST response undecodable: {}", refusal)
-            }
             InterpError::DivisionByZero => write!(f, "division by zero"),
             InterpError::IntegerOverflow { op, lhs, rhs } => write!(
                 f,
@@ -2475,11 +2437,6 @@ impl fmt::Display for InterpError {
                     f,
                     "hermetic mode: no mock_response for operation {operation} \u{2014} refusing \
                      to fabricate Unit"
-                ),
-                EffectRefusalGround::FilesystemRemoval => write!(
-                    f,
-                    "hermetic mode: {operation} refuses filesystem removal (no mock arm; the \
-                     operation's whole content is the effect, so only a wet route can run it)"
                 ),
                 EffectRefusalGround::FrameNotRealizableUnderMode => write!(
                     f,
@@ -2755,51 +2712,42 @@ pub(crate) enum ContentKind {
     Function,
 }
 
-pub(crate) enum ContentView<'a, T> {
+pub(crate) enum ContentView<'a, T, L> {
     Null,
     Unit,
     Bool(bool),
     Int(i64),
     Float(f64),
     Str(&'a str),
-    List(Vec<&'a T>),
+    List(L),
     Map(Vec<(&'a T, &'a T)>),
-    Set(Vec<&'a str>),
-    Record {
-        type_name: &'static str,
-        fields: Vec<(&'static str, &'a T)>,
-    },
-    Variant {
-        type_name: &'static str,
-        variant_name: &'static str,
-        fields: Vec<(&'static str, &'a T)>,
-    },
+    Set(&'a OrdSet<String>),
+    Record(&'static str, &'a [(Symbol, T)]),
+    Variant(&'static str, &'static str, &'a [(Symbol, T)]),
     Function(&'a str),
 }
 
-impl<T> ContentView<'_, T> {
-    fn kind(&self) -> ContentKind {
-        match self {
-            ContentView::Null => ContentKind::Null,
-            ContentView::Unit => ContentKind::Unit,
-            ContentView::Bool(_) => ContentKind::Bool,
-            ContentView::Int(_) => ContentKind::Int,
-            ContentView::Float(_) => ContentKind::Float,
-            ContentView::Str(_) => ContentKind::Str,
-            ContentView::List(_) => ContentKind::List,
-            ContentView::Map(_) => ContentKind::Map,
-            ContentView::Set(_) => ContentKind::Set,
-            ContentView::Record { .. } => ContentKind::Record,
-            ContentView::Variant { .. } => ContentKind::Variant,
-            ContentView::Function(_) => ContentKind::Function,
-        }
+fn content_kind<T, L>(view: &ContentView<'_, T, L>) -> ContentKind {
+    match view {
+        ContentView::Null => ContentKind::Null,
+        ContentView::Unit => ContentKind::Unit,
+        ContentView::Bool(_) => ContentKind::Bool,
+        ContentView::Int(_) => ContentKind::Int,
+        ContentView::Float(_) => ContentKind::Float,
+        ContentView::Str(_) => ContentKind::Str,
+        ContentView::List(_) => ContentKind::List,
+        ContentView::Map(_) => ContentKind::Map,
+        ContentView::Set(_) => ContentKind::Set,
+        ContentView::Record(..) => ContentKind::Record,
+        ContentView::Variant(..) => ContentKind::Variant,
+        ContentView::Function(_) => ContentKind::Function,
     }
 }
 
 /// A carrier whose content the canonical order reads. `None` = the value has no content
 /// order (a closure), which every caller REFUSES rather than placing.
 pub(crate) trait CanonicalContent: Sized {
-    fn content_view(&self) -> Option<ContentView<'_, Self>>;
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2808,39 +2756,40 @@ pub(crate) struct NoContentOrder {
 }
 
 fn seq_cmp<T>(
-    xs: &[T],
-    ys: &[T],
-    cmp: impl Fn(&T, &T) -> Result<std::cmp::Ordering, NoContentOrder>,
+    xs: impl ExactSizeIterator<Item = T>,
+    ys: impl ExactSizeIterator<Item = T>,
+    cmp: impl Fn(T, T) -> Result<std::cmp::Ordering, NoContentOrder>,
 ) -> Result<std::cmp::Ordering, NoContentOrder> {
-    for (x, y) in xs.iter().zip(ys) {
-        let o = cmp(x, y)?;
-        if o != std::cmp::Ordering::Equal {
-            return Ok(o);
+    let lengths = xs.len().cmp(&ys.len());
+    for (x, y) in xs.zip(ys) {
+        let order = cmp(x, y)?;
+        if !order.is_eq() {
+            return Ok(order);
         }
     }
-    Ok(xs.len().cmp(&ys.len()))
+    Ok(lengths)
 }
 
-/// Map entries in canonical key order (then value): the one entry order rendering and
-/// encoding both use.
+fn canonical_entry_cmp<T: CanonicalContent>(
+    (k, v): (&T, &T),
+    (l, w): (&T, &T),
+) -> Result<std::cmp::Ordering, NoContentOrder> {
+    match canonical_content_cmp(k, l)? {
+        std::cmp::Ordering::Equal => canonical_content_cmp(v, w),
+        order => Ok(order),
+    }
+}
+
+/// Both sorting and comparing maps use the key first, then the value.
 pub(crate) fn canonical_entries<'a, T: CanonicalContent>(
     mut entries: Vec<(&'a T, &'a T)>,
 ) -> Result<Vec<(&'a T, &'a T)>, NoContentOrder> {
     let mut err = None;
-    entries.sort_by(|(k, v), (l, w)| {
-        match canonical_content_cmp(*k, *l).and_then(|o| {
-            if o == std::cmp::Ordering::Equal {
-                canonical_content_cmp(*v, *w)
-            } else {
-                Ok(o)
-            }
-        }) {
-            Ok(o) => o,
-            Err(e) => {
-                err.get_or_insert(e);
-                std::cmp::Ordering::Equal
-            }
-        }
+    entries.sort_by(|a, b| {
+        canonical_entry_cmp(*a, *b).unwrap_or_else(|e| {
+            err.get_or_insert(e);
+            std::cmp::Ordering::Equal
+        })
     });
     match err {
         Some(e) => Err(e),
@@ -2848,11 +2797,10 @@ pub(crate) fn canonical_entries<'a, T: CanonicalContent>(
     }
 }
 
-fn canonical_field_order<'a, T>(
-    mut fields: Vec<(&'static str, &'a T)>,
-) -> Vec<(&'static str, &'a T)> {
-    fields.sort_by(|a, b| a.0.cmp(b.0));
-    fields
+fn canonical_field_order<T>(fields: &[(Symbol, T)]) -> impl ExactSizeIterator<Item = &(Symbol, T)> {
+    let mut fields: Vec<_> = fields.iter().collect();
+    fields.sort_by_key(|(name, _)| name.0);
+    fields.into_iter()
 }
 
 pub(crate) fn canonical_content_cmp<T: CanonicalContent>(
@@ -2860,154 +2808,97 @@ pub(crate) fn canonical_content_cmp<T: CanonicalContent>(
     b: &T,
 ) -> Result<std::cmp::Ordering, NoContentOrder> {
     use std::cmp::Ordering;
+    use ContentView::*;
     value_depth_guarded(|| {
-        let (x, y) = match (a.content_view(), b.content_view()) {
-            (Some(x), Some(y)) => (x, y),
-            _ => {
-                return Err(NoContentOrder {
-                    kind_label: "closure",
-                })
-            }
+        let (Some(x), Some(y)) = (a.content_view(), b.content_view()) else {
+            return Err(NoContentOrder {
+                kind_label: "closure",
+            });
         };
-        let fields = |f: Vec<(&'static str, &T)>, g: Vec<(&'static str, &T)>| {
+        let kinds = content_kind(&x).cmp(&content_kind(&y));
+        if !kinds.is_eq() {
+            return Ok(kinds);
+        }
+        let fields = |f: &[(Symbol, T)], g: &[(Symbol, T)]| {
             seq_cmp(
-                &canonical_field_order(f),
-                &canonical_field_order(g),
-                |(n, v), (m, w)| {
-                    Ok(n.cmp(m)).and_then(|o| {
-                        if o == Ordering::Equal {
-                            canonical_content_cmp(*v, *w)
-                        } else {
-                            Ok(o)
-                        }
-                    })
+                canonical_field_order(f),
+                canonical_field_order(g),
+                |(n, v), (m, w)| match n.cmp(m) {
+                    Ordering::Equal => canonical_content_cmp(v, w),
+                    order => Ok(order),
                 },
             )
         };
-        let kx = x.kind();
-        let ky = y.kind();
-        if kx != ky {
-            return Ok(kx.cmp(&ky));
-        }
         match (x, y) {
-            (ContentView::Null, ContentView::Null) | (ContentView::Unit, ContentView::Unit) => {
-                Ok(Ordering::Equal)
-            }
-            (ContentView::Bool(p), ContentView::Bool(q)) => Ok(p.cmp(&q)),
-            (ContentView::Int(p), ContentView::Int(q)) => Ok(p.cmp(&q)),
-            (ContentView::Float(p), ContentView::Float(q)) => Ok(p.total_cmp(&q)),
-            (ContentView::Str(p), ContentView::Str(q)) => Ok(p.cmp(q)),
-            (ContentView::List(p), ContentView::List(q)) => {
-                seq_cmp(&p, &q, |v, w| canonical_content_cmp(*v, *w))
-            }
-            (ContentView::Map(p), ContentView::Map(q)) => {
-                let p = canonical_entries(p)?;
-                let q = canonical_entries(q)?;
-                seq_cmp(&p, &q, |(k, v), (l, w)| {
-                    canonical_content_cmp(*k, *l).and_then(|o| {
-                        if o == Ordering::Equal {
-                            canonical_content_cmp(*v, *w)
-                        } else {
-                            Ok(o)
-                        }
-                    })
-                })
-            }
-            (ContentView::Set(p), ContentView::Set(q)) => Ok(p.cmp(&q)),
-            (
-                ContentView::Record {
-                    type_name: t,
-                    fields: f,
-                },
-                ContentView::Record {
-                    type_name: u,
-                    fields: g,
-                },
-            ) => match t.cmp(u) {
+            (Null, Null) | (Unit, Unit) => Ok(Ordering::Equal),
+            (Bool(p), Bool(q)) => Ok(p.cmp(&q)),
+            (Int(p), Int(q)) => Ok(p.cmp(&q)),
+            (Float(p), Float(q)) => Ok(p.total_cmp(&q)),
+            (Str(p), Str(q)) | (Function(p), Function(q)) => Ok(p.cmp(q)),
+            (List(p), List(q)) => seq_cmp(p, q, canonical_content_cmp),
+            (Map(p), Map(q)) => seq_cmp(
+                canonical_entries(p)?.into_iter(),
+                canonical_entries(q)?.into_iter(),
+                canonical_entry_cmp,
+            ),
+            (Set(p), Set(q)) => Ok(p.cmp(q)),
+            (Record(t, f), Record(u, g)) => match t.cmp(u) {
                 Ordering::Equal => fields(f, g),
-                o => Ok(o),
+                order => Ok(order),
             },
-            (
-                ContentView::Variant {
-                    type_name: t,
-                    variant_name: v,
-                    fields: f,
-                },
-                ContentView::Variant {
-                    type_name: u,
-                    variant_name: w,
-                    fields: g,
-                },
-            ) => match t.cmp(u).then_with(|| v.cmp(w)) {
+            (Variant(t, v, f), Variant(u, w, g)) => match (t, v).cmp(&(u, w)) {
                 Ordering::Equal => fields(f, g),
-                o => Ok(o),
+                order => Ok(order),
             },
-            (ContentView::Function(p), ContentView::Function(q)) => Ok(p.cmp(q)),
             _ => unreachable!("kinds were compared equal above"),
         }
     })
 }
 
 impl CanonicalContent for PortableValue {
-    fn content_view(&self) -> Option<ContentView<'_, Self>> {
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>> {
+        use ContentView::*;
         Some(match self {
-            PortableValue::Null => ContentView::Null,
-            PortableValue::Unit => ContentView::Unit,
-            PortableValue::Bool(b) => ContentView::Bool(*b),
-            PortableValue::Int(n) => ContentView::Int(*n),
-            PortableValue::Float(f) => ContentView::Float(*f),
-            PortableValue::Str(s) => ContentView::Str(s),
-            PortableValue::List(items) => ContentView::List(items.iter().collect()),
-            PortableValue::Map(entries) => {
-                ContentView::Map(entries.iter().map(|(k, v)| (k, v)).collect())
-            }
-            PortableValue::Set(members) => {
-                ContentView::Set(members.iter().map(|m| m.as_str()).collect())
-            }
-            PortableValue::Record { type_name, fields } => ContentView::Record {
-                type_name: type_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            PortableValue::Variant {
+            Self::Null => Null,
+            Self::Unit => Unit,
+            Self::Bool(b) => Bool(*b),
+            Self::Int(n) => Int(*n),
+            Self::Float(f) => Float(*f),
+            Self::Str(s) => Str(s.as_ref()),
+            Self::List(items) => List(items.iter()),
+            Self::Map(m) => Map(m.iter().map(|(k, v)| (k, v)).collect()),
+            Self::Set(members) => Set(members),
+            Self::Record { type_name, fields } => Record(type_name.0, fields),
+            Self::Variant {
                 type_name,
                 variant_name,
                 fields,
-            } => ContentView::Variant {
-                type_name: type_name.0,
-                variant_name: variant_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
+            } => Variant(type_name.0, variant_name.0, fields),
         })
     }
 }
 
 impl CanonicalContent for Value {
-    fn content_view(&self) -> Option<ContentView<'_, Self>> {
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>> {
+        use ContentView::*;
         Some(match self {
-            Value::Null => ContentView::Null,
-            Value::Unit => ContentView::Unit,
-            Value::Bool(b) => ContentView::Bool(*b),
-            Value::Int(n) => ContentView::Int(*n),
-            Value::Float(f) => ContentView::Float(*f),
-            Value::Str(s) => ContentView::Str(s.as_ref()),
-            Value::List(items) => ContentView::List(items.iter().collect()),
-            Value::Map(m) => ContentView::Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
-            Value::Set(members) => ContentView::Set(members.iter().map(|m| m.as_str()).collect()),
-            Value::Record { type_name, fields } => ContentView::Record {
-                type_name: type_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            Value::Variant {
+            Self::Null => Null,
+            Self::Unit => Unit,
+            Self::Bool(b) => Bool(*b),
+            Self::Int(n) => Int(*n),
+            Self::Float(f) => Float(*f),
+            Self::Str(s) => Str(s.as_ref()),
+            Self::List(items) => List(items.iter()),
+            Self::Map(m) => Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
+            Self::Set(members) => Set(members),
+            Self::Record { type_name, fields } => Record(type_name.0, fields),
+            Self::Variant {
                 type_name,
                 variant_name,
                 fields,
-            } => ContentView::Variant {
-                type_name: type_name.0,
-                variant_name: variant_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            Value::Fn { node } => ContentView::Function(node.name.as_str()),
-            Value::Closure { .. } => return None,
+            } => Variant(type_name.0, variant_name.0, fields),
+            Self::Fn { node } => Function(node.name.as_str()),
+            Self::Closure { .. } => return None,
         })
     }
 }
@@ -3018,67 +2909,58 @@ fn portable_value_cmp(a: &PortableValue, b: &PortableValue) -> std::cmp::Orderin
     canonical_content_cmp(a, b).expect("PortableValue has no inhabitant without a content order")
 }
 
-/// Structural equality over portable values — the cross-claim tier's verification relation.
-/// `Fn` compares by shared-graph identity (the same relation the memo key uses); floats by
-/// bits, so a NaN-carrying argument row still verifies against itself.
+/// A memo hit requires the original field sequence and float bits, including NaN
+/// payloads and signed zero. The canonical sort order can tie reordered fields.
 fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
+    use PortableValue::*;
     value_depth_guarded(|| match (a, b) {
-        (PortableValue::Null, PortableValue::Null) | (PortableValue::Unit, PortableValue::Unit) => {
-            true
+        (Null, Null) | (Unit, Unit) => true,
+        (Bool(x), Bool(y)) => x == y,
+        (Int(x), Int(y)) => x == y,
+        (Float(x), Float(y)) => x.to_bits() == y.to_bits(),
+        (Str(x), Str(y)) => x == y,
+        (List(x), List(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| portable_value_eq(x, y))
         }
-        (PortableValue::Bool(x), PortableValue::Bool(y)) => x == y,
-        (PortableValue::Int(x), PortableValue::Int(y)) => x == y,
-        (PortableValue::Float(x), PortableValue::Float(y)) => x.to_bits() == y.to_bits(),
-        (PortableValue::Str(x), PortableValue::Str(y)) => x == y,
-        (PortableValue::List(xs), PortableValue::List(ys)) => {
-            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| portable_value_eq(x, y))
+        (Map(x), Map(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|((k, x), (l, y))| portable_value_eq(k, l) && portable_value_eq(x, y))
         }
-        (PortableValue::Map(xs), PortableValue::Map(ys)) => {
-            xs.len() == ys.len()
-                && xs.iter().zip(ys).all(|((xk, xv), (yk, yv))| {
-                    portable_value_eq(xk, yk) && portable_value_eq(xv, yv)
-                })
-        }
-        (PortableValue::Set(x), PortableValue::Set(y)) => x == y,
+        (Set(x), Set(y)) => x == y,
         (
-            PortableValue::Record {
-                type_name: tx,
-                fields: fx,
+            Record {
+                type_name: t,
+                fields: x,
             },
-            PortableValue::Record {
-                type_name: ty,
-                fields: fy,
+            Record {
+                type_name: u,
+                fields: y,
             },
-        ) => {
-            tx == ty
-                && fx.len() == fy.len()
-                && fx
-                    .iter()
-                    .zip(fy)
-                    .all(|((kx, vx), (ky, vy))| kx == ky && portable_value_eq(vx, vy))
-        }
+        ) => t == u && portable_entries_eq(x, y),
         (
-            PortableValue::Variant {
-                type_name: tx,
-                variant_name: vx,
-                fields: fx,
+            Variant {
+                type_name: t,
+                variant_name: v,
+                fields: x,
             },
-            PortableValue::Variant {
-                type_name: ty,
-                variant_name: vy,
-                fields: fy,
+            Variant {
+                type_name: u,
+                variant_name: w,
+                fields: y,
             },
-        ) => {
-            tx == ty
-                && vx == vy
-                && fx.len() == fy.len()
-                && fx
-                    .iter()
-                    .zip(fy)
-                    .all(|((kx, vxv), (ky, vyv))| kx == ky && portable_value_eq(vxv, vyv))
-        }
+        ) => t == u && v == w && portable_entries_eq(x, y),
         _ => false,
     })
+}
+
+// Field names and argument labels must also match in their original order.
+fn portable_entries_eq<K: PartialEq>(x: &[(K, PortableValue)], y: &[(K, PortableValue)]) -> bool {
+    x.len() == y.len()
+        && x.iter()
+            .zip(y)
+            .all(|((k, x), (l, y))| k == l && portable_value_eq(x, y))
 }
 
 /// The full argument row in portable form, or `None` when any argument is not portable —
@@ -3086,11 +2968,9 @@ fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
 fn portable_args_from_ctx(
     args: &[(Option<String>, Value)],
 ) -> Option<Vec<(Option<String>, PortableValue)>> {
-    let mut out = Vec::with_capacity(args.len());
-    for (name, value) in args {
-        out.push((name.clone(), portable_value_from_ctx(value)?));
-    }
-    Some(out)
+    args.iter()
+        .map(|(name, value)| Some((name.clone(), portable_value_from_ctx(value)?)))
+        .collect()
 }
 
 /// A typed reification refusal: the first non-portable child, named by its path into the
@@ -3303,14 +3183,12 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
                 // Symbols point into the process-wide canonical table. Their pointer-sized slots
                 // are already included in the enum/Vec allocation; no spelling allocation is
                 // retained per portable entry.
-                PortableValue::Record { fields, .. } => fields
-                    .iter()
-                    .map(|(_, f)| portable_value_size_bytes(f))
-                    .sum::<usize>(),
-                PortableValue::Variant { fields, .. } => fields
-                    .iter()
-                    .map(|(_, f)| portable_value_size_bytes(f))
-                    .sum::<usize>(),
+                PortableValue::Record { fields, .. } | PortableValue::Variant { fields, .. } => {
+                    fields
+                        .iter()
+                        .map(|(_, f)| portable_value_size_bytes(f))
+                        .sum::<usize>()
+                }
             }
     })
 }
@@ -3338,17 +3216,6 @@ pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
         let m = m.borrow();
         (m.map.len(), m.overflow)
     })
-}
-
-fn cross_claim_portable_args_match(
-    stored: &[(Option<String>, PortableValue)],
-    args: &[(Option<String>, PortableValue)],
-) -> bool {
-    stored.len() == args.len()
-        && stored
-            .iter()
-            .zip(args.iter())
-            .all(|((sn, sv), (an, av))| sn == an && portable_value_eq(sv, av))
 }
 
 const CROSS_CLAIM_PREPARED_GRAMMAR_MODULE: &str = "v2.compiler.parse";
@@ -3478,7 +3345,7 @@ fn try_cross_claim_pure_memo(
             .iter()
             .find(|entry| {
                 Rc::ptr_eq(&entry.producer, fn_node)
-                    && cross_claim_portable_args_match(&entry.args, &portable_args)
+                    && portable_entries_eq(&entry.args, &portable_args)
             })
             .map(|entry| entry.served.clone())
     });
@@ -3535,7 +3402,7 @@ fn store_cross_claim_pure_memo(
         if let Some(bucket) = m.map.get(&memo_key) {
             if bucket
                 .iter()
-                .any(|entry| cross_claim_portable_args_match(&entry.args, &portable_args))
+                .any(|entry| portable_entries_eq(&entry.args, &portable_args))
             {
                 return CrossClaimStoreOutcome::AlreadyPresent;
             }
@@ -6777,46 +6644,6 @@ impl InterpContext {
         Symbol(spelling)
     }
 
-    #[cfg(test)]
-    /// The allocation-keyed memo's ledger: entries, served hits, misses, STALE refusals (an
-    /// entry whose key address is no longer the stored allocation), stores, and the counted
-    /// refusals at the entry cap and the byte budget. Counted and disclosed, never silent.
-    pub fn allocation_keyed_memo_counts(
-        &self,
-    ) -> (usize, u64, u64, u64, u64, u64, u64, u64, usize) {
-        let m = self.allocation_keyed_memo.borrow();
-        (
-            m.map.len(),
-            m.hits,
-            m.misses,
-            m.stale_refusals,
-            m.stores,
-            m.refused_entry_cap,
-            m.refused_byte_budget,
-            m.non_portable_stores,
-            m.bytes,
-        )
-    }
-
-    #[cfg(test)]
-    pub fn allocation_keyed_memo_tree_counts(
-        &self,
-    ) -> (u64, std::collections::HashMap<&'static str, (u64, usize)>) {
-        let m = self.allocation_keyed_memo.borrow();
-        (m.refused_tree_payload, m.stores_by_qn.clone())
-    }
-
-    #[cfg(test)]
-    /// (entries purged, bytes released): what the dead-witness purge reclaimed. An entry
-    /// whose witnesses died can never serve, so every purged byte was pure dead weight.
-    pub fn allocation_keyed_memo_purge_counts(&self) -> (u64, usize) {
-        let m = self.allocation_keyed_memo.borrow();
-        (m.purged_entries, m.purged_bytes)
-    }
-
-    /// Build the immutable index set for one module population. THE EXPENSIVE HALF: it walks
-    /// every module and every item, so its cost is denominated in the scope, and a caller that
-    /// runs it per claim has re-introduced a multiplier.
     pub fn build_scope_indexes(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -8064,9 +7891,6 @@ fn call_function_inner(
 ) -> InterpResult<Value> {
     #[cfg(feature = "interp_test_witness")]
     entry_sequence::declaration(ctx, fn_node, "call");
-    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
-        return result;
-    }
     if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
         return result;
     }
@@ -8914,10 +8738,9 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
     if matches!(op, BinOp::Eq | BinOp::Ne) {
         let equal = left == right;
         if !equal {
-            if let Some(detail) = cross_representation_numeric_straddle(&left, &right) {
-                return Err(InterpError::CrossRepresentationEquality { detail });
-            }
-            if let Some(detail) = cross_family_content_hash_straddle(&left, &right) {
+            if let Some(detail) = cross_representation_numeric_straddle(&left, &right)
+                .or_else(|| cross_family_content_hash_straddle(&left, &right))
+            {
                 return Err(InterpError::CrossRepresentationEquality { detail });
             }
         }
@@ -8961,21 +8784,35 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
 }
 
 fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String> {
+    let refusal = |representations: &str| {
+        Some(format!(
+            "{} vs {} — {representations} are \
+             two representations of one value; Value::eq cannot decide them, so \
+             `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
+             Ground the primitive into its realization to compare \
+             (gunbc.design_argument::goal_safe_efficient_predictable, \
+             gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
+            describe_repr(a),
+            describe_repr(b),
+        ))
+    };
+    let scalar = |v: &Value| {
+        matches!(
+            v,
+            Value::Int(_)
+                | Value::Float(_)
+                | Value::Bool(_)
+                | Value::Null
+                | Value::Unit
+                | Value::Str(_)
+        )
+    };
     value_depth_guarded(|| match (a, b) {
         (Value::Int(_) | Value::Float(_), v @ Value::Variant { .. })
         | (v @ Value::Variant { .. }, Value::Int(_) | Value::Float(_))
             if free_monoid_to_vec(v).is_none() =>
         {
-            Some(format!(
-                "{} vs {} — a number and its coproduct (Nat Zero/Succ) encoding are \
-                 two representations of one value; Value::eq cannot decide them, so \
-                 `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
-                 Ground the primitive into its realization to compare \
-                 (gunbc.design_argument::goal_safe_efficient_predictable, \
-                 gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
-                describe_repr(a),
-                describe_repr(b),
-            ))
+            refusal("a number and its coproduct (Nat Zero/Succ) encoding")
         }
         (
             Value::Bool(_),
@@ -8992,30 +8829,10 @@ fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String>
                 ..
             },
             Value::Bool(_),
-        ) if fields.is_empty() && matches!(variant_name.0, "True" | "False") => Some(format!(
-            "{} vs {} — a native Bool and its True/False coproduct encoding are \
-                 two representations of one value; Value::eq cannot decide them, so \
-                 `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
-                 Ground the primitive into its realization to compare \
-                 (gunbc.design_argument::goal_safe_efficient_predictable, \
-                 gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
-            describe_repr(a),
-            describe_repr(b),
-        )),
-        (
-            Value::Int(_)
-            | Value::Float(_)
-            | Value::Bool(_)
-            | Value::Null
-            | Value::Unit
-            | Value::Str(_),
-            Value::Int(_)
-            | Value::Float(_)
-            | Value::Bool(_)
-            | Value::Null
-            | Value::Unit
-            | Value::Str(_),
-        ) => None,
+        ) if fields.is_empty() && matches!(variant_name.0, "True" | "False") => {
+            refusal("a native Bool and its True/False coproduct encoding")
+        }
+        _ if scalar(a) && scalar(b) => None,
         (
             Value::Variant {
                 variant_name: an,
@@ -9047,51 +8864,33 @@ fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String>
     })
 }
 
-fn is_content_hash_family_variant(name: &str) -> bool {
-    matches!(name, "Fnv1a64" | "Sha256Hash" | "Sha1Hash" | "Sha512Hash")
-}
-
-fn is_content_hash_value(v: &Value) -> bool {
-    match v {
+fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
+    let family = |v: &Value| match v {
         Value::Variant {
             type_name,
             variant_name,
             ..
-        } => type_name.0 == "ContentHash" && is_content_hash_family_variant(variant_name.0),
-        _ => false,
-    }
-}
-
-fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
-    match (a, b) {
-        (va, vb) if is_content_hash_value(va) && is_content_hash_value(vb) => {
-            let (an, bn) = match (va, vb) {
-                (
-                    Value::Variant {
-                        variant_name: an, ..
-                    },
-                    Value::Variant {
-                        variant_name: bn, ..
-                    },
-                ) => (an, bn),
-                _ => return None,
-            };
-            if an == bn {
-                None
-            } else {
-                Some(format!(
-                    "{} vs {} — ContentHash families are not comparable; bare `==` would \
-                     silently fabricate `false` whereas structural fnv1a64 and cited \
-                     SHA-256/SHA-1/SHA-512 digests are different kinds with different remedies \
-                     (gunbc.design_argument::fail_closed / feature:content-hash-family-grounded). Match on family \
-                     and use per-family eq, or admit_pin_integrity at union carriers.",
-                    describe_repr(a),
-                    describe_repr(b),
-                ))
-            }
+        } if type_name.0 == "ContentHash"
+            && matches!(
+                variant_name.0,
+                "Fnv1a64" | "Sha256Hash" | "Sha1Hash" | "Sha512Hash"
+            ) =>
+        {
+            Some(*variant_name)
         }
         _ => None,
-    }
+    };
+    (family(a)? != family(b)?).then(|| {
+        format!(
+            "{} vs {} — ContentHash families are not comparable; bare `==` would \
+             silently fabricate `false` whereas structural fnv1a64 and cited \
+             SHA-256/SHA-1/SHA-512 digests are different kinds with different remedies \
+             (gunbc.design_argument::fail_closed / feature:content-hash-family-grounded). Match on family \
+             and use per-family eq, or admit_pin_integrity at union carriers.",
+            describe_repr(a),
+            describe_repr(b),
+        )
+    })
 }
 
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
@@ -9113,55 +8912,18 @@ fn describe_repr(v: &Value) -> String {
 }
 
 fn eval_int_binop(op: &BinOp, a: i64, b: i64) -> InterpResult<Value> {
+    let checked = |op, result: Option<i64>| {
+        result
+            .map(Value::Int)
+            .ok_or(InterpError::IntegerOverflow { op, lhs: a, rhs: b })
+    };
     match op {
-        BinOp::Add => a
-            .checked_add(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "+",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Sub => a
-            .checked_sub(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "-",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Mul => a
-            .checked_mul(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "*",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Div => {
-            if b == 0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            a.checked_div(b)
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "/",
-                    lhs: a,
-                    rhs: b,
-                })
-        }
-        BinOp::Mod => {
-            if b == 0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            a.checked_rem(b)
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "%",
-                    lhs: a,
-                    rhs: b,
-                })
-        }
+        BinOp::Add => checked("+", a.checked_add(b)),
+        BinOp::Sub => checked("-", a.checked_sub(b)),
+        BinOp::Mul => checked("*", a.checked_mul(b)),
+        BinOp::Div | BinOp::Mod if b == 0 => Err(InterpError::DivisionByZero),
+        BinOp::Div => checked("/", a.checked_div(b)),
+        BinOp::Mod => checked("%", a.checked_rem(b)),
         BinOp::Lt => Ok(Value::Bool(a < b)),
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
@@ -9175,18 +8937,9 @@ fn eval_float_binop(op: &BinOp, a: f64, b: f64) -> InterpResult<Value> {
         BinOp::Add => Ok(Value::Float(a + b)),
         BinOp::Sub => Ok(Value::Float(a - b)),
         BinOp::Mul => Ok(Value::Float(a * b)),
-        BinOp::Div => {
-            if b == 0.0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            Ok(Value::Float(a / b))
-        }
-        BinOp::Mod => {
-            if b == 0.0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            Ok(Value::Float(a % b))
-        }
+        BinOp::Div | BinOp::Mod if b == 0.0 => Err(InterpError::DivisionByZero),
+        BinOp::Div => Ok(Value::Float(a / b)),
+        BinOp::Mod => Ok(Value::Float(a % b)),
         BinOp::Lt => Ok(Value::Bool(a < b)),
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
@@ -9199,14 +8952,7 @@ fn eval_unaryop(op: &UnaryOpKind, val: Value) -> InterpResult<Value> {
     match op {
         UnaryOpKind::Not => Ok(Value::Bool(!val.is_truthy())),
         UnaryOpKind::Neg => match val {
-            Value::Int(n) => n
-                .checked_neg()
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "-",
-                    lhs: 0,
-                    rhs: n,
-                }),
+            Value::Int(n) => eval_int_binop(&BinOp::Sub, 0, n),
             Value::Float(n) => Ok(Value::Float(-n)),
             _ => Err(type_error(format!("cannot negate {}", val.type_label()))),
         },
@@ -10994,83 +10740,6 @@ fn match_pattern(
     })
 }
 
-/// Handler bodies for v4 std-bridge dispatch. Roster authority is
-/// `v1_interpreter_authored_roster_arms()` in `.dag`; generated `lookup_eval_call_bridge` routes
-/// spellings before this macro matches on the generated enum variant per arm identity.
-macro_rules! v1_bridge_family_arms {
-    ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident, $env:ident) => {
-        $cb! {
-            $fname, $args, $node, $ctx, $env;
-            family STD_NODE_BRIDGE_FNS "v2.std.node"
-                lookup_eval_call_bridge_std_node eval_call_bridge__v2_std_node_arm {
-                arm "v4_bridge.symbol_intern_lexeme" { "symbol_intern_lexeme" } =>
-                    crate::coproduct_reflection::eval_symbol_intern_lexeme(&$args),
-                arm "v4_bridge.symbol_lexeme" { "symbol_lexeme" } =>
-                    crate::coproduct_reflection::eval_symbol_lexeme(&$args),
-            }
-            // std.host_text chars (operator ruling H4): a HostRealizedSeam reached by DECLARATION, the
-            // module literal below, never by the bare spelling -- `is_v4_bridge_family` admits the arm
-            // only when the selected declaration's source owner IS std.host_text. Unicode scalar
-            // values in source order: a Rust `char` is exactly one scalar value.
-            family STD_HOST_TEXT_BRIDGE_FNS "std.host_text"
-                lookup_eval_call_bridge_std_host_text eval_call_bridge__std_host_text_arm {
-                arm "v4_bridge.host_text_chars" { "chars" } =>
-                    eval_host_text_chars(&$args),
-                arm "v4_bridge.host_text_text_of_chars" { "text_of_chars" } =>
-                    eval_host_text_text_of_chars(&$args),
-                arm "v4_bridge.host_text_char_at" { "char_at" } =>
-                    eval_host_text_char_at(&$args, $node, $ctx, $env),
-                // Host realization of the projected std.host_text declaration: an evaluated call
-                // answers from the bridge, exactly as the emitted form does through
-                // crate::v1_rt::concat_separated, instead of re-entering the temporary total fold body
-                // (which answers the same values, but copies its accumulator once per field).
-                arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
-                    eval_host_text_concat_separated(&$args, $node, $ctx, $env),
-                arm "v4_bridge.host_text_text_concat" { "text_concat" } =>
-                    eval_host_text_text_concat(&$args, $node, $ctx, $env),
-            }
-            // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
-            // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
-            // emitted Rust runtime carries, so the seed and the emitted binary cannot disagree on a row.
-            family STD_MACHINE_WORD_BRIDGE_FNS "std.machine_word"
-                lookup_eval_call_bridge_std_machine_word eval_call_bridge__std_machine_word_arm {
-                arm "v4_bridge.machine_word_native_operate" { "machine_word_native_operate" } =>
-                    eval_machine_word_native_operate(&$args),
-            }
-        }
-    };
-}
-
-/// Expansion 1: the name lists the guard predicate tests.
-macro_rules! v1_bridge_consts {
-    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
-     $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
-         $(arm $id:tt { $lit:literal } => $body:expr ,)*
-     })*) => {
-        $( pub(crate) const $cname: &[&str] = &[$($lit),*]; )*
-    };
-}
-
-v1_bridge_family_arms!(v1_bridge_consts, func_name, args, node, ctx, env);
-
-macro_rules! v1_bridge_dispatch {
-    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
-     $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
-         $(arm $id:tt { $lit:literal } => $body:expr ,)*
-     })*) => {
-        $(
-            if is_v4_bridge_family($c, $n, $cname, $module) {
-                return Some(match $crate::v1_interpreter_dispatch_generated::$lookup_fn(&$f) {
-                    Some(arm) => match arm {
-                        $( $arm_macro!($id) => $body , )*
-                    },
-                    None => unreachable!("bridge fn set mismatch: {}", $module),
-                });
-            }
-        )*
-    };
-}
-
 /// std.host_text chars: the host text's Unicode scalar values, in source order, as the
 /// `List<Char>` it is declared to return (a `Char` is an `Int` scalar on this carrier).
 fn eval_host_text_chars(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
@@ -11220,177 +10889,109 @@ fn eval_machine_word_native_operate(args: &[(Option<String>, Value)]) -> InterpR
         .map_err(type_error)
 }
 
-/// One guard for every bridge family.
-/// predicates that differed only in their name list and module string.
-fn is_v4_bridge_family(ctx: &InterpContext, node: &Rc<Node>, names: &[&str], module: &str) -> bool {
-    if !names.contains(&node.name.as_str()) {
-        return false;
-    }
-    ctx.indexes
-        .file_module_paths
-        .get(node.span.file.as_str())
-        .is_some_and(|owner| owner == module)
-}
-
-/// Handler bodies for v2.std.collection map grounding. Roster authority is
-/// `v1_interpreter_authored_roster_arms()`; generated lookup routes spellings
-/// before this macro matches on the generated enum variant.
-macro_rules! v1_map_grounding_arms {
-    ($cb:ident, $fname:ident) => {
-        $cb! {
-            $fname;
-            arm "map_grounding.empty_map" { "empty_map_primitive_delegate" | "empty_map" } => "empty_map",
-            arm "map_grounding.map_insert" { "map_insert_primitive_delegate" | "map_insert" } => "map_insert",
-            arm "map_grounding.lookup" { "map_lookup_primitive_delegate" | "map_lookup" } => "lookup",
-            arm "map_grounding.list_at" { "list_at_primitive_delegate" | "list_at_optional" } => "get",
-        }
-    };
-}
-
-/// Expansion 1: the name list the guard predicate tests.
-macro_rules! v1_map_grounding_names {
-    ($f:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
-        const STD_COLLECTION_MAP_GROUNDED_FNS: &[&str] = &[$($($lit),+),*];
-    };
-}
-
-v1_map_grounding_arms!(v1_map_grounding_names, name);
-
-/// Expansion 2: the spelling -> builtin mapping (R1: roster-generated lookup).
-macro_rules! v1_map_grounding_dispatch {
-    ($f:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
-        match $crate::v1_interpreter_dispatch_generated::lookup_try_v2_std_collection_map_primitive_grounding($f) {
-            Some(arm) => match arm {
-                $( try_v2_std_collection_map_primitive_grounding_arm!($id) => $body , )*
-            },
-            None => return None,
-        }
-    };
-}
-
 const V2_STD_COLLECTION_MODULE: &str = "std.algebra";
 
-fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
-    if !STD_COLLECTION_MAP_GROUNDED_FNS.contains(&fn_node.name.as_str()) {
-        return false;
-    }
-    ctx.indexes
-        .file_module_paths
-        .get(fn_node.span.file.as_str())
-        .is_some_and(|owner| owner == V2_STD_COLLECTION_MODULE)
+/// Evidence and execution select the same handler from the declaration's owner and
+/// the generated spelling lookup. A homonym in another module keeps its own body.
+enum DeclarationHandler {
+    Map(&'static str),
+    Fold(dispatch::EvalCallNativeInterceptArm),
+    Node(dispatch::EvalCallBridgeStdNodeArm),
+    Text(dispatch::EvalCallBridgeStdHostTextArm),
+    Word(dispatch::EvalCallBridgeStdMachineWordArm),
 }
 
-/// THE `get` PRIMITIVE'S TOTAL PROJECTION (`v2.std.collection` `list_at_optional`). A native list is
-/// indexed on its persistent carrier, `log n` as `std.primitives` `get_contract` declares; an index
-/// outside the list, negative included, is `Absent`. The raw `get` builtin keeps its `Null` miss for
-/// its v1 callers, which is why this does not route through it: a `Null` element and a miss would be
-/// one value there. A value that is not a free-monoid list refuses typed.
+fn declaration_handler(owner: &str, name: &str) -> Option<DeclarationHandler> {
+    use DeclarationHandler::*;
+    match owner {
+        V2_STD_COLLECTION_MODULE => {
+            if let Some(arm) = dispatch::lookup_try_v2_std_collection_map_primitive_grounding(name)
+            {
+                return Some(Map(match arm {
+                    try_v2_std_collection_map_primitive_grounding_arm!(
+                        "map_grounding.empty_map"
+                    ) => "empty_map",
+                    try_v2_std_collection_map_primitive_grounding_arm!(
+                        "map_grounding.map_insert"
+                    ) => "map_insert",
+                    try_v2_std_collection_map_primitive_grounding_arm!("map_grounding.lookup") => {
+                        "lookup"
+                    }
+                    try_v2_std_collection_map_primitive_grounding_arm!("map_grounding.list_at") => {
+                        "get"
+                    }
+                }));
+            }
+            dispatch::lookup_eval_call_native_intercept(name).map(Fold)
+        }
+        "v2.std.node" => dispatch::lookup_eval_call_bridge_std_node(name).map(Node),
+        "std.host_text" => dispatch::lookup_eval_call_bridge_std_host_text(name).map(Text),
+        "std.machine_word" => dispatch::lookup_eval_call_bridge_std_machine_word(name).map(Word),
+        _ => None,
+    }
+}
+
+/// The declared list primitive validates the index before the list. Even a
+/// negative index must reject a malformed list. Preserve the persistent carrier
+/// for native lists and distinguish a present null element from a missing one.
 fn list_at_as_optional(
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    let (list, index) = match args {
-        [(_, list), (_, index)] => (list, index),
-        _ => {
-            return Err(type_error(format!(
+    let [(_, list), (_, index)] = args else {
+        return Err(type_error(format!(
             "{V2_STD_COLLECTION_MODULE}.list_at_optional expects (xs, index), got {} argument(s)",
             args.len()
-        )))
-        }
+        )));
     };
     let index = expect_int(Some(index), "list_at_optional")?;
-    let found = match list {
-        Value::List(items) => {
-            if index < 0 {
-                None
-            } else {
-                items.get(index as usize).cloned()
-            }
-        }
-        other => {
-            let items = free_monoid_to_vec(other).ok_or_else(|| {
-                type_error(format!(
-                    "{V2_STD_COLLECTION_MODULE}.list_at_optional expects a list, got {}",
-                    other.type_label()
-                ))
-            })?;
-            if index < 0 {
-                None
-            } else {
-                items.get(index as usize).cloned()
-            }
-        }
-    };
-    Ok(match found {
-        Some(v) => optional_present(v, ctx),
-        None => optional_absent(ctx),
-    })
+    if let Value::List(items) = list {
+        return Ok(list_get_at_optional(items, index, ctx));
+    }
+    let items = free_monoid_to_vec(list).ok_or_else(|| {
+        type_error(format!(
+            "{V2_STD_COLLECTION_MODULE}.list_at_optional expects a list, got {}",
+            list.type_label()
+        ))
+    })?;
+    let element = usize::try_from(index)
+        .ok()
+        .and_then(|i| items.get(i).cloned());
+    Ok(list_element_as_optional(element, ctx))
 }
 
 fn try_v2_std_collection_map_primitive_grounding(
+    builtin_name: &str,
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
-) -> Option<InterpResult<Value>> {
-    if !is_v2_std_collection_map_grounded_fn(ctx, fn_node) {
-        return None;
-    }
-    let grounded_name = fn_node.name.as_str();
-    let builtin_name = v1_map_grounding_arms!(v1_map_grounding_dispatch, grounded_name);
+) -> InterpResult<Value> {
     if builtin_name == "get" {
-        return Some(list_at_as_optional(args, ctx));
+        return list_at_as_optional(args, ctx);
     }
-    match eval_builtin_inner(builtin_name, args, ctx) {
-        Ok(Some(v)) => Some(Ok(v)),
-        Ok(None) => Some(Err(type_error(format!(
-                "{V2_STD_COLLECTION_MODULE}.{}: native map primitive refused this argument shape (host misconfiguration, or a non-native map carrier reached a HostRealizedSeam)",
-                fn_node.name
-            )))),
-        Err(e) => Some(Err(e)),
+    eval_builtin_inner(builtin_name, args, ctx)?.ok_or_else(|| type_error(format!(
+        "{V2_STD_COLLECTION_MODULE}.{}: native map primitive refused this argument shape (host misconfiguration, or a non-native map carrier reached a HostRealizedSeam)",
+        fn_node.name
+    )))
+}
+
+fn eval_native_fold(
+    arm: dispatch::EvalCallNativeInterceptArm,
+    args: &[(Option<String>, Value)],
+    env: &Rc<Env>,
+    ctx: &InterpContext,
+) -> InterpResult<Value> {
+    match arm {
+        eval_call_native_intercept_arm!("native_intercept.fold_list") => {
+            eval_fold_list_native(args, env, ctx)
+        }
+        eval_call_native_intercept_arm!("native_intercept.fold_list_right") => {
+            eval_fold_list_right_native(args, env, ctx)
+        }
     }
 }
 
-/// Handler bodies for native fold intercepts (run before free-call dispatch). Roster authority
-/// is `v1_interpreter_authored_roster_arms()`; generated `lookup_eval_call_native_intercept`
-/// routes spellings before this macro matches on the generated enum variant.
-macro_rules! v1_native_intercept_arms {
-    ($cb:ident, $fname:ident, $args:ident, $env:ident, $ctx:ident) => {
-        $cb! {
-            $fname, $args, $env, $ctx;
-            arm "native_intercept.fold_list" { "fold_list" } =>
-                eval_fold_list_native(&$args, $env, $ctx),
-            arm "native_intercept.fold_list_right" { "fold_list_right" } =>
-                eval_fold_list_right_native(&$args, $env, $ctx),
-        }
-    };
-}
-
-macro_rules! v1_native_intercept_dispatch {
-    ($f:ident, $a:ident, $e:ident, $c:ident; $(arm $id:tt { $lit:literal } => $body:expr ,)*) => {
-        match $crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(&$f) {
-            Some(arm) => match arm {
-                $( eval_call_native_intercept_arm!($id) => return $body , )*
-            },
-            None => {}
-        }
-    };
-}
-
-macro_rules! v1_bound_native_intercept_dispatch {
-    ($f:ident, $a:ident, $e:ident, $c:ident; $(arm $id:tt { $lit:literal } => $body:expr ,)*) => {
-        match $crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(&$f) {
-            Some(arm) => match arm {
-                $( eval_call_native_intercept_arm!($id) => return Some($body), )*
-            },
-            None => {}
-        }
-    };
-}
-
-/// The implementation the interpreter executes for a declaration, read from the same guards that
-/// decide it at a call: `try_witness_evaluation_dispatch`, `try_v2_std_collection_map_primitive_grounding`
-/// and `try_resolved_declaration_realization` (bridge families, `std.algebra` native intercepts, and a
-/// declaration whose resolved target is a runtime primitive).
+/// The implementation that supplies the result, used to decide which purity evidence applies.
 enum ExecutedImplementation {
     SourceBody,
     /// A runtime primitive runs in place of the body; its name is the evidence key.
@@ -11399,60 +11000,31 @@ enum ExecutedImplementation {
     HostSeam(String),
 }
 
-macro_rules! v1_bridge_supplies {
-    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
-     $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
-         $(arm $id:tt { $lit:literal } => $body:expr ,)*
-     })*) => {
-        $(
-            if is_v4_bridge_family($c, $n, $cname, $module) {
-                return Some($module);
-            }
-        )*
-    };
-}
-
-/// The bridge family module whose host arm executes `node`, if any.
-fn bridge_family_supplying(ctx: &InterpContext, node: &Rc<Node>) -> Option<&'static str> {
-    v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx, env);
-    None
-}
-
-/// The builtin a map-grounded `std.algebra` declaration executes.
-fn map_grounding_builtin(grounded_name: &str) -> Option<&'static str> {
-    Some(v1_map_grounding_arms!(
-        v1_map_grounding_dispatch,
-        grounded_name
-    ))
-}
-
 fn executed_implementation(ctx: &InterpContext, fn_node: &Rc<Node>) -> ExecutedImplementation {
-    let owner = ctx
-        .indexes
-        .file_module_paths
-        .get(fn_node.span.file.as_str())
-        .cloned();
     if witness_frame_handler(ctx, fn_node).is_some() {
         return ExecutedImplementation::HostSeam(format!(
             "a {WITNESS_EVALUATION_MODULE} host operation"
         ));
     }
-    if is_v2_std_collection_map_grounded_fn(ctx, fn_node) {
-        return match map_grounding_builtin(fn_node.name.as_str()) {
-            Some(builtin) => ExecutedImplementation::HostPrimitive(builtin.to_string()),
-            None => ExecutedImplementation::HostSeam("an unmapped map grounding".to_string()),
-        };
-    }
-    if let Some(module) = bridge_family_supplying(ctx, fn_node) {
-        return ExecutedImplementation::HostSeam(format!("the {module} bridge"));
-    }
-    if owner.as_deref() == Some("std.algebra")
-        && crate::v1_interpreter_dispatch_generated::lookup_eval_call_native_intercept(
-            fn_node.name.as_str(),
-        )
-        .is_some()
+    if let Some(owner) = ctx
+        .indexes
+        .file_module_paths
+        .get(fn_node.span.file.as_str())
     {
-        return ExecutedImplementation::HostPrimitive(fn_node.name.clone());
+        match declaration_handler(owner, &fn_node.name) {
+            Some(DeclarationHandler::Map(builtin)) => {
+                return ExecutedImplementation::HostPrimitive(builtin.to_string())
+            }
+            Some(DeclarationHandler::Fold(_)) => {
+                return ExecutedImplementation::HostPrimitive(fn_node.name.clone())
+            }
+            Some(
+                DeclarationHandler::Node(_)
+                | DeclarationHandler::Text(_)
+                | DeclarationHandler::Word(_),
+            ) => return ExecutedImplementation::HostSeam(format!("the {owner} bridge")),
+            None => {}
+        }
     }
     if let Some(target) = ctx
         .indexes
@@ -11478,17 +11050,44 @@ fn try_resolved_declaration_realization(
     env: &Rc<Env>,
 ) -> Option<InterpResult<Value>> {
     let owner = ctx.indexes.file_module_paths.get(node.span.file.as_str())?;
-    let func_name = node.name.clone();
-    v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx, env);
-    // These are realizations of the declared list folds, not names that may shadow another fn.
-    if owner == "std.algebra" {
-        v1_native_intercept_arms!(
-            v1_bound_native_intercept_dispatch,
-            func_name,
-            args,
-            env,
-            ctx
-        );
+    let func_name = node.name.as_str();
+    if let Some(handler) = declaration_handler(owner, func_name) {
+        return Some(match handler {
+            DeclarationHandler::Map(builtin) => {
+                try_v2_std_collection_map_primitive_grounding(builtin, ctx, node, args)
+            }
+            DeclarationHandler::Fold(arm) => eval_native_fold(arm, args, env, ctx),
+            DeclarationHandler::Node(arm) => match arm {
+                eval_call_bridge__v2_std_node_arm!("v4_bridge.symbol_intern_lexeme") => {
+                    crate::coproduct_reflection::eval_symbol_intern_lexeme(args)
+                }
+                eval_call_bridge__v2_std_node_arm!("v4_bridge.symbol_lexeme") => {
+                    crate::coproduct_reflection::eval_symbol_lexeme(args)
+                }
+            },
+            DeclarationHandler::Text(arm) => match arm {
+                eval_call_bridge__std_host_text_arm!("v4_bridge.host_text_chars") => {
+                    eval_host_text_chars(args)
+                }
+                eval_call_bridge__std_host_text_arm!("v4_bridge.host_text_text_of_chars") => {
+                    eval_host_text_text_of_chars(args)
+                }
+                eval_call_bridge__std_host_text_arm!("v4_bridge.host_text_char_at") => {
+                    eval_host_text_char_at(args, node, ctx, env)
+                }
+                eval_call_bridge__std_host_text_arm!("v4_bridge.host_text_concat_separated") => {
+                    eval_host_text_concat_separated(args, node, ctx, env)
+                }
+                eval_call_bridge__std_host_text_arm!("v4_bridge.host_text_text_concat") => {
+                    eval_host_text_text_concat(args, node, ctx, env)
+                }
+            },
+            DeclarationHandler::Word(arm) => match arm {
+                eval_call_bridge__std_machine_word_arm!(
+                    "v4_bridge.machine_word_native_operate"
+                ) => eval_machine_word_native_operate(args),
+            },
+        });
     }
     let target = ctx
         .indexes
@@ -11512,7 +11111,7 @@ fn try_resolved_declaration_realization(
                 match primitive_call_disposition(
                     false,
                     true,
-                    declaration_is_host_seam(owner, &func_name),
+                    declaration_is_host_seam(owner, func_name),
                 ) {
                     // Asked and declined: the host does not realize these arguments, and the
                     // declaration models the operation, so its body runs.
@@ -11608,6 +11207,33 @@ fn primitive_call_disposition(
 #[cfg(test)]
 mod recorded_primitive_disposition_tests {
     use super::{declaration_is_host_seam, primitive_call_disposition, PrimitiveCallDisposition};
+
+    #[test]
+    fn a_declared_host_handler_requires_its_own_module() {
+        use super::{declaration_handler, DeclarationHandler::*};
+        for (owner, name) in [
+            ("std.host_text", "chars"),
+            ("std.machine_word", "machine_word_native_operate"),
+            ("v2.std.node", "symbol_lexeme"),
+            ("std.algebra", "fold_list"),
+            ("std.algebra", "map_lookup_primitive_delegate"),
+        ] {
+            assert!(declaration_handler(owner, name).is_some(), "{owner}.{name}");
+            assert!(declaration_handler("probe", name).is_none(), "{name}");
+        }
+        assert!(super::dispatch::lookup_eval_builtin_inner("char_at").is_some());
+        assert!(matches!(
+            declaration_handler("std.host_text", "char_at"),
+            Some(Text(_))
+        ));
+        assert!(declaration_handler("probe", "char_at").is_none());
+        for name in ["list_at_primitive_delegate", "list_at_optional"] {
+            assert!(matches!(
+                declaration_handler("std.algebra", name),
+                Some(Map("get"))
+            ));
+        }
+    }
 
     // THE RED OF THIS PR: a seam call whose record lacks the declaration it was projected from
     // REFUSES, located. It does not fall through to a name search. Before this PR the record left
@@ -11998,7 +11624,9 @@ fn eval_call_unshared(
             ) => {
                 #[cfg(test)]
                 capture_call_row(node, &func_name, None);
-                v1_native_intercept_arms!(v1_native_intercept_dispatch, func_name, args, env, ctx);
+                if let Some(arm) = dispatch::lookup_eval_call_native_intercept(&func_name) {
+                    return eval_native_fold(arm, &args, env, ctx);
+                }
                 return Err(InterpError::NoSuchFunction { name: func_name });
             }
         }
@@ -12869,48 +12497,31 @@ fn eval_recompute_extend_range_hash(
         w.constructor_derivations += 1;
         w.evidence_reads += 1;
     });
-    let dropped = start + (len - end);
     let retained = end - start;
-    let element_h = |memo: &mut EvalRecomputeHashMemo, i: usize| -> Option<u64> {
-        let h = eval_recompute_value_hash(memo, &parent[i])?;
-        record_list_evidence_work(|w| w.constructor_element_reads += 1);
-        Some(h)
-    };
+    let dropped = len - retained;
     let ev = if dropped <= retained {
-        // Correct the parent: one elementary step per dropped member, front first (each drop
-        // exposes the next head), then back last-to-first.
+        // Remove each exposed head, then each exposed last member.
+        let mut element_h = |i: usize| {
+            let h = eval_recompute_value_hash(&mut memo, &parent[i])?;
+            record_list_evidence_work(|w| w.constructor_element_reads += 1);
+            Some(h)
+        };
         let mut ev = parent_ev;
-        let mut i = 0;
-        while i < start {
-            let h = match element_h(&mut memo, i) {
-                Some(h) => h,
-                None => return,
-            };
+        for i in 0..start {
+            let Some(h) = element_h(i) else { return };
             ev = ev.dropped_front(h);
-            i += 1;
         }
-        let mut i = len;
-        while i > end {
-            i -= 1;
-            let h = match element_h(&mut memo, i) {
-                Some(h) => h,
-                None => return,
-            };
+        for i in (end..len).rev() {
+            let Some(h) = element_h(i) else { return };
             ev = ev.trimmed_back(h);
         }
         ev
     } else {
-        // Fold the retained range: the same rule, from the empty summary.
-        let mut ev = EvalListEvidence::EMPTY;
-        let mut i = start;
-        while i < end {
-            let h = match element_h(&mut memo, i) {
-                Some(h) => h,
-                None => return,
-            };
-            ev = ev.pushed(h);
-            i += 1;
-        }
+        // Index only the retained elements, even for a short suffix.
+        let items = (start..end).map(|i| &parent[i]);
+        let Some(ev) = eval_list_evidence_fold(&mut memo, items) else {
+            return;
+        };
         ev
     };
     eval_list_evidence_put(&mut memo, child_rc, ev);
@@ -12935,17 +12546,11 @@ fn eval_recompute_extend_concat_hash(
     let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
         return;
     };
-    let (left_ev, right_ev) = match (
+    let (left_ev, right_ev, reads) = match (
         eval_list_evidence_of(&memo, left),
         eval_list_evidence_of(&memo, right),
     ) {
-        (Some(l), Some(r)) => {
-            record_list_evidence_work(|w| {
-                w.constructor_derivations += 1;
-                w.evidence_reads += 2;
-            });
-            (l, r)
-        }
+        (Some(l), Some(r)) => (l, r, 2),
         // ONE SIDE PAID FOR, THE OTHER NO LONGER THAN IT: the unpaid side is folded from `EMPTY`
         // by the same rule push uses, member by member, so `acc ++ [x]` is exactly `push(acc, x)`
         // and `[x] ++ acc` its mirror. Without this the accumulator a key already paid for lost
@@ -12954,27 +12559,23 @@ fn eval_recompute_extend_concat_hash(
         // the paid side, which is what keying the child would cost anyway, and the unpaid side is
         // not entered: only the child, as push enters only its child.
         (Some(l), None) if right.len() <= left.len() => {
-            let Some(r) = eval_list_evidence_fold(&mut memo, right) else {
+            let Some(r) = eval_list_evidence_fold(&mut memo, right.iter()) else {
                 return;
             };
-            record_list_evidence_work(|w| {
-                w.constructor_derivations += 1;
-                w.evidence_reads += 1;
-            });
-            (l, r)
+            (l, r, 1)
         }
         (None, Some(r)) if left.len() <= right.len() => {
-            let Some(l) = eval_list_evidence_fold(&mut memo, left) else {
+            let Some(l) = eval_list_evidence_fold(&mut memo, left.iter()) else {
                 return;
             };
-            record_list_evidence_work(|w| {
-                w.constructor_derivations += 1;
-                w.evidence_reads += 1;
-            });
-            (l, r)
+            (l, r, 1)
         }
         _ => return,
     };
+    record_list_evidence_work(|w| {
+        w.constructor_derivations += 1;
+        w.evidence_reads += reads;
+    });
     let ev = left_ev.concatenated(&right_ev);
     eval_list_evidence_put(&mut memo, child_rc, ev);
 }
@@ -12982,12 +12583,12 @@ fn eval_recompute_extend_concat_hash(
 /// The summary of `items` folded from `EMPTY` by the elementary push step, each member hashed
 /// through the memo the key uses. `None` when a member has no key identity (a Closure), so the
 /// caller leaves the child to the ordinary derivation, which refuses it.
-fn eval_list_evidence_fold(
+fn eval_list_evidence_fold<'a>(
     memo: &mut EvalRecomputeHashMemo,
-    items: &RrbVector<Value>,
+    items: impl Iterator<Item = &'a Value>,
 ) -> Option<EvalListEvidence> {
     let mut ev = EvalListEvidence::EMPTY;
-    for member in items.iter() {
+    for member in items {
         let h = eval_recompute_value_hash(memo, member)?;
         record_list_evidence_work(|w| w.constructor_element_reads += 1);
         ev = ev.pushed(h);
@@ -14254,10 +13855,7 @@ pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
     if let Some(rhs) = item.children.iter().next().cloned() {
         return Some(rhs);
     }
-    match item.inferred.as_deref() {
-        Some(InferredNode::Resolved { node }) => Some(node.clone()),
-        _ => None,
-    }
+    item.inferred.clone().and_then(inferred_to_node)
 }
 
 #[cfg(test)]
@@ -14397,13 +13995,6 @@ struct CastTargetNames {
 
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
     if let Some(hit) = cached_node_fact(&ctx.cast_kernel_cache, &target) {
-        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
-            assert_eq!(
-                hit.seed,
-                cast_target_seed_name_uncached(ctx, target.clone())
-            );
-            assert_eq!(hit.identity, runtime_type_identity(&target));
-        }
         return hit;
     }
     let seed = cast_target_seed_name_uncached(ctx, target.clone());
@@ -14460,17 +14051,6 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
 /// discipline as `cast_kernel_cache`.
 fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
     if let Some(hit) = cached_node_fact(&ctx.cast_source_name_cache, &expr) {
-        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
-            let key = Rc::as_ptr(&expr) as usize;
-            let recomputed = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
-            if recomputed != hit {
-                panic!(
-                    "cast source-name memo divergence at key {key:#x}: cached {:?} != recomputed {:?} \
-                     — pointer-keyed cache collision (keepalive failed to retain the node)",
-                    hit, recomputed
-                );
-            }
-        }
         return hit;
     }
     let fresh = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
@@ -14774,467 +14354,6 @@ fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     )))
 }
 
-/// Handler bodies for algebra method dispatch. Roster authority is
-/// `v1_interpreter_authored_roster_arms()`; generated `lookup_eval_algebra_method_inner`
-/// routes spellings before this macro matches on the generated enum variant.
-macro_rules! v1_algebra_method_arms {
-    ($cb:ident, $method:ident, $receiver:ident, $args:ident, $env:ident, $ctx:ident) => {
-        $cb! {
-            $method, $receiver, $args, $env, $ctx;
-            arm "method_call.lookup" { "lookup" } => {
-                let key = $args.first().ok_or_else(|| type_error("lookup requires a key argument"))?;
-                raw_map_lookup(&$receiver, key, $env, $ctx).map(|raw| map_lookup_as_optional(raw, &$ctx))
-            },
-
-            arm "method_call.map" { "map" } => list_method_with_closure("map", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
-                items
-                    .iter()
-                    .map(|item| apply_closure(f, std::slice::from_ref(item), $env, $ctx))
-                    .collect::<InterpResult<Vec<Value>>>()
-                    .map(|v| list_value(v))
-            }),
-
-            arm "method_call.filter" { "filter" } => {
-                list_method_with_closure("filter", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
-                    let mut result = Vec::new();
-                    for item in items.iter() {
-                        let keep = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
-                        if keep.is_truthy() {
-                            result.push(item.clone());
-                        }
-                    }
-                    Ok(list_value(result))
-                })
-            },
-
-            arm "method_call.fold" { "fold" } => {
-                let items = expect_list(&$receiver, "fold")?;
-                let (init, f) = match $args {
-                    [init, f] => (init.clone(), f),
-                    _ => {
-                        return Err(type_error("fold requires (init, f) arguments"))
-                    }
-                };
-                let mut acc = init;
-                for item in items.iter() {
-                    acc = apply_closure(f, &[acc, item.clone()], $env, $ctx)?;
-                }
-                Ok(acc)
-            },
-
-            arm "method_call.flat_map" { "flat_map" } => list_method_with_closure(
-                "flat_map",
-                $receiver,
-                $args,
-                $env,
-                $ctx,
-                |items, f, $env, $ctx| {
-                    let mut result = Vec::new();
-                    for item in items.iter() {
-                        let mapped = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
-                        if matches!(&mapped, Value::Str(_)) {
-                            result.push(mapped);
-                        } else {
-                            match free_monoid_to_vec(&mapped) {
-                                Some(inner) => result.extend(inner),
-                                None => result.push(mapped),
-                            }
-                        }
-                    }
-                    Ok(list_value(result))
-                },
-            ),
-
-            arm "method_call.any" { "any" } => list_method_with_closure("any", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
-                for item in items.iter() {
-                    if apply_closure(f, std::slice::from_ref(item), $env, $ctx)?.is_truthy() {
-                        return Ok(Value::Bool(true));
-                    }
-                }
-                Ok(Value::Bool(false))
-            }),
-
-            arm "method_call.all" { "all" } => list_method_with_closure("all", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
-                for item in items.iter() {
-                    if !apply_closure(f, std::slice::from_ref(item), $env, $ctx)?.is_truthy() {
-                        return Ok(Value::Bool(false));
-                    }
-                }
-                Ok(Value::Bool(true))
-            }),
-
-            arm "method_call.sort_by" { "sort_by" } => {
-                list_method_with_closure("sort_by", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
-                    let mut keyed: Vec<(Value, Value)> = items
-                        .iter()
-                        .map(|item| {
-                            let key = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
-                            Ok((key, item.clone()))
-                        })
-                        .collect::<InterpResult<_>>()?;
-                    admit_emitted_ord_keys(keyed.iter().map(|(k, _)| k), "sort_by")?;
-                    keyed.sort_by(|(ka, _), (kb, _)| {
-                        canonical_content_cmp(ka, kb).expect("admitted scalar keys are ordered")
-                    });
-                    Ok(list_value(
-                        keyed.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-                    ))
-                })
-            },
-
-            arm "method_call.list_push" { "list_push" } => {
-                if matches!(&$receiver, Value::Str(_)) {
-                    return Err(type_error("list_push not supported on String"));
-                }
-                let items = value_to_list_carrier(&$receiver)
-                    .ok_or_else(|| {
-                        type_error(format!("list_push on non-list: {}", $receiver.type_label()))
-                    })?;
-                Ok(push_list_item($ctx, &items, $args.first().unwrap_or(&Value::Null)))
-            },
-
-            arm "method_call.concat" { "concat" | "append" | "push" } => {
-                if let Value::Str(s) = &$receiver {
-                    let mut result = s.to_string();
-                    for arg in $args {
-                        result.push_str(&format!("{}", arg));
-                    }
-                    return Ok(str_value(result));
-                }
-                // String grounding (model↔realization): a native String arg makes the whole
-                // `concat` a String realized as one `Value::Str` — provided the receiver is
-                // string-like (all-codepoint). A `List<String>` receiver (`Str` *elements*) is
-                // rejected by `free_monoid_to_string` and falls to the list path below, so
-                // `["a","b"].concat("c")` stays a list.
-                if $method == "concat" && $args.iter().any(|a| matches!(a, Value::Str(_))) {
-                    if let Some(base) = free_monoid_to_string(&$receiver) {
-                        if let Some(rest) = $args
-                            .iter()
-                            .map(free_monoid_to_string)
-                            .collect::<Option<Vec<_>>>()
-                        {
-                            return Ok(str_value(format!("{}{}", base, rest.concat())));
-                        }
-                    }
-                }
-                let items = value_to_list_carrier(&$receiver)
-                    .ok_or_else(|| {
-                        type_error(format!("cannot concat on {}", $receiver.type_label()))
-                    })?;
-                if $args.iter().any(|a| matches!(a, Value::Str(_))) {
-                    if let Some(detail) = string_realization_straddle_detail(&$receiver, &items) {
-                        return Err(InterpError::StringRealizationStraddle { detail });
-                    }
-                }
-                // A single operand carries the same memo evidence as the
-                // corresponding free call. Variadic calls build one result.
-                if let [arg] = $args {
-                    return Ok(match non_string_list(arg) {
-                        Some(other) => concat_lists($ctx, &items, &other),
-                        None => push_list_item($ctx, &items, arg),
-                    });
-                }
-                let mut result = (*items).clone();
-                for arg in $args {
-                    match non_string_list(arg) {
-                        Some(other) => v1_rt::append_persistent(&mut result, (*other).clone()),
-                        None => result.push_back(arg.clone()),
-                    }
-                }
-                Ok(list_value(result))
-            },
-
-            arm "method_call.length" { "length" | "count" | "size" } =>
-                collection_len(&$receiver).map(Value::Int)
-                    .ok_or_else(|| {
-                        type_error(format!("cannot get length of {}", $receiver.type_label()))
-                    }),
-
-            arm "method_call.is_empty" { "is_empty" } =>
-                collection_len(&$receiver).map(|n| Value::Bool(n == 0))
-                    .ok_or_else(|| {
-                        type_error(format!("cannot check is_empty of {}", $receiver.type_label()))
-                    }),
-
-            arm "method_call.first" { "first" } => {
-                let items = expect_list(&$receiver, "first")?;
-                Ok(list_element_as_optional(items.front().cloned(), &$ctx))
-            },
-
-            arm "method_call.last" { "last" } => {
-                let items = expect_list(&$receiver, "last")?;
-                Ok(list_element_as_optional(items.last().cloned(), &$ctx))
-            },
-
-            arm "method_call.reverse" { "reverse" } => {
-                let items = expect_list(&$receiver, "reverse")?;
-                Ok(list_value(items.iter().rev().cloned().collect::<RrbVector<_>>()))
-            },
-
-            arm "method_call.skip" { "skip" } => {
-                let items = expect_list(&$receiver, "skip")?;
-                let n = expect_int($args.first(), "skip")?;
-                let dropped = if n < 0 {
-                    items.len()
-                } else {
-                    (n as usize).min(items.len())
-                };
-                let skipped = Value::List(Rc::new(rrb_skip(&items, n)));
-                // PRODUCER 2 OF THE CONTRACT — front-drop: the same rule `Cons` uses, for k.
-                eval_recompute_extend_range_hash($ctx, &items, dropped, items.len(), &skipped);
-                Ok(skipped)
-            },
-
-            arm "method_call.take" { "take" } => {
-                let items = expect_list(&$receiver, "take")?;
-                let n = expect_int($args.first(), "take")?;
-                let kept = if n < 0 {
-                    items.len()
-                } else {
-                    (n as usize).min(items.len())
-                };
-                let taken = Value::List(Rc::new(rrb_take(&items, n)));
-                // PRODUCER 3 OF THE CONTRACT — the back-trim half of the range rule.
-                eval_recompute_extend_range_hash($ctx, &items, 0, kept, &taken);
-                Ok(taken)
-            },
-
-            arm "method_call.enumerate" { "enumerate" } => {
-                let items = expect_list(&$receiver, "enumerate")?;
-                let result: Vec<Value> = items
-                    .iter()
-                    .enumerate()
-                    .map(|(i, v)| record_value($ctx, "Pair", vec![
-                        ("first", Value::Int(i as i64)), ("second", v.clone()),
-                    ]))
-                    .collect();
-                Ok(list_value(result))
-            },
-
-            arm "method_call.contains" { "contains" } => match &$receiver {
-                Value::Map(m) => {
-                    let key = $args.first().ok_or_else(|| type_error("contains requires a key argument"))?;
-                    match CanonKey::new(key.clone()) {
-                        Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
-                        None => Ok(Value::Bool(false)),
-                    }
-                }
-                Value::Str(s) => {
-                    let sub = expect_value_str($args.first(), "contains")?;
-                    Ok(Value::Bool(s.contains(sub.as_ref())))
-                }
-                _ => match expect_list(&$receiver, "contains") {
-                    Ok(items) => {
-                        let target = $args.first().cloned().unwrap_or(Value::Null);
-                        Ok(Value::Bool(items.iter().any(|item| *item == target)))
-                    }
-                    Err(_) => Err(type_error(format!("contains not supported on {}", $receiver.type_label()))),
-                },
-            },
-
-            arm "method_call.join" { "join" } => {
-                let items = expect_list(&$receiver, "join")?;
-                let sep = $args.first().map(|v| format!("{}", v)).unwrap_or_default();
-                let strs: Vec<String> = items.iter().map(|v| format!("{}", v)).collect();
-                Ok(str_value(strs.join(sep.as_ref())))
-            },
-
-            arm "method_call.chars" { "chars" } => {
-                // gunbc.design_argument::how_to_work residue: materializes a string as a `Value::List` of codepoint `Int`s,
-                // indistinguishable from a generic `Int` list — the named hole in the
-                // String-straddle wall (`string_realization_straddle_detail`'s `Value::List`
-                // exemption). Closed by regrounding `Char`/codepoint-sequence so the realization
-                // is distinguishable (grounding root, sibling #5428).
-                let s = expect_str_free_monoid(Some(&$receiver), "chars")?;
-                let items: Vec<Value> = s.chars().map(|c| Value::Int(c as i64)).collect();
-                Ok(list_value(items))
-            },
-
-            arm "method_call.map_get" { "map_get" } => {
-                let key = $args.first().ok_or_else(|| type_error("map_get requires a key argument"))?;
-                let raw = raw_map_lookup(&$receiver, key, $env, $ctx)?;
-                Ok(map_lookup_as_optional(raw, $ctx))
-            },
-
-            arm "method_call.get" { "get" } => {
-                if let Some(items) = non_string_list(&$receiver) {
-                    let idx = expect_int($args.first(), "get")?;
-                    return Ok(list_get_at_optional(&items, idx, $ctx));
-                }
-                let key = $args.first().ok_or_else(|| type_error("get requires a key argument"))?;
-                raw_map_lookup(&$receiver, key, $env, $ctx).map(|raw| map_lookup_as_optional(raw, $ctx))
-            },
-
-            // These 4 arms were absent here but present in the free-function builtin dispatch --
-            // eval_algebra_method_inner (method/pipe calls) and that dispatch (direct calls) are two
-            // diverged surfaces over one builtin set that should be one authority. Pure-eval
-            // logic in scope of ROADMAP HAND kernel D (`v1_interpreter` pure-eval dissolution,
-            // interpreter-kernel-d (plan doc deleted 2026-08-28)): dissolution trigger is the
-            // pure-eval seam (`emit_host` transport wiring) grounding this dispatch into
-            // `v2.compiler.eval`, after which per-builtin arms stop being hand-Rust here.
-            arm "method_call.map_keys" { "map_keys" } => {
-                let m = expect_map(&$receiver, "map_keys")?;
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                Ok(list_value(keys))
-            },
-
-            arm "method_call.sorted_map_keys" { "sorted_map_keys" } => {
-                let m = expect_map(&$receiver, "sorted_map_keys")?;
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                Ok(list_value(sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?))
-            },
-
-            arm "method_call.map_values" { "map_values" } => {
-                let m = expect_map(&$receiver, "map_values")?;
-                let vals: Vec<Value> = m.values().cloned().collect();
-                Ok(list_value(vals))
-            },
-
-            arm "method_call.map_contains_key" { "map_contains_key" | "map_has" } => {
-                let m = expect_map(&$receiver, "map_contains_key")?;
-                let key = $args.first().ok_or_else(|| type_error("map_contains_key requires a key argument"))?;
-                match CanonKey::new(key.clone()) {
-                    Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
-                    None => Ok(Value::Bool(false)),
-                }
-            },
-
-            arm "method_call.map_is_empty" { "map_is_empty" } => {
-                let m = expect_map(&$receiver, "map_is_empty")?;
-                Ok(Value::Bool(m.is_empty()))
-            },
-
-            arm "method_call.insert" { "insert" | "map_insert" } => {
-                let m = expect_map(&$receiver, "insert")?;
-                let [key, value] = $args else {
-                    return Err(type_error("insert requires (key, value) arguments"));
-                };
-                let key = CanonKey::new(key.clone())
-                    .ok_or_else(|| {
-                        type_error("insert key is not a valid map key (closure/fn/NaN)")
-                    })?;
-                Ok(insert_map_entry($ctx, &m, key, value))
-            },
-
-            arm "method_call.merge" { "merge" } => {
-                let base = expect_map(&$receiver, "merge")?;
-                let overlay = expect_map($args.first().unwrap_or(&Value::Null), "merge")?;
-                Ok(map_value((*overlay).clone().union((*base).clone())))
-            },
-
-            arm "method_call.replace" { "replace" } => {
-                let s = expect_string(&$receiver, "replace")?;
-                match $args {
-                    [from, to] => {
-                        let from_s = format!("{}", from);
-                        let to_s = format!("{}", to);
-                        Ok(str_value(s.replace(&from_s, &to_s)))
-                    }
-                    _ => Err(type_error("replace requires (from, to) arguments")),
-                }
-            },
-
-            arm "method_call.split" { "split" } => {
-                let s = expect_string(&$receiver, "split")?;
-                let sep = expect_value_str($args.first(), "split")?;
-                let parts: Vec<Value> = s.split(sep.as_ref()).map(str_value).collect();
-                Ok(list_value(parts))
-            },
-
-            arm "method_call.trim" { "trim" } => {
-                let s = expect_string(&$receiver, "trim")?;
-                Ok(str_value(s.trim()))
-            },
-
-            arm "method_call.starts_with" { "starts_with" } => {
-                let s = expect_string(&$receiver, "starts_with")?;
-                let prefix = expect_value_str($args.first(), "starts_with")?;
-                Ok(Value::Bool(s.starts_with(prefix.as_ref())))
-            },
-
-            arm "method_call.ends_with" { "ends_with" } => {
-                let s = expect_string(&$receiver, "ends_with")?;
-                let suffix = expect_value_str($args.first(), "ends_with")?;
-                Ok(Value::Bool(s.ends_with(suffix.as_ref())))
-            },
-
-            arm "method_call.substring" { "substring" } => {
-                let s = expect_value_str(Some(&$receiver), "substring")?;
-                match $args {
-                    [start, end] => {
-                        let s_idx = expect_int(Some(start), "substring start")?;
-                        let e_idx = expect_int(Some(end), "substring end")?;
-                        if s_idx >= 0 && e_idx >= 0 {
-                            Ok(str_value(s.substring(s_idx, e_idx)))
-                        } else {
-                            // Negative indices wrap under the pre-carrier `as usize` cast;
-                            // preserved verbatim off the carrier path, which clamps to 0.
-                            let s_idx = s_idx as usize;
-                            let e_idx = e_idx as usize;
-                            let sliced: String = s
-                                .chars()
-                                .skip(s_idx)
-                                .take(e_idx.saturating_sub(s_idx))
-                                .collect();
-                            Ok(str_value(sliced))
-                        }
-                    }
-                    _ => Err(type_error("substring requires (start, end) arguments")),
-                }
-            },
-
-            arm "method_call.char_at" { "char_at" } => {
-                let s = expect_value_str(Some(&$receiver), "char_at")?;
-                let idx = expect_int($args.first(), "char_at")?;
-                if idx < 0 {
-                    return Ok(Value::Null);
-                }
-                let ch = s.char_at(idx);
-                if ch.is_empty() {
-                    Ok(Value::Null)
-                } else {
-                    Ok(str_value(ch))
-                }
-            },
-
-            arm "method_call.index_by" { "index_by" } => list_method_with_closure(
-                "index_by",
-                $receiver,
-                $args,
-                $env,
-                $ctx,
-                |items, f, $env, $ctx| {
-                    let mut m = HamtMap::new();
-                    for item in items.iter() {
-                        let key = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
-                        let ck = CanonKey::new(key)
-                            .ok_or_else(|| {
-                                type_error("index_by key is not a valid map key (closure/fn/NaN)")
-                            })?;
-                        m.insert(ck, item.clone());
-                    }
-                    Ok(map_value(m))
-                },
-            ),
-
-        }
-    };
-}
-
-/// Dispatch via roster-generated lookup + exhaustive enum match (R1).
-macro_rules! v1_algebra_dispatch {
-    ($m:ident, $r:ident, $a:ident, $e:ident, $c:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
-        match $crate::v1_interpreter_dispatch_generated::lookup_eval_algebra_method_inner($m) {
-            Some(arm) => match arm {
-                $( eval_algebra_method_inner_arm!($id) => $body , )*
-            },
-            None => Err(InterpError::Unimplemented {
-                what: format!("method '{}'", $m),
-            }),
-        }
-    };
-}
-
 fn eval_algebra_method_inner(
     method: &str,
     receiver: Value,
@@ -15242,7 +14361,473 @@ fn eval_algebra_method_inner(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    v1_algebra_method_arms!(v1_algebra_dispatch, method, receiver, args, env, ctx)
+    let Some(arm) = dispatch::lookup_eval_algebra_method_inner(method) else {
+        return Err(InterpError::Unimplemented {
+            what: format!("method '{}'", method),
+        });
+    };
+    match arm {
+        eval_algebra_method_inner_arm!("method_call.lookup") => {
+            let key = args
+                .first()
+                .ok_or_else(|| type_error("lookup requires a key argument"))?;
+            raw_map_lookup(&receiver, key, env, ctx).map(|raw| map_lookup_as_optional(raw, ctx))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.map") => {
+            list_method_with_closure("map", receiver, args, env, ctx, |items, f, env, ctx| {
+                items
+                    .iter()
+                    .map(|item| apply_closure(f, std::slice::from_ref(item), env, ctx))
+                    .collect::<InterpResult<Vec<Value>>>()
+                    .map(list_value)
+            })
+        }
+
+        eval_algebra_method_inner_arm!("method_call.filter") => {
+            list_method_with_closure("filter", receiver, args, env, ctx, |items, f, env, ctx| {
+                let mut result = Vec::new();
+                for item in items.iter() {
+                    let keep = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                    if keep.is_truthy() {
+                        result.push(item.clone());
+                    }
+                }
+                Ok(list_value(result))
+            })
+        }
+
+        eval_algebra_method_inner_arm!("method_call.fold") => {
+            let items = expect_list(&receiver, "fold")?;
+            let (init, f) = match args {
+                [init, f] => (init.clone(), f),
+                _ => return Err(type_error("fold requires (init, f) arguments")),
+            };
+            let mut acc = init;
+            for item in items.iter() {
+                acc = apply_closure(f, &[acc, item.clone()], env, ctx)?;
+            }
+            Ok(acc)
+        }
+
+        eval_algebra_method_inner_arm!("method_call.flat_map") => list_method_with_closure(
+            "flat_map",
+            receiver,
+            args,
+            env,
+            ctx,
+            |items, f, env, ctx| {
+                let mut result = Vec::new();
+                for item in items.iter() {
+                    let mapped = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                    if matches!(&mapped, Value::Str(_)) {
+                        result.push(mapped);
+                    } else {
+                        match free_monoid_to_vec(&mapped) {
+                            Some(inner) => result.extend(inner),
+                            None => result.push(mapped),
+                        }
+                    }
+                }
+                Ok(list_value(result))
+            },
+        ),
+
+        eval_algebra_method_inner_arm!("method_call.any") => {
+            list_method_with_closure("any", receiver, args, env, ctx, |items, f, env, ctx| {
+                for item in items.iter() {
+                    if apply_closure(f, std::slice::from_ref(item), env, ctx)?.is_truthy() {
+                        return Ok(Value::Bool(true));
+                    }
+                }
+                Ok(Value::Bool(false))
+            })
+        }
+
+        eval_algebra_method_inner_arm!("method_call.all") => {
+            list_method_with_closure("all", receiver, args, env, ctx, |items, f, env, ctx| {
+                for item in items.iter() {
+                    if !apply_closure(f, std::slice::from_ref(item), env, ctx)?.is_truthy() {
+                        return Ok(Value::Bool(false));
+                    }
+                }
+                Ok(Value::Bool(true))
+            })
+        }
+
+        eval_algebra_method_inner_arm!("method_call.sort_by") => {
+            list_method_with_closure("sort_by", receiver, args, env, ctx, |items, f, env, ctx| {
+                let mut keyed: Vec<(Value, Value)> = items
+                    .iter()
+                    .map(|item| {
+                        let key = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                        Ok((key, item.clone()))
+                    })
+                    .collect::<InterpResult<_>>()?;
+                admit_emitted_ord_keys(keyed.iter().map(|(k, _)| k), "sort_by")?;
+                keyed.sort_by(|(ka, _), (kb, _)| {
+                    canonical_content_cmp(ka, kb).expect("admitted scalar keys are ordered")
+                });
+                Ok(list_value(
+                    keyed.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+                ))
+            })
+        }
+
+        eval_algebra_method_inner_arm!("method_call.list_push") => {
+            if matches!(&receiver, Value::Str(_)) {
+                return Err(type_error("list_push not supported on String"));
+            }
+            let items = value_to_list_carrier(&receiver).ok_or_else(|| {
+                type_error(format!("list_push on non-list: {}", receiver.type_label()))
+            })?;
+            Ok(push_list_item(
+                ctx,
+                &items,
+                args.first().unwrap_or(&Value::Null),
+            ))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.concat") => {
+            if let Value::Str(s) = &receiver {
+                let mut result = s.to_string();
+                for arg in args {
+                    result.push_str(&format!("{}", arg));
+                }
+                return Ok(str_value(result));
+            }
+            // String grounding (model↔realization): a native String arg makes the whole
+            // `concat` a String realized as one `Value::Str` — provided the receiver is
+            // string-like (all-codepoint). A `List<String>` receiver (`Str` *elements*) is
+            // rejected by `free_monoid_to_string` and falls to the list path below, so
+            // `["a","b"].concat("c")` stays a list.
+            if method == "concat" && args.iter().any(|a| matches!(a, Value::Str(_))) {
+                if let Some(base) = free_monoid_to_string(&receiver) {
+                    if let Some(rest) = args
+                        .iter()
+                        .map(free_monoid_to_string)
+                        .collect::<Option<Vec<_>>>()
+                    {
+                        return Ok(str_value(format!("{}{}", base, rest.concat())));
+                    }
+                }
+            }
+            let items = value_to_list_carrier(&receiver)
+                .ok_or_else(|| type_error(format!("cannot concat on {}", receiver.type_label())))?;
+            if args.iter().any(|a| matches!(a, Value::Str(_))) {
+                if let Some(detail) = string_realization_straddle_detail(&receiver, &items) {
+                    return Err(InterpError::StringRealizationStraddle { detail });
+                }
+            }
+            // A single operand carries the same memo evidence as the
+            // corresponding free call. Variadic calls build one result.
+            if let [arg] = args {
+                return Ok(match non_string_list(arg) {
+                    Some(other) => concat_lists(ctx, &items, &other),
+                    None => push_list_item(ctx, &items, arg),
+                });
+            }
+            let mut result = (*items).clone();
+            for arg in args {
+                match non_string_list(arg) {
+                    Some(other) => v1_rt::append_persistent(&mut result, (*other).clone()),
+                    None => result.push_back(arg.clone()),
+                }
+            }
+            Ok(list_value(result))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.length") => collection_len(&receiver)
+            .map(Value::Int)
+            .ok_or_else(|| type_error(format!("cannot get length of {}", receiver.type_label()))),
+
+        eval_algebra_method_inner_arm!("method_call.is_empty") => collection_len(&receiver)
+            .map(|n| Value::Bool(n == 0))
+            .ok_or_else(|| {
+                type_error(format!(
+                    "cannot check is_empty of {}",
+                    receiver.type_label()
+                ))
+            }),
+
+        eval_algebra_method_inner_arm!("method_call.first") => {
+            let items = expect_list(&receiver, "first")?;
+            Ok(list_element_as_optional(items.front().cloned(), ctx))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.last") => {
+            let items = expect_list(&receiver, "last")?;
+            Ok(list_element_as_optional(items.last().cloned(), ctx))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.reverse") => {
+            let items = expect_list(&receiver, "reverse")?;
+            Ok(list_value(
+                items.iter().rev().cloned().collect::<RrbVector<_>>(),
+            ))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.skip") => {
+            let items = expect_list(&receiver, "skip")?;
+            let n = expect_int(args.first(), "skip")?;
+            let dropped = if n < 0 {
+                items.len()
+            } else {
+                (n as usize).min(items.len())
+            };
+            let skipped = Value::List(Rc::new(rrb_skip(&items, n)));
+            // PRODUCER 2 OF THE CONTRACT — front-drop: the same rule `Cons` uses, for k.
+            eval_recompute_extend_range_hash(ctx, &items, dropped, items.len(), &skipped);
+            Ok(skipped)
+        }
+
+        eval_algebra_method_inner_arm!("method_call.take") => {
+            let items = expect_list(&receiver, "take")?;
+            let n = expect_int(args.first(), "take")?;
+            let kept = if n < 0 {
+                items.len()
+            } else {
+                (n as usize).min(items.len())
+            };
+            let taken = Value::List(Rc::new(rrb_take(&items, n)));
+            // PRODUCER 3 OF THE CONTRACT — the back-trim half of the range rule.
+            eval_recompute_extend_range_hash(ctx, &items, 0, kept, &taken);
+            Ok(taken)
+        }
+
+        eval_algebra_method_inner_arm!("method_call.enumerate") => {
+            let items = expect_list(&receiver, "enumerate")?;
+            let result: Vec<Value> = items
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    record_value(
+                        ctx,
+                        "Pair",
+                        vec![("first", Value::Int(i as i64)), ("second", v.clone())],
+                    )
+                })
+                .collect();
+            Ok(list_value(result))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.contains") => match &receiver {
+            Value::Map(m) => {
+                let key = args
+                    .first()
+                    .ok_or_else(|| type_error("contains requires a key argument"))?;
+                match CanonKey::new(key.clone()) {
+                    Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
+                    None => Ok(Value::Bool(false)),
+                }
+            }
+            Value::Str(s) => {
+                let sub = expect_value_str(args.first(), "contains")?;
+                Ok(Value::Bool(s.contains(sub.as_ref())))
+            }
+            _ => match expect_list(&receiver, "contains") {
+                Ok(items) => {
+                    let target = args.first().cloned().unwrap_or(Value::Null);
+                    Ok(Value::Bool(items.iter().any(|item| *item == target)))
+                }
+                Err(_) => Err(type_error(format!(
+                    "contains not supported on {}",
+                    receiver.type_label()
+                ))),
+            },
+        },
+
+        eval_algebra_method_inner_arm!("method_call.join") => {
+            let items = expect_list(&receiver, "join")?;
+            let sep = args.first().map(|v| format!("{}", v)).unwrap_or_default();
+            let strs: Vec<String> = items.iter().map(|v| format!("{}", v)).collect();
+            Ok(str_value(strs.join(sep.as_ref())))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.chars") => {
+            // gunbc.design_argument::how_to_work residue: materializes a string as a `Value::List` of codepoint `Int`s,
+            // indistinguishable from a generic `Int` list — the named hole in the
+            // String-straddle wall (`string_realization_straddle_detail`'s `Value::List`
+            // exemption). Closed by regrounding `Char`/codepoint-sequence so the realization
+            // is distinguishable (grounding root, sibling #5428).
+            let s = expect_str_free_monoid(Some(&receiver), "chars")?;
+            let items: Vec<Value> = s.chars().map(|c| Value::Int(c as i64)).collect();
+            Ok(list_value(items))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.map_get") => {
+            let key = args
+                .first()
+                .ok_or_else(|| type_error("map_get requires a key argument"))?;
+            let raw = raw_map_lookup(&receiver, key, env, ctx)?;
+            Ok(map_lookup_as_optional(raw, ctx))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.get") => {
+            if let Some(items) = non_string_list(&receiver) {
+                let idx = expect_int(args.first(), "get")?;
+                return Ok(list_get_at_optional(&items, idx, ctx));
+            }
+            let key = args
+                .first()
+                .ok_or_else(|| type_error("get requires a key argument"))?;
+            raw_map_lookup(&receiver, key, env, ctx).map(|raw| map_lookup_as_optional(raw, ctx))
+        }
+
+        // These 4 arms were absent here but present in the free-function builtin dispatch --
+        // eval_algebra_method_inner (method/pipe calls) and that dispatch (direct calls) are two
+        // diverged surfaces over one builtin set that should be one authority. Pure-eval
+        // logic in scope of ROADMAP HAND kernel D (`v1_interpreter` pure-eval dissolution,
+        // interpreter-kernel-d (plan doc deleted 2026-08-28)): dissolution trigger is the
+        // pure-eval seam (`emit_host` transport wiring) grounding this dispatch into
+        // `v2.compiler.eval`, after which per-builtin arms stop being hand-Rust here.
+        eval_algebra_method_inner_arm!("method_call.map_keys") => {
+            let m = expect_map(&receiver, "map_keys")?;
+            let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+            Ok(list_value(keys))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.sorted_map_keys") => {
+            let m = expect_map(&receiver, "sorted_map_keys")?;
+            let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+            Ok(list_value(sorted_map_keys_in_emitted_order(
+                keys,
+                "sorted_map_keys",
+            )?))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.map_values") => {
+            let m = expect_map(&receiver, "map_values")?;
+            let vals: Vec<Value> = m.values().cloned().collect();
+            Ok(list_value(vals))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.map_contains_key") => {
+            let m = expect_map(&receiver, "map_contains_key")?;
+            let key = args
+                .first()
+                .ok_or_else(|| type_error("map_contains_key requires a key argument"))?;
+            match CanonKey::new(key.clone()) {
+                Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
+                None => Ok(Value::Bool(false)),
+            }
+        }
+
+        eval_algebra_method_inner_arm!("method_call.map_is_empty") => {
+            let m = expect_map(&receiver, "map_is_empty")?;
+            Ok(Value::Bool(m.is_empty()))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.insert") => {
+            let m = expect_map(&receiver, "insert")?;
+            let [key, value] = args else {
+                return Err(type_error("insert requires (key, value) arguments"));
+            };
+            let key = CanonKey::new(key.clone())
+                .ok_or_else(|| type_error("insert key is not a valid map key (closure/fn/NaN)"))?;
+            Ok(insert_map_entry(ctx, &m, key, value))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.merge") => {
+            let base = expect_map(&receiver, "merge")?;
+            let overlay = expect_map(args.first().unwrap_or(&Value::Null), "merge")?;
+            Ok(map_value((*overlay).clone().union((*base).clone())))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.replace") => {
+            let s = expect_string(&receiver, "replace")?;
+            match args {
+                [from, to] => {
+                    let from_s = format!("{}", from);
+                    let to_s = format!("{}", to);
+                    Ok(str_value(s.replace(&from_s, &to_s)))
+                }
+                _ => Err(type_error("replace requires (from, to) arguments")),
+            }
+        }
+
+        eval_algebra_method_inner_arm!("method_call.split") => {
+            let s = expect_string(&receiver, "split")?;
+            let sep = expect_value_str(args.first(), "split")?;
+            let parts: Vec<Value> = s.split(sep.as_ref()).map(str_value).collect();
+            Ok(list_value(parts))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.trim") => {
+            let s = expect_string(&receiver, "trim")?;
+            Ok(str_value(s.trim()))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.starts_with") => {
+            let s = expect_string(&receiver, "starts_with")?;
+            let prefix = expect_value_str(args.first(), "starts_with")?;
+            Ok(Value::Bool(s.starts_with(prefix.as_ref())))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.ends_with") => {
+            let s = expect_string(&receiver, "ends_with")?;
+            let suffix = expect_value_str(args.first(), "ends_with")?;
+            Ok(Value::Bool(s.ends_with(suffix.as_ref())))
+        }
+
+        eval_algebra_method_inner_arm!("method_call.substring") => {
+            let s = expect_value_str(Some(&receiver), "substring")?;
+            match args {
+                [start, end] => {
+                    let s_idx = expect_int(Some(start), "substring start")?;
+                    let e_idx = expect_int(Some(end), "substring end")?;
+                    if s_idx >= 0 && e_idx >= 0 {
+                        Ok(str_value(s.substring(s_idx, e_idx)))
+                    } else {
+                        // Negative indices wrap under the pre-carrier `as usize` cast;
+                        // preserved verbatim off the carrier path, which clamps to 0.
+                        let s_idx = s_idx as usize;
+                        let e_idx = e_idx as usize;
+                        let sliced: String = s
+                            .chars()
+                            .skip(s_idx)
+                            .take(e_idx.saturating_sub(s_idx))
+                            .collect();
+                        Ok(str_value(sliced))
+                    }
+                }
+                _ => Err(type_error("substring requires (start, end) arguments")),
+            }
+        }
+
+        eval_algebra_method_inner_arm!("method_call.char_at") => {
+            let s = expect_value_str(Some(&receiver), "char_at")?;
+            let idx = expect_int(args.first(), "char_at")?;
+            if idx < 0 {
+                return Ok(Value::Null);
+            }
+            let ch = s.char_at(idx);
+            if ch.is_empty() {
+                Ok(Value::Null)
+            } else {
+                Ok(str_value(ch))
+            }
+        }
+
+        eval_algebra_method_inner_arm!("method_call.index_by") => list_method_with_closure(
+            "index_by",
+            receiver,
+            args,
+            env,
+            ctx,
+            |items, f, env, ctx| {
+                let mut m = HamtMap::new();
+                for item in items.iter() {
+                    let key = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                    let ck = CanonKey::new(key).ok_or_else(|| {
+                        type_error("index_by key is not a valid map key (closure/fn/NaN)")
+                    })?;
+                    m.insert(ck, item.clone());
+                }
+                Ok(map_value(m))
+            },
+        ),
+    }
 }
 
 fn fixture_now_secs(ctx: &InterpContext) -> Result<u64, crate::recorded_fixture::FixtureError> {
@@ -15636,10 +15221,9 @@ fn eval_service_call(
             return dispatch();
         }
 
-        trace_emit(
-            OutputChannel::Instrumentation,
-            &format!("[hermetic:mock] {}.{}", service_name, op_name),
-        );
+        trace_emit(OutputChannel::Instrumentation, || {
+            format!("[hermetic:mock] {service_name}.{op_name}")
+        });
         // A REST operation's mock is its decoded-200 body, so it reaches the caller in the
         // answered arm of the same coproduct a wet exchange yields.
         let mocked = eval_mock_response(op_node, ctx)?;
@@ -16451,50 +16035,20 @@ fn acquired_source_tokens_value(
         // Preserve v1.std.core.TokenShape constructor identities at this seed boundary.
         // shape_display_name is a diagnostic label, not this identity projection.
         // No wildcard: a changed constructor must stop compilation, never shrink a census.
-        let class = match token.shape {
-            crate::v1_std_core::TokenShape::ShKeyword => "ShKeyword",
-            crate::v1_std_core::TokenShape::ShLBrace => "ShLBrace",
-            crate::v1_std_core::TokenShape::ShRBrace => "ShRBrace",
-            crate::v1_std_core::TokenShape::ShLParen => "ShLParen",
-            crate::v1_std_core::TokenShape::ShRParen => "ShRParen",
-            crate::v1_std_core::TokenShape::ShLBracket => "ShLBracket",
-            crate::v1_std_core::TokenShape::ShRBracket => "ShRBracket",
-            crate::v1_std_core::TokenShape::ShLt => "ShLt",
-            crate::v1_std_core::TokenShape::ShGt => "ShGt",
-            crate::v1_std_core::TokenShape::ShLe => "ShLe",
-            crate::v1_std_core::TokenShape::ShGe => "ShGe",
-            crate::v1_std_core::TokenShape::ShFatArrow => "ShFatArrow",
-            crate::v1_std_core::TokenShape::ShArrow => "ShArrow",
-            crate::v1_std_core::TokenShape::ShColon => "ShColon",
-            crate::v1_std_core::TokenShape::ShComma => "ShComma",
-            crate::v1_std_core::TokenShape::ShDot => "ShDot",
-            crate::v1_std_core::TokenShape::ShDotDot => "ShDotDot",
-            crate::v1_std_core::TokenShape::ShEq => "ShEq",
-            crate::v1_std_core::TokenShape::ShEqEq => "ShEqEq",
-            crate::v1_std_core::TokenShape::ShNe => "ShNe",
-            crate::v1_std_core::TokenShape::ShPlus => "ShPlus",
-            crate::v1_std_core::TokenShape::ShMinus => "ShMinus",
-            crate::v1_std_core::TokenShape::ShStar => "ShStar",
-            crate::v1_std_core::TokenShape::ShSlash => "ShSlash",
-            crate::v1_std_core::TokenShape::ShPercent => "ShPercent",
-            crate::v1_std_core::TokenShape::ShBang => "ShBang",
-            crate::v1_std_core::TokenShape::ShAnd => "ShAnd",
-            crate::v1_std_core::TokenShape::ShOr => "ShOr",
-            crate::v1_std_core::TokenShape::ShQuestion => "ShQuestion",
-            crate::v1_std_core::TokenShape::ShNullCoalesce => "ShNullCoalesce",
-            crate::v1_std_core::TokenShape::ShCaret => "ShCaret",
-            crate::v1_std_core::TokenShape::ShPipe => "ShPipe",
-            crate::v1_std_core::TokenShape::ShPipeArrow => "ShPipeArrow",
-            crate::v1_std_core::TokenShape::ShLitStr => "ShLitStr",
-            crate::v1_std_core::TokenShape::ShLitInt => "ShLitInt",
-            crate::v1_std_core::TokenShape::ShLitFloat => "ShLitFloat",
-            crate::v1_std_core::TokenShape::ShIdent => "ShIdent",
-            crate::v1_std_core::TokenShape::ShStrBegin => "ShStrBegin",
-            crate::v1_std_core::TokenShape::ShStrMid => "ShStrMid",
-            crate::v1_std_core::TokenShape::ShStrEnd => "ShStrEnd",
-            crate::v1_std_core::TokenShape::ShNewline => "ShNewline",
-            crate::v1_std_core::TokenShape::ShEof => "ShEof",
-            crate::v1_std_core::TokenShape::ShUnknown => "ShUnknown",
+        macro_rules! token_class {
+            ($($shape:ident),+ $(,)?) => {
+                match token.shape {
+                    $(crate::v1_std_core::TokenShape::$shape => stringify!($shape),)+
+                }
+            };
+        }
+        let class = token_class! {
+            ShKeyword, ShLBrace, ShRBrace, ShLParen, ShRParen, ShLBracket, ShRBracket,
+            ShLt, ShGt, ShLe, ShGe, ShFatArrow, ShArrow, ShColon, ShComma, ShDot, ShDotDot,
+            ShEq, ShEqEq, ShNe, ShPlus, ShMinus, ShStar, ShSlash, ShPercent, ShBang,
+            ShAnd, ShOr, ShQuestion, ShNullCoalesce, ShCaret, ShPipe, ShPipeArrow,
+            ShLitStr, ShLitInt, ShLitFloat, ShIdent, ShStrBegin, ShStrMid, ShStrEnd,
+            ShNewline, ShEof, ShUnknown,
         };
         projected.push(record_value(
             ctx,
@@ -16624,49 +16178,22 @@ fn argv_materialization_value(
     }
 }
 
-/// SGR foreground parameters per `SemanticColor`, mirroring the `extdeps.render.ansi`
-/// authority (`ansi_mappings` in `dag/extdeps/render/ansi.dag`). Seed realization until the
-/// interpreter consumes that table directly; dissolution is the checkable receipt ROADMAP §1
-/// "interpreter terminal-output de-fork" (`dag/gunbc/roadmap/roadmap_authority.dag`).
-pub mod sgr {
-    pub const SUCCESS: &str = "38;5;34";
-    pub const ERROR: &str = "38;5;196";
-    pub const WARNING: &str = "38;5;208";
-    pub const INFO: &str = "38;5;39";
-    pub const DIM: &str = "2";
-}
-
 /// Whether the CLI should emit ANSI color, mirroring the `color` arm of
 /// `extdeps.render.terminal_capability.detect_capability`: NO_COLOR and TERM=dumb force it
 /// off; otherwise on for an interactive TTY or a CI log viewer (renders SGR). CI keeps color
 /// though it loses cursor addressing — the CI/interactive split this PR models.
-pub fn color_enabled() -> bool {
+fn color_enabled() -> bool {
     use std::io::IsTerminal;
     thread_local! {
-        static ENABLED: Cell<Option<bool>> = const { Cell::new(None) };
-    }
-    ENABLED.with(|c| match c.get() {
-        Some(b) => b,
-        None => {
+        static ENABLED: bool = {
             let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-            let dumb = std::env::var("TERM").map(|t| t == "dumb").unwrap_or(false);
+            let dumb = std::env::var("TERM").is_ok_and(|t| t == "dumb");
             let ci = std::env::var_os("CI").is_some_and(|v| v != "0" && !v.is_empty());
             let is_tty = std::io::stderr().is_terminal() || std::io::stdout().is_terminal();
-            let b = !no_color && !dumb && (is_tty || ci);
-            c.set(Some(b));
-            b
-        }
-    })
-}
-
-/// Wrap `text` in the given SGR parameters when color is enabled, else return it
-/// plain — the single funnel so a NO_COLOR/redirected run never leaks escapes.
-pub fn paint(text: &str, sgr_params: &str) -> String {
-    if color_enabled() {
-        format!("\x1b[{sgr_params}m{text}\x1b[0m")
-    } else {
-        text.to_string()
+            !no_color && !dumb && (is_tty || ci)
+        };
     }
+    ENABLED.with(|&enabled| enabled)
 }
 
 /// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
@@ -16990,42 +16517,19 @@ fn neutralize_workflow_commands(text: &str) -> String {
     format!("{guard}{}", text.replace('\n', &format!("\n{guard}")))
 }
 
-/// Emit a host-effect trace line under its channel's installed decision:
-/// Suppressed drops it, Condensed prints a dim indented summary, Full prints it
-/// verbatim. The decision is the .dag authority's, not a Rust re-derivation.
+/// Consult the installed channel once, before constructing the line.
 #[allow(clippy::disallowed_macros)]
-fn trace_emit(channel: OutputChannel, line: &str) {
+fn trace_emit(channel: OutputChannel, render: impl FnOnce() -> String) {
     match output_decision(channel) {
         OutputDecision::Suppressed => {}
-        OutputDecision::Condensed => eprintln!("{}", paint(&format!("  {line}"), sgr::DIM)),
-        OutputDecision::Full => eprintln!("{}", line),
+        OutputDecision::Condensed if color_enabled() => eprintln!("\x1b[2m  {}\x1b[0m", render()),
+        OutputDecision::Condensed => eprintln!("  {}", render()),
+        OutputDecision::Full => eprintln!("{}", render()),
     }
 }
 
-/// Mirror of `gunbc.observation_seed_render.seed_file_effect_begin_line`.
-///
-/// The `[file]` family's seven emit sites all fire BEFORE their effect, so the subject is the
-/// named intent from `extdeps.filesystem.filesystem_io`'s operation roster and the path is the
-/// operand — never the raw verb. Keeping the path on the line is load-bearing rather than
-/// decorative: the pre-attempt trace is what made twelve failed publication writes (srv1,
-/// 2026-08-19) log exactly like successes, so a projection that dropped the operand would
-/// re-create that defect.
-///
-/// `clause` is the ALREADY-RENDERED parenthetical body, the same argument
-/// `ci_file_effect_line` takes: "" for a path-only operation, "N bytes" or "N bytes, mode M" for a
-/// write. Passing the rendered clause rather than a count-plus-flag keeps the mirror from
-/// inventing a second representation of the payload sum the authority declares.
-///
-/// ORACLE RED, AT A STATED RUNG: the seed test `file_effect_begin_mirror_matches_seed_oracle`
-/// renders this fn's .dag counterpart through the interpreter on the same inputs and asserts
-/// byte-equality, so the format authority stays in `ci_file_effect_line` (the same pairing
-/// `render_shell_effect_*_line_mirror` and `render_heartbeat_line_mirror` carry). That test is a
-/// `--lib` test and the job running that population is `continue-on-error`, NOT read by the
-/// required aggregate -- see `gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`, and review
-/// 72597 for why this comment states the rung rather than the stronger claim: a semantic drift
-/// between the two representations can land green. What the required path does buy is
-/// ATTRIBUTION: this module compiles under the required `generated` lane's clippy step, so
-/// deleting or renaming these declarations and their call sites still cannot land silently.
+/// File operations report their intent and path before the effect. A write
+/// supplies its byte count and optional mode. A link names its source.
 pub fn render_file_effect_begin_line_mirror(
     intent: &str,
     path: &str,
@@ -17043,10 +16547,7 @@ pub fn render_file_effect_begin_line_mirror(
     )
 }
 
-/// The payload clause a write carries: bytes, plus the mode's octal spelling when one is declared.
-/// The spelling is produced HERE for the seed mirror the same way `file_mode_octal` produces it for
-/// the authority — a write site that declared a mode passes it, and the two agree because the
-/// oracle test feeds both the same mode.
+/// Render a write's byte count and optional POSIX mode.
 pub fn file_payload_clause(bytes: u64, mode: Option<u32>) -> String {
     match mode {
         None => format!("{bytes} bytes"),
@@ -17054,31 +16555,17 @@ pub fn file_payload_clause(bytes: u64, mode: Option<u32>) -> String {
     }
 }
 
-/// The octal spelling of a mode, mirroring `extdeps.access.posix file_mode_octal` — four digits,
-/// most significant first (setuid/setgid/sticky, then owner, group, other).
-///
-/// THE CALLER ADMITS THE RANGE, AND `u32` IS NOT THE ADMISSION. `dispatch_file` refuses a mode
-/// outside 0..=0o7777 before dispatch ("needs an Int `mode` within 0..=0o7777"), so every value
-/// reaching here is already four octal digits wide; the mask makes that precondition explicit
-/// instead of relying on it. An earlier draft of this comment claimed the range was guaranteed by
-/// the TYPE, which is false — a u32 holds far more — and a fabricated claim beside a
-/// silently-masking body is the widening gunbc.design_argument::fail_closed forbids. The claim now names where the refusal lives,
-/// and `file_mode_octal_agrees_with_the_posix_authority_over_the_admitted_range` holds the two
-/// together by execution rather than by assertion.
+/// Dispatch admits modes in 0..=0o7777. The trace always shows four octal digits.
 fn file_mode_octal(mode: u32) -> String {
-    let special = (mode >> 9) & 0o7;
-    let owner = (mode >> 6) & 0o7;
-    let group = (mode >> 3) & 0o7;
-    let other = mode & 0o7;
-    format!("{special}{owner}{group}{other}")
+    format!("{:04o}", mode & 0o7777)
 }
 
 /// Collapse argv into one readable line — runs of whitespace become a single space —
 /// so a multiline `sh -c` script reads as one command. Used in Failed.error (uncapped:
 /// an anomaly expands fully). Ambient subjects are named intents, not argv.
 fn shell_argv_collapsed(argv: &[String]) -> String {
-    argv.join(" ")
-        .split_whitespace()
+    argv.iter()
+        .flat_map(|word| word.split_whitespace())
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -17087,32 +16574,13 @@ fn shell_obs_emoji() -> bool {
     std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
 }
 
-fn shell_obs_human_duration(ms: u64) -> String {
-    if ms < 1_000 {
-        format!("{ms}ms")
-    } else if ms < 60_000 {
-        format!("{} seconds", ms / 1_000)
-    } else {
-        format!("{} minutes", ms / 60_000)
-    }
-}
+// A successful shell step and a compiler phase use the same start and end lines.
+pub use v1_rt::{
+    render_phase_begin_line_mirror as render_shell_effect_begin_line_mirror,
+    render_phase_concluded_line_mirror as render_shell_effect_done_line_mirror,
+};
 
-/// Mirror of `gunbc.observation_seed_render.shell_effect_begin_line`.
-pub fn render_shell_effect_begin_line_mirror(intent: &str, emoji: bool) -> String {
-    v1_rt::render_phase_begin_line_mirror(intent, emoji)
-}
-
-/// Mirror of `gunbc.observation_seed_render.shell_effect_done_line`.
-pub fn render_shell_effect_done_line_mirror(intent: &str, elapsed_ms: u64, emoji: bool) -> String {
-    let glyph = if emoji { "✅" } else { "✓" };
-    format!(
-        "{glyph} {intent} done in {}",
-        shell_obs_human_duration(elapsed_ms)
-    )
-}
-
-/// Mirror of `gunbc.observation_seed_render.shell_effect_failed_line`.
-/// Subject is the named intent; `argv_collapsed` (WITHOUT `$ `) feeds Failed.error only.
+/// A failed operation identifies its command even if stderr was empty.
 pub fn render_shell_effect_failed_line_mirror(
     intent: &str,
     argv_collapsed: &str,
@@ -17123,29 +16591,15 @@ pub fn render_shell_effect_failed_line_mirror(
     let glyph = if emoji { "❌" } else { "✗" };
     format!(
         "{glyph} {intent} failed: $ {argv_collapsed} (exit={exit_code}) in {}",
-        shell_obs_human_duration(elapsed_ms)
+        v1_rt::obs_human_duration(elapsed_ms)
     )
 }
 
-// Ambient shell Begin — named intent subject, ShellTrace-gated (Suppressed at Normal).
-fn render_shell_trace(intent: &str) {
-    if output_decision(OutputChannel::ShellTrace) == OutputDecision::Suppressed {
-        return;
-    }
-    let line = render_shell_effect_begin_line_mirror(intent, shell_obs_emoji());
-    trace_emit(OutputChannel::ShellTrace, &line);
-}
-
-/// Post-wait completion: Ambient Done via ShellTrace, or Anomaly Failed via
-/// `effect_stream_disposition` alone (never silenced by ShellTrace Suppressed).
-///
-/// Subject is the typed service.op intent. Failed.error carries `$ <argv> (exit=N)`; empty
-/// stderr still surfaces via the Failed line alone.
+/// Surface failures even when the channel suppresses ordinary trace lines.
 #[allow(clippy::disallowed_macros)]
 fn render_shell_completion_trace(
     expected: ExpectedOutcome,
     exit_code: i32,
-    _stdout_bytes: usize,
     stderr: &[u8],
     wall: std::time::Duration,
     argv: &[String],
@@ -17154,16 +16608,14 @@ fn render_shell_completion_trace(
     let disposition = effect_stream_disposition(expected, exit_code);
     let emoji = shell_obs_emoji();
     let elapsed_ms = wall.as_millis() as u64;
-    let collapsed = shell_argv_collapsed(argv);
-
-    if disposition == StreamDisposition::SurfaceContent {
-        let code = if exit_code < 0 {
-            exit_code.unsigned_abs() as u64
-        } else {
-            exit_code as u64
-        };
-        let line =
-            render_shell_effect_failed_line_mirror(intent, &collapsed, code, elapsed_ms, emoji);
+    if shell_failure_surfaces(disposition) {
+        let line = render_shell_effect_failed_line_mirror(
+            intent,
+            &shell_argv_collapsed(argv),
+            exit_code.unsigned_abs().into(),
+            elapsed_ms,
+            emoji,
+        );
         eprintln!("{line}");
         if let Some(block) = shell_completion_stderr_content(stderr) {
             eprintln!("{block}");
@@ -17171,18 +16623,11 @@ fn render_shell_completion_trace(
         return;
     }
 
-    if output_decision(OutputChannel::ShellTrace) == OutputDecision::Suppressed {
-        return;
-    }
-    let line = render_shell_effect_done_line_mirror(intent, elapsed_ms, emoji);
-    trace_emit(OutputChannel::ShellTrace, &line);
+    trace_emit(OutputChannel::ShellTrace, || {
+        render_shell_effect_done_line_mirror(intent, elapsed_ms, emoji)
+    });
 }
 
-#[cfg(test)]
-/// Whether a SurfaceContent failure should emit a Failed observation line. Pure: disposition
-/// alone, never the ShellTrace channel. Empty stderr still returns true (the Failed line is
-/// the sole signal). RED control for the installed-policy path: pair with
-/// `effect_stream_disposition`.
 fn shell_failure_surfaces(disposition: StreamDisposition) -> bool {
     disposition == StreamDisposition::SurfaceContent
 }
@@ -17559,7 +17004,9 @@ fn dispatch_shell(
         return Err(type_error("shell transport has empty argv"));
     }
 
-    render_shell_trace(intent);
+    trace_emit(OutputChannel::ShellTrace, || {
+        render_shell_effect_begin_line_mirror(intent, shell_obs_emoji())
+    });
 
     // Arg-size wall: an argv token over the host MAX_ARG_STRLEN would kill the spawn below with
     // an opaque `os error 7` (E2BIG). Refuse here, typed and located, so the deficit is
@@ -17701,7 +17148,6 @@ fn dispatch_shell(
         render_shell_completion_trace(
             expected,
             capture.exit_status.code().unwrap_or(-1),
-            capture.stdout.retained_bytes(),
             &capture.stderr.retained,
             wall_start.elapsed(),
             &argv,
@@ -18908,10 +18354,9 @@ fn dispatch_file(
             })
     };
     let trace = |channel, intent: &str, clause: &str| {
-        trace_emit(
-            channel,
-            &render_file_effect_begin_line_mirror(intent, &path, clause, shell_obs_emoji()),
-        );
+        trace_emit(channel, || {
+            render_file_effect_begin_line_mirror(intent, &path, clause, shell_obs_emoji())
+        });
     };
     let declared_mode = || match param_env.lookup(ctx.sym("mode")) {
         Some(Value::Int(n)) if (0..=0o7777).contains(n) => Ok(*n as u32),
@@ -19150,16 +18595,10 @@ fn transport_outcome_output_field(
     ctx: &InterpContext,
     outcome_type: &str,
 ) -> Option<String> {
-    let return_type = match op_node.inferred.as_deref()? {
-        InferredNode::Resolved { node } => node,
-        _ => return None,
-    };
-    return_type.children.iter().find_map(|field| {
-        let field_type = match field.inferred.as_deref()? {
-            InferredNode::Resolved { node } => node,
-            _ => return None,
-        };
-        let type_name = authored_name_at(ctx.si(), field_type.clone());
+    let output = op_node.inferred.clone().and_then(inferred_to_node)?;
+    output.children.iter().find_map(|field| {
+        let field_type = field.inferred.clone().and_then(inferred_to_node)?;
+        let type_name = authored_name_at(ctx.si(), field_type);
         (type_name.rsplit('.').next() == Some(outcome_type))
             .then(|| authored_name_at(ctx.si(), field.clone()))
     })
@@ -19609,26 +19048,9 @@ fn decide_rest_exchange(
     if !(200..300).contains(&status) {
         return refused(rest_status_refused_value(ctx, status, body));
     }
-    let mapped = if response_format == "Text" {
-        map_response_to_value(&body, op_node, ctx)
-    } else {
-        let json = match serde_json::from_str::<serde_json::Value>(&body) {
-            Ok(json) => json,
-            Err(_) => {
-                let cause = rest_body_not_json_cause(body.len());
-                return refused(rest_body_undecodable_value(ctx, status, cause));
-            }
-        };
-        match map_response_to_value_json(&json, op_node, ctx) {
-            Ok(mapped) => mapped,
-            Err(refusal) => {
-                return refused(rest_body_undecodable_value(
-                    ctx,
-                    status,
-                    rest_response_declared_cause(&refusal),
-                ));
-            }
-        }
+    let mapped = match map_response_to_value(&body, response_format, op_node, ctx) {
+        Ok(value) => value,
+        Err(cause) => return refused(rest_body_undecodable_value(ctx, status, cause)),
     };
     if let Some(missing) = rest_payload_null_fields(&mapped, op_node, ctx) {
         let cause = rest_body_null_members_cause(&missing);
@@ -19824,10 +19246,9 @@ fn dispatch_rest(
         });
     }
 
-    trace_emit(
-        OutputChannel::ShellTrace,
-        &format!("[rest] {} {}", method, url),
-    );
+    trace_emit(OutputChannel::ShellTrace, || {
+        format!("[rest] {method} {url}")
+    });
 
     // The client drops Authorization when a redirect leaves the host, but forwards any other header.
     // A credential in a header of its own name therefore follows no redirect: a 3xx is the answer.
@@ -20270,56 +19691,48 @@ fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> Int
     Ok(filled)
 }
 
-fn map_response_to_value(text: &str, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return str_value(text),
-    };
-    let children = &return_type.children;
-    if children.is_empty() {
-        return str_value(text);
-    }
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        fields.push((ctx.sym(&field_name), str_value(text)));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-    Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
-    }
-}
-
-fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
-    let Some(crate::v1_std_core::InferredNode::Resolved { node }) = child.inferred.as_deref()
+// A response without declared fields keeps its original carrier. With fields,
+// both formats use the same declared names and record order. Only JSON reads
+// the field mapping and decodes its declared type.
+fn map_response_to_value(
+    body: &str,
+    response_format: &str,
+    op_node: &Rc<Node>,
+    ctx: &InterpContext,
+) -> Result<Value, String> {
+    let json = (response_format != "Text")
+        .then(|| serde_json::from_str::<serde_json::Value>(body))
+        .transpose()
+        .map_err(|_| rest_body_not_json_cause(body.len()))?;
+    let Some(output) = op_node
+        .inferred
+        .clone()
+        .and_then(inferred_to_node)
+        .filter(|node| !node.children.is_empty())
     else {
-        return false;
+        return Ok(match json {
+            Some(value) => json_to_value(&value, ctx),
+            None => str_value(body),
+        });
     };
-    wire_container(node, ctx) == Some("List")
+    let mut fields = Vec::with_capacity(output.children.len());
+    for child in output.children.iter() {
+        let name = authored_name_at(ctx.si(), child.clone());
+        let value = match &json {
+            Some(json) => rest_json_output_field(json, child, &name, output.children.len(), ctx)
+                .map_err(|cause| rest_response_declared_cause(&cause))?,
+            None => str_value(body),
+        };
+        fields.push((ctx.sym(&name), value));
+    }
+    Ok(Value::Record {
+        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
+        fields: Rc::new(sorted_fields(fields)),
+    })
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {
     child.return_cardinality == Cardinality::CardOptional
-}
-
-fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> BTreeSet<String> {
-    op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node),
-            _ => None,
-        })
-        .map(|return_type| {
-            return_type
-                .children
-                .iter()
-                .filter(|child| rest_declared_member_is_nullable(child, ctx))
-                .map(|child| authored_name_at(ctx.si(), child.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// WHICH NAMES THESE ARE: the members of a response that were left uninhabited, and whether every one
@@ -20328,7 +19741,7 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
 ///
 /// Names out of the declaration tree may be published on a credential path -- they are facts about this
 /// repository, the same class of fact `rest_response_declared_cause` already publishes as its located
-/// field. Names the RESPONSE presented may not, and `map_response_to_value_json` / `map_response_to_value`
+/// field. Names the RESPONSE presented may not, and `map_response_to_value` / `map_response_to_value`
 /// fall through to `json_to_value` when the output type resolves to no children at all, which puts the
 /// body's own keys into the record. Hence `declared`, computed once from the declaration here.
 pub struct RestNullMembers {
@@ -20356,25 +19769,7 @@ impl RestMemberPath {
     }
 }
 
-fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> BTreeSet<String> {
-    op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node),
-            _ => None,
-        })
-        .map(|return_type| {
-            return_type
-                .children
-                .iter()
-                .map(|child| authored_name_at(ctx.si(), child.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value_json` stores a declared field under its
+/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value` stores a declared field under its
 /// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
 /// built, so the authored name the declaration carries is what finds the presented value at either
 /// depth.
@@ -20404,7 +19799,7 @@ fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bo
 }
 
 /// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES, for one presented value of one declared
-/// field. The authority and its bounds are documented on `rest_declared_uninhabited_member_paths`.
+/// field. The authority and its bounds are documented on `rest_payload_null_fields`.
 fn rest_declared_field_uninhabited_members(
     field: &Rc<Node>,
     value: &Value,
@@ -20547,183 +19942,101 @@ fn rest_declared_type_uninhabited_members(
     })
 }
 
-/// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
-///
-/// `rest_payload_null_fields` below is the ONE authority for which declared members a response left
-/// uninhabited, and `decide_rest_exchange` consults it for every observed body: the wet transport's
-/// real response and a witness frame's `RestReplayExchangeFound` observation are decided by the same
-/// call, so what is admitted here is admitted on both routes and nothing can be looser on replay
-/// than it is in production. It used to stop at the mapped ROOT, and the root was not the whole
-/// contract. The type-directed decode builds a nested record out of the members the BODY presented,
-/// so a required member of a nested declaration could be answered by OMITTING it; and it answers a
-/// JSON null with `Value::Null` before asking what the declared type was, so null could inhabit a
-/// member the declaration does not make optional. Both shapes were refused at the root and admitted
-/// one level down -- the failure `gunbc.recurring_failure_mode.rest_response_coproduct_decoded_type_blind`
-/// records ("a null admitted at a non-optional declared field"), at the depth its repair did not reach.
-///
-/// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
-/// authored name -- which is what lets the refusal publish it on a credential path. Where the
-/// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Set`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
-/// refuse a shape it has not been told about.
-fn rest_declared_uninhabited_member_paths(
-    mapped: &Value,
-    op_node: &Rc<Node>,
-    ctx: &InterpContext,
-) -> Vec<RestMemberPath> {
-    let Some(return_type) = op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node.clone()),
-            _ => None,
-        })
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for child in return_type.children.iter() {
-        let member_name = authored_name_at(ctx.si(), child.clone());
-        // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
-        // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
-        let Some(presented) = mapped_member(mapped, &member_name) else {
-            continue;
-        };
-        if matches!(presented, Value::Null) {
-            continue;
-        }
-        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
-    }
-    out
-}
-
+/// Both live and replayed responses pass through this check. Root fields keep
+/// their mapped order, followed by nested paths in declaration order. Only
+/// declared names and indices computed by the interpreter may be published.
 fn rest_payload_null_fields(
     mapped: &Value,
     op_node: &Rc<Node>,
     ctx: &InterpContext,
 ) -> Option<RestNullMembers> {
-    let optional = rest_optional_output_field_names(op_node, ctx);
-    let declared = rest_output_declared_field_names(op_node, ctx);
-    match mapped {
-        Value::Record { fields, .. } => {
-            // Each root name carries WHO VOUCHEs FOR IT, decided where the name is built and never from
-            // how it reads. Today every name here is one `map_response_to_value_json` assembled from a
-            // declared child -- a body-shaped mapping arrives as `Value::Map`, which has no names to
-            // name -- but this is the one place a name could arrive from the body, so it is vouched for
-            // only by a lookup against the declared output field names. A key like `"a.b"` or
-            // `"weird[0]"` would be a key the response chose: punctuation is not a receipt, and it stays
-            // unpublished exactly as `"message"` does.
-            let mut paths: Vec<RestMemberPath> = fields
-                .iter()
-                .filter(|(name, value)| matches!(value, Value::Null) && !optional.contains(name.0))
-                .map(|(name, _)| name.0.to_owned())
-                .map(|name| {
-                    if declared.contains(&name) {
-                        RestMemberPath::Declared(name)
-                    } else {
-                        RestMemberPath::Presented(name)
-                    }
-                })
-                .collect();
-            // THE SAME TEST BELOW THE ROOT. The filter above names the declared members the mapped
-            // root left uninhabited; the walk below names the ones a NESTED declaration left
-            // uninhabited, by dotted path. One authority decides both, and `decide_rest_exchange`
-            // consults it for the real transport's body and for a witness frame's replayed body
-            // alike, so neither route can admit a shape the other refuses. The walk reads every name
-            // off the resolved declaration and computes its own indices, so what it returns is
-            // `Declared` by construction -- it is never re-checked against a spelling.
-            for nested in rest_declared_uninhabited_member_paths(mapped, op_node, ctx) {
-                if !paths.iter().any(|path| path.name() == nested.name()) {
-                    paths.push(nested);
-                }
-            }
-            if paths.is_empty() {
-                None
-            } else {
-                // Every name must be vouched for, not just most of them: one body-shaped record in a
-                // mixed set would put a presented key on the credential path beside the declared names,
-                // so a single `Presented` arm withholds the whole set.
-                Some(RestNullMembers {
-                    declared: paths
-                        .iter()
-                        .all(|path| matches!(path, RestMemberPath::Declared(_))),
-                    paths: paths.iter().map(|path| path.name().to_string()).collect(),
-                })
-            }
+    let fields = match mapped {
+        Value::Record { fields, .. } => fields,
+        Value::Null => {
+            return Some(RestNullMembers {
+                paths: vec!["<mapped-null>".to_string()],
+                declared: false,
+            })
         }
-        // No record at all: there is no name to vouch for, only the fact that one was expected.
-        Value::Null => Some(RestNullMembers {
-            paths: vec!["<mapped-null>".to_string()],
-            declared: false,
-        }),
-        _ => None,
+        _ => return None,
+    };
+
+    let mut declared = std::collections::BTreeMap::new();
+    let mut nested = Vec::new();
+    if let Some(output) = op_node.inferred.clone().and_then(inferred_to_node) {
+        for child in output.children.iter() {
+            let name = authored_name_at(ctx.si(), child.clone());
+            if let Some(value) = mapped_member(mapped, &name).filter(|v| !matches!(v, Value::Null))
+            {
+                rest_declared_field_uninhabited_members(child, value, &name, ctx, &mut nested);
+            }
+            // Preserve the optional set's union if a name occurs more than once.
+            *declared.entry(name).or_insert(false) |= rest_declared_member_is_nullable(child, ctx);
+        }
     }
+
+    let mut paths = Vec::new();
+    for (name, value) in fields.iter() {
+        if matches!(value, Value::Null) {
+            paths.push(match declared.get(name.0) {
+                Some(true) => continue,
+                Some(false) => RestMemberPath::Declared(name.0.to_owned()),
+                None => RestMemberPath::Presented(name.0.to_owned()),
+            });
+        }
+    }
+    // A matching spelling must never upgrade a presented name to a declared one.
+    for path in nested {
+        if !paths.iter().any(|p| p.name() == path.name()) {
+            paths.push(path);
+        }
+    }
+    (!paths.is_empty()).then(|| RestNullMembers {
+        declared: paths
+            .iter()
+            .all(|path| matches!(path, RestMemberPath::Declared(_))),
+        paths: paths
+            .into_iter()
+            .map(|p| match p {
+                RestMemberPath::Declared(name) | RestMemberPath::Presented(name) => name,
+            })
+            .collect(),
+    })
 }
 
-fn map_response_root_into_payload_field(
+fn rest_json_output_field(
     json: &serde_json::Value,
     child: &Rc<Node>,
+    name: &str,
+    payload_count: usize,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    if rest_output_child_is_list(child, ctx) {
-        if json.is_array() {
-            decode_json_by_declared_field(json, child, ctx)
-        } else {
-            Ok(Value::Null)
-        }
-    } else if json.is_array() {
-        Ok(Value::Null)
-    } else {
-        decode_json_by_declared_field(json, child, ctx)
-    }
-}
-
-fn map_response_to_value_json(
-    json: &serde_json::Value,
-    op_node: &Rc<Node>,
-    ctx: &InterpContext,
-) -> Result<Value, RestResponseDecodeRefusal> {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return Ok(json_to_value(json, ctx)),
+    let from = extract_from_key(child, ctx);
+    let member = match &from {
+        Some(path) => json.pointer(&format!("/{path}")),
+        None => json.get(name),
     };
-    let children = &return_type.children;
-    if children.is_empty() {
-        return Ok(json_to_value(json, ctx));
-    }
-
-    let payload_count = children.len();
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        let from_key = extract_from_key(child, ctx);
-        let val = match from_key {
-            Some(path) => {
-                let pointer = format!("/{}", path);
-                match json.pointer(&pointer) {
-                    Some(v) => decode_json_by_declared_field(v, child, ctx)?,
-                    None => Value::Null,
-                }
+    let value = match member {
+        Some(value) => decode_json_by_declared_field(value, child, ctx)?,
+        // An explicit mapping never falls back to the whole body. Only a
+        // single implicit field may consume it, with matching array shape.
+        None if from.is_none() && payload_count == 1 => {
+            let list = child
+                .inferred
+                .clone()
+                .and_then(inferred_to_node)
+                .is_some_and(|node| wire_container(&node, ctx) == Some("List"));
+            if list == json.is_array() {
+                decode_json_by_declared_field(json, child, ctx)?
+            } else {
+                Value::Null
             }
-            None => match json.get(&field_name) {
-                Some(v) => decode_json_by_declared_field(v, child, ctx)?,
-                None if payload_count == 1 => {
-                    map_response_root_into_payload_field(json, child, ctx)?
-                }
-                None => Value::Null,
-            },
-        };
-        let val = match val {
-            Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
-            val => declared_optional_field(child, val, ctx),
-        };
-        fields.push((ctx.sym(&field_name), val));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-
-    Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
+        }
+        None => Value::Null,
+    };
+    Ok(match value {
+        Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
+        value => declared_optional_field(child, value, ctx),
     })
 }
 
@@ -20965,7 +20278,7 @@ fn decode_json_by_declared_field(
             Some(InferredNode::Resolved { .. })
         )
     {
-        // `map_response_to_value_json` decides by the declaration whether this is absence.
+        // `map_response_to_value` decides by the declaration whether this is absence.
         return Ok(Value::Null);
     }
     let path = authored_name_at(ctx.si(), field.clone());
@@ -22657,717 +21970,702 @@ fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
 
 // Direct calls use the primitive name recorded by the checker. Method
 // implementations name the operation they delegate to.
-macro_rules! v1_builtin_arms {
-    ($cb:ident, $name:ident, $positional:ident, $ctx:ident) => {{
-        // The caller has evaluated every argument. The builtin uses their
-        // values in call order, even for labeled arguments.
-        let argument = |i: usize| $positional.get(i).map(|(_, value)| value);
-        // Every reading, including a rejected request, prevents demand reuse.
-        let observe_boundary = || {
-            note_effect_observation($ctx);
-            match $positional {
-                [(_, Value::Str(_))] => Ok(()),
-                _ => Err(type_error(format!("{} takes exactly one boundary label", $name))),
-            }
-        };
-        // The interpreter can report availability but has no allocation counter.
-        let unavailable_counter = || {
-            observe_boundary()?;
-            Err(type_error(format!(
-                "{}: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
-                $name
-            )))
-        };
-        $cb! {
-            $name, $positional, $ctx;
-
-            arm "free_call.to_string" { "to_string" } => {
-                let v = argument(0).ok_or_else(|| type_error("to_string requires 1 argument"))?;
-                Ok(Some(str_value(format!("{}", v))))
-            },
-
-            arm "free_call.utf8_decode_bytes" { "utf8_decode_bytes" } => {
-                let bytes = expect_byte_vec(argument(0), "utf8_decode_bytes")?;
-                let text =
-                    v1_rt::utf8_decode_bytes(&bytes).map_err(type_error)?;
-                Ok(Some(str_value(text)))
-            },
-
-            arm "free_call.bytes_octets" { "bytes_octets" } => {
-                let bytes = expect_byte_vec(argument(0), "bytes_octets")?;
-                let items: Vec<Value> = bytes.iter().map(|b| Value::Int(*b as i64)).collect();
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.octets_bytes" { "octets_bytes" } => {
-                let arg = argument(0)
-                    .ok_or_else(|| type_error("octets_bytes requires a List<UInt8> argument"))?;
-                let items = free_monoid_to_vec(arg).ok_or_else(|| type_error("octets_bytes expects a List<UInt8>"))?;
-                let mut out: Vec<Value> = Vec::with_capacity(items.len());
-                for item in &items {
-                    match item {
-                        Value::Int(n) if (0..=255).contains(n) => out.push(Value::Int(*n)),
-                        other => {
-                            return Err(type_error(format!(
-                                    "octets_bytes expects octets 0..255, got element {}",
-                                    other.type_label()
-                                )))
-                        }
-                    }
-                }
-                Ok(Some(list_value(out)))
-            },
-
-            arm "free_call.utf8_encode_bytes" { "utf8_encode_bytes" } => {
-                let s = expect_value_str(argument(0), "utf8_encode_bytes")?;
-                let items: Vec<Value> = s.as_bytes().iter().map(|b| Value::Int(*b as i64)).collect();
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.pure_dag_seam_unreachable" { "pure_dag_seam_unreachable" } => {
-                Err(type_error(
-                    "std.error_primitives pure_dag_seam_unreachable reached: an arm declared unreachable was evaluated",
-                ))
-            },
-
-            arm "free_call.discriminant" { "discriminant" } => match argument(0) {
-                Some(Value::Variant { variant_name, .. }) => {
-                    Ok(Some(str_value(variant_name.0)))
-                }
-                Some(Value::Record { type_name, .. }) => Ok(Some(str_value(type_name.0))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.chars_to_string" { "chars_to_string" } => {
-                let cps = match argument(0) {
-                    Some(v) => value_to_list_carrier(v)
-                        .ok_or_else(|| {
-                            type_error("chars_to_string expects a list of code points")
-                        })?,
-                    None => {
-                        return Err(type_error("chars_to_string requires a code-point list"))
-                    }
-                };
-                let len = cps.len() as i64;
-                let start = expect_int(argument(1), "chars_to_string start")?
-                    .max(0)
-                    .min(len);
-                let end = expect_int(argument(2), "chars_to_string end")?
-                    .max(0)
-                    .min(len)
-                    .max(start);
-                let mut s = String::new();
-                for v in cps.skip(start as usize).take((end - start) as usize).iter() {
-                    match v {
-                        Value::Int(cp) => match u32::try_from(*cp).ok().and_then(char::from_u32) {
-                            Some(ch) => s.push(ch),
-                            None => {
-                                return Err(type_error(
-                                    format!("chars_to_string: {cp} is not a Unicode scalar value: runtime representation-invariant violation; refusing to drop or substitute it"),
-                                ));
-                            }
-                        },
-                        _ => {
-                            return Err(type_error("chars_to_string: element is not an Int code point"));
-                        }
-                    }
-                }
-                Ok(Some(str_value(s)))
-            },
-
-            arm "free_call.get" { "get" } => match $positional {
-                [(_, list), (_, idx)] => value_to_list_carrier(list).map(|items| {
-                    Ok(list_get_at_optional(&items, expect_int(Some(idx), "get")?, $ctx))
-                }).transpose(),
-                _ => Ok(None),
-            },
-
-            arm "free_call.parse_int" { "parse_int" } => {
-                let s = expect_value_str(argument(0), "parse_int")?;
-                match s.parse::<i64>() {
-                    Ok(n) => Ok(Some(optional_present(Value::Int(n), $ctx))),
-                    Err(_) => Ok(Some(optional_absent($ctx))),
-                }
-            },
-
-            arm "free_call.record_source_chars_index_lookup" { "record_source_chars_index_lookup" } => Ok(Some(Value::Unit)),
-
-            // The conversion counterpart of the lookup arm above: it counts the conversion where the
-            // interpreter realizes it, so the count does not depend on which realization ran the
-            // body (the source_chars test reads the same number either way). The emitted
-            // counterpart is in src/v1/runtime_rust.dag, empty without the instrument feature.
-            arm "free_call.record_host_text_chars_conversion" { "record_host_text_chars_conversion" } => {
-                v1_rt::record_host_text_chars_conversion();
-                Ok(Some(Value::Unit))
-            },
-
-            // Scaffold arm — a member of the trace_mark scaffold set named on
-            // `v1_rt::trace_mark`'s doc comment.
-            arm "free_call.trace_mark" { "trace_mark" } => {
-                if let [(_, Value::Str(s))] = $positional {
-                    v1_rt::trace_mark(s.to_string());
-                }
-                Ok(Some(Value::Unit))
-            },
-
-            arm "free_call.concat" { "concat" } => {
-                if $positional.len() >= 2 && $positional.iter().all(|(_, v)| matches!(v, Value::Str(_))) {
-                    let mut result = String::new();
-                    for (_, v) in $positional {
-                        if let Value::Str(s) = v {
-                            result.push_str(s);
-                        }
-                    }
-                    return Ok(Some(str_value(result)));
-                }
-                match $positional {
-                    [(_, list), (_, s @ Value::Str(_))] => Ok(value_to_list_carrier(list).map(|items| {
-                        let mut result = (*items).clone();
-                        result.push_back(s.clone());
-                        list_value(result)
-                    })),
-                    [(_, s @ Value::Str(_)), (_, list)] => Ok(value_to_list_carrier(list).map(|items| {
-                        let mut result = (*items).clone();
-                        result.push_front(s.clone());
-                        list_value(result)
-                    })),
-                    [(_, a), (_, b)] => Ok(value_to_list_carrier(a).zip(value_to_list_carrier(b))
-                        .map(|(a, b)| concat_lists($ctx, &a, &b))),
-                    _ => Ok(None),
-                }
-            },
-
-            arm "free_call.count" { "count" } => match argument(0) {
-                Some(Value::Map(_) | Value::Set(_)) | None => Ok(None),
-                Some(v) => Ok(collection_len(v).map(Value::Int)),
-            },
-
-            arm "free_call.reverse" { "reverse" } => Ok(argument(0).and_then(non_string_list)
-                .map(|items| list_value(items.iter().rev().cloned().collect::<RrbVector<_>>()))),
-
-            // THE ONE PLACE A MAC IS ACTUALLY COMPUTED, and it is a host builtin rather than a
-            // shell transport for a specific reason: every shell form of HMAC
-            // (`openssl dgst -hmac <key>`) puts the KEY IN THE ARGV, which is the exposure
-            // gunbc.credential_argv_exposure exists to forbid. A process listing is enough to
-            // learn a signing key, and with a symmetric MAC the signing key is also the
-            // verification key, so leaking it forges approvals rather than merely reading them.
-            //
-            // The comparison is RustCrypto's `verify_slice`, not an equality on bytes we
-            // computed. That is the whole reason extdeps.crypto.mac exposes no accessor for a
-            // computed tag: an ordinary `==` over MAC bytes leaks, through timing, how many
-            // leading bytes of a forged tag were correct, which turns forging a 32-byte tag from
-            // infeasible into a few thousand requests.
-            //
-            // Key and tag arrive as lowercase hex because the corpus already models digests that
-            // way (extdeps.crypto.hash Digest.hex) and hex has one spelling per value -- base64
-            // has several, and a decoder that accepts more spellings than it should is how one
-            // envelope acquires two representations.
-            //
-            // Every malformed input answers FALSE rather than raising: a caller cannot tell a
-            // bad key encoding from a wrong tag, which is correct here, because both mean the
-            // same thing to the only consumer -- this message is not authenticated.
-            arm "free_call.hmac_sha256_verify_hex" { "hmac_sha256_verify_hex" } => {
-                use hmac::{Hmac, Mac};
-                use sha2::Sha256;
-                let key_hex = expect_value_str(argument(0), "hmac_sha256_verify_hex key")?;
-                let message = expect_value_str(argument(1), "hmac_sha256_verify_hex message")?;
-                let tag_hex = expect_value_str(argument(2), "hmac_sha256_verify_hex tag")?;
-                let key = match hex::decode(key_hex.as_str()) {
-                    Ok(k) => k,
-                    Err(_) => return Ok(Some(Value::Bool(false))),
-                };
-                let tag = match hex::decode(tag_hex.as_str()) {
-                    Ok(t) => t,
-                    Err(_) => return Ok(Some(Value::Bool(false))),
-                };
-                let mut mac = match Hmac::<Sha256>::new_from_slice(&key) {
-                    Ok(m) => m,
-                    Err(_) => return Ok(Some(Value::Bool(false))),
-                };
-                mac.update(message.as_str().as_bytes());
-                Ok(Some(Value::Bool(mac.verify_slice(&tag).is_ok())))
-            },
-
-            // SHA-256 OF A TEXT: total, no refusal -- every text has a digest (the host realization
-            // of the declared seam std.content_hash sha256_hex_of_text).
-            arm "free_call.sha256_hex_of_text" { "sha256_hex_of_text" } => {
-                Ok(Some(str_value(sha256_hex_of_text_digest(
-                    expect_value_str(argument(0), "sha256_hex_of_text text")?.as_str(),
-                ))))
-            },
-
-            // ISSUANCE, THE KEY HOLDER'S OWN OPERATION, and a second primitive rather than a
-            // widening of verify: the verify arm above deliberately yields one bit, so a verifier
-            // is never handed a computed tag to compare in variable time. Minting is the only
-            // purpose a computed tag has, and with a symmetric MAC only the key holder (the
-            // broker) can perform it (extdeps.crypto.mac symmetric_verification_is_issuance_note).
-            //
-            // Same RustCrypto Hmac<Sha256>, same hex key spelling as verify. A key that is not
-            // hex answers ABSENT (the optional's null), never a tag: there is no key to have
-            // signed with, and a fabricated tag would be a plausible output standing where a
-            // refusal belongs. extdeps.crypto.mac mac_sign turns that absence into its typed arm.
-            arm "free_call.hmac_sha256_hex" { "hmac_sha256_hex" } => {
-                Ok(Some(match hmac_sha256_hex_tag(
-                    expect_value_str(argument(0), "hmac_sha256_hex key")?.as_str(),
-                    expect_value_str(argument(1), "hmac_sha256_hex message")?.as_str(),
-                ) {
-                    Some(tag) => optional_present(str_value(tag), $ctx),
-                    None => optional_absent($ctx),
-                }))
-            },
-
-            arm "free_call.string_length" { "string_length" } => {
-                let s = expect_value_str(argument(0), "string_length")?;
-                Ok(Some(Value::Int(s.string_length())))
-            },
-
-            // THE NATIVE STRING-SPAN SCAN THE JSON GRAMMAR'S PRODUCTIONS USE (RFC 8259 string
-            // body scan, escapes honored) -- v1_rt::scan_string_end is indexed in CHARS like
-            // every other string carrier here, so the position it returns is the position the
-            // interpreted parser's own indexing speaks.
-            arm "free_call.scan_string_end" { "scan_string_end" } => {
-                let s = expect_value_str(argument(0), "scan_string_end")?;
-                let start = expect_int(argument(1), "scan_string_end start")?;
-                Ok(Some(Value::Int(v1_rt::scan_string_end(&s, start))))
-            },
-
-            // THE VALIDATED JSON UNESCAPE, NATIVE (RFC 8259 section 7; \u decodes through
-            // from_code_point's own semantics, lone surrogates included). None is the escape-set
-            // refusal: the grammar maps it to its parse failure before any value is built.
-            arm "free_call.json_unescape_checked" { "json_unescape_checked" } => {
-                let s = expect_value_str(argument(0), "json_unescape_checked")?;
-                match v1_rt::json_unescape_checked(s) {
-                    Some(out) => Ok(Some(optional_present(str_value(out), $ctx))),
-                    None => Ok(Some(optional_absent($ctx))),
-                }
-            },
-
-            arm "free_call.substring" { "substring" } => {
-                // `v1_rt::substring` clamps negative start/end to 0, and `RcStr::substring`
-                // clamps identically, so routing through the carrier preserves this arm exactly.
-                let s = expect_value_str(argument(0), "substring")?;
-                let start = expect_int(argument(1), "substring start")?;
-                let end = expect_int(argument(2), "substring end")?;
-                Ok(Some(str_value(s.substring(start, end))))
-            },
-
-            arm "free_call.char_at" { "char_at" } => {
-                // `v1_rt::char_at` clamps a negative pos to 0, and `RcStr::char_at` clamps
-                // identically, so routing through the carrier preserves this arm exactly.
-                let s = expect_value_str(argument(0), "char_at")?;
-                let pos = expect_int(argument(1), "char_at pos")?;
-                Ok(Some(str_value(s.char_at(pos))))
-            },
-
-            arm "free_call.string_contains" { "string_contains" } => {
-                let s = expect_value_str(argument(0), "contains")?;
-                let sub = expect_value_str(argument(1), "contains sub")?;
-                Ok(Some(Value::Bool(s.contains(sub.as_ref()))))
-            },
-
-            arm "free_call.starts_with" { "starts_with" } => {
-                let s = expect_value_str(argument(0), "starts_with")?;
-                let prefix = expect_value_str(argument(1), "starts_with prefix")?;
-                Ok(Some(Value::Bool(s.starts_with(prefix.as_ref()))))
-            },
-
-            arm "free_call.trim" { "trim" } => {
-                let s = expect_str(argument(0), "trim")?;
-                Ok(Some(str_value(v1_rt::trim(s))))
-            },
-
-            arm "free_call.length" { "length" } => Ok(argument(0)
-                .and_then(collection_len).map(Value::Int)),
-
-            arm "free_call.contains" { "contains" } => match $positional {
-                [(_, Value::Str(s)), (_, Value::Str(sub)), ..] => Ok(Some(Value::Bool(s.contains(sub.as_ref())))),
-                [(_, xs), (_, target), ..] => Ok(value_to_list_carrier(xs)
-                    .map(|items| Value::Bool(items.iter().any(|item| item == target)))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.replace" { "replace" } => {
-                let s = expect_value_str(argument(0), "replace")?;
-                let from = expect_value_str(argument(1), "replace from")?;
-                let to = expect_value_str(argument(2), "replace to")?;
-                Ok(Some(str_value(s.replace(from.as_ref(), to.as_ref()))))
-            },
-
-            arm "free_call.code_point" { "code_point" } => {
-                let s = expect_value_str(argument(0), "code_point")?;
-                let cp = s.chars().next().map(|c| c as i64).unwrap_or(0);
-                Ok(Some(Value::Int(cp)))
-            },
-
-            arm "free_call.is_xid_start" { "is_xid_start" } => {
-                let cp = expect_int(argument(0), "is_xid_start")?;
-                Ok(Some(Value::Bool(v1_rt::is_xid_start(cp))))
-            },
-
-            arm "free_call.is_xid_continue" { "is_xid_continue" } => {
-                let cp = expect_int(argument(0), "is_xid_continue")?;
-                Ok(Some(Value::Bool(v1_rt::is_xid_continue(cp))))
-            },
-
-            arm "free_call.is_emoji_ident" { "is_emoji_ident" } => {
-                let cp = expect_int(argument(0), "is_emoji_ident")?;
-                Ok(Some(Value::Bool(v1_rt::is_emoji_ident(cp))))
-            },
-
-            arm "free_call.list_push" { "list_push" | "append" } => match $positional {
-                [(_, list), (_, item)] => Ok(non_string_list(list).map(|items| push_list_item($ctx, &items, item))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.list_concat" { "list_concat" } => match $positional {
-                [(_, a), (_, b)] => Ok(non_string_list(a).zip(non_string_list(b))
-                    .map(|(a, b)| concat_lists($ctx, &a, &b))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.empty_map" { "empty_map" } => Ok(Some(map_value(HamtMap::new()))),
-
-            arm "free_call.empty_set" { "empty_set" } => Ok(Some(Value::Set(Rc::new(OrdSet::new())))),
-
-            arm "free_call.set_insert" { "set_insert" } => match $positional {
-                [(_, Value::Set(s)), (_, Value::Str(k))] => {
-                    let mut result = s.as_ref().clone();
-                    result.insert(k.to_string());
-                    Ok(Some(Value::Set(Rc::new(result))))
-                }
-                _ => Ok(None),
-            },
-
-            arm "free_call.set_union" { "set_union" } => match $positional {
-                [(_, Value::Set(a)), (_, Value::Set(b))] => {
-                    let mut result = a.as_ref().clone();
-                    result.extend(b.iter().cloned());
-                    Ok(Some(Value::Set(Rc::new(result))))
-                }
-                _ => Ok(None),
-            },
-
-            arm "free_call.set_contains" { "set_contains" } => match $positional {
-                [(_, Value::Set(s)), (_, Value::Str(k))] => Ok(Some(Value::Bool(s.contains(k.as_ref())))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.map_insert" { "map_insert" } => match $positional {
-                [(_, Value::Map(m)), (_, k), (_, v)] => match CanonKey::new(k.clone()) {
-                    Some(ck) => Ok(Some(insert_map_entry($ctx, m, ck, v))),
-                    None => Err(type_error(format!(
-                            "map_insert key has no decidable identity (closure/fn/NaN): {}",
-                            k.type_label()
-                        ))),
-                },
-                _ => Ok(None),
-            },
-
-            arm "free_call.lookup" { "lookup" } => match $positional {
-                [(_, map), (_, key)] => {
-                    let raw = raw_map_lookup(map, key, &Env::empty(), $ctx)?;
-                    Ok(Some(map_lookup_as_optional(raw, $ctx)))
-                }
-                _ => Ok(None),
-            },
-
-            arm "free_call.map_keys" { "map_keys" } => match argument(0) {
-                Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                    Ok(Some(list_value(keys)))
-                }
-                _ => Ok(None),
-            },
-
-            arm "free_call.sorted_map_keys" { "sorted_map_keys" } => match argument(0) {
-                Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                    Ok(Some(list_value(sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
-                }
-                _ => Ok(None),
-            },
-
-            arm "free_call.map_values" { "map_values" } => match argument(0) {
-                Some(Value::Map(m)) => {
-                    let vals: Vec<Value> = m.values().cloned().collect();
-                    Ok(Some(list_value(vals)))
-                }
-                _ => Ok(None),
-            },
-
-            arm "free_call.map_contains_key" { "map_contains_key" | "map_has" } => match $positional {
-                [(_, Value::Map(m)), (_, k)] => match CanonKey::new(k.clone()) {
-                    Some(ck) => Ok(Some(Value::Bool(m.contains_key(&ck)))),
-                    None => Ok(Some(Value::Bool(false))),
-                },
-                _ => Ok(None),
-            },
-
-            arm "free_call.map_is_empty" { "map_is_empty" } => match $positional {
-                [(_, Value::Map(m))] => Ok(Some(Value::Bool(m.is_empty()))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.rc_ptr_eq" { "rc_ptr_eq" | "rc_vec_ptr_eq" } => match $positional {
-                [(_, a), (_, b)] => Ok(Some(Value::Bool(a == b))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.map_merge" { "map_merge" } => match $positional {
-                [(_, Value::Map(base)), (_, Value::Map(overlay))] => {
-                    Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
-                }
-                _ => Ok(None),
-            },
-
-            arm "free_call.str_eq" { "str_eq" } => match $positional {
-                [(_, Value::Str(a)), (_, Value::Str(b))] => Ok(Some(Value::Bool(a == b))),
-                _ => Ok(None),
-            },
-
-            arm "free_call.atom_identity_hash" { "atom_identity_hash" } => match $positional {
-                [(_, Value::Str(s))] => Ok(Some(str_value(v1_rt::atom_identity_hash(s.to_string())))),
-                _ => Err(type_error("atom_identity_hash requires exactly one string argument")),
-            },
-
-            arm "free_call.observed_peak_resident_bytes" { "observed_peak_resident_bytes" } => {
-                note_effect_observation($ctx);
-                if !$positional.is_empty() {
-                    return Err(type_error("observed_peak_resident_bytes takes no arguments"));
-                }
-                ($ctx.host.peak_rss)()
-                    .and_then(|bytes| i64::try_from(bytes).ok())
-                    .map(|bytes| Some(Value::Int(bytes)))
-                    .ok_or_else(|| type_error(
-                        "observed_peak_resident_bytes: no own-process peak reader for this host (Linux VmHWM or macOS getrusage); refusing to fabricate a Measured space fact",
-                    ))
-            },
-
-            arm "free_call.observed_monotonic_nanos" { "observed_monotonic_nanos" } => {
-                observe_boundary()?;
-                // Process-relative. Only differences between readings have meaning.
-                static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-                let nanos = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_nanos();
-                Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64)))
-            },
-
-            arm "free_call.observed_thread_cpu_nanos" { "observed_thread_cpu_nanos" } => {
-                observe_boundary()?;
-                let nanos = thread_cpu_nanos_checked().map_err(|cause| type_error(format!(
-                    "observed_thread_cpu_nanos: clock_gettime(CLOCK_THREAD_CPUTIME_ID) unavailable on this host ({cause}); refusing rather than substituting the wall"
-                )))?;
-                Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64)))
-            },
-
-            arm "free_call.observed_allocation_available" { "observed_allocation_available" } => {
-                observe_boundary()?;
-                Ok(Some(Value::Bool(false)))
-            },
-
-            arm "free_call.observed_allocation_operations" { "observed_allocation_operations" } => unavailable_counter(),
-
-            arm "free_call.observed_allocation_bytes" { "observed_allocation_bytes" } => unavailable_counter(),
-
-            arm "free_call.hash_combine" { "hash_combine" } => match $positional {
-                [(_, Value::Str(a)), (_, Value::Str(b))] => {
-                    if !v1_rt::is_hash_digest(a) || !v1_rt::is_hash_digest(b) {
-                        return Err(type_error("hash_combine requires exactly two Hash arguments"));
-                    }
-                    Ok(Some(str_value(v1_rt::hash_combine(a.to_string(), b.to_string()))))
-                }
-                _ => Err(type_error("hash_combine requires exactly two Hash arguments")),
-            },
-
-            arm "free_call.filesystem_read" { "filesystem_read" } => {
-                let path = expect_str(argument(0), "filesystem_read")?;
-                Ok(Some(eval_filesystem_read_builtin(path, $ctx)?))
-            },
-
-            arm "free_call.toolchain_home_interference_probe" { "toolchain_home_interference_probe" } => {
-                if !$positional.is_empty() {
-                    return Err(type_error("toolchain_home_interference_probe takes no arguments"));
-                }
-                Ok(Some(eval_toolchain_home_interference_probe_builtin($ctx)))
-            },
-
-            arm "free_call.emit_host_run_transport" { "emit_host_run_transport" } => {
-                eval_emit_host_run_transport_builtin($name, $positional, false, $ctx).map(Some)
-            },
-
-            arm "free_call.emit_host_run_transport_cached" { "emit_host_run_transport_cached" } => {
-                eval_emit_host_run_transport_builtin($name, $positional, true, $ctx).map(Some)
-            },
-
-            arm "free_call.contiguous_loop_elementwise_kernel" { "contiguous_loop_elementwise_kernel" } => {
-                let op_codes = expect_int_list_flex(argument(0), $name)?;
-                let a = expect_int_list_flex(argument(1), $name)?;
-                let b = expect_int_list_flex(argument(2), $name)?;
-                let c = expect_int_list_flex(argument(3), $name)?;
-                if a.len() != b.len() || b.len() != c.len() {
-                    return Err(type_error(format!(
-                        "{} requires equal-length List<Int> buffer arguments, got lengths {}, {}, {}",
-                        $name, a.len(), b.len(), c.len()
-                        )));
-                }
-                let out = v1_rt::contiguous_loop_elementwise_kernel(&op_codes, &a, &b, &c);
-                Ok(Some(list_value(
-                    out.into_iter().map(Value::Int).collect::<Vec<_>>(),
-                )))
-            },
-
-
-            arm "free_call.dependency_resolution_facts_accounted" { "dependency_resolution_facts_accounted" } => {
-                let pool_roots =
-                    expect_str_list(argument(0), "dependency_resolution_facts_accounted")?;
-                let importer_roots =
-                    expect_str_list(argument(1), "dependency_resolution_facts_accounted")?;
-                let exclude_substrings =
-                    expect_str_list(argument(2), "dependency_resolution_facts_accounted")?;
-                refuse_roots_that_are_not_walkable_directories(
-                    $ctx.host, "dependency_resolution_facts_accounted",
-                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
-                )?;
-                // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
-                //   ["outcome=complete", "<path>\t<module>\t<1|0>", ...] -- only when the whole
-                //     acquisition ran; the line is EXACTLY the relation's edge record, so the
-                //     consumer's decode is the same law for a fresh acquisition and a hit.
-                //   ["outcome=refused", <stage>, <location>, <cause>] -- contained, never an exit.
-                // A row is never line-split downstream, so a field may keep any bytes; tabs are
-                // normalized only in the refusal strings, whose location/cause ride into verdicts.
-                let rows: Vec<String> = match ($ctx.host.dependencies)(
-                    &pool_roots,
-                    &importer_roots,
-                    &exclude_substrings,
-                ) {
-                    DependencyAcquisition::Complete(facts) => {
-                        let mut rows = vec!["outcome=complete".to_string()];
-                        for f in facts {
-                            rows.push(format!(
-                                "{}\t{}\t{}",
-                                f.path,
-                                f.import_module,
-                                if f.target_declared { "1" } else { "0" }
-                            ));
-                        }
-                        rows
-                    }
-                    DependencyAcquisition::Refused { stage, location, cause } => {
-                        let flat = |s: String| s.replace('\t', " ").replace('\n', " ");
-                        vec!["outcome=refused".to_string(), stage, flat(location), flat(cause)]
-                    }
-                };
-                Ok(Some(list_value(rows.into_iter().map(|r| str_value(r)).collect::<Vec<_>>())))
-            },
-            arm "free_call.contiguous_loop_elementwise_float_kernel" { "contiguous_loop_elementwise_float_kernel" } => {
-                let op_codes = expect_int_list_flex(argument(0), $name)?;
-                let fma_policy = expect_fma_contraction_policy_wire(argument(1), $name)?;
-                let a = expect_float_list_flex(argument(2), $name)?;
-                let b = expect_float_list_flex(argument(3), $name)?;
-                let c = expect_float_list_flex(argument(4), $name)?;
-                if a.len() != b.len() || b.len() != c.len() {
-                    return Err(type_error(format!(
-                        "{} requires equal-length List<Float> buffer arguments, got lengths {}, {}, {}",
-                        $name, a.len(), b.len(), c.len()
-                        )));
-                }
-                let out =
-                    v1_rt::contiguous_loop_elementwise_float_kernel(&op_codes, fma_policy, &a, &b, &c);
-                Ok(Some(list_value(
-                    out.into_iter().map(Value::Float).collect::<Vec<_>>(),
-                )))
-            },
-
-            arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
-                let path = expect_str(argument(0), $name)?;
-                let service = expect_str(argument(1), $name)?;
-                let operation = expect_str(argument(2), $name)?;
-                let empty;
-                let bindings = match argument(3) {
-                    Some(bindings) => bindings,
-                    None => {
-                        empty = list_value(RrbVector::new());
-                        &empty
-                    }
-                };
-                let result = materialize_operation_argv(&path, &service, &operation, bindings, $ctx);
-                Ok(Some(argv_materialization_value(result, &path, &service, &operation, $ctx)))
-            },
-
-            arm "free_call.shell_transport_operation_rows" { "shell_transport_operation_rows" } => {
-                let strings = |xs: Vec<String>| list_value(xs.into_iter().map(str_value).collect::<Vec<_>>());
-                let items = ($ctx.host.operations)().into_iter().map(|row| {
-                    record_value($ctx, "ShellTransportOperationRow", vec![
-                        ("at", operation_ref_value(&row.path, &row.service, &row.operation, $ctx)),
-                        ("declared_inputs", strings(row.declared_inputs)),
-                        ("argv_input_refs", strings(row.argv_input_refs)),
-                        ("executable_input_refs", strings(row.executable_input_refs)),
-                    ])
-                }).collect::<Vec<_>>();
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
-                let file = expect_str(argument(0), $name)?;
-                let source = expect_str(argument(1), $name)?;
-                let (artifact, source_index) = ($ctx.host.artifact)(&file, &source);
-                let observed =
-                    crate::v1_gunbc_parsed_import_statements::parsed_import_statements(
-                        file, artifact.tokens.clone(), source_index.clone(),
-                    );
-                Ok(Some(record_value($ctx, "ParsedImportObservation", vec![
-                    ("tokens", acquired_source_tokens_value(&observed.tokens, &source_index, $ctx)?),
-                    ("imports", parsed_import_statements_value(&observed.imports, $ctx)),
-                ])))
-            },
-
-            arm "free_call.namespace_structural_observation_admissions" { "namespace_structural_observation_admissions" } => {
-                let file = expect_str(argument(0), $name)?;
-                let source = expect_str(argument(1), $name)?;
-                let neighbour_name = expect_str(argument(2), $name)?;
-                let branch_binder_name = expect_str(argument(3), $name)?;
-                let later_name = expect_str(argument(4), $name)?;
-                let homonym_name = expect_str(argument(5), $name)?;
-                let producer = crate::v1_gunbc_namespace_reference_derived_closure_production_observations::namespace_structural_observation_admissions(
-                    file.clone(),
-                    source.clone(),
-                    neighbour_name,
-                    branch_binder_name,
-                    later_name,
-                    homonym_name,
-                );
-                let compiled_module = crate::v1_gunbc_namespace_reference_derived_closure_production_observations::namespace_structural_observation_compiled_module(
-                    file,
-                    source,
-                );
-                Ok(Some(namespace_structural_observation_admissions_value(
-                    &compiled_module,
-                    &producer,
-                    $ctx,
-                )))
-            },
-
-        }
-    }};
-}
-
-/// Dispatch via roster-generated lookup + exhaustive enum match (R1).
-macro_rules! v1_builtin_dispatch {
-    ($n:ident, $p:ident, $c:ident; $(arm $id:tt { $($lit:literal)|+ } => $body:expr ,)*) => {
-        match $crate::v1_interpreter_dispatch_generated::lookup_eval_builtin_inner($n) {
-            Some(arm) => match arm {
-                $( eval_builtin_inner_arm!($id) => $body , )*
-            },
-            None => Ok(None),
-        }
-    };
-}
-
 fn eval_builtin_inner(
     name: &str,
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
 ) -> InterpResult<Option<Value>> {
-    v1_builtin_arms!(v1_builtin_dispatch, name, args, ctx)
+    // The caller has evaluated every argument. The builtin uses their
+    // values in call order, even for labeled arguments.
+    let argument = |i: usize| args.get(i).map(|(_, value)| value);
+    // Every reading, including a rejected request, prevents demand reuse.
+    let observe_boundary = || {
+        note_effect_observation(ctx);
+        match args {
+            [(_, Value::Str(_))] => Ok(()),
+            _ => Err(type_error(format!(
+                "{} takes exactly one boundary label",
+                name
+            ))),
+        }
+    };
+    // The interpreter can report availability but has no allocation counter.
+    let unavailable_counter = || {
+        observe_boundary()?;
+        Err(type_error(format!(
+                "{}: unobservable in the interpreter (no counting allocator); only a native entry that uses AllocationCounter observes it",
+                name
+            )))
+    };
+    let Some(builtin) = dispatch::lookup_eval_builtin_inner(name) else {
+        return Ok(None);
+    };
+    match builtin {
+        eval_builtin_inner_arm!("free_call.to_string") => {
+            let v = argument(0).ok_or_else(|| type_error("to_string requires 1 argument"))?;
+            Ok(Some(str_value(format!("{}", v))))
+        },
+
+        eval_builtin_inner_arm!("free_call.utf8_decode_bytes") => {
+            let bytes = expect_byte_vec(argument(0), "utf8_decode_bytes")?;
+            let text =
+                v1_rt::utf8_decode_bytes(&bytes).map_err(type_error)?;
+            Ok(Some(str_value(text)))
+        },
+
+        eval_builtin_inner_arm!("free_call.bytes_octets") => {
+            let bytes = expect_byte_vec(argument(0), "bytes_octets")?;
+            let items: Vec<Value> = bytes.iter().map(|b| Value::Int(*b as i64)).collect();
+            Ok(Some(list_value(items)))
+        },
+
+        eval_builtin_inner_arm!("free_call.octets_bytes") => {
+            let arg = argument(0)
+                .ok_or_else(|| type_error("octets_bytes requires a List<UInt8> argument"))?;
+            let items = free_monoid_to_vec(arg).ok_or_else(|| type_error("octets_bytes expects a List<UInt8>"))?;
+            let mut out: Vec<Value> = Vec::with_capacity(items.len());
+            for item in &items {
+                match item {
+                    Value::Int(n) if (0..=255).contains(n) => out.push(Value::Int(*n)),
+                    other => {
+                        return Err(type_error(format!(
+                                "octets_bytes expects octets 0..255, got element {}",
+                                other.type_label()
+                            )))
+                    }
+                }
+            }
+            Ok(Some(list_value(out)))
+        },
+
+        eval_builtin_inner_arm!("free_call.utf8_encode_bytes") => {
+            let s = expect_value_str(argument(0), "utf8_encode_bytes")?;
+            let items: Vec<Value> = s.as_bytes().iter().map(|b| Value::Int(*b as i64)).collect();
+            Ok(Some(list_value(items)))
+        },
+
+        eval_builtin_inner_arm!("free_call.pure_dag_seam_unreachable") => {
+            Err(type_error(
+                "std.error_primitives pure_dag_seam_unreachable reached: an arm declared unreachable was evaluated",
+            ))
+        },
+
+        eval_builtin_inner_arm!("free_call.discriminant") => match argument(0) {
+            Some(Value::Variant { variant_name, .. }) => {
+                Ok(Some(str_value(variant_name.0)))
+            }
+            Some(Value::Record { type_name, .. }) => Ok(Some(str_value(type_name.0))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.chars_to_string") => {
+            let cps = match argument(0) {
+                Some(v) => value_to_list_carrier(v)
+                    .ok_or_else(|| {
+                        type_error("chars_to_string expects a list of code points")
+                    })?,
+                None => {
+                    return Err(type_error("chars_to_string requires a code-point list"))
+                }
+            };
+            let len = cps.len() as i64;
+            let start = expect_int(argument(1), "chars_to_string start")?
+                .max(0)
+                .min(len);
+            let end = expect_int(argument(2), "chars_to_string end")?
+                .max(0)
+                .min(len)
+                .max(start);
+            let mut s = String::new();
+            for v in cps.skip(start as usize).take((end - start) as usize).iter() {
+                match v {
+                    Value::Int(cp) => match u32::try_from(*cp).ok().and_then(char::from_u32) {
+                        Some(ch) => s.push(ch),
+                        None => {
+                            return Err(type_error(
+                                format!("chars_to_string: {cp} is not a Unicode scalar value: runtime representation-invariant violation; refusing to drop or substitute it"),
+                            ));
+                        }
+                    },
+                    _ => {
+                        return Err(type_error("chars_to_string: element is not an Int code point"));
+                    }
+                }
+            }
+            Ok(Some(str_value(s)))
+        },
+
+        eval_builtin_inner_arm!("free_call.get") => match args {
+            [(_, list), (_, idx)] => value_to_list_carrier(list).map(|items| {
+                Ok(list_get_at_optional(&items, expect_int(Some(idx), "get")?, ctx))
+            }).transpose(),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.parse_int") => {
+            let s = expect_value_str(argument(0), "parse_int")?;
+            match s.parse::<i64>() {
+                Ok(n) => Ok(Some(optional_present(Value::Int(n), ctx))),
+                Err(_) => Ok(Some(optional_absent(ctx))),
+            }
+        },
+
+        eval_builtin_inner_arm!("free_call.record_source_chars_index_lookup") => Ok(Some(Value::Unit)),
+
+        // The conversion counterpart of the lookup arm above: it counts the conversion where the
+        // interpreter realizes it, so the count does not depend on which realization ran the
+        // body (the source_chars test reads the same number either way). The emitted
+        // counterpart is in src/v1/runtime_rust.dag, empty without the instrument feature.
+        eval_builtin_inner_arm!("free_call.record_host_text_chars_conversion") => {
+            v1_rt::record_host_text_chars_conversion();
+            Ok(Some(Value::Unit))
+        },
+
+        // Scaffold arm — a member of the trace_mark scaffold set named on
+        // `v1_rt::trace_mark`'s doc comment.
+        eval_builtin_inner_arm!("free_call.trace_mark") => {
+            if let [(_, Value::Str(s))] = args {
+                v1_rt::trace_mark(s.to_string());
+            }
+            Ok(Some(Value::Unit))
+        },
+
+        eval_builtin_inner_arm!("free_call.concat") => {
+            if args.len() >= 2 && args.iter().all(|(_, v)| matches!(v, Value::Str(_))) {
+                let mut result = String::new();
+                for (_, v) in args {
+                    if let Value::Str(s) = v {
+                        result.push_str(s);
+                    }
+                }
+                return Ok(Some(str_value(result)));
+            }
+            match args {
+                [(_, list), (_, s @ Value::Str(_))] => Ok(value_to_list_carrier(list).map(|items| {
+                    let mut result = (*items).clone();
+                    result.push_back(s.clone());
+                    list_value(result)
+                })),
+                [(_, s @ Value::Str(_)), (_, list)] => Ok(value_to_list_carrier(list).map(|items| {
+                    let mut result = (*items).clone();
+                    result.push_front(s.clone());
+                    list_value(result)
+                })),
+                [(_, a), (_, b)] => Ok(value_to_list_carrier(a).zip(value_to_list_carrier(b))
+                    .map(|(a, b)| concat_lists(ctx, &a, &b))),
+                _ => Ok(None),
+            }
+        },
+
+        eval_builtin_inner_arm!("free_call.count") => match argument(0) {
+            Some(Value::Map(_) | Value::Set(_)) | None => Ok(None),
+            Some(v) => Ok(collection_len(v).map(Value::Int)),
+        },
+
+        eval_builtin_inner_arm!("free_call.reverse") => Ok(argument(0).and_then(non_string_list)
+            .map(|items| list_value(items.iter().rev().cloned().collect::<RrbVector<_>>()))),
+
+        // THE ONE PLACE A MAC IS ACTUALLY COMPUTED, and it is a host builtin rather than a
+        // shell transport for a specific reason: every shell form of HMAC
+        // (`openssl dgst -hmac <key>`) puts the KEY IN THE ARGV, which is the exposure
+        // gunbc.credential_argv_exposure exists to forbid. A process listing is enough to
+        // learn a signing key, and with a symmetric MAC the signing key is also the
+        // verification key, so leaking it forges approvals rather than merely reading them.
+        //
+        // The comparison is RustCrypto's `verify_slice`, not an equality on bytes we
+        // computed. That is the whole reason extdeps.crypto.mac exposes no accessor for a
+        // computed tag: an ordinary `==` over MAC bytes leaks, through timing, how many
+        // leading bytes of a forged tag were correct, which turns forging a 32-byte tag from
+        // infeasible into a few thousand requests.
+        //
+        // Key and tag arrive as lowercase hex because the corpus already models digests that
+        // way (extdeps.crypto.hash Digest.hex) and hex has one spelling per value -- base64
+        // has several, and a decoder that accepts more spellings than it should is how one
+        // envelope acquires two representations.
+        //
+        // Every malformed input answers FALSE rather than raising: a caller cannot tell a
+        // bad key encoding from a wrong tag, which is correct here, because both mean the
+        // same thing to the only consumer -- this message is not authenticated.
+        eval_builtin_inner_arm!("free_call.hmac_sha256_verify_hex") => {
+            use hmac::{Hmac, Mac};
+            use sha2::Sha256;
+            let key_hex = expect_value_str(argument(0), "hmac_sha256_verify_hex key")?;
+            let message = expect_value_str(argument(1), "hmac_sha256_verify_hex message")?;
+            let tag_hex = expect_value_str(argument(2), "hmac_sha256_verify_hex tag")?;
+            let key = match hex::decode(key_hex.as_str()) {
+                Ok(k) => k,
+                Err(_) => return Ok(Some(Value::Bool(false))),
+            };
+            let tag = match hex::decode(tag_hex.as_str()) {
+                Ok(t) => t,
+                Err(_) => return Ok(Some(Value::Bool(false))),
+            };
+            let mut mac = match Hmac::<Sha256>::new_from_slice(&key) {
+                Ok(m) => m,
+                Err(_) => return Ok(Some(Value::Bool(false))),
+            };
+            mac.update(message.as_str().as_bytes());
+            Ok(Some(Value::Bool(mac.verify_slice(&tag).is_ok())))
+        },
+
+        // SHA-256 OF A TEXT: total, no refusal -- every text has a digest (the host realization
+        // of the declared seam std.content_hash sha256_hex_of_text).
+        eval_builtin_inner_arm!("free_call.sha256_hex_of_text") => {
+            Ok(Some(str_value(sha256_hex_of_text_digest(
+                expect_value_str(argument(0), "sha256_hex_of_text text")?.as_str(),
+            ))))
+        },
+
+        // ISSUANCE, THE KEY HOLDER'S OWN OPERATION, and a second primitive rather than a
+        // widening of verify: the verify arm above deliberately yields one bit, so a verifier
+        // is never handed a computed tag to compare in variable time. Minting is the only
+        // purpose a computed tag has, and with a symmetric MAC only the key holder (the
+        // broker) can perform it (extdeps.crypto.mac symmetric_verification_is_issuance_note).
+        //
+        // Same RustCrypto Hmac<Sha256>, same hex key spelling as verify. A key that is not
+        // hex answers ABSENT (the optional's null), never a tag: there is no key to have
+        // signed with, and a fabricated tag would be a plausible output standing where a
+        // refusal belongs. extdeps.crypto.mac mac_sign turns that absence into its typed arm.
+        eval_builtin_inner_arm!("free_call.hmac_sha256_hex") => {
+            Ok(Some(match hmac_sha256_hex_tag(
+                expect_value_str(argument(0), "hmac_sha256_hex key")?.as_str(),
+                expect_value_str(argument(1), "hmac_sha256_hex message")?.as_str(),
+            ) {
+                Some(tag) => optional_present(str_value(tag), ctx),
+                None => optional_absent(ctx),
+            }))
+        },
+
+        eval_builtin_inner_arm!("free_call.string_length") => {
+            let s = expect_value_str(argument(0), "string_length")?;
+            Ok(Some(Value::Int(s.string_length())))
+        },
+
+        // THE NATIVE STRING-SPAN SCAN THE JSON GRAMMAR'S PRODUCTIONS USE (RFC 8259 string
+        // body scan, escapes honored) -- v1_rt::scan_string_end is indexed in CHARS like
+        // every other string carrier here, so the position it returns is the position the
+        // interpreted parser's own indexing speaks.
+        eval_builtin_inner_arm!("free_call.scan_string_end") => {
+            let s = expect_value_str(argument(0), "scan_string_end")?;
+            let start = expect_int(argument(1), "scan_string_end start")?;
+            Ok(Some(Value::Int(v1_rt::scan_string_end(s, start))))
+        },
+
+        // THE VALIDATED JSON UNESCAPE, NATIVE (RFC 8259 section 7; \u decodes through
+        // from_code_point's own semantics, lone surrogates included). None is the escape-set
+        // refusal: the grammar maps it to its parse failure before any value is built.
+        eval_builtin_inner_arm!("free_call.json_unescape_checked") => {
+            let s = expect_value_str(argument(0), "json_unescape_checked")?;
+            match v1_rt::json_unescape_checked(s) {
+                Some(out) => Ok(Some(optional_present(str_value(out), ctx))),
+                None => Ok(Some(optional_absent(ctx))),
+            }
+        },
+
+        eval_builtin_inner_arm!("free_call.substring") => {
+            // `v1_rt::substring` clamps negative start/end to 0, and `RcStr::substring`
+            // clamps identically, so routing through the carrier preserves this arm exactly.
+            let s = expect_value_str(argument(0), "substring")?;
+            let start = expect_int(argument(1), "substring start")?;
+            let end = expect_int(argument(2), "substring end")?;
+            Ok(Some(str_value(s.substring(start, end))))
+        },
+
+        eval_builtin_inner_arm!("free_call.char_at") => {
+            // `v1_rt::char_at` clamps a negative pos to 0, and `RcStr::char_at` clamps
+            // identically, so routing through the carrier preserves this arm exactly.
+            let s = expect_value_str(argument(0), "char_at")?;
+            let pos = expect_int(argument(1), "char_at pos")?;
+            Ok(Some(str_value(s.char_at(pos))))
+        },
+
+        eval_builtin_inner_arm!("free_call.string_contains") => {
+            let s = expect_value_str(argument(0), "contains")?;
+            let sub = expect_value_str(argument(1), "contains sub")?;
+            Ok(Some(Value::Bool(s.contains(sub.as_ref()))))
+        },
+
+        eval_builtin_inner_arm!("free_call.starts_with") => {
+            let s = expect_value_str(argument(0), "starts_with")?;
+            let prefix = expect_value_str(argument(1), "starts_with prefix")?;
+            Ok(Some(Value::Bool(s.starts_with(prefix.as_ref()))))
+        },
+
+        eval_builtin_inner_arm!("free_call.trim") => {
+            let s = expect_str(argument(0), "trim")?;
+            Ok(Some(str_value(v1_rt::trim(s))))
+        },
+
+        eval_builtin_inner_arm!("free_call.length") => Ok(argument(0)
+            .and_then(collection_len).map(Value::Int)),
+
+        eval_builtin_inner_arm!("free_call.contains") => match args {
+            [(_, Value::Str(s)), (_, Value::Str(sub)), ..] => Ok(Some(Value::Bool(s.contains(sub.as_ref())))),
+            [(_, xs), (_, target), ..] => Ok(value_to_list_carrier(xs)
+                .map(|items| Value::Bool(items.iter().any(|item| item == target)))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.replace") => {
+            let s = expect_value_str(argument(0), "replace")?;
+            let from = expect_value_str(argument(1), "replace from")?;
+            let to = expect_value_str(argument(2), "replace to")?;
+            Ok(Some(str_value(s.replace(from.as_ref(), to.as_ref()))))
+        },
+
+        eval_builtin_inner_arm!("free_call.code_point") => {
+            let s = expect_value_str(argument(0), "code_point")?;
+            let cp = s.chars().next().map(|c| c as i64).unwrap_or(0);
+            Ok(Some(Value::Int(cp)))
+        },
+
+        eval_builtin_inner_arm!("free_call.is_xid_start") => {
+            let cp = expect_int(argument(0), "is_xid_start")?;
+            Ok(Some(Value::Bool(v1_rt::is_xid_start(cp))))
+        },
+
+        eval_builtin_inner_arm!("free_call.is_xid_continue") => {
+            let cp = expect_int(argument(0), "is_xid_continue")?;
+            Ok(Some(Value::Bool(v1_rt::is_xid_continue(cp))))
+        },
+
+        eval_builtin_inner_arm!("free_call.is_emoji_ident") => {
+            let cp = expect_int(argument(0), "is_emoji_ident")?;
+            Ok(Some(Value::Bool(v1_rt::is_emoji_ident(cp))))
+        },
+
+        eval_builtin_inner_arm!("free_call.list_push") => match args {
+            [(_, list), (_, item)] => Ok(non_string_list(list).map(|items| push_list_item(ctx, &items, item))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.list_concat") => match args {
+            [(_, a), (_, b)] => Ok(non_string_list(a).zip(non_string_list(b))
+                .map(|(a, b)| concat_lists(ctx, &a, &b))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.empty_map") => Ok(Some(map_value(HamtMap::new()))),
+
+        eval_builtin_inner_arm!("free_call.empty_set") => Ok(Some(Value::Set(Rc::new(OrdSet::new())))),
+
+        eval_builtin_inner_arm!("free_call.set_insert") => match args {
+            [(_, Value::Set(s)), (_, Value::Str(k))] => {
+                let mut result = s.as_ref().clone();
+                result.insert(k.to_string());
+                Ok(Some(Value::Set(Rc::new(result))))
+            }
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.set_union") => match args {
+            [(_, Value::Set(a)), (_, Value::Set(b))] => {
+                let mut result = a.as_ref().clone();
+                result.extend(b.iter().cloned());
+                Ok(Some(Value::Set(Rc::new(result))))
+            }
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.set_contains") => match args {
+            [(_, Value::Set(s)), (_, Value::Str(k))] => Ok(Some(Value::Bool(s.contains(k.as_ref())))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.map_insert") => match args {
+            [(_, Value::Map(m)), (_, k), (_, v)] => match CanonKey::new(k.clone()) {
+                Some(ck) => Ok(Some(insert_map_entry(ctx, m, ck, v))),
+                None => Err(type_error(format!(
+                        "map_insert key has no decidable identity (closure/fn/NaN): {}",
+                        k.type_label()
+                    ))),
+            },
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.lookup") => match args {
+            [(_, map), (_, key)] => {
+                let raw = raw_map_lookup(map, key, &Env::empty(), ctx)?;
+                Ok(Some(map_lookup_as_optional(raw, ctx)))
+            }
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.map_keys") => match argument(0) {
+            Some(Value::Map(m)) => {
+                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                Ok(Some(list_value(keys)))
+            }
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.sorted_map_keys") => match argument(0) {
+            Some(Value::Map(m)) => {
+                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                Ok(Some(list_value(sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
+            }
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.map_values") => match argument(0) {
+            Some(Value::Map(m)) => {
+                let vals: Vec<Value> = m.values().cloned().collect();
+                Ok(Some(list_value(vals)))
+            }
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.map_contains_key") => match args {
+            [(_, Value::Map(m)), (_, k)] => match CanonKey::new(k.clone()) {
+                Some(ck) => Ok(Some(Value::Bool(m.contains_key(&ck)))),
+                None => Ok(Some(Value::Bool(false))),
+            },
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.map_is_empty") => match args {
+            [(_, Value::Map(m))] => Ok(Some(Value::Bool(m.is_empty()))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.rc_ptr_eq") => match args {
+            [(_, a), (_, b)] => Ok(Some(Value::Bool(a == b))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.map_merge") => match args {
+            [(_, Value::Map(base)), (_, Value::Map(overlay))] => {
+                Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
+            }
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.str_eq") => match args {
+            [(_, Value::Str(a)), (_, Value::Str(b))] => Ok(Some(Value::Bool(a == b))),
+            _ => Ok(None),
+        },
+
+        eval_builtin_inner_arm!("free_call.atom_identity_hash") => match args {
+            [(_, Value::Str(s))] => Ok(Some(str_value(v1_rt::atom_identity_hash(s.to_string())))),
+            _ => Err(type_error("atom_identity_hash requires exactly one string argument")),
+        },
+
+        eval_builtin_inner_arm!("free_call.observed_peak_resident_bytes") => {
+            note_effect_observation(ctx);
+            if !args.is_empty() {
+                return Err(type_error("observed_peak_resident_bytes takes no arguments"));
+            }
+            (ctx.host.peak_rss)()
+                .and_then(|bytes| i64::try_from(bytes).ok())
+                .map(|bytes| Some(Value::Int(bytes)))
+                .ok_or_else(|| type_error(
+                    "observed_peak_resident_bytes: no own-process peak reader for this host (Linux VmHWM or macOS getrusage); refusing to fabricate a Measured space fact",
+                ))
+        },
+
+        eval_builtin_inner_arm!("free_call.observed_monotonic_nanos") => {
+            observe_boundary()?;
+            // Process-relative. Only differences between readings have meaning.
+            static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+            let nanos = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_nanos();
+            Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64)))
+        },
+
+        eval_builtin_inner_arm!("free_call.observed_thread_cpu_nanos") => {
+            observe_boundary()?;
+            let nanos = thread_cpu_nanos_checked().map_err(|cause| type_error(format!(
+                "observed_thread_cpu_nanos: clock_gettime(CLOCK_THREAD_CPUTIME_ID) unavailable on this host ({cause}); refusing rather than substituting the wall"
+            )))?;
+            Ok(Some(Value::Int(nanos.min(i64::MAX as u128) as i64)))
+        },
+
+        eval_builtin_inner_arm!("free_call.observed_allocation_available") => {
+            observe_boundary()?;
+            Ok(Some(Value::Bool(false)))
+        },
+
+        eval_builtin_inner_arm!("free_call.observed_allocation_operations") => unavailable_counter(),
+
+        eval_builtin_inner_arm!("free_call.observed_allocation_bytes") => unavailable_counter(),
+
+        eval_builtin_inner_arm!("free_call.hash_combine") => match args {
+            [(_, Value::Str(a)), (_, Value::Str(b))] => {
+                if !v1_rt::is_hash_digest(a) || !v1_rt::is_hash_digest(b) {
+                    return Err(type_error("hash_combine requires exactly two Hash arguments"));
+                }
+                Ok(Some(str_value(v1_rt::hash_combine(a.to_string(), b.to_string()))))
+            }
+            _ => Err(type_error("hash_combine requires exactly two Hash arguments")),
+        },
+
+        eval_builtin_inner_arm!("free_call.filesystem_read") => {
+            let path = expect_str(argument(0), "filesystem_read")?;
+            Ok(Some(eval_filesystem_read_builtin(path, ctx)?))
+        },
+
+        eval_builtin_inner_arm!("free_call.toolchain_home_interference_probe") => {
+            if !args.is_empty() {
+                return Err(type_error("toolchain_home_interference_probe takes no arguments"));
+            }
+            Ok(Some(eval_toolchain_home_interference_probe_builtin(ctx)))
+        },
+
+        eval_builtin_inner_arm!("free_call.emit_host_run_transport") => {
+            eval_emit_host_run_transport_builtin(name, args, false, ctx).map(Some)
+        },
+
+        eval_builtin_inner_arm!("free_call.emit_host_run_transport_cached") => {
+            eval_emit_host_run_transport_builtin(name, args, true, ctx).map(Some)
+        },
+
+        eval_builtin_inner_arm!("free_call.contiguous_loop_elementwise_kernel") => {
+            let op_codes = expect_int_list_flex(argument(0), name)?;
+            let a = expect_int_list_flex(argument(1), name)?;
+            let b = expect_int_list_flex(argument(2), name)?;
+            let c = expect_int_list_flex(argument(3), name)?;
+            if a.len() != b.len() || b.len() != c.len() {
+                return Err(type_error(format!(
+                    "{} requires equal-length List<Int> buffer arguments, got lengths {}, {}, {}",
+                    name, a.len(), b.len(), c.len()
+                    )));
+            }
+            let out = v1_rt::contiguous_loop_elementwise_kernel(&op_codes, &a, &b, &c);
+            Ok(Some(list_value(
+                out.into_iter().map(Value::Int).collect::<Vec<_>>(),
+            )))
+        },
+
+
+        eval_builtin_inner_arm!("free_call.dependency_resolution_facts_accounted") => {
+            let pool_roots =
+                expect_str_list(argument(0), "dependency_resolution_facts_accounted")?;
+            let importer_roots =
+                expect_str_list(argument(1), "dependency_resolution_facts_accounted")?;
+            let exclude_substrings =
+                expect_str_list(argument(2), "dependency_resolution_facts_accounted")?;
+            refuse_roots_that_are_not_walkable_directories(
+                ctx.host, "dependency_resolution_facts_accounted",
+                &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
+            )?;
+            // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
+            //   ["outcome=complete", "<path>\t<module>\t<1|0>", ...] -- only when the whole
+            //     acquisition ran; the line is EXACTLY the relation's edge record, so the
+            //     consumer's decode is the same law for a fresh acquisition and a hit.
+            //   ["outcome=refused", <stage>, <location>, <cause>] -- contained, never an exit.
+            // A row is never line-split downstream, so a field may keep any bytes; tabs are
+            // normalized only in the refusal strings, whose location/cause ride into verdicts.
+            let rows: Vec<String> = match (ctx.host.dependencies)(
+                &pool_roots,
+                &importer_roots,
+                &exclude_substrings,
+            ) {
+                DependencyAcquisition::Complete(facts) => {
+                    let mut rows = vec!["outcome=complete".to_string()];
+                    for f in facts {
+                        rows.push(format!(
+                            "{}\t{}\t{}",
+                            f.path,
+                            f.import_module,
+                            if f.target_declared { "1" } else { "0" }
+                        ));
+                    }
+                    rows
+                }
+                DependencyAcquisition::Refused { stage, location, cause } => {
+                    let flat = |s: String| s.replace(['\t', '\n'], " ");
+                    vec!["outcome=refused".to_string(), stage, flat(location), flat(cause)]
+                }
+            };
+            Ok(Some(list_value(rows.into_iter().map(str_value).collect::<Vec<_>>())))
+        },
+        eval_builtin_inner_arm!("free_call.contiguous_loop_elementwise_float_kernel") => {
+            let op_codes = expect_int_list_flex(argument(0), name)?;
+            let fma_policy = expect_fma_contraction_policy_wire(argument(1), name)?;
+            let a = expect_float_list_flex(argument(2), name)?;
+            let b = expect_float_list_flex(argument(3), name)?;
+            let c = expect_float_list_flex(argument(4), name)?;
+            if a.len() != b.len() || b.len() != c.len() {
+                return Err(type_error(format!(
+                    "{} requires equal-length List<Float> buffer arguments, got lengths {}, {}, {}",
+                    name, a.len(), b.len(), c.len()
+                    )));
+            }
+            let out =
+                v1_rt::contiguous_loop_elementwise_float_kernel(&op_codes, fma_policy, &a, &b, &c);
+            Ok(Some(list_value(
+                out.into_iter().map(Value::Float).collect::<Vec<_>>(),
+            )))
+        },
+
+        eval_builtin_inner_arm!("free_call.shell_materialize_operation_argv") => {
+            let path = expect_str(argument(0), name)?;
+            let service = expect_str(argument(1), name)?;
+            let operation = expect_str(argument(2), name)?;
+            let empty;
+            let bindings = match argument(3) {
+                Some(bindings) => bindings,
+                None => {
+                    empty = list_value(RrbVector::new());
+                    &empty
+                }
+            };
+            let result = materialize_operation_argv(&path, &service, &operation, bindings, ctx);
+            Ok(Some(argv_materialization_value(result, &path, &service, &operation, ctx)))
+        },
+
+        eval_builtin_inner_arm!("free_call.shell_transport_operation_rows") => {
+            let strings = |xs: Vec<String>| list_value(xs.into_iter().map(str_value).collect::<Vec<_>>());
+            let items = (ctx.host.operations)().into_iter().map(|row| {
+                record_value(ctx, "ShellTransportOperationRow", vec![
+                    ("at", operation_ref_value(&row.path, &row.service, &row.operation, ctx)),
+                    ("declared_inputs", strings(row.declared_inputs)),
+                    ("argv_input_refs", strings(row.argv_input_refs)),
+                    ("executable_input_refs", strings(row.executable_input_refs)),
+                ])
+            }).collect::<Vec<_>>();
+            Ok(Some(list_value(items)))
+        },
+
+        eval_builtin_inner_arm!("free_call.parsed_import_statements") => {
+            let file = expect_str(argument(0), name)?;
+            let source = expect_str(argument(1), name)?;
+            let (artifact, source_index) = (ctx.host.artifact)(&file, &source);
+            let observed =
+                crate::v1_gunbc_parsed_import_statements::parsed_import_statements(
+                    file, artifact.tokens.clone(), source_index.clone(),
+                );
+            Ok(Some(record_value(ctx, "ParsedImportObservation", vec![
+                ("tokens", acquired_source_tokens_value(&observed.tokens, &source_index, ctx)?),
+                ("imports", parsed_import_statements_value(&observed.imports, ctx)),
+            ])))
+        },
+
+        eval_builtin_inner_arm!("free_call.namespace_structural_observation_admissions") => {
+            let file = expect_str(argument(0), name)?;
+            let source = expect_str(argument(1), name)?;
+            let neighbour_name = expect_str(argument(2), name)?;
+            let branch_binder_name = expect_str(argument(3), name)?;
+            let later_name = expect_str(argument(4), name)?;
+            let homonym_name = expect_str(argument(5), name)?;
+            let producer = crate::v1_gunbc_namespace_reference_derived_closure_production_observations::namespace_structural_observation_admissions(
+                file.clone(),
+                source.clone(),
+                neighbour_name,
+                branch_binder_name,
+                later_name,
+                homonym_name,
+            );
+            let compiled_module = crate::v1_gunbc_namespace_reference_derived_closure_production_observations::namespace_structural_observation_compiled_module(
+                file,
+                source,
+            );
+            Ok(Some(namespace_structural_observation_admissions_value(
+                &compiled_module,
+                &producer,
+                ctx,
+            )))
+        },
+    }
 }
 
 fn apply_closure(
@@ -23496,11 +22794,6 @@ fn record_flatten(items: usize) {
         let (calls, total) = c.get();
         c.set((calls + 1, total + items as u64));
     });
-}
-
-thread_local! {
-    // Recompute on each cast memo hit when enabled. Sample once per thread.
-    static MEMO_VERIFY_FLAG: bool = std::env::var("GUNBC_MEMO_VERIFY").as_deref() == Ok("1");
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24612,6 +23905,22 @@ mod shell_completion_trace_tests {
     fn shell_effect_done_mirror_formats_duration() {
         let line = render_shell_effect_done_line_mirror("shell.Exec.Run", 5150, true);
         assert_eq!(line, "✅ shell.Exec.Run done in 5 seconds");
+        for (ms, text) in [
+            (999, "999ms"),
+            (60_000, "60 seconds"),
+            (89_999, "89 seconds"),
+            (90_000, "1 minutes"),
+            (120_000, "2 minutes"),
+        ] {
+            assert_eq!(
+                render_shell_effect_done_line_mirror("op", ms, false),
+                format!("✓ op done in {text}")
+            );
+            assert_eq!(
+                render_shell_effect_failed_line_mirror("op", "cmd", 1, ms, false),
+                format!("✗ op failed: $ cmd (exit=1) in {text}")
+            );
+        }
     }
 
     #[test]
@@ -25376,36 +24685,42 @@ mod wall_deadline_kill_tests {
     }
 
     #[cfg(target_os = "linux")]
+    fn assert_sleep_group(
+        ctx: &super::InterpContext,
+        ceiling: Option<std::time::Duration>,
+        own_group: bool,
+    ) {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("5");
+        configure_shell_process_group_for_wall_kill(&mut cmd, ctx, ceiling);
+        let mut child = cmd.spawn().expect("spawn sleep");
+        let pid = child.id();
+        let group = pgid_of(pid);
+        let expected = if own_group {
+            pid as i32
+        } else {
+            pgid_of(std::process::id())
+        };
+        // Reap the probe even if its group disagrees with the expectation.
+        if own_group && group == pid as i32 {
+            kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
+        } else {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+        assert_eq!(
+            group, expected,
+            "own group {own_group}, leg ceiling {ceiling:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn armed_wall_deadline_spawns_the_child_as_its_own_process_group_leader() {
         let armed = wet_ctx();
         let _scope = armed.enter_evaluation_budget("process-group", None, Some(60_000));
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &armed, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pid as i32,
-            "armed: the child must lead its own group"
-        );
-        kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
-        let _ = child.wait();
-
-        let unarmed = wet_ctx();
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &unarmed, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pgid_of(std::process::id()),
-            "unarmed: the child stays in our group"
-        );
-        let _ = child.kill();
-        let _ = child.wait();
+        assert_sleep_group(&armed, None, true);
+        assert_sleep_group(&wet_ctx(), None, false);
     }
 
     /// Review 96950: the process group exists only where a ceiling exists. Two cases, one
@@ -25424,46 +24739,14 @@ mod wall_deadline_kill_tests {
     #[test]
     fn group_is_armed_only_where_a_ceiling_exists() {
         // (a) no ceiling at all: the child must remain in OUR group.
-        let bare = wet_ctx();
-        assert!(
-            bare.witness_wall_deadline.get().is_none(),
-            "precondition: the outer witness budget is unarmed"
-        );
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &bare, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pgid_of(std::process::id()),
-            "no ceiling armed: the child must stay in our foreground group so Ctrl-C reaches it"
-        );
-        let _ = child.kill();
-        let _ = child.wait();
-
-        // (b) per-leg ceiling only: the child must lead its own group.
-        let leg_only = wet_ctx();
-        assert!(
-            leg_only.witness_wall_deadline.get().is_none(),
-            "precondition: the outer witness budget is still unarmed"
-        );
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &leg_only,
-            Some(std::time::Duration::from_secs(2)),
-        );
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pid as i32,
-            "a per-leg ceiling alone must arm the group so the per-leg kill is total"
-        );
-        kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
-        let _ = child.wait();
+        for ceiling in [None, Some(std::time::Duration::from_secs(2))] {
+            let ctx = wet_ctx();
+            assert!(
+                ctx.witness_wall_deadline.get().is_none(),
+                "outer budget must be unarmed"
+            );
+            assert_sleep_group(&ctx, ceiling, ceiling.is_some());
+        }
     }
 
     #[test]
@@ -25540,18 +24823,21 @@ mod wall_deadline_kill_tests {
     /// Green control: a fast `echo` under a GENEROUS per-leg deadline is a normal completion —
     /// exit 0 and NOT an overrun. Without this the red test above would also pass against a sink
     /// that always reports overran, proving nothing.
-    #[test]
-    fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
+    fn green_leg(
+        text: &str,
+        stream: fn() -> Stdio,
+        arm_seconds: u64,
+    ) -> super::bounded_shell_host_drain::ShellCaptureResult {
         let ctx = wet_ctx();
         let mut cmd = Command::new("echo");
-        cmd.arg("green")
+        cmd.arg(text)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdout(stream())
+            .stderr(stream());
         configure_shell_process_group_for_wall_kill(
             &mut cmd,
             &ctx,
-            Some(std::time::Duration::from_secs(2)),
+            Some(std::time::Duration::from_secs(arm_seconds)),
         );
         let child = cmd.spawn().expect("spawn echo");
         let (output_opt, overran) = wait_child_honoring_wall_deadline(
@@ -25566,6 +24852,12 @@ mod wall_deadline_kill_tests {
         assert!(!overran, "a fast green leg must not report overran");
         let output = output_opt.expect("non-overrun wait always captures");
         assert!(output.exit_status.success(), "the green leg must exit 0");
+        output
+    }
+
+    #[test]
+    fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
+        green_leg("green", Stdio::null, 2);
     }
 
     /// Output-preservation control for the fleet leg's completion half (side-chat review of the
@@ -25579,35 +24871,9 @@ mod wall_deadline_kill_tests {
     /// above cannot notice.
     #[test]
     fn green_leg_under_per_leg_deadline_preserves_captured_output() {
-        let ctx = wet_ctx();
         let expected = "fleet-leg-output-preserved";
         let expected_bytes = format!("{expected}\n").into_bytes();
-        let mut cmd = Command::new("echo");
-        cmd.arg(expected)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &ctx,
-            Some(std::time::Duration::from_secs(30)),
-        );
-        let child = cmd.spawn().expect("spawn echo");
-        let (output_opt, overran) = wait_child_honoring_wall_deadline(
-            child,
-            &ctx,
-            "echo",
-            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
-            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-            Some(std::time::Duration::from_secs(30)),
-        )
-        .expect("a green leg under a generous deadline must succeed");
-        assert!(
-            !overran,
-            "a fast green leg must not report overran, or its output is not a completion's output"
-        );
-        let output = output_opt.expect("non-overrun wait always captures");
-        assert!(output.exit_status.success(), "the green leg must exit 0");
+        let output = green_leg(expected, Stdio::piped, 30);
         assert!(
             !output.stdout.truncated,
             "the leg's stdout must be retained whole, not truncated: {:?}",
@@ -27134,8 +26400,8 @@ mod the_emitted_listing_producer_refuses_too {
                 "fn main() {{\n    let file_path = std::env::args().nth(1).unwrap();\n    \
                  {}\n    \
                  let (file_success, file_content, file_error, file_byte_count, file_error_kind): (bool, String, String, i64, String) = {}\n{}\n}}\n",
-                crate::v1_compiler_emit_rust::file_io_error_kind_fn(),
-                crate::v1_compiler_emit_rust::file_list_match_expr(),
+                crate::v1_compiler_rust_render::file_io_error_kind_fn(),
+                crate::v1_compiler_rust_render::file_list_match_expr(),
                 expectations
             ),
         )
@@ -29026,38 +28292,10 @@ mod witness_carrier {
         );
     }
 
-    /// The carrier's IMPORT CLOSURE over the repository's own source roots, built by the
-    /// production closure route (`resolve_virtual_entry_compile_closure`), so the carrier is
-    /// a real program - `std.types` and `std.algebra` arrive the way the CLI brings them.
-    ///
-    /// WHY THE CARRIER LIVES UNDER TOP-LEVEL `fixtures/` AND NOT UNDER `src/v1`. The stage0
-    /// emitted tree's source corpus is `regen_input_sources` (cli_run.rs): every `.dag` file
-    /// with a `module` declaration under the two seed roots `src/v1` and `dag`
-    /// (`regen_source_roots`, pinned by `regen_source_root_tests`), admitted by
-    /// `DemandAcquisition::seed_root_closure` on the strength of its module declaration alone -
-    /// no importer required. A module declared there therefore joins the emitted tree and must
-    /// be covered by a module-bearing partition row in
-    /// `src/v2/workflow/rust_crate_partition.dag` or by the host shell, or
-    /// `gunbc stage0 emit-generated` refuses the candidate with `Stage0EmittedEdgesNotCovered`
-    /// naming its endpoints (established by execution: the heal lane refused this carrier's 7
-    /// endpoints on the first push, and again at `src/v1/tests/fixtures/`; the pre-existing
-    /// carriers there - `v1.tests.claim.*` - are covered precisely because they ARE emitted
-    /// stage0 modules, registered in `lib.rs`, `emitted_population.rs` and
-    /// `v1_compiler_compiler_tests_rust.rs` and called from generated Rust test code, which a
-    /// witness carrier that only the interpreter evaluates is not). The moduleless fragment form
-    /// under `src/v1/stage0/tests/fixtures/` (`fact_cardinality_split_brace.dag`) is not
-    /// available either: the production resolve route this witness is driven through is
-    /// module-mandatory and the fragment refuses at `resolve_virtual_entry_compile_closure`,
-    /// established by execution rather than argued. The repository's answer to exactly this
-    /// shape - a module-declaring `.dag` that a Rust driver resolves but the emitted tree must
-    /// not adopt - is the top-level `fixtures/` corpus, outside both seed roots: 187 such files,
-    /// e.g. `fixtures/algebra_length_homonym/probe.dag` (`module algebra_length_homonym_probe`)
-    /// and the `fixtures/annotation_reference_holds/**` carriers that
-    /// `cli_run/native_lane_runner.rs` names as `fixtures/...` consts. This carrier joins them,
-    /// named by `FILE_PATH` the same way. Nothing about what the witness measures, or the route
-    /// it is driven through, depends on the location: the file is read from its path and resolved
-    /// exactly as the CLI resolves an entry file.
-    pub(crate) fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
+    /// Resolve this interpreter fixture through the CLI's virtual entry route.
+    /// It needs a module declaration for resolution. Keeping it under fixtures/
+    /// lets the CLI supply its dependencies without adding it to the compiler seed.
+    fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
         let manifest = env!("CARGO_MANIFEST_DIR");
         let ws = std::fs::canonicalize(format!("{manifest}/../../.."))
             .expect("the repository root anchors");
@@ -29080,14 +28318,14 @@ mod witness_carrier {
         graph
     }
 
-    pub(crate) fn run_witness(
-        ctx: &InterpContext,
-        function: &str,
-        args: &[(Option<String>, Value)],
-    ) -> InterpResult<Value> {
-        // The production host route: the entry is looked up in the resolved graph the
-        // production resolve route built, and the interpreter's own call path runs it.
-        run_in_context_with_args(ctx, function, args)
+    pub(super) fn witness_context(
+        graph: &crate::v1_compiler_infer_items::ResolvedGraph,
+    ) -> InterpContext {
+        crate::cli_run::make_eval_context(
+            graph,
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        )
     }
 }
 
@@ -29221,7 +28459,6 @@ mod derivation_rule_tests {
 mod key_evidence_producer_tests {
     use super::witness_carrier::*;
     use super::*;
-    use crate::cli_run::CliInterpreterContext;
 
     #[test]
     fn the_push_arms_carry_evidence_equal_to_a_fresh_derivation() {
@@ -29274,18 +28511,14 @@ mod key_evidence_producer_tests {
         // witness carrier's `tail_of` - deleting the extension from that match arm turns it
         // red.
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         // The gate is #12066's: the tail arm extends only a parent a key derivation already
         // paid for, so the control pays for the argument root first (as the walk's own key
         // path does at every step) and then demands the tail through the interpreter.
         let arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, arg.clone())]);
         reset_list_key_evidence_work();
-        let out = run_witness(&ctx, "tail_of", &[(None, arg)]).expect("tail_of");
+        let out = run_in_context_with_args(&ctx, "tail_of", &[(None, arg)]).expect("tail_of");
         assert_eq!(list_items(&out).len(), 2);
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[4, 7]);
         assert!(list_key_evidence_work().constructor_derivations >= 1);
@@ -29312,21 +28545,28 @@ mod key_evidence_producer_tests {
         // (`xs[lo..hi]`, ExprSlice -> eval_slice), so the production route is the carrier's
         // `ranged`, driven by the interpreter's own slice arm.
         let graph = witness_graph();
-        let rctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let rctx = witness_context(&graph);
         let wide = ints(&[3, 4, 5, 7, 11]);
         let _ = eval_recompute_key(&rctx, &node(), &[(None, wide.clone())]);
-        let ranged = run_witness(
-            &rctx,
-            "ranged",
-            &[(None, wide), (None, Value::Int(1)), (None, Value::Int(4))],
-        )
-        .expect("ranged");
-        assert_eq!(list_items(&ranged).len(), 3);
-        assert_carried_evidence_equals_fresh_derivation(&rctx, &ranged, &[4, 5, 7]);
+        for (lo, hi, expected) in [(1, 4, &[4, 5, 7][..]), (2, 3, &[5][..])] {
+            reset_list_key_evidence_work();
+            let ranged = run_in_context_with_args(
+                &rctx,
+                "ranged",
+                &[
+                    (None, wide.clone()),
+                    (None, Value::Int(lo)),
+                    (None, Value::Int(hi)),
+                ],
+            )
+            .expect("ranged");
+            let reads = expected.len().min(list_items(&wide).len() - expected.len());
+            assert_eq!(
+                list_key_evidence_work().constructor_element_reads,
+                reads as u64
+            );
+            assert_carried_evidence_equals_fresh_derivation(&rctx, &ranged, expected);
+        }
         // The boundary shapes: dropping nothing and dropping everything.
         let same =
             eval_algebra_method_inner("skip", xs.clone(), &[Value::Int(0)], &Env::empty(), &ctx)
@@ -29400,14 +28640,10 @@ mod key_evidence_producer_tests {
             eval_algebra_method_inner("take", trim_source, &[Value::Int(4)], &Env::empty(), &ctx)
                 .expect("take four");
         let graph = witness_graph();
-        let sctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let sctx = witness_context(&graph);
         let wide2 = ints(&[1, 3, 4, 5, 7, 8]);
         let _ = eval_recompute_key(&sctx, &node(), &[(None, wide2.clone())]);
-        let by_slice = run_witness(
+        let by_slice = run_in_context_with_args(
             &sctx,
             "ranged",
             &[(None, wide2), (None, Value::Int(1)), (None, Value::Int(5))],
@@ -29457,31 +28693,41 @@ mod key_evidence_producer_tests {
 mod suffix_witness_tests {
     use super::witness_carrier::*;
     use super::*;
-    use crate::cli_run::CliInterpreterContext;
 
     const N: i64 = 6528;
 
-    fn walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, (u64, u64, u64)) {
-        let xs = ints(&(0..scale).collect::<Vec<_>>());
-        let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
+    // Both walks must key at least n distinct demands. Test the absolute
+    // ceiling as well as the doubling bound so a cheap quadratic walk fails too.
+    fn walk_work(function: &str) -> [(ListKeyEvidenceWork, u64); 2] {
+        let samples = [N, 2 * N].map(|scale| {
+            let xs = ints(&(0..scale).collect::<Vec<_>>());
+            let graph = witness_graph();
+            let ctx = witness_context(&graph);
+            set_eval_call_memo_enabled(&ctx, true);
+            reset_list_key_evidence_work();
+            let (hits, misses) = eval_call_memo_counters(&ctx);
+            let out = run_in_context_with_args(&ctx, function, &[(None, xs)]).expect(function);
+            let (hits_after, misses_after) = eval_call_memo_counters(&ctx);
+            let work = list_key_evidence_work();
+            assert_eq!(int_value(&out), scale, "{function}");
+            assert!(
+                misses_after - misses >= scale as u64,
+                "{function} at {scale} skipped demands"
+            );
+            assert!(
+                work.total() <= 24 * scale as u64 + 4096,
+                "{function} at {scale} exceeded the linear ceiling. {work:?}"
+            );
+            (work, hits_after - hits)
+        });
+        // One tail and one push per suffix step cost about 20.5 units. A
+        // single 16-member RRB node's allowance (4096) covers fixed costs.
+        let [(n, _), (twice, _)] = &samples;
+        assert!(
+            twice.total() <= 2 * n.total() + 4096,
+            "{function} exceeded the doubling bound. n {n:?}, 2n {twice:?}"
         );
-        set_eval_call_memo_enabled(&ctx, true);
-        reset_list_key_evidence_work();
-        // THIS context's counters, not the process-wide ones: a parallel test must not be
-        // able to move the positive control.
-        let (hits0, misses0) = eval_call_memo_counters(&ctx);
-        let out = run_witness(&ctx, "suffix_sum_twice", &[(None, xs)])
-            .expect("suffix_sum_twice evaluates");
-        let (hits1, misses1) = eval_call_memo_counters(&ctx);
-        (
-            int_value(&out),
-            list_key_evidence_work(),
-            (hits1 - hits0, misses1 - misses0, 0),
-        )
+        samples
     }
 
     #[test]
@@ -29490,18 +28736,14 @@ mod suffix_witness_tests {
         // producer function returns the ordered contents the contract promises, and the
         // carried evidence equals the cold fold of the same contents.
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         let wide = ints(&[0, 3, 4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, wide.clone())]);
         // The tail through the carrier's `Cons` match, against an INDEPENDENT expectation
         // (the fold built by hand from the member hashes), not against the production fold.
         let tail_arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_arg.clone())]);
-        let out = run_witness(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
+        let out = run_in_context_with_args(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
         assert!(
             has_entry(&ctx, &out),
             "the Cons tail arm left no carried entry"
@@ -29513,21 +28755,21 @@ mod suffix_witness_tests {
             }
             ev.content_hash()
         });
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "dropped_front",
             &[(None, wide.clone()), (None, Value::Int(1))],
         )
         .expect("dropped_front");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[3, 4, 5, 7, 9]);
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "kept_front",
             &[(None, wide.clone()), (None, Value::Int(3))],
         )
         .expect("kept_front");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4]);
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "ranged",
             &[
@@ -29545,99 +28787,30 @@ mod suffix_witness_tests {
         let tail_half = ints(&[4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, head_half.clone())]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_half.clone())]);
-        let out =
-            run_witness(&ctx, "joined", &[(None, head_half), (None, tail_half)]).expect("joined");
+        let out = run_in_context_with_args(&ctx, "joined", &[(None, head_half), (None, tail_half)])
+            .expect("joined");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4, 5, 7, 9]);
-        let _ = run_witness(&ctx, "tail_of", &[(None, wide)]).expect("tail_of wide");
-        let _ = run_witness(&ctx, "tail_of", &[(None, ints(&[]))]).expect("tail_of empty");
+        let _ = run_in_context_with_args(&ctx, "tail_of", &[(None, wide)]).expect("tail_of wide");
+        let _ =
+            run_in_context_with_args(&ctx, "tail_of", &[(None, ints(&[]))]).expect("tail_of empty");
     }
 
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn suffix_recursion_key_work_is_bounded_linearly_at_n_and_2n() {
-        // THE RED CONTROL. The witness walk (receipt #17505's shape) must pay, per step,
-        // O(1) key-evidence work: a bounded number of constructor derivations, member
-        // reads and mixes - never a re-derivation of the remaining suffix. The bound is
-        // stated as an absolute linear ceiling (with the per-step constants of the
-        // implementation: one tail derivation + one push derivation + their member reads
-        // + key-path reads), so it is NOT the ratio claim the old keying could fake by
-        // cheap constants: the quadratic witness at these sizes is orders above the
-        // ceiling. The same claim at 2n is what a restored-old-keying probe fails at with
-        // the quadratic count.
-        let (value_n, work_n, counters_n) = walk_work(N);
-        let (value_2n, work_2n, counters_2n) = walk_work(2 * N);
+        let [(work_n, hits_n), (work_2n, hits_2n)] = walk_work("suffix_sum_twice");
         eprintln!(
             "list-key-evidence work: n={N} total={:?}, 2n={} total={:?}",
             work_n.total(),
             2 * N,
             work_2n.total()
         );
-        assert_eq!(value_n, N, "the walk must count the even members, twice");
-        assert_eq!(
-            value_2n,
-            2 * N,
-            "the doubled walk must count the even members, twice"
-        );
-        // POSITIVE CONTROL: keys are still built and used - the walk keyed its calls
-        // (misses), repeated equal demands hit (hits), entries exist.
-        // POSITIVE CONTROL: keys are BUILT (the walk's n+1 distinct demands miss) and USED
-        // (the carrier's repeated equal demand hits, once per size).
+        // Both sizes must hit on the repeated equal demand.
         assert!(
-            counters_n.0 >= 1,
-            "the repeated equal demand must hit: {counters_n:?}"
-        );
-        assert!(
-            counters_n.1 >= N as u64,
-            "the walk's distinct demands must miss: {counters_n:?}"
-        );
-        assert!(
-            counters_2n.0 >= 1,
-            "the repeated equal demand must hit at 2n: {counters_2n:?}"
-        );
-        assert!(
-            counters_2n.1 >= 2 * (N as u64),
-            "the doubled walk's demands must miss: {counters_2n:?}"
+            hits_n > 0 && hits_2n > 0,
+            "hits at n and 2n were {hits_n} and {hits_2n}"
         );
         assert!(work_n.evidence_entries > 0 && work_2n.evidence_entries > 0);
-        // LINEAR CEILING at both sizes. The model per walk step is a constant amount of
-        // field arithmetic: one front-drop derivation (4 mixes) + one push derivation
-        // (3 mixes) + the member-hash reads those constructors need + the entries they
-        // publish + the key path's reads of the carried evidence, including the two finalizer
-        // mixes each content hash charges. That is what the measured 20.5 units per element
-        // at n = 6,528 (133,840 / 6,528) is made of, and the ceiling charges 24 units per
-        // element (measured plus ~17%) with a 4,096 constant for the walk's fixed-size setup.
-        // It is an ABSOLUTE bound, so a keying that folds each fresh suffix is refused by the
-        // count itself - not by a ratio the old keying could satisfy with cheap constants.
-        let ceiling = |scale: i64| 24 * scale + 4096;
-        assert!(
-            work_n.total() as i64 <= ceiling(N),
-            "key-evidence work at n exceeded the linear ceiling: {:?} > {}",
-            work_n.total(),
-            ceiling(N)
-        );
-        assert!(
-            work_2n.total() as i64 <= ceiling(2 * N),
-            "key-evidence work at 2n exceeded the linear ceiling: {:?} > {}",
-            work_2n.total(),
-            ceiling(2 * N)
-        );
-        // The doubling step cannot leave the linear band. This is an UPPER bound on W(2n)
-        // (a lower bound like `2 * W(n) <= 3 * W(2n) / 2 + c` is satisfied by a quadrupling,
-        // so it cannot be the contract). The work model is Theta(n): two linear families
-        // (n front-drop derivations + n push derivations, each a fixed number of member
-        // reads and field operations) plus per-finalization constant field arithmetic, so
-        // doubling may at most double W plus a per-element allowance for the fixed-size
-        // reads and constructor derivations the extra scale brings. 4,096 is one 16-member
-        // RRB node's worth of member reads: far above the real per-element constant
-        // (measured W(n) = 133,840 against W(2n) = 267,665 <= 271,776, i.e. 20.5 units per
-        // element), and orders of magnitude below any quadratic excess (the restored old
-        // keying at the same sizes: 80,127,113 and 320,089,003).
-        assert!(
-            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
-            "work did not scale like n: total(n)={}, total(2n)={}",
-            work_n.total(),
-            work_2n.total()
-        );
         // The odometer is not a constant: the walk really produced evidence.
         assert!(
             work_n.constructor_derivations >= N as u64,
@@ -29649,22 +28822,6 @@ mod suffix_witness_tests {
         );
     }
 
-    fn append_walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, u64) {
-        let xs = ints(&(0..scale).collect::<Vec<_>>());
-        let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
-        set_eval_call_memo_enabled(&ctx, true);
-        reset_list_key_evidence_work();
-        let (_, misses0) = eval_call_memo_counters(&ctx);
-        let out = run_witness(&ctx, "append_sum", &[(None, xs)]).expect("append_sum evaluates");
-        let (_, misses1) = eval_call_memo_counters(&ctx);
-        (int_value(&out), list_key_evidence_work(), misses1 - misses0)
-    }
-
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn an_accumulator_grown_by_append_of_a_fresh_literal_keys_linearly_at_n_and_2n() {
@@ -29674,49 +28831,19 @@ mod suffix_witness_tests {
         // the accumulator's evidence at every step and the next key cold-folded the whole
         // accumulator -- quadratic in n. With the unpaid side folded by the push rule the walk is
         // one carried-range derivation, one concat derivation and one member read per step.
-        let (value_n, work_n, misses_n) = append_walk_work(N);
-        let (value_2n, work_2n, misses_2n) = append_walk_work(2 * N);
+        let [(work_n, _), (work_2n, _)] = walk_work("append_sum");
         eprintln!(
             "append-walk key-evidence work: n={N} total={} {work_n:?}, 2n={} total={} {work_2n:?}",
             work_n.total(),
             2 * N,
             work_2n.total(),
         );
-        assert_eq!(value_n, N, "the walk keeps every member");
-        assert_eq!(value_2n, 2 * N, "the doubled walk keeps every member");
-        // POSITIVE CONTROL: the walk's calls really were keyed (each step is a distinct demand).
-        assert!(misses_n >= N as u64, "the walk's demands must be keyed");
-        assert!(
-            misses_2n >= 2 * (N as u64),
-            "the doubled walk's demands must be keyed"
-        );
-        // Every step but the first: the seed `[]` is shorter than the first `[h]`, so that one
-        // child is folded cold (one member) by the next key, and every later step carries it.
         assert!(
             work_n.constructor_derivations >= (N - 1) as u64,
             "the concat producer must derive the child's evidence at every step after the first"
         );
         // THE SAME ABSOLUTE CEILING AND DOUBLING BAND AS THE SUFFIX WALK. The quadratic arm at
         // these sizes cold-folds on the order of n^2 / 2 members, orders above both bounds.
-        let ceiling = |scale: i64| 24 * scale + 4096;
-        assert!(
-            work_n.total() as i64 <= ceiling(N),
-            "append-walk key-evidence work at n exceeded the linear ceiling: {} > {}",
-            work_n.total(),
-            ceiling(N)
-        );
-        assert!(
-            work_2n.total() as i64 <= ceiling(2 * N),
-            "append-walk key-evidence work at 2n exceeded the linear ceiling: {} > {}",
-            work_2n.total(),
-            ceiling(2 * N)
-        );
-        assert!(
-            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
-            "append-walk work did not scale like n: total(n)={}, total(2n)={}",
-            work_n.total(),
-            work_2n.total()
-        );
     }
 
     #[test]
@@ -29777,25 +28904,19 @@ mod suffix_witness_tests {
         // answer, no key use.
         let xs = ints(&(0..1024i64).collect::<Vec<_>>());
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         // The comparison arm is enabled EXPLICITLY (the default is an environment read, and
         // this test's claim is about the two realizations, not about a default).
         set_eval_call_memo_enabled(&ctx, true);
         let (on_hits0, on_misses0) = eval_call_memo_counters(&ctx);
-        let on = run_witness(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
+        let on =
+            run_in_context_with_args(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
         let (on_hits1, on_misses1) = eval_call_memo_counters(&ctx);
-        let ctx_off = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx_off = witness_context(&graph);
         set_eval_call_memo_enabled(&ctx_off, false);
         let (hits0, misses0) = eval_call_memo_counters(&ctx_off);
-        let off = run_witness(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
+        let off =
+            run_in_context_with_args(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
         let (hits1, misses1) = eval_call_memo_counters(&ctx_off);
         assert_eq!(on, off, "memo state changed the value");
         assert_eq!(int_value(&on), 512);
@@ -29861,11 +28982,19 @@ mod allocation_keyed_memo_test {
         InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
     }
 
-    fn record_arg(ctx: &InterpContext) -> Value {
-        Value::Record {
-            type_name: ctx.sym("TestTree"),
-            fields: Rc::new(vec![(ctx.sym("payload"), Value::Int(41))]),
-        }
+    fn declared(name: &str) -> (InterpContext, Rc<Node>) {
+        let node = fn_node(name);
+        let ctx = ctx_with_declarations(&[(&format!("v2.std.node.{name}"), node.clone())]);
+        (ctx, node)
+    }
+
+    // The key only holds a weak witness. Keep the argument alive until the
+    // test drops it or finishes using the key.
+    fn keyed_record(name: &str) -> (InterpContext, Value, AllocationKeyedMemoKey) {
+        let (ctx, node) = declared(name);
+        let arg = record_arg_of_arity(&ctx, 1, 41);
+        let key = allocation_keyed_memo_key(&ctx, &node, &args_of(&arg)).expect("rostered");
+        (ctx, arg, key)
     }
 
     fn args_of(v: &Value) -> Vec<(Option<String>, Value)> {
@@ -29889,11 +29018,7 @@ mod allocation_keyed_memo_test {
     /// from the entry while the argument carrier is alive.
     #[test]
     fn rostered_declaration_is_memoized_and_served() {
-        let node = fn_node("content_hash");
-        let ctx = ctx_with_declarations(&[("v2.std.node.content_hash", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("content_hash");
         assert!(
             allocation_keyed_memo_get(&ctx, &k).is_none(),
             "first call must compute"
@@ -29904,10 +29029,14 @@ mod allocation_keyed_memo_test {
             Some(Value::Int(7)),
             "second call is served while the carrier is alive"
         );
-        let (entries, hits, _misses, stale, stores, cap, budget, _nonport, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!((entries, hits, stale, stores), (1, 1, 0, 1));
-        assert_eq!((cap, budget), (0, 0));
+        let memo = ctx.allocation_keyed_memo.borrow();
+        assert_eq!(
+            (memo.map.len(), memo.hits, memo.misses, memo.stores),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(memo.stale_refusals, 0);
+        assert_eq!((memo.refused_entry_cap, memo.refused_byte_budget), (0, 0));
+        assert_eq!(memo.non_portable_stores, 0);
     }
 
     /// A FOREIGN HOMONYM -- another module's `content_hash`, same leaf spelling, different
@@ -29922,8 +29051,7 @@ mod allocation_keyed_memo_test {
             ("v2.std.node.content_hash", real.clone()),
             ("fx.other.module.content_hash", foreign.clone()),
         ]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
+        let args = args_of(&record_arg_of_arity(&ctx, 1, 41));
         let k_real = allocation_keyed_memo_key(&ctx, &real, &args)
             .expect("the rostered declaration is admitted");
         allocation_keyed_memo_put(&ctx, &k_real, Value::Int(3));
@@ -29931,10 +29059,9 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_key(&ctx, &foreign, &args).is_none(),
             "the homonym is refused the memo tier"
         );
-        let (entries, hits, _misses, _stale, stores, _cap, _budget, _nonport, _bytes) =
-            ctx.allocation_keyed_memo_counts();
+        let memo = ctx.allocation_keyed_memo.borrow();
         assert_eq!(
-            (entries, hits, stores),
+            (memo.map.len(), memo.hits, memo.stores),
             (1, 0, 1),
             "only the real callee ever reaches the map: one store, no serve yet"
         );
@@ -29945,35 +29072,22 @@ mod allocation_keyed_memo_test {
     /// risk serving off a recycled address. The recomputation then overwrites the key.
     #[test]
     fn dead_argument_carrier_refuses_the_stale_entry() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let k = {
-            let arg = record_arg(&ctx);
-            let args = args_of(&arg);
-            let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
-            allocation_keyed_memo_put(&ctx, &k, Value::Int(9));
-            assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(9)));
-            k
-        };
-        // `arg` dropped here: the entry's Fields witness is dead, the key address is unowned.
+        let (ctx, arg, k) = keyed_record("well_formed");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(9));
+        assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(9)));
+        drop(arg);
         assert!(
             allocation_keyed_memo_get(&ctx, &k).is_none(),
             "a dead carrier refuses the entry keyed on its address"
         );
-        let (_entries, _hits, _misses, stale, _stores, _cap, _budget, _nonport, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!(stale, 1, "the refusal is counted, never silent");
+        assert_eq!(ctx.allocation_keyed_memo.borrow().stale_refusals, 1);
     }
 
     #[test]
     fn tree_carrying_result_is_refused_the_store() {
         // The payload door is closed too: a result that reaches an Rc<Node> (Value::Fn here)
         // would pin the tree the weak keys refuse to pin. Scalar results stay memoized.
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
         assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
         allocation_keyed_memo_put(&ctx, &k, Value::Fn { node: fn_node("g") });
@@ -29982,12 +29096,11 @@ mod allocation_keyed_memo_test {
             Some(Value::Int(3)),
             "the refused tree store must not displace the scalar entry"
         );
-        let (tree_refusals, by_qn) = ctx.allocation_keyed_memo_tree_counts();
-        assert_eq!(tree_refusals, 1, "the tree store is refused and counted");
+        let memo = ctx.allocation_keyed_memo.borrow();
+        assert_eq!(memo.refused_tree_payload, 1);
         assert_eq!(
-            by_qn.get("v2.std.node.well_formed").map(|c| c.0),
-            Some(1),
-            "the accepted store is attributed to the resolved declaration"
+            memo.stores_by_qn.get("v2.std.node.well_formed"),
+            Some(&(1, memo.bytes))
         );
     }
 
@@ -29995,11 +29108,7 @@ mod allocation_keyed_memo_test {
     /// no Closure cannot retain a tree, so it stores strongly and is served.
     #[test]
     fn tree_free_composite_result_is_stored_and_served() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         let result = Value::Record {
             type_name: ctx.sym("Digest"),
             fields: Rc::new(vec![
@@ -30016,8 +29125,7 @@ mod allocation_keyed_memo_test {
             Some(result),
             "the tree-free composite store is served"
         );
-        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
-        assert_eq!(tree_refusals, 0, "no refusal for a tree-free composite");
+        assert_eq!(ctx.allocation_keyed_memo.borrow().refused_tree_payload, 0);
     }
 
     /// Two-tier store, tier two: a composite holding a tree anywhere in it is
@@ -30025,11 +29133,7 @@ mod allocation_keyed_memo_test {
     /// hold on the tree the composite references.
     #[test]
     fn composite_holding_a_tree_anywhere_is_refused_the_store() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(5));
         let with_tree = Value::Record {
             type_name: ctx.sym("HoldsFn"),
@@ -30046,11 +29150,7 @@ mod allocation_keyed_memo_test {
             Some(Value::Int(5)),
             "the tree-holding composite must not displace the stored scalar"
         );
-        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
-        assert_eq!(
-            tree_refusals, 1,
-            "the tree-holding composite is refused and counted"
-        );
+        assert_eq!(ctx.allocation_keyed_memo.borrow().refused_tree_payload, 1);
     }
 
     /// The byte budget is the binding limit and it is HONEST: a re-store under the same key
@@ -30059,32 +29159,22 @@ mod allocation_keyed_memo_test {
     /// memo's retention must be bounded by bytes alone (manager msg_9c32a26a).
     #[test]
     fn re_store_under_one_key_nets_the_accounting_and_pays_no_count_cap() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
-        let (entries1, _h, _m, _s, stores1, cap1, bud1, _np, bytes1) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!((entries1, stores1, cap1, bud1), (1, 1, 0, 0));
+        let checked_bytes = |stores| {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            assert_eq!((memo.map.len(), memo.stores), (1, stores));
+            assert_eq!((memo.refused_entry_cap, memo.refused_byte_budget), (0, 0));
+            memo.bytes
+        };
+        let bytes1 = checked_bytes(1);
         assert!(
             bytes1 >= ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
             "the per-entry overhead is counted: bytes={bytes1}"
         );
         // Same key, equal-size payload: a replacement must not grow the accounted bytes.
         allocation_keyed_memo_put(&ctx, &k, Value::Int(7));
-        let (entries2, _h, _m, _s, stores2, cap2, bud2, _np, bytes2) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!(
-            (entries2, stores2, cap2, bud2),
-            (1, 2, 0, 0),
-            "the re-store replaces in place: one entry, two store events"
-        );
-        assert_eq!(
-            bytes2, bytes1,
-            "the replacement netted the old accounting out -- no double-charge"
-        );
+        assert_eq!(checked_bytes(2), bytes1, "replacement double-charged");
         assert_eq!(
             allocation_keyed_memo_get(&ctx, &k),
             Some(Value::Int(7)),
@@ -30096,34 +29186,19 @@ mod allocation_keyed_memo_test {
     /// bytes return to the budget at the refusal instead of lingering to the sweep.
     #[test]
     fn dead_witness_entry_is_purged_when_refused() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
         assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
-        let (_e0, _h, _m, _s, _st, _c, _b, _np, bytes0) = ctx.allocation_keyed_memo_counts();
+        let bytes0 = ctx.allocation_keyed_memo.borrow().bytes;
         assert!(bytes0 > 0, "a live entry accounts bytes");
-        drop(args);
         drop(arg);
         assert!(
             allocation_keyed_memo_get(&ctx, &k).is_none(),
             "the dead witness refuses like a miss"
         );
-        let (entries, _h, _m, _stale, _stores, _cap, _budget, _np, bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!(
-            (entries, bytes),
-            (0, 0),
-            "the refused entry was purged, bytes freed"
-        );
-        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
-        assert_eq!(
-            (purged_entries as usize, purged_bytes),
-            (1, bytes0),
-            "the purge is counted: one entry, exactly its accounted bytes"
-        );
+        let memo = ctx.allocation_keyed_memo.borrow();
+        assert_eq!((memo.map.len(), memo.bytes), (0, 0));
+        assert_eq!((memo.purged_entries, memo.purged_bytes), (1, bytes0));
     }
 
     /// ADMISSION PRESSURE ADVANCES THE SWEEP. A sweep that leaves 2,048 live entries schedules
@@ -30135,8 +29210,7 @@ mod allocation_keyed_memo_test {
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn a_budget_held_by_dead_entries_is_reclaimed_and_fresh_stores_resume() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let (ctx, node) = declared("well_formed");
         let payload = super::str_value("x".repeat(80 * 1024));
         let mut first: Vec<Value> = Vec::new();
         for i in 0..2048u32 {
@@ -30145,7 +29219,7 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, payload.clone());
             first.push(arg);
         }
-        let (entries, ..) = ctx.allocation_keyed_memo_counts();
+        let entries = ctx.allocation_keyed_memo.borrow().map.len();
         assert_eq!(
             entries, 2048,
             "the first population is stored whole and alive"
@@ -30164,17 +29238,16 @@ mod allocation_keyed_memo_test {
             }
             fresh.push(arg);
         }
-        let (purged_entries, _) = ctx.allocation_keyed_memo_purge_counts();
-        let (entries, _h, _m, _s, _stores, _cap, refused_budget, _np, bytes) =
-            ctx.allocation_keyed_memo_counts();
+        let memo = ctx.allocation_keyed_memo.borrow();
         eprintln!(
-            "budget-held-by-dead: purged={purged_entries} entries={entries} bytes={bytes} \
-             refused_budget={refused_budget} served_of_last_512={served_late}"
+            "budget-held-by-dead: purged={} entries={} bytes={} \
+             refused_budget={} served_of_last_512={served_late}",
+            memo.purged_entries,
+            memo.map.len(),
+            memo.bytes,
+            memo.refused_byte_budget,
         );
-        assert!(
-            purged_entries >= 2048,
-            "the dead population was reclaimed: purged={purged_entries}"
-        );
+        assert!(memo.purged_entries >= 2048);
         assert_eq!(
             served_late, 512,
             "fresh stores resume once the dead population is reclaimed"
@@ -30187,8 +29260,7 @@ mod allocation_keyed_memo_test {
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn a_budget_held_by_live_entries_keeps_them_and_refusals_sweep_rarely() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let (ctx, node) = declared("well_formed");
         let payload = super::str_value("x".repeat(120 * 1024));
         let mut live: Vec<Value> = Vec::new();
         let mut i = 0u32;
@@ -30198,11 +29270,11 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, payload.clone());
             live.push(arg);
             i += 1;
-            if ctx.allocation_keyed_memo_counts().6 > 0 {
+            if ctx.allocation_keyed_memo.borrow().refused_byte_budget > 0 {
                 break;
             }
         }
-        let (held, ..) = ctx.allocation_keyed_memo_counts();
+        let held = ctx.allocation_keyed_memo.borrow().map.len();
         let sweeps_before = ctx.allocation_keyed_memo.borrow().sweep.sweeps;
         let refusals = 20_000u32;
         for j in 0..refusals {
@@ -30211,16 +29283,20 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, payload.clone());
             live.push(arg);
         }
-        let (entries, _, _, _, stores, _, refused_budget, _, bytes) =
-            ctx.allocation_keyed_memo_counts();
-        let (purged, _) = ctx.allocation_keyed_memo_purge_counts();
-        let sweeps = ctx.allocation_keyed_memo.borrow().sweep.sweeps - sweeps_before;
-        eprintln!(
-            "budget-held-by-live: held={held} entries={entries} purged={purged} \
-             refused_budget={refused_budget} refusals={refusals} sweeps_during_refusals={sweeps}"
-        );
-        assert_eq!(entries, held, "every live entry survived");
-        assert_eq!(purged, 0, "nothing live was purged");
+        let (stores, bytes, refused_budget, sweeps) = {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            let sweeps = memo.sweep.sweeps - sweeps_before;
+            eprintln!(
+                "budget-held-by-live: held={held} entries={} purged={} \
+                 refused_budget={} refusals={refusals} sweeps_during_refusals={sweeps}",
+                memo.map.len(),
+                memo.purged_entries,
+                memo.refused_byte_budget,
+            );
+            assert_eq!(memo.map.len(), held, "every live entry survived");
+            assert_eq!(memo.purged_entries, 0, "nothing live was purged");
+            (memo.stores, memo.bytes, memo.refused_byte_budget, sweeps)
+        };
         let interval = (super::DEAD_ENTRY_SWEEP_FLOOR as usize).max(held) as u64;
         assert!(
             sweeps <= u64::from(refusals) / interval + 1,
@@ -30232,9 +29308,14 @@ mod allocation_keyed_memo_test {
         // Refusing a larger replacement must leave the charged answer available.
         let key = allocation_keyed_memo_key(&ctx, &node, &args_of(&live[0])).expect("rostered");
         allocation_keyed_memo_put(&ctx, &key, super::str_value("x".repeat(360 * 1024)));
-        let (n, _, _, _, stored, _, refused, _, charged) = ctx.allocation_keyed_memo_counts();
-        assert_eq!(refused, refused_budget + 1);
-        assert_eq!((n, stored, charged), (entries, stores, bytes));
+        {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            assert_eq!(memo.refused_byte_budget, refused_budget + 1);
+            assert_eq!(
+                (memo.map.len(), memo.stores, memo.bytes),
+                (held, stores, bytes)
+            );
+        }
         assert!(allocation_keyed_memo_get(&ctx, &key) == Some(payload));
     }
 
@@ -30244,8 +29325,7 @@ mod allocation_keyed_memo_test {
     /// previous round's entries must not accumulate.
     #[test]
     fn sweep_reclaims_dead_entries_while_live_ones_survive() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let (ctx, node) = declared("well_formed");
         let mut dying: Vec<Value> = Vec::new();
         for i in 0..1100u32 {
             let arg = record_arg_of_arity(&ctx, 3 + (i % 10) as usize, i);
@@ -30266,19 +29346,13 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, Value::Int(i as i64));
             live.push((arg, k));
         }
-        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
-        assert!(
-            purged_entries >= 1090,
-            "the sweep purged the dead population: purged={purged_entries}"
-        );
-        assert!(purged_bytes > 0, "purging releases accounted bytes");
-        // Survivors: the 10 kept carriers and the 1024 live ones, each still serving.
-        let (entries, _h, _m, _st, _stores, _cap, _budget, _np, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert!(
-            entries <= 1034,
-            "no dead weight survives the sweep: entries={entries}"
-        );
+        {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            assert!(memo.purged_entries >= 1090);
+            assert!(memo.purged_bytes > 0, "purging releases accounted bytes");
+            // Ten kept carriers plus 1,024 new ones.
+            assert!(memo.map.len() <= 1034);
+        }
         for (i, (_arg, k)) in live.iter().take(8).enumerate() {
             assert_eq!(
                 allocation_keyed_memo_get(&ctx, k),
@@ -30286,9 +29360,7 @@ mod allocation_keyed_memo_test {
                 "a live entry survives its neighbours' purge and still serves"
             );
         }
-        let (_e, hits, _m, _st, _stores, _cap, _budget, _np, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert!(hits >= 8, "the survivors' serves are counted as hits");
+        assert!(ctx.allocation_keyed_memo.borrow().hits >= 8);
     }
 }
 

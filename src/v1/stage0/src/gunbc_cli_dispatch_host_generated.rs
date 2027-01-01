@@ -264,7 +264,7 @@ pub(super) fn compile_local(
         eprintln!(
             "resolved {} sources ({})",
             run.closure_modules,
-            run.subject.scope_receipt().render()
+            run.subject.scope_receipt()
         );
     }
     let status = match &run.disposition {

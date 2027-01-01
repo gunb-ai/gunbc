@@ -50,8 +50,8 @@ fn fleet_census_emissions() -> std.types.List<FleetCensusEmission> {
   concat(
     match gunbc.ci.repository_ci_profile.gunbc_heal_job() {
       std.optional.Present { value: job } => match gunbc.heal_workflow.heal_workflow_of(job: job) {
-        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.heal_workflow_yaml_artifact, workflow: wf }]
-        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.heal_workflow_yaml_artifact, reason: concat("the committed heal workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.HealWorkflowYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.HealWorkflowYamlArtifact, reason: concat("the committed heal workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       }
       std.optional.Absent => []
     },
@@ -59,24 +59,24 @@ fn fleet_census_emissions() -> std.types.List<FleetCensusEmission> {
       match gunbc.ci.repository_ci_profile.gunbc_drift_watch_job() {
         std.optional.Present { value: row } => match row.cron {
           std.optional.Present { value: cron } => match gunbc.drift_watch_workflow.drift_watch_workflow_of(row: row, cron: cron) {
-            v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.drift_watch_workflow_yaml_artifact, workflow: wf }]
-            v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.drift_watch_workflow_yaml_artifact, reason: concat("the committed drift-watch workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
+            v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.DriftWatchWorkflowYamlArtifact, workflow: wf }]
+            v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.DriftWatchWorkflowYamlArtifact, reason: concat("the committed drift-watch workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
           }
           std.optional.Absent => []
         }
         std.optional.Absent => []
       },
       match gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_workflow_of() {
-        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.branch_run_grant_broker_workflow_yaml_artifact, workflow: wf }]
-        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.branch_run_grant_broker_workflow_yaml_artifact, reason: concat("the committed branch-run-grant-broker workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.BranchRunGrantBrokerWorkflowYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.BranchRunGrantBrokerWorkflowYamlArtifact, reason: concat("the committed branch-run-grant-broker workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       },
       match gunbc.site.gunb_ai_pages_workflow.gunb_ai_pages_workflow() {
-        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.gunb_ai_pages_workflow_yaml_artifact, workflow: wf }]
-        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.gunb_ai_pages_workflow_yaml_artifact, reason: concat("the committed gunb.ai pages workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.GunbAiPagesWorkflowYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.GunbAiPagesWorkflowYamlArtifact, reason: concat("the committed gunb.ai pages workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       },
       match gunbc.witness.compiler_gate_workflow.compiler_gate_workflow {
-        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.witness_floor_yaml_artifact, workflow: wf }]
-        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.witness_floor_yaml_artifact, reason: concat("the committed witness-floor compiler-gate workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.WitnessFloorYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.WitnessFloorYamlArtifact, reason: concat("the committed witness-floor compiler-gate workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       }
     )
   )
@@ -109,15 +109,15 @@ fn fleet_workflow_census_refusals() -> std.types.List<FleetWorkflowCensusOmissio
 fn fleet_workflow_census_omissions() -> std.types.List<FleetWorkflowCensusOmission> {
   [
     FleetWorkflowCensusOmission {
-      artifact: gunbc.generated_artifact.fleet_converge_yaml_artifact,
+      artifact: gunbc.generated_artifact.FleetConvergeYamlArtifact,
       reason: "gunbc.fleet.fleet_converge_workflow imports gunbc.runner.runner_host_cap_bracket, so importing it from a module the bracket imports would cycle the corpus. Its workflow is NOT dispatch-only: the daily schedule starts plan-revision and build on the fleet pool (gunbc.design_ruling.lab_release_pack_built_daily_2026_11_23). Those two jobs enter the fold as fleet_converge_autonomous_job_rows, declared here because they cannot be read here (gunbc.rung_drop.fleet_converge_autonomous_jobs_declared_beside_their_authority); test.claim.runner.runner_fleet_job_timeout_bound_witness, which can import the workflow, holds the rows equal to its autonomous fleet-pool jobs by id and declared timeout. Every other fleet-converge job is dispatch-only and falls under the declared dispatch residual, and its bracket-enclosing budgets fold over the policy through gunbc.fleet.fleet_converge_workflow fleet_converge_host_cap_job_floor_minutes.",
     },
     FleetWorkflowCensusOmission {
-      artifact: gunbc.generated_artifact.instrument_dispatch_yaml_artifact,
+      artifact: gunbc.generated_artifact.InstrumentDispatchYamlArtifact,
       reason: "the Workflow value is a function of the dispatch inputs (instrument_dispatch_workflow(seed, guard, script)); its trigger set is the module constant instrument_dispatch_workflow_triggers (input independence by construction), which carries only WorkflowDispatch — fleet_workflow_omissions_are_discharged proves the constant is autonomous-free, so the autonomous predicate excludes it regardless.",
     },
     FleetWorkflowCensusOmission {
-      artifact: gunbc.generated_artifact.microvm_shakedown_yaml_artifact,
+      artifact: gunbc.generated_artifact.MicrovmShakedownYamlArtifact,
       reason: "the Workflow value is a function of the dispatch input (microvm_shakedown_workflow(script), gunbc.runner.runner_microvm_shakedown_workflow); its trigger set is the module constant microvm_shakedown_workflow_triggers (input independence by construction), which carries only WorkflowDispatch — fleet_workflow_omissions_are_discharged proves the constant is autonomous-free, so the autonomous predicate excludes it regardless; its 10-minute job timeout is under the bound either way.",
     },
   ]
