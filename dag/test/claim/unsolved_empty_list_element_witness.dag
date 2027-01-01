@@ -10,17 +10,21 @@ data lambda_unsolved_source: String = "module test.claim.lambda_unsolved_probe\n
 data lambda_declared_source: String = "module test.claim.lambda_declared_probe\nimport std.types { List, Int }\nimport std.algebra { fold_list }\ntype UeItem { v: Int }\nfn seed() -> List<UeItem> { [] }\nfn probe(xs: List<UeItem>) -> List<Int> {\n  let kept = fold_list(xs: xs, empty: seed(), cons: fn(acc, m) { acc })\n  kept |> map(e => e.v)\n}\n"
 
 test fn a_field_of_an_unsolved_element_lambda_param_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_unsolved_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unsolved_empty_list_element_witness.lambda_unsolved_source)), rendered_path: "src/test_claim_lambda_unsolved_probe.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "InternalError",
+      subject: "no field 'v' on type 'empty_list_element'")])
 }
 
 test fn a_declared_seed_lambda_param_field_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lambda_declared_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unsolved_empty_list_element_witness.lambda_declared_source)), emitted_file: "src/test_claim_lambda_declared_probe.rs", includes: ["fn probe"], excludes: [])
 }
 
 test fn a_field_of_an_unsolved_empty_list_element_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: unsolved_element_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unsolved_empty_list_element_witness.unsolved_element_source)), rendered_path: "src/test_claim_unsolved_element_probe.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "InternalError",
+      subject: "no field 'v' on type 'empty_list_element'")])
 }
 
 test fn a_declared_seed_element_field_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: declared_element_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unsolved_empty_list_element_witness.declared_element_source)), emitted_file: "src/test_claim_declared_element_probe.rs", includes: ["fn probe"], excludes: [])
 }
