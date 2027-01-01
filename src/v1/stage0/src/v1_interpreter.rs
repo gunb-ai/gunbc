@@ -26697,8 +26697,8 @@ mod the_emitted_listing_producer_refuses_too {
                 "fn main() {{\n    let file_path = std::env::args().nth(1).unwrap();\n    \
                  {}\n    \
                  let (file_success, file_content, file_error, file_byte_count, file_error_kind): (bool, String, String, i64, String) = {}\n{}\n}}\n",
-                crate::v1_compiler_emit_rust::file_io_error_kind_fn(),
-                crate::v1_compiler_emit_rust::file_list_match_expr(),
+                crate::v1_compiler_rust_render::file_io_error_kind_fn(),
+                crate::v1_compiler_rust_render::file_list_match_expr(),
                 expectations
             ),
         )

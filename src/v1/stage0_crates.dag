@@ -27,7 +27,7 @@ type Stage0CratePlan {
 }
 
 fn stage0_crate_allow_block() -> String {
-  let lints = v1.compiler.emit_rust.generated_rust_lint_relaxations
+  let lints = v1.compiler.rust_render.generated_rust_lint_relaxations
     |> map(lint => concat("    ", lint))
     |> join(separator: ",\n")
   [
@@ -467,9 +467,9 @@ fn render_stage0_crate_dep(dep: extdeps.rust.cargo.CargoDependency) -> String {
   match dep.source {
     extdeps.rust.cargo.RegistryDep { version: version, default_features: default_features, features: features } =>
       if default_features {
-        v1.compiler.emit_rust.emit_cargo_dep(name: dep.name, version: version, features: features)
+        v1.compiler.rust_render.emit_cargo_dep(name: dep.name, version: version, features: features)
       } else {
-        v1.compiler.emit_rust.emit_cargo_dep_no_default_features(name: dep.name, version: version, features: features)
+        v1.compiler.rust_render.emit_cargo_dep_no_default_features(name: dep.name, version: version, features: features)
       }
     extdeps.rust.cargo.LocalPathDep { path: path } =>
       concat(dep.name, " = { path = \"", path, "\" }\n")
@@ -481,7 +481,7 @@ fn emit_stage0_crate_manifest(spec: Stage0CrateSpec) -> v1.std.core.TextFile {
   let content = concat(
     extdeps.rust.version.render_cargo_package_header_prefix(name: spec.package_name),
     "\nedition = \"2021\"",
-    v1.compiler.emit_rust.emit_cargo_features_section(features: spec.features),
+    v1.compiler.rust_render.emit_cargo_features_section(features: spec.features),
     "\n\n[dependencies]\n",
     deps
   )
@@ -506,7 +506,7 @@ fn render_stage0_foundation_lib(spec: Stage0CrateSpec) -> String {
     includes
   )
   if spec.carries_non_empty_wrappers {
-    concat(head, "\n\n", v1.compiler.emit_rust.emit_non_empty_wrappers(), "\n")
+    concat(head, "\n\n", v1.compiler.rust_render.emit_non_empty_wrappers(), "\n")
   } else {
     concat(head, "\n")
   }
