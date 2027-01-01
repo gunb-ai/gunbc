@@ -401,6 +401,7 @@ test fn the_refused_acquisition_answers_capabilities_with_an_obligation_of_its_o
         path: path,
         cause: cause,
       )
+      let named = join(["acquisition of the capture set for mtjade1-bmc (", path as String, "): ", cause], "")
       reading.controller == ("mtjade1-bmc" as std.types.NonEmptyStr)
         && reading.observed_at == ("2026-10-06T18:46:26Z" as std.types.NonEmptyStr)
         && match reading.source {
@@ -410,33 +411,32 @@ test fn the_refused_acquisition_answers_capabilities_with_an_obligation_of_its_o
            }
         && match reading.family {
              gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } =>
-               string_contains(s: discriminator as String, pattern: "Managers")
+               discriminator == (join(["the capture set could not be acquired, so the Managers resource that gates the family was never read (", path as String, ")"], "") as std.types.NonEmptyStr)
              _ => false
            }
         && match reading.firmware {
              gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: firmware_cause } =>
-               string_contains(s: firmware_cause as String, pattern: "no_such_capture.txt")
+               firmware_cause == (named as std.types.NonEmptyStr)
              _ => false
            }
         && match reading.capabilities {
              gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: obligation } =>
-               string_contains(s: obligation as String, pattern: "capabilities: ")
-                 && string_contains(s: obligation as String, pattern: "no_such_capture.txt")
+               obligation == (join(["capabilities: ", named], "") as std.types.NonEmptyStr)
              _ => false
            }
         && match reading.sensor_typing {
-             gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: sensor_cause } =>
-               string_contains(s: sensor_cause as String, pattern: "no_such_capture.txt")
+             gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: sensor_typing_cause } =>
+               sensor_typing_cause == (named as std.types.NonEmptyStr)
              _ => false
            }
         && match reading.console {
              gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: console_cause } =>
-               string_contains(s: console_cause as String, pattern: "no_such_capture.txt")
+               console_cause == (named as std.types.NonEmptyStr)
              _ => false
            }
         && match reading.boot_nic {
              gunbc.machine_intake.bmc_first_contact_reading.ReadingRefused { cause: boot_nic_cause } =>
-               string_contains(s: boot_nic_cause as String, pattern: "no_such_capture.txt")
+               boot_nic_cause == (named as std.types.NonEmptyStr)
              _ => false
            }
     _ => false
