@@ -1,17 +1,47 @@
 module test.claim.roadmap.roadmap_work_gate_admission_seal_witness
 
 
-data lawful_admission_source: String = "module probe_work_gate_admission_lawful\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f(i: HostDashboardInstance) -> Bool {\n  match work_gate_admit_automatic_step(instance: i, node_id: \"n\", attempt_key: \"k\") {\n    AttemptStepAdmitted { admitted: _ } => true\n    AttemptStepWithheld { withheld: _ } => false\n  }\n}\n"
+data lawful_admission_source: String = "module probe_work_gate_admission_lawful\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f(i: HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, key: String) -> Bool {\n  match work_gate_admit_automatic_step(instance: i, node_id: node, attempt_key: key) {\n    AttemptStepAdmitted { admitted: _ } => true\n    AttemptStepWithheld { withheld: _ } => false\n  }\n}\n"
 data forged_admission_source: String = "module probe_work_gate_admission_forged\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f() -> AdmittedAttemptStep {\n  AdmittedAttemptStep { instance_id: \"i\" as NonEmptyStr, node_id: \"n\" as NonEmptyStr, attempt_key: \"k\" as NonEmptyStr, work: Discovery }\n}\n"
+data carried_admission_source: String = "module probe_work_gate_admission_carried\nimport std.types { NonEmptyStr, String, Bool }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.roadmap.roadmap_spawn_mode { WorkStart, Discovery }\nimport gunbc.roadmap.roadmap_work_gate_read { AdmittedAttemptStep, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }\nfn f(step: AdmittedAttemptStep) -> AdmittedAttemptStep {\n  step\n}\n"
 
 test fn an_admission_asked_of_the_gate_draws_no_seal_violation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(lawful_admission_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedAttemptStep", k: 0)
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.roadmap.roadmap_work_gate_admission_seal_witness.lawful_admission_source)),
+    emitted_file: "src/probe_work_gate_admission_lawful.rs",
+    includes: ["fn f("],
+    excludes: [],
+  )
 }
 
 test fn the_forged_literal_is_the_only_blocking_difference() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_admission_source)), source_b: lawful_admission_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1))
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.roadmap.roadmap_work_gate_admission_seal_witness.forged_admission_source)),
+      rendered_path: "src/probe_work_gate_admission_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "AdmittedAttemptStep")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.roadmap.roadmap_work_gate_admission_seal_witness.lawful_admission_source)),
+      emitted_file: "src/probe_work_gate_admission_lawful.rs",
+      includes: ["fn f("],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_forged_admission_literal_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_admission_source)), diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedAttemptStep", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.roadmap.roadmap_work_gate_admission_seal_witness.forged_admission_source)),
+      rendered_path: "src/probe_work_gate_admission_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "AdmittedAttemptStep")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.roadmap.roadmap_work_gate_admission_seal_witness.carried_admission_source)),
+      emitted_file: "src/probe_work_gate_admission_carried.rs",
+      includes: ["fn f("],
+      excludes: [],
+    ),
+  ])
 }
