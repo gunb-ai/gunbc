@@ -25,32 +25,15 @@
 //! committed -- an invalid module inside a source root fails every scan that reads the root --
 //! so the recipe is recorded here and the enrolled form is the fixture below.
 
+use crate::helpers::{error_diag_messages, source_file};
 use std::rc::Rc;
 
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
-use v1_compiler::v1_std_core::{diagnostic_to_message, is_error_diagnostic};
-
-fn src(path: &str, content: &str) -> Rc<SourceFile> {
-    Rc::new(SourceFile {
-        path: path.to_string(),
-        content: content.to_string(),
-    })
-}
-
-fn error_diag_messages(sources: Vec<Rc<SourceFile>>) -> Vec<String> {
-    let resolved = compile_to_resolved(Rc::new(sources.into()));
-    resolved
-        .diagnostics
-        .iter()
-        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
-        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
-        .collect()
-}
+use v1_compiler::v1_compiler_compile::SourceFile;
 
 /// A closed item-kind coproduct of the same shape as ParsedModuleItemKind, and one dispatch over
 /// it. `arms` is spliced in so the RED and the control differ in exactly one arm.
 fn dispatch_fixture(arms: &str) -> Vec<Rc<SourceFile>> {
-    vec![src(
+    vec![source_file(
         "kinddispatch.dag",
         &format!(
             "module kinddispatch.probe\n\n\

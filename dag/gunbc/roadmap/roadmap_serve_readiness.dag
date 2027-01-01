@@ -39,7 +39,7 @@ fn served_readiness_declared_horizon_word() -> String {
 type RoadmapServeReadinessPending
   = ServeBytesAbsent
   | ServeBytesUnusable { reason: String }
-  | ServeBytesStaleByEvent { observed_at: String, newest_event_at: String }
+  | ServeBytesStaleByEvent { made_from: String, log_head: String }
   | ServeBytesOverAge { observed_at: String, horizon_secs: Int }
   | ServeObservedAtUnparseable { observed_at: String }
 
@@ -53,7 +53,7 @@ fn roadmap_serve_readiness_arm_word(pending: RoadmapServeReadinessPending) -> St
   match pending {
     ServeBytesAbsent => "bytes_absent"
     ServeBytesUnusable { reason: _ } => "bytes_unusable"
-    ServeBytesStaleByEvent { observed_at: _, newest_event_at: _ } => "bytes_stale_by_event"
+    ServeBytesStaleByEvent { made_from: _, log_head: _ } => "bytes_stale_by_event"
     ServeBytesOverAge { observed_at: _, horizon_secs: _ } => "bytes_over_age"
     ServeObservedAtUnparseable { observed_at: _ } => "observed_at_unparseable"
   }
@@ -79,14 +79,14 @@ fn roadmap_serve_readiness_pending_detail(pending: RoadmapServeReadinessPending)
         ],
         "",
       )
-    ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } =>
+    ServeBytesStaleByEvent { made_from, log_head } =>
       join(
         [
-          "the stored observation predates the newest event: observed ",
-          o,
-          ", newest event ",
-          n,
-          "; wait for the next belt tick to fold the newer events",
+          "the event log has moved since the stored observation: made from ",
+          made_from,
+          ", now at ",
+          log_head,
+          "; wait for the next belt tick to fold it",
         ],
         "",
       )
@@ -135,8 +135,8 @@ fn roadmap_serve_readiness_probe(
         gunbc.roadmap.roadmap_served_observation.ServedObservationUnreadable { reason } => gunbc.readiness.Pending { cause: ServeBytesUnusable { reason: reason } }
         gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index } =>
           match served_observation_verdict_for_readiness(freshness: freshness, observed_at: index.observed_at, now: now) {
-            gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: o, newest_event_at: n } =>
-              gunbc.readiness.Pending { cause: ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } }
+            gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from, log_head } =>
+              gunbc.readiness.Pending { cause: ServeBytesStaleByEvent { made_from: made_from, log_head: log_head } }
             gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: o, horizon: h } =>
               gunbc.readiness.Pending { cause: ServeBytesOverAge { observed_at: o, horizon_secs: std.measure.second_count(s: h) } }
             gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: o } =>
@@ -173,7 +173,7 @@ fn served_observation_verdict_for_readiness(freshness: gunbc.roadmap.roadmap_ser
 
 fn roadmap_serve_readiness_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> RoadmapServeReadiness {
   let read = gunbc.roadmap.roadmap_served_observation.served_observation_read_for_instance(instance: instance)
-  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: gunbc.roadmap.roadmap_served_observation.served_observation_events_for_instance(instance: instance))
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_instance(instance: instance, read: read)
   roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: extdeps.clock.clock_unix_millis_read())
 }
 
@@ -229,7 +229,7 @@ fn roadmap_serve_readiness_response_over(
   plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
 ) -> extdeps.http.server.ServeHttpResponse {
   let read = gunbc.roadmap.roadmap_served_observation.served_observation_read_for_instance(instance: instance)
-  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: gunbc.roadmap.roadmap_served_observation.served_observation_events_for_instance(instance: instance))
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_instance(instance: instance, read: read)
   let now = extdeps.clock.clock_unix_millis_read()
   let readiness = roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: now)
   let answered = extdeps.http.server.ServeHttpResponse {

@@ -1,0 +1,54 @@
+module test.claim.roadmap.roadmap_authority_fixture_wet_witness
+
+
+fn written_path(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> String {
+  let path = gunbc.generated_artifact.artifact_path(a: a)
+  let fixture_root = gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root()
+  concat(root, substring(s: path, start: string_length(s: fixture_root), end: string_length(s: path)))
+}
+
+fn write_fixture(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> Bool {
+  match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
+    gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+      match gunbc.generated_artifact_write.write_generated_artifact(a: a, path: written_path(root: root, a: a), content: content) {
+        std.process.ExitSuccess => true
+        std.process.ExitFailure { code: _, reason: _ } => false
+      }
+  }
+}
+
+fn read_envelopes(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  match read {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => envelopes
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => []
+  }
+}
+
+fn carrier_layout(root: String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
+  gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
+    repo_root: root,
+    worktree: root,
+    git_program: "git",
+    directory_program: "install",
+    remote: "origin",
+  }
+}
+
+fn carrier_reads_back(root: String) -> Bool {
+  let written = all(test.claim.roadmap.roadmap_authority_fixture_witness.roadmap_authority_fixture_rows(), a => write_fixture(root: root, a: a))
+  let by_dir = read_envelopes(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_dir(dir: join([root, "/", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment], "")))
+  let by_layout = read_envelopes(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: carrier_layout(root: root)))
+  let decoded = match test.claim.roadmap.roadmap_authority_fixture_witness.roadmap_authority_fixture_envelopes() {
+    Present { value: envs } => envs
+    Absent => []
+  }
+  written && count(decoded) == 5 && count(by_dir) == 5 && by_layout == by_dir && all(decoded, d => any(by_dir, e => e == d))
+}
+
+test fn the_carrier_reads_the_generated_fixture_from_disk() -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_roadmap_fixture.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { carrier_reads_back(root: scratch.path as String) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
+  }
+}

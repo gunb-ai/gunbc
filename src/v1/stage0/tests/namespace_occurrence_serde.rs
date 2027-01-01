@@ -27,7 +27,7 @@ fn parse_source(
         file.to_string(),
         build_newline_index(file.to_string(), source.to_string()),
     );
-    parse_with_table_in_occurrence_scope(
+    let parsed = parse_with_table_in_occurrence_scope(
         tokenize_module(
             source.to_string(),
             file.to_string(),
@@ -37,7 +37,13 @@ fn parse_source(
         empty_intern_table(),
         allocator,
         v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),
-    )
+    );
+    assert!(
+        parsed.result.error.is_none(),
+        "{file}: {:?}",
+        parsed.result.error
+    );
+    parsed
 }
 
 fn containment_ids(path: &OccurrenceContainmentPath) -> (Vec<i64>, i64) {
@@ -107,63 +113,8 @@ fn declaration_spans(transport: &OccurrenceTransport) -> Vec<(i64, i64)> {
         .collect()
 }
 
-fn node_occurrence_ids(node: &Node, ids: &mut Vec<i64>, synthetic_count: &mut usize) {
-    match node.occurrence_identity.as_ref() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id } => ids.push(id.value),
-        NodeOccurrenceIdentity::OccurrenceSynthetic => *synthetic_count += 1,
-        NodeOccurrenceIdentity::OccurrenceProjected { .. } => {
-            panic!("authored parser returned a projected occurrence")
-        }
-        NodeOccurrenceIdentity::OccurrencePending { .. } => {
-            panic!("authored parser returned a pending occurrence")
-        }
-    }
-    for child in node.children.iter() {
-        node_occurrence_ids(child, ids, synthetic_count);
-    }
-    for param in node.params.iter() {
-        node_occurrence_ids(param, ids, synthetic_count);
-    }
-    for used in node.uses.iter() {
-        node_occurrence_ids(used, ids, synthetic_count);
-    }
-    for property in node.properties.iter() {
-        node_occurrence_ids(property, ids, synthetic_count);
-    }
-    for optional in [
-        node.body.as_ref(),
-        node.transport.as_ref(),
-        node.type_annotation.as_ref(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        node_occurrence_ids(optional, ids, synthetic_count);
-    }
-    if let Some(InferredNode::Resolved { node: inferred }) = node.inferred.as_deref() {
-        node_occurrence_ids(inferred, ids, synthetic_count);
-    }
-    match node.match_pattern.as_deref() {
-        Some(MatchPattern::Bind { declaration }) => {
-            node_occurrence_ids(declaration, ids, synthetic_count);
-        }
-        Some(MatchPattern::VariantPattern { field_bindings, .. }) => {
-            for binding in field_bindings.iter() {
-                node_occurrence_ids(binding, ids, synthetic_count);
-            }
-        }
-        Some(MatchPattern::LitPattern { .. } | MatchPattern::Wildcard) | None => {}
-    }
-}
-
-fn node_occurrence_descriptions(node: &Node, wanted: i64, found: &mut Vec<String>) {
-    if matches!(node.occurrence_identity.as_ref(), NodeOccurrenceIdentity::OccurrenceMinted { id } if id.value == wanted)
-    {
-        found.push(format!(
-            "name={:?} span={}:{}-{}",
-            node.name, node.span.file, node.span.start, node.span.end
-        ));
-    }
+fn visit_nodes(node: &Node, visit: &mut impl FnMut(&Node)) {
+    visit(node);
     for child in node
         .children
         .iter()
@@ -171,7 +122,7 @@ fn node_occurrence_descriptions(node: &Node, wanted: i64, found: &mut Vec<String
         .chain(node.uses.iter())
         .chain(node.properties.iter())
     {
-        node_occurrence_descriptions(child, wanted, found);
+        visit_nodes(child, visit);
     }
     for optional in [
         node.body.as_ref(),
@@ -181,134 +132,87 @@ fn node_occurrence_descriptions(node: &Node, wanted: i64, found: &mut Vec<String
     .into_iter()
     .flatten()
     {
-        node_occurrence_descriptions(optional, wanted, found);
+        visit_nodes(optional, visit);
     }
     if let Some(InferredNode::Resolved { node: inferred }) = node.inferred.as_deref() {
-        node_occurrence_descriptions(inferred, wanted, found);
+        visit_nodes(inferred, visit);
     }
     match node.match_pattern.as_deref() {
-        Some(MatchPattern::Bind { declaration }) => {
-            node_occurrence_descriptions(declaration, wanted, found)
-        }
+        Some(MatchPattern::Bind { declaration }) => visit_nodes(declaration, visit),
         Some(MatchPattern::VariantPattern { field_bindings, .. }) => {
             for binding in field_bindings.iter() {
-                node_occurrence_descriptions(binding, wanted, found);
+                visit_nodes(binding, visit);
             }
         }
-        _ => {}
+        Some(MatchPattern::LitPattern { .. } | MatchPattern::Wildcard) | None => {}
+    }
+}
+
+fn occurrence_ids(parsed: &ParseWithTableResult) -> impl Iterator<Item = i64> + '_ {
+    parsed
+        .occurrence_transport
+        .index
+        .entries
+        .iter()
+        .map(|entry| entry.projection.occurrence.value)
+}
+
+fn assert_unique_occurrences(source: &str, file: &str) {
+    let parsed = parse_source(source, file, occurrence_id_allocator_initial());
+    let mut seen = HashSet::new();
+    let duplicate = occurrence_ids(&parsed).find(|id| !seen.insert(*id));
+    if let Some(duplicate) = duplicate {
+        let module = parsed
+            .result
+            .module
+            .as_ref()
+            .expect("successful parse module");
+        let mut descriptions = Vec::new();
+        visit_nodes(module, &mut |node| {
+            if matches!(
+                node.occurrence_identity.as_ref(),
+                NodeOccurrenceIdentity::OccurrenceMinted { id } if id.value == duplicate
+            ) {
+                descriptions.push(format!(
+                    "name={:?} span={}:{}-{}",
+                    node.name, node.span.file, node.span.start, node.span.end
+                ));
+            }
+        });
+        panic!("{file}: duplicate authored identity {duplicate}: {descriptions:?}");
     }
 }
 
 #[test]
 fn oci_digest_parser_does_not_reuse_authored_identity() {
-    let parsed = parse_source(
+    assert_unique_occurrences(
         include_str!("../../../../dag/extdeps/container/oci/digest.dag"),
         "dag/extdeps/container/oci/digest.dag",
-        occurrence_id_allocator_initial(),
     );
-    assert!(parsed.result.error.is_none(), "{:?}", parsed.result.error);
-    let mut seen = HashSet::new();
-    if let Some(duplicate) = parsed
-        .occurrence_transport
-        .index
-        .entries
-        .iter()
-        .map(|entry| entry.projection.occurrence.value)
-        .find(|id| !seen.insert(*id))
-    {
-        let mut descriptions = Vec::new();
-        node_occurrence_descriptions(
-            parsed
-                .result
-                .module
-                .as_ref()
-                .expect("successful parse module"),
-            duplicate,
-            &mut descriptions,
-        );
-        panic!("duplicate authored identity {duplicate}: {descriptions:?}");
-    }
 }
 
 #[test]
 fn tailscale_credential_parser_does_not_reuse_authored_identity() {
-    let parsed = parse_source(
+    assert_unique_occurrences(
         include_str!("../../../../dag/gunbc/tailscale_tailnet_admin_credential.dag"),
         "dag/gunbc/tailscale_tailnet_admin_credential.dag",
-        occurrence_id_allocator_initial(),
     );
-    assert!(parsed.result.error.is_none(), "{:?}", parsed.result.error);
-    let mut seen = HashSet::new();
-    if let Some(duplicate) = parsed
-        .occurrence_transport
-        .index
-        .entries
-        .iter()
-        .map(|entry| entry.projection.occurrence.value)
-        .find(|id| !seen.insert(*id))
-    {
-        let mut descriptions = Vec::new();
-        node_occurrence_descriptions(
-            parsed
-                .result
-                .module
-                .as_ref()
-                .expect("successful parse module"),
-            duplicate,
-            &mut descriptions,
-        );
-        panic!("duplicate authored identity {duplicate}: {descriptions:?}");
-    }
 }
 
 #[test]
 fn list_slice_parser_does_not_reuse_authored_identity() {
-    let parsed = parse_source(
+    assert_unique_occurrences(
         "module e0308slice\n\nimport std.types { Int }\n\nfn tail(items: List<Int>) -> List<Int> {\n  items[1..3]\n}\n",
         "test.dag",
-        occurrence_id_allocator_initial(),
     );
-    assert!(parsed.result.error.is_none(), "{:?}", parsed.result.error);
-    let mut seen = HashSet::new();
-    if let Some(duplicate) = parsed
-        .occurrence_transport
-        .index
-        .entries
-        .iter()
-        .map(|entry| entry.projection.occurrence.value)
-        .find(|id| !seen.insert(*id))
-    {
-        let mut descriptions = Vec::new();
-        node_occurrence_descriptions(
-            parsed
-                .result
-                .module
-                .as_ref()
-                .expect("successful parse module"),
-            duplicate,
-            &mut descriptions,
-        );
-        panic!("duplicate authored identity {duplicate}: {descriptions:?}");
-    }
 }
 
 #[test]
 fn parser_lists_publish_accepted_child_identity() {
-    let parsed = parse_source(
+    assert_unique_occurrences(
         include_str!("../../../../dag/extdeps/cache/materialization.dag"),
         "dag/extdeps/cache/materialization.dag",
-        occurrence_id_allocator_initial(),
     );
-    assert!(parsed.result.error.is_none(), "{:?}", parsed.result.error);
-    let mut seen = HashSet::new();
-    let duplicate = parsed
-        .occurrence_transport
-        .index
-        .entries
-        .iter()
-        .map(|entry| entry.projection.occurrence.value)
-        .find(|id| !seen.insert(*id));
-    assert_eq!(duplicate, None, "accepted parser siblings must be disjoint");
 }
 
 #[test]
@@ -318,30 +222,13 @@ fn authored_identity_allocator_crosses_real_module_boundary() {
         "dag/extdeps/cache/materialization.dag",
         occurrence_id_allocator_initial(),
     );
-    assert!(
-        materialization.result.error.is_none(),
-        "{:?}",
-        materialization.result.error
-    );
     let digest = parse_source(
         include_str!("../../../../dag/extdeps/container/oci/digest.dag"),
         "dag/extdeps/container/oci/digest.dag",
         materialization.occurrence_allocator,
     );
-    assert!(digest.result.error.is_none(), "{:?}", digest.result.error);
-    let left: HashSet<i64> = materialization
-        .occurrence_transport
-        .index
-        .entries
-        .iter()
-        .map(|entry| entry.projection.occurrence.value)
-        .collect();
-    let overlap: Vec<i64> = digest
-        .occurrence_transport
-        .index
-        .entries
-        .iter()
-        .map(|entry| entry.projection.occurrence.value)
+    let left: HashSet<i64> = occurrence_ids(&materialization).collect();
+    let overlap: Vec<i64> = occurrence_ids(&digest)
         .filter(|id| left.contains(id))
         .collect();
     assert!(
@@ -357,7 +244,6 @@ fn expected_red_roster_items_remain_annotation_subjects() {
         "src/v1/expected_red_roster_join.dag",
         occurrence_id_allocator_initial(),
     );
-    assert!(parsed.result.error.is_none(), "{:?}", parsed.result.error);
     let module = parsed
         .result
         .module
@@ -396,7 +282,6 @@ fn occurrence_transport_round_trips_with_node_identity_and_paths() {
         "occurrence_serde.dag",
         occurrence_id_allocator_initial(),
     );
-    assert!(parsed.result.error.is_none(), "{:?}", parsed.result.error);
     assert!(!parsed.occurrence_transport.index.entries.is_empty());
     assert!(!parsed.occurrence_transport.declarations.is_empty());
     assert!(!parsed.occurrence_transport.references.is_empty());
@@ -407,14 +292,20 @@ fn occurrence_transport_round_trips_with_node_identity_and_paths() {
         .expect("successful parse module");
     let mut node_ids = Vec::new();
     let mut synthetic_count = 0;
-    node_occurrence_ids(module, &mut node_ids, &mut synthetic_count);
-    let mut sidecar_ids: Vec<i64> = parsed
-        .occurrence_transport
-        .index
-        .entries
-        .iter()
-        .map(|entry| entry.projection.occurrence.value)
-        .collect();
+    visit_nodes(
+        module,
+        &mut |node| match node.occurrence_identity.as_ref() {
+            NodeOccurrenceIdentity::OccurrenceMinted { id } => node_ids.push(id.value),
+            NodeOccurrenceIdentity::OccurrenceSynthetic => synthetic_count += 1,
+            NodeOccurrenceIdentity::OccurrenceProjected { .. } => {
+                panic!("authored parser returned a projected occurrence")
+            }
+            NodeOccurrenceIdentity::OccurrencePending { .. } => {
+                panic!("authored parser returned a pending occurrence")
+            }
+        },
+    );
+    let mut sidecar_ids: Vec<i64> = occurrence_ids(&parsed).collect();
     node_ids.sort_unstable();
     sidecar_ids.sort_unstable();
     let mut unique_node_ids = node_ids.clone();
@@ -479,11 +370,6 @@ fn occurrence_transport_round_trips_with_node_identity_and_paths() {
         "different_span_file.dag",
         occurrence_id_allocator_initial(),
     );
-    assert!(
-        parsed_with_perturbed_span_file.result.error.is_none(),
-        "{:?}",
-        parsed_with_perturbed_span_file.result.error
-    );
     assert_eq!(
         occurrence_identity_view(&parsed.occurrence_transport),
         occurrence_identity_view(&parsed_with_perturbed_span_file.occurrence_transport),
@@ -495,11 +381,6 @@ fn occurrence_transport_round_trips_with_node_identity_and_paths() {
         layout_perturbed_source,
         "layout_perturbed_file.dag",
         occurrence_id_allocator_initial(),
-    );
-    assert!(
-        parsed_with_perturbed_layout.result.error.is_none(),
-        "{:?}",
-        parsed_with_perturbed_layout.result.error
     );
 
     let original_declaration_spans = declaration_spans(&parsed.occurrence_transport);

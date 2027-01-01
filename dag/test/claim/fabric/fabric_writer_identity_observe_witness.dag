@@ -35,3 +35,10 @@ test fn the_receipt_renders_each_reading_and_only_a_served_reading_grounds_the_r
     && !gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_reading_grounds_roster(read: unread.read)
   } )
   }
+
+test fn the_receipt_write_failure_is_one_fixed_sentence() -> Bool {
+  match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_write_failure_exit() {
+    std.process.ExitFailure { code: c, reason: r } => c == extdeps.process.posix_exit.exit_code_general_error && r == "fabric_writer_identity_observe: the receipt could not be written"
+    _ => false
+  }
+}

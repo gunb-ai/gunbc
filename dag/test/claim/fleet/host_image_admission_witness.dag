@@ -314,7 +314,7 @@ test fn an_accepted_served_path_is_not_among_the_stale_files() -> Bool {
         std.optional.Present { value: image } =>
           let absolute = concat(concat(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_root as String, "/"), image.served_path as String)
           !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_served_path_is_cleanup_owned(served_path: image.served_path)
-            && !any(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_install_paths(listed: [absolute], desired: []), p => p == absolute)
+            && !any(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_install_paths(listed: [absolute], desired: [], remover: gunbc.fleet.site_pxe_edge_converge.RemovesUnowned), p => p == absolute)
       }
   }
 }

@@ -1,0 +1,52 @@
+module gunbc.generated_artifact_commitment
+
+
+data git_reads: std.types.List<v2.std.read_set.ReadSetMember> = [
+  v2.std.read_set.ReadSetFile { path: extdeps.git.gitignore.gitignore_file_name },
+  v2.std.read_set.ReadSetFile { path: extdeps.git.gitattributes.gitattributes_file_name },
+  v2.std.read_set.ReadSetDir { path: gunbc.repo.repo_local_git_config.core_hooks_path_value },
+]
+
+data github_actions_reads: std.types.List<v2.std.read_set.ReadSetMember> = [
+  v2.std.read_set.ReadSetDir { path: extdeps.github.ci.github_actions_workflows_dir },
+  v2.std.read_set.ReadSetFile { path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.ReleaseBinsConsumerCheckScriptArtifact) },
+]
+
+data seed_test_build_reads: std.types.List<v2.std.read_set.ReadSetMember> = [
+  v2.std.read_set.ReadSetFile { path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WholeCorpusCompileMeasuredRootDemandsArtifact) },
+]
+
+data fci1_live_instrument_reads: std.types.List<v2.std.read_set.ReadSetMember> = [
+  v2.std.read_set.ReadSetFile { path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.Fci1BoundedExecutionContextArtifact) },
+]
+
+data agent_session_reads: std.types.List<v2.std.read_set.ReadSetMember> = [
+  v2.std.read_set.ReadSetFile { path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.DesignArtifact) },
+]
+
+fn reads_before_gunbc() -> std.types.List<v2.std.read_set.ReadSetMember> {
+  flat_map([
+    git_reads,
+    github_actions_reads,
+    gunbc.seed_build_inputs.seed_build_input_members,
+    seed_test_build_reads,
+    fci1_live_instrument_reads,
+    agent_session_reads,
+  ], members => members)
+}
+
+fn path_is_gunbc_source(path: String) -> Bool {
+  match gunbc.source_layout.layout_module_name_for_storage_path(path: path) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn path_is_read_before_gunbc(path: String) -> Bool {
+  any(reads_before_gunbc(), member => v2.std.read_set.read_set_member_covers(member: member, path: path))
+    || path_is_gunbc_source(path: path)
+}
+
+fn artifact_is_committed(a: gunbc.generated_artifact.GeneratedArtifact) -> Bool {
+  path_is_read_before_gunbc(path: gunbc.generated_artifact.artifact_path(a: a))
+}

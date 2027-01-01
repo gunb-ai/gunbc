@@ -472,16 +472,9 @@ mod tests {
 
     // ---- In-memory acquisition (`acquire_dir_files`) and its real consumer, the parse sweep. ----
 
-    fn scratch_workspace(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-derived-roster-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(dir.join("dag/gunbc/rung_drop")).unwrap();
+    fn scratch_workspace(ledger: &str) -> crate::cli_run::PrivateProbeRoot {
+        let dir = crate::cli_run::test_directory();
+        std::fs::create_dir_all(dir.join("dag/gunbc").join(ledger)).unwrap();
         dir
     }
 
@@ -515,8 +508,8 @@ mod tests {
         out
     }
 
-    fn rung_drop_fixture(tag: &str) -> std::path::PathBuf {
-        let ws = scratch_workspace(tag);
+    fn rung_drop_fixture() -> crate::cli_run::PrivateProbeRoot {
+        let ws = scratch_workspace("rung_drop");
         author(&ws, "dag/gunbc/rung_drop/beta.dag", &drop_row("beta"));
         author(&ws, "dag/gunbc/rung_drop/alpha.dag", &drop_row("alpha"));
         author(
@@ -545,7 +538,7 @@ mod tests {
 
     #[test]
     fn acquisition_contributes_the_roster_in_memory_and_writes_nothing() {
-        let ws = rung_drop_fixture("contributes");
+        let ws = rung_drop_fixture();
         let before = tree(&ws);
         let files = acquire_rung_drop_dir(&ws).expect("acquire");
         let body = derived_roster_body(&files);
@@ -565,12 +558,11 @@ mod tests {
             before,
             "acquisition never writes under a source root"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn adding_and_removing_a_row_file_changes_the_roster() {
-        let ws = rung_drop_fixture("membership");
+        let ws = rung_drop_fixture();
         author(&ws, "dag/gunbc/rung_drop/gamma.dag", &drop_row("gamma"));
         let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
         assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]"));
@@ -580,33 +572,6 @@ mod tests {
             body.contains("= [\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]")
         );
         assert!(!body.contains("alpha"));
-        let _ = std::fs::remove_dir_all(&ws);
-    }
-
-    fn rfm_scratch(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-derived-roster-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(dir.join("dag/gunbc/recurring_failure_mode")).unwrap();
-        dir
-    }
-
-    fn gs_scratch(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-derived-roster-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(dir.join("dag/gunbc/guarantee_stall")).unwrap();
-        dir
     }
 
     fn rfm_bare_row(stem: &str) -> String {
@@ -625,7 +590,7 @@ mod tests {
 
     #[test]
     fn a_rows_only_ledger_builds_its_roster_from_bare_and_full_path_rows() {
-        let ws = rfm_scratch("rows_only_green");
+        let ws = scratch_workspace("recurring_failure_mode");
         author(
             &ws,
             "dag/gunbc/recurring_failure_mode/bare_case.dag",
@@ -643,12 +608,11 @@ mod tests {
             body.contains("bare_case,") && body.contains("full_path_case,"),
             "both the bare head bound through the file's import and the full-path head select the ledger: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_rows_only_ledger_refuses_a_file_that_declares_no_row() {
-        let ws = rfm_scratch("rows_only_refuse");
+        let ws = scratch_workspace("recurring_failure_mode");
         author(
             &ws,
             "dag/gunbc/recurring_failure_mode/real_row.dag",
@@ -667,12 +631,11 @@ mod tests {
             err.contains("stray_helper.dag") && err.contains("row files only"),
             "the refusal names the file and the ledger rule: {err}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_ledger_with_helpers_never_refuses_a_non_row_file() {
-        let ws = gs_scratch("helpers_ok");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/real_stall.dag",
@@ -692,12 +655,11 @@ mod tests {
             body.contains("real_stall,") && !body.contains("restored_stalls"),
             "the helper list is skipped, not refused, in a non-rows-only ledger: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_bare_head_bound_from_a_foreign_module_selects_no_ledger() {
-        let ws = gs_scratch("foreign_bound_bare_head");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/legit_stall.dag",
@@ -721,12 +683,11 @@ mod tests {
             body.contains("legit_stall,") && !body.contains("foreign_twin"),
             "a bare head selected from the ledger enrolls; the same name bound from a foreign module does not: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_bare_head_shadowed_by_a_local_declaration_selects_no_ledger() {
-        let ws = gs_scratch("shadowed_bare_head");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/legit_stall.dag",
@@ -749,12 +710,11 @@ mod tests {
             body.contains("legit_stall,") && !body.contains("shadowed_stall"),
             "a local top-level declaration of the row type shadows the bare head, so that file does not enroll: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_later_foreign_import_of_the_head_wins_and_the_file_does_not_enroll() {
-        let ws = gs_scratch("later_foreign_wins");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/foreign_last.dag",
@@ -768,12 +728,11 @@ mod tests {
             !body.contains("foreign_last,"),
             "the LATER of two direct imports of the same name wins by the compiler's import-order precedence, so the bare head is foreign-bound and this file does not enroll: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_later_ledger_import_of_the_head_wins_and_the_file_enrolls() {
-        let ws = gs_scratch("later_ledger_wins");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/ledger_last.dag",
@@ -787,12 +746,11 @@ mod tests {
             body.contains("ledger_last,"),
             "the same two imports in the opposite order put the LEDGER last, so the bare head is ledger-bound and the file enrolls: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_type_parameter_named_like_the_row_type_does_not_shadow_a_sibling_row() {
-        let ws = gs_scratch("type_param_no_shadow");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/tp_row.dag",
@@ -806,12 +764,11 @@ mod tests {
             body.contains("tp_row,"),
             "a type parameter named GuaranteeStall on an unrelated fn is bound only inside that fn, is not a top-level declaration, so it does not shadow the sibling row's ledger-bound bare head: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_ledger_whole_module_import_binds_the_bare_head_and_the_file_enrolls() {
-        let ws = gs_scratch("ledger_wildcard_enrolls");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/ledger_wild.dag",
@@ -824,12 +781,11 @@ mod tests {
             body.contains("ledger_wild,"),
             "importing the ledger whole makes the bare head denote the ledger's own row type, so the file enrolls: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_foreign_whole_module_import_beside_a_bare_head_refuses_rather_than_guess() {
-        let ws = gs_scratch("foreign_wildcard_refuses");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/foreign_wild.dag",
@@ -852,12 +808,11 @@ mod tests {
             err.contains("export surface"),
             "the refusal states the cause: {err}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_foreign_whole_module_import_before_a_braced_ledger_import_enrolls() {
-        let ws = gs_scratch("foreign_wildcard_before_ledger_enrolls");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/wild_then_ledger.dag",
@@ -871,12 +826,11 @@ mod tests {
             body.contains("wild_then_ledger,"),
             "a foreign whole-module import that is superseded by a LATER braced ledger import is not the winning position, so the head stays ledger-bound and the file enrolls rather than refusing: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_foreign_braced_import_not_naming_the_head_leaves_the_ledger_bound_and_enrolls() {
-        let ws = gs_scratch("foreign_braced_other_enrolls");
+        let ws = scratch_workspace("guarantee_stall");
         author(
             &ws,
             "dag/gunbc/guarantee_stall/braced_other.dag",
@@ -890,12 +844,11 @@ mod tests {
             body.contains("braced_other,"),
             "a foreign braced import that does not name the row type is not a candidate binding, so the bare head stays ledger-bound and the file enrolls: {body}"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn a_legacy_physical_roster_refuses_located_and_is_neither_consumed_nor_deleted() {
-        let ws = rung_drop_fixture("legacy");
+        let ws = rung_drop_fixture();
         let legacy = ws.join("dag/gunbc/rung_drop/roster.dag");
         std::fs::write(&legacy, "module gunbc.rung_drop.roster\n\nSTALE\n").unwrap();
         let err = acquire_rung_drop_dir(&ws).expect_err("a physical roster must refuse");
@@ -915,12 +868,11 @@ mod tests {
         // The tolerant walk refuses identically rather than swallowing it.
         let mut files = Vec::new();
         assert!(crate::cli_run::collect_dag_files_tolerant(&ws.join("dag"), &mut files).is_err());
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[test]
     fn an_unreadable_row_input_refuses_rather_than_shortening_the_roster() {
-        let ws = rung_drop_fixture("unreadable");
+        let ws = rung_drop_fixture();
         let dir = ws.join("dag/gunbc/rung_drop");
         // A listed row input whose bytes cannot be read (here: listed, then gone before the read).
         let bad = dir.join("broken.dag");
@@ -931,14 +883,13 @@ mod tests {
         .err();
         let err = err.expect("an unreadable listed row refuses");
         assert!(err.contains(&bad.display().to_string()), "located: {err}");
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     #[cfg(unix)]
     #[test]
     fn acquisition_works_over_read_only_source_roots() {
         use std::os::unix::fs::PermissionsExt;
-        let ws = rung_drop_fixture("readonly");
+        let ws = rung_drop_fixture();
         let dir = ws.join("dag/gunbc/rung_drop");
         let set = |mode: u32| {
             for d in [ws.join("dag"), ws.join("dag/gunbc"), dir.clone()] {
@@ -951,7 +902,6 @@ mod tests {
         let body = derived_roster_body(&result.expect("read-only roots acquire"));
         assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n]"));
         assert!(!dir.join("roster.dag").exists());
-        let _ = std::fs::remove_dir_all(&ws);
     }
 
     /// THE PRODUCER -> CONSUMER WITNESS: the required-CI parse sweep, over unchanged source roots,
@@ -959,7 +909,7 @@ mod tests {
     /// it found it.
     #[test]
     fn the_parse_sweep_indexes_the_derived_roster_without_writing_it() {
-        let ws = rung_drop_fixture("sweep");
+        let ws = rung_drop_fixture();
         let before = tree(&ws);
         let sweep = crate::cli_run::run_dag_parse_sweep(&ws, &["dag"]).expect("sweep parses");
         let record =
@@ -977,6 +927,5 @@ mod tests {
             before,
             "the sweep writes nothing under its roots"
         );
-        let _ = std::fs::remove_dir_all(&ws);
     }
 }

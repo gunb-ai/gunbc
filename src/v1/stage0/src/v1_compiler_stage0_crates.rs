@@ -70,7 +70,7 @@ pub fn stage0_crate_allow_block() -> String {
     {
         let lints = Rc::new({
             let mut __result = Vec::new();
-            for lint in crate::v1_compiler_emit_rust::generated_rust_lint_relaxations()
+            for lint in crate::v1_compiler_rust_render::generated_rust_lint_relaxations()
                 .iter()
                 .cloned()
             {
@@ -855,13 +855,13 @@ pub fn render_stage0_crate_dep(dep: Rc<CargoDependency>) -> String {
             ..
         } => {
             if default_features.clone() {
-                crate::v1_compiler_emit_rust::emit_cargo_dep(
+                crate::v1_compiler_rust_render::emit_cargo_dep(
                     dep.name.clone(),
                     version.clone(),
                     features.clone(),
                 )
             } else {
-                crate::v1_compiler_emit_rust::emit_cargo_dep_no_default_features(
+                crate::v1_compiler_rust_render::emit_cargo_dep_no_default_features(
                     dep.name.clone(),
                     version.clone(),
                     features.clone(),
@@ -895,7 +895,7 @@ pub fn emit_stage0_crate_manifest(spec: Rc<Stage0CrateSpec>) -> Rc<TextFile> {
             ))
             .as_str(),
             "\nedition = \"2021\"",
-            (crate::v1_compiler_emit_rust::emit_cargo_features_section(spec.features.clone()))
+            (crate::v1_compiler_rust_render::emit_cargo_features_section(spec.features.clone()))
                 .as_str(),
             "\n\n[dependencies]\n",
             (deps).as_str(),
@@ -941,7 +941,7 @@ pub fn render_stage0_foundation_lib(spec: Rc<Stage0CrateSpec>) -> String {
             [
                 (head).as_str(),
                 "\n\n",
-                (crate::v1_compiler_emit_rust::emit_non_empty_wrappers()).as_str(),
+                (crate::v1_compiler_rust_render::emit_non_empty_wrappers()).as_str(),
                 "\n",
             ]
             .concat()
@@ -1186,7 +1186,7 @@ pub fn render_partition_facade_lib_outcome(
 pub fn partition_facade_wrapper_reexports_outcome(
     spec: Rc<Stage0CrateSpec>,
 ) -> Rc<Stage0ReexportLinesOutcome> {
-    { let mut __result = std::vec::Vec::new(); for row in spec.partition_rows.clone().iter().cloned() { if row.carries_non_empty_wrappers.clone() { __result.push(row); } } __result }.into_iter().fold(Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesOk {
+    spec.partition_rows.clone().iter().cloned().filter_map(|row| if row.carries_non_empty_wrappers.clone() { std::option::Option::Some(row) } else { std::option::Option::None }).fold(Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesOk {
     lines: Rc::new(vec![]),
 }), |acc: Rc<Stage0ReexportLinesOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound { package_name: missing, .. } => Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound {
@@ -1235,7 +1235,7 @@ pub fn partition_crate_plan_outcome_over(
 ) -> Rc<Stage0CratePlanOutcome> {
     match (*crate::gunbc_rust_crate_package_ident::rust_crate_package_idents(Rc::new({
         let mut __result = Vec::new();
-        for row in rows.iter().cloned() {
+        for row in rows.iter() {
             __result.push(row.package_name.clone());
         }
         __result

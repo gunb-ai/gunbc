@@ -134,20 +134,20 @@ fn mtcollins1_pxe_mac_discovery_receipt_text(run_id: String, sha: String, stage:
   ], "")
 }
 
-fn mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.ProcessExit, write_ok: Bool, write_error: String) -> std.process.ProcessExit {
+fn mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.ProcessExit, write_ok: Bool) -> std.process.ProcessExit {
   if write_ok {
     exit
   } else {
     match exit {
-      std.process.ExitSuccess => std.process.exit_failure(reason: concat("the typed receipt could not be written: ", write_error))
-      std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: join([r, "; the typed receipt could not be written: ", write_error], "") }
+      std.process.ExitSuccess => std.process.exit_failure(reason: "the typed receipt could not be written")
+      std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: join([r, "; the typed receipt could not be written"], "") }
     }
   }
 }
 
 fn mtcollins1_pxe_mac_discovery_write_receipt(run_id: String, sha: String, stage: DiscoveryStage, released: gunbc.host.managed_host_unit_hold.UnitHoldReleaseOutcome?, exit: std.process.ProcessExit) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_pxe_mac_discovery_receipt_path, content: mtcollins1_pxe_mac_discovery_receipt_text(run_id: run_id, sha: sha, stage: stage, released: released, exit: exit))
-  mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: exit, write_ok: written.success, write_error: written.error)
+  gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: exit, write_ok: written.success)
 }
 
 fn mtcollins1_pxe_mac_discovery_finish_without_hold(run_id: String, sha: String, stage: DiscoveryStage, step_exit: std.process.ProcessExit) -> std.process.ProcessExit {

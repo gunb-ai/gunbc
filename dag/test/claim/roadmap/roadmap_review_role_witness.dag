@@ -353,29 +353,118 @@ test fn a_review_rerun_refusal_names_what_withholds_it() -> Bool {
 }
 
 test fn the_approval_predicate_is_precise() -> Bool {
-  gunbc.roadmap.roadmap_review_role.review_receipt_is_approval(text: approve_text(summary: "ok"))
-    && !gunbc.roadmap.roadmap_review_role.review_receipt_is_approval(text: changes_text(path: "a", reason: "no"))
-    && gunbc.roadmap.roadmap_review_role.review_receipt_present_is_approval(receipt: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve_text(summary: "ok") })
-    && !gunbc.roadmap.roadmap_review_role.review_receipt_present_is_approval(receipt: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent)
-    && !gunbc.roadmap.roadmap_review_role.review_receipt_present_is_approval(receipt: gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail: "eio" })
+  gunbc.roadmap.roadmap_review_role.review_receipt_is_approval(criterion_key: "fail-closed", text: approve_text(summary: "ok"))
+    && !gunbc.roadmap.roadmap_review_role.review_receipt_is_approval(criterion_key: "fail-closed", text: changes_text(path: "a", reason: "no"))
+    && gunbc.roadmap.roadmap_review_role.review_receipt_present_is_approval(criterion_key: "fail-closed", receipt: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve_text(summary: "ok") })
+    && !gunbc.roadmap.roadmap_review_role.review_receipt_present_is_approval(criterion_key: "fail-closed", receipt: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent)
+    && !gunbc.roadmap.roadmap_review_role.review_receipt_present_is_approval(criterion_key: "fail-closed", receipt: gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail: "eio" })
 }
 
 test fn a_recorded_approval_is_carried_forward() -> Bool {
-  match gunbc.roadmap.roadmap_review_role.review_carried_approval(prior_receipts: [gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent, (gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve_text(summary: "meets the goal") })]) {
+  match gunbc.roadmap.roadmap_review_role.review_carried_approval(criterion_key: "fail-closed", prior_receipts: [gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent, (gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve_text(summary: "meets the goal") })]) {
     gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text } => text == approve_text(summary: "meets the goal")
     _ => false
   }
 }
 
 test fn no_substantive_record_is_carried_forward() -> Bool {
-  (match gunbc.roadmap.roadmap_review_role.review_carried_approval(prior_receipts: [(gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: changes_text(path: "a", reason: "nope") })]) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
-    && (match gunbc.roadmap.roadmap_review_role.review_carried_approval(prior_receipts: [(gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: "not json at all" })]) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
-    && (match gunbc.roadmap.roadmap_review_role.review_carried_approval(prior_receipts: [(gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail: "eio" }), gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent]) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
-    && (match gunbc.roadmap.roadmap_review_role.review_carried_approval(prior_receipts: [] as std.types.List<gunbc.roadmap.roadmap_review_role.ReviewReceiptSource>) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
+  (match gunbc.roadmap.roadmap_review_role.review_carried_approval(criterion_key: "fail-closed", prior_receipts: [(gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: changes_text(path: "a", reason: "nope") })]) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
+    && (match gunbc.roadmap.roadmap_review_role.review_carried_approval(criterion_key: "fail-closed", prior_receipts: [(gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: "not json at all" })]) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
+    && (match gunbc.roadmap.roadmap_review_role.review_carried_approval(criterion_key: "fail-closed", prior_receipts: [(gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail: "eio" }), gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent]) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
+    && (match gunbc.roadmap.roadmap_review_role.review_carried_approval(criterion_key: "fail-closed", prior_receipts: [] as std.types.List<gunbc.roadmap.roadmap_review_role.ReviewReceiptSource>) { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => true _ => false })
 }
 
 test fn review_round_indices_below_enumerates_earlier_rounds() -> Bool {
   gunbc.roadmap.roadmap_review_role.review_round_indices_below(round: 0) == ([] as std.types.List<Int>)
     && gunbc.roadmap.roadmap_review_role.review_round_indices_below(round: 1) == ([0] as std.types.List<Int>)
     && gunbc.roadmap.roadmap_review_role.review_round_indices_below(round: 3) == ([0, 1, 2] as std.types.List<Int>)
+}
+
+fn accounted_text(account: String) -> String {
+  join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\",\"account\":", account, "}"], "")
+}
+
+fn derived_entry() -> String {
+  "{\"decided\":\"the allowable load\",\"determined_by\":\"rating and duty\",\"told_apart_by\":\"equipment kind\",\"follows_a_change\":\"a new rating moves the load\",\"shown_by\":\"a_new_rating_moves_the_load\"}"
+}
+
+fn nothing_entry() -> String { "{\"inspected\":\"the whole diff\",\"decides_nothing_because\":\"it renames one test\"}" }
+
+fn cause_standing(text: String) -> String {
+  gunbc.roadmap.roadmap_review_role.criterion_standing_text(s: gunbc.roadmap.roadmap_review_role.criterion_standing(e: present(key: "explicit-composition", text: text)))
+}
+
+test fn an_approval_of_the_cause_question_needs_its_account() -> Bool {
+  string_contains(s: cause_standing(text: approve_text(summary: "fits")), pattern: "verdict undecodable")
+    && string_contains(s: gunbc.roadmap.roadmap_review_role.criterion_standing_text(s: gunbc.roadmap.roadmap_review_role.criterion_standing(e: present(key: "fail-closed", text: approve_text(summary: "fits")))), pattern: "approved")
+}
+
+test fn each_kind_of_account_admits_the_approval_and_is_shown() -> Bool {
+  let derived = cause_standing(text: accounted_text(account: join(["[", derived_entry(), "]"], "")))
+  let chosen = cause_standing(text: accounted_text(account: "[{\"decided\":\"ten seconds\",\"chosen_by\":\"verifier policy\",\"scope\":\"this fetch\"}]"))
+  let nothing = cause_standing(text: accounted_text(account: join(["[", nothing_entry(), "]"], "")))
+  string_contains(s: derived, pattern: "approved") && string_contains(s: derived, pattern: "told_apart_by: equipment kind")
+    && string_contains(s: chosen, pattern: "approved") && string_contains(s: chosen, pattern: "chosen_by: verifier policy")
+    && string_contains(s: nothing, pattern: "approved") && string_contains(s: nothing, pattern: "it renames one test")
+}
+
+test fn an_incomplete_account_is_no_approval() -> Bool {
+  all([
+    "[]",
+    "{}",
+    "\"fits\"",
+    "[{\"decided\":\"the load\",\"determined_by\":\"rating\",\"follows_a_change\":\"moves\",\"shown_by\":\"t\"}]",
+    "[{\"decided\":\"the load\",\"determined_by\":\"rating\",\"told_apart_by\":\"kind\",\"follows_a_change\":\"moves\"}]",
+    "[{\"decided\":\"the load\",\"determined_by\":\"rating\",\"told_apart_by\":\" \",\"follows_a_change\":\"moves\",\"shown_by\":\"t\"}]",
+    "[{\"decided\":\"ten seconds\",\"chosen_by\":\"policy\"}]",
+    join(["[", derived_entry(), ",{\"decided\":\"another\"}]"], ""),
+    join(["[", derived_entry(), ",", nothing_entry(), "]"], ""),
+  ], a => string_contains(s: cause_standing(text: accounted_text(account: a)), pattern: "verdict undecodable"))
+}
+
+test fn a_defect_on_the_cause_question_needs_no_account() -> Bool {
+  string_contains(s: cause_standing(text: changes_text(path: "dag/a.dag", reason: "a table of answers")), pattern: "changes requested")
+}
+
+test fn a_bare_approval_of_the_cause_question_is_not_carried_forward() -> Bool {
+  let carried = fn(text) {
+    match gunbc.roadmap.roadmap_review_role.review_carried_approval(criterion_key: "explicit-composition", prior_receipts: [(gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: text })]) {
+      gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: _ } => true
+      _ => false
+    }
+  }
+  !carried(approve_text(summary: "fits")) && carried(accounted_text(account: join(["[", nothing_entry(), "]"], "")))
+}
+
+test fn the_brief_asks_for_every_member_the_account_needs() -> Bool {
+  let brief = cause_review_brief()
+  all(concat(concat(gunbc.roadmap.roadmap_review_role.review_account_derived_members, gunbc.roadmap.roadmap_review_role.review_account_chosen_members), gunbc.roadmap.roadmap_review_role.review_account_nothing_members),
+    m => string_contains(s: brief, pattern: join(["\"", m, "\""], "")))
+}
+
+test fn the_cause_question_is_asked_once_whatever_a_change_reaches() -> Bool {
+  all([
+    gunbc.roadmap.roadmap_review_criteria.ReachedModules { modules: [] as std.types.List<String> },
+    gunbc.roadmap.roadmap_review_criteria.ReachedModules { modules: ["test.claim.unrelated"] },
+    gunbc.roadmap.roadmap_review_criteria.undecided_dependency_closure(cause: "a document changed"),
+    gunbc.roadmap.roadmap_review_criteria.all_homes_dependency_closure(),
+  ], c => count(filter(gunbc.roadmap.roadmap_review_criteria.review_criterion_keys_for_closure(closure: c), k => k == "explicit-composition")) == 1)
+}
+
+test fn an_entry_that_mixes_two_kinds_of_account_is_no_approval() -> Bool {
+  let unshown = "\"decided\":\"the load\",\"determined_by\":\"rating\",\"told_apart_by\":\"kind\",\"follows_a_change\":\"moves\""
+  let chosen = "\"chosen_by\":\"operator\",\"scope\":\"this rack\""
+  let nothing = "\"inspected\":\"the diff\",\"decides_nothing_because\":\"a rename\""
+  all([
+    join(["[{", unshown, ",", chosen, "}]"], ""),
+    join(["[{", unshown, ",", nothing, "}]"], ""),
+    join(["[{", unshown, ",\"shown_by\":\"t\",\"scope\":\"this rack\"}]"], ""),
+    join(["[{\"decided\":\"ten seconds\",", chosen, ",\"determined_by\":7}]"], ""),
+    join(["[{", nothing, ",\"decided\":\"\"}]"], ""),
+  ], a => string_contains(s: cause_standing(text: accounted_text(account: a)), pattern: "verdict undecodable"))
+}
+
+test fn a_derived_answer_and_a_choice_stand_in_one_account() -> Bool {
+  let both = cause_standing(text: accounted_text(account: join(["[", derived_entry(), ",{\"decided\":\"ten seconds\",\"chosen_by\":\"verifier policy\",\"scope\":\"this fetch\"}]"], "")))
+  string_contains(s: both, pattern: "approved") && string_contains(s: both, pattern: "equipment kind") && string_contains(s: both, pattern: "verifier policy")
 }

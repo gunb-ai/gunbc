@@ -6,6 +6,7 @@ type Target { label: String, entry: String, whole: Bool }
 type TestRead
   = Passed { ran: std.types.List<String> }
   | Failed { ran: std.types.List<String> }
+  | FellBeside { ran: std.types.List<String>, why: String }
   | Unread { why: String }
   | NotAnswered { why: String }
 
@@ -16,7 +17,7 @@ type Answer
 type TestResult { name: String, passed_on_main: Bool, failed_without_change: Bool }
 
 type Finding
-  = Proven { tests: std.types.List<TestResult> }
+  = Proven { tests: std.types.List<TestResult>, moved: std.types.List<Moved> }
   | Rejected { tests: std.types.List<TestResult>, missing: std.types.List<String> }
   | Unclear { tests: std.types.List<TestResult>, missing: std.types.List<String> }
   | NotJudged { missing: std.types.List<String> }
@@ -73,6 +74,10 @@ fn fallen_beside(claims: std.types.List<gunbc.compute.remote_build_client.Remote
   if count(fallen) == 0 { "" } else { concat("; did not hold: ", join(map(fallen, c => gunbc.roadmap.piece_judge.part(xs: split(s: c.label, delimiter: ":"), n: 1)), ", ")) }
 }
 
+fn lost_beside(ran: std.types.List<String>, claims: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, why: String) -> TestRead {
+  if any(claims, c => c.verdict == gunbc.target_invocation.ClaimDidNotHold) { gunbc.roadmap.piece_judge.FellBeside { ran: ran, why: why } } else { gunbc.roadmap.piece_judge.Unread { why: why } }
+}
+
 fn read_claims(target: Target, asked: Target, answered: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> TestRead {
   let claims = if target.whole { answered } else { filter(answered, c => c.label == target.label) }
   let ran = std.algebra.list_sort_by_key(xs: map(claims, c => c.label), key: fn(x) { x }, order: std.algebra.string_total_order())
@@ -86,9 +91,9 @@ fn read_claims(target: Target, asked: Target, answered: std.types.List<gunbc.com
   }
   else if count(lost) == count(claims) && all(lost, c => c.outcome == Present { value: "ClosureDiagnostics" }) { gunbc.roadmap.piece_judge.Failed { ran: ran } }
   else if all(lost, c => c.outcome == Present { value: "HostEffectRefused" }) {
-    gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests touch files or commands, which the test hosts refuse", gunbc.roadmap.piece_judge.fallen_beside(claims: claims)], "") }
+    gunbc.roadmap.piece_judge.lost_beside(ran: ran, claims: claims, why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests touch files or commands, which the test hosts refuse", gunbc.roadmap.piece_judge.fallen_beside(claims: claims)], ""))
   }
-  else { gunbc.roadmap.piece_judge.Unread { why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests gave no result", gunbc.roadmap.piece_judge.fallen_beside(claims: claims)], "") } }
+  else { gunbc.roadmap.piece_judge.lost_beside(ran: ran, claims: claims, why: join([to_string(value: count(lost)), " of ", to_string(value: count(claims)), " tests gave no result", gunbc.roadmap.piece_judge.fallen_beside(claims: claims)], "")) }
 }
 
 fn uncompiled(refusal: String, cause: String) -> Bool {
@@ -151,6 +156,10 @@ fn control_read(main: TestRead, control: TestRead) -> TestRead {
       gunbc.roadmap.piece_judge.Passed { ran: expected } => if count(ran) == 0 || ran == expected { control } else { gunbc.roadmap.piece_judge.Unread { why: "it ran different tests than on main" } }
       _ => control
     }
+    gunbc.roadmap.piece_judge.FellBeside { ran, why } => match main {
+      gunbc.roadmap.piece_judge.Passed { ran: expected } => if ran == expected { gunbc.roadmap.piece_judge.Failed { ran: ran } } else { gunbc.roadmap.piece_judge.Unread { why: "it ran different tests than on main" } }
+      _ => gunbc.roadmap.piece_judge.Unread { why: why }
+    }
     _ => control
   }
 }
@@ -164,31 +173,51 @@ fn unanswered_line(name: String, r: TestRead) -> std.types.List<String> {
 }
 
 fn unread_line(prefix: String, name: String, r: TestRead) -> std.types.List<String> {
-  match r { gunbc.roadmap.piece_judge.Unread { why } => [join([prefix, name, " (", why, ")"], "")]  _ => [] }
+  match r {
+    gunbc.roadmap.piece_judge.Unread { why } => [join([prefix, name, " (", why, ")"], "")]
+    gunbc.roadmap.piece_judge.FellBeside { ran: _, why } => [join([prefix, name, " (", why, ")"], "")]
+    _ => []
+  }
 }
 
-type Pair { name: String, main: TestRead, control: TestRead }
+type Moved { check: String, tests: std.types.List<String> }
+
+type Pair { name: String, main: TestRead, control: TestRead, moved: std.types.List<String> }
+
+fn fallen_originals(with_work: TestRead, kept: TestRead) -> std.types.List<String> {
+  match with_work {
+    gunbc.roadmap.piece_judge.Passed { ran } => if gunbc.roadmap.piece_judge.failed(r: kept) { ran } else { [] }
+    _ => []
+  }
+}
+
+fn fell_without(with_work: TestRead, without: TestRead) -> TestRead {
+  match gunbc.roadmap.piece_judge.control_read(main: with_work, control: without) {
+    gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Failed { ran: [] }
+    other => other
+  }
+}
 
 fn without_work(with_work: TestRead, without: TestRead, kept: TestRead) -> TestRead {
   match with_work {
     gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Unread { why: "it did not pass where the work merged" }
     gunbc.roadmap.piece_judge.Unread { why } => gunbc.roadmap.piece_judge.Unread { why: concat("where the work merged: ", why) }
+    gunbc.roadmap.piece_judge.FellBeside { ran: _, why } => gunbc.roadmap.piece_judge.Unread { why: concat("where the work merged: ", why) }
     gunbc.roadmap.piece_judge.NotAnswered { why: _ } => with_work
     gunbc.roadmap.piece_judge.Passed { ran: expected } => match kept {
       gunbc.roadmap.piece_judge.NotAnswered { why: _ } => kept
-      gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Unread { why: "its original test does not pass on main" }
+      gunbc.roadmap.piece_judge.Failed { ran } => if count(ran) > 0 && ran != expected { gunbc.roadmap.piece_judge.Unread { why: "its original test ran differently on main" } }
+        else { gunbc.roadmap.piece_judge.fell_without(with_work: with_work, without: without) }
       gunbc.roadmap.piece_judge.Unread { why } => gunbc.roadmap.piece_judge.Unread { why: concat("its original test on main: ", why) }
+      gunbc.roadmap.piece_judge.FellBeside { ran: _, why } => gunbc.roadmap.piece_judge.Unread { why: concat("its original test on main: ", why) }
       gunbc.roadmap.piece_judge.Passed { ran } => if ran != expected { gunbc.roadmap.piece_judge.Unread { why: "its original test ran differently on main" } }
-        else { match gunbc.roadmap.piece_judge.control_read(main: with_work, control: without) {
-          gunbc.roadmap.piece_judge.Failed { ran: _ } => gunbc.roadmap.piece_judge.Failed { ran: [] }
-          other => other
-        } }
+        else { gunbc.roadmap.piece_judge.fell_without(with_work: with_work, without: without) }
     }
   }
 }
 
 fn assess(pairs: std.types.List<Pair>) -> Finding {
-  let read = map(pairs, p => gunbc.roadmap.piece_judge.Pair { name: p.name, main: p.main, control: gunbc.roadmap.piece_judge.control_read(main: p.main, control: p.control) })
+  let read = map(pairs, p => gunbc.roadmap.piece_judge.Pair { name: p.name, main: p.main, control: gunbc.roadmap.piece_judge.control_read(main: p.main, control: p.control), moved: p.moved })
   let tests = map(read, p => gunbc.roadmap.piece_judge.TestResult { name: p.name, passed_on_main: gunbc.roadmap.piece_judge.passed(r: p.main), failed_without_change: gunbc.roadmap.piece_judge.failed(r: p.control) })
   let broken = map(filter(read, p => gunbc.roadmap.piece_judge.failed(r: p.main)), p => concat("Does not pass on main: ", p.name))
   let doubt = concat(concat(
@@ -200,5 +229,5 @@ fn assess(pairs: std.types.List<Pair>) -> Finding {
   else if count(broken) > 0 { gunbc.roadmap.piece_judge.Rejected { tests: tests, missing: broken } }
   else if count(unanswered) > 0 { gunbc.roadmap.piece_judge.NotJudged { missing: unanswered } }
   else if count(doubt) > 0 { gunbc.roadmap.piece_judge.Unclear { tests: tests, missing: doubt } }
-  else { gunbc.roadmap.piece_judge.Proven { tests: tests } }
+  else { gunbc.roadmap.piece_judge.Proven { tests: tests, moved: map(filter(read, p => count(p.moved) > 0), p => gunbc.roadmap.piece_judge.Moved { check: p.name, tests: p.moved }) } }
 }

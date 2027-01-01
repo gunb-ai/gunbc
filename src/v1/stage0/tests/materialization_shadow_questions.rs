@@ -168,12 +168,17 @@ fn imported_signature_checked_body_and_emitted_module_have_distinct_answers() {
     );
 }
 
-fn census(literal: &str, banner_in_helper: bool, banner_in_other: bool) -> Rc<SymbolIndex> {
+fn census(
+    path: &str,
+    literal: &str,
+    banner_in_helper: bool,
+    banner_in_other: bool,
+) -> Rc<SymbolIndex> {
     use v1_compiler::v1_compiler_infer::build_symbol_index_census;
     use v1_compiler::v1_compiler_normalize::normalize_graph;
     let banner = "type Banner { rank: Int }\n";
     let mut modules = im::vector![Rc::new(SourceFile {
-        path: "helper.dag".into(),
+        path: path.into(),
         content: format!("module census.helper\nfn answer() -> Int {{ {literal} }}\ntype Existing {{ rank: Int }}\n{}",
                   if banner_in_helper {banner} else {""}),
     })];
@@ -212,19 +217,48 @@ fn census(literal: &str, banner_in_helper: bool, banner_in_other: bool) -> Rc<Sy
 }
 
 #[test]
+fn duplicate_provider_refuses_before_the_census_answer() {
+    let source = |path: &str, name: &str| {
+        Rc::new(SourceFile {
+            path: path.into(),
+            content: format!("module census.helper\nfn {name}() -> Int {{ 1 }}\n"),
+        })
+    };
+    let front = front_end_sources(Rc::new(im::vector![
+        source("helper.dag", "answer"),
+        source("dupe.dag", "unused"),
+    ]));
+    assert!(
+        front.diagnostics.iter().any(|d| matches!(
+            d.diagnostic.as_ref(),
+            CompilerDiagnostic::DuplicateModule { name, .. } if name == "census.helper"
+        )),
+        "{:?}",
+        front.diagnostics
+    );
+}
+
+#[test]
 fn symbol_census_distinguishes_body_edits_source_locations_and_competing_declarations() {
     use std::collections::BTreeSet;
     use v1_compiler::v1_compiler_infer_env::GlobalBareLookupState;
-    let baseline = census("1", false, false);
-    let repeat = census("1", false, false);
-    let body = census("2", false, false);
-    let wider = census("12345", false, false);
-    let appended = census("1", true, false);
-    let competing = census("1", true, true);
+    let baseline = census("helper.dag", "1", false, false);
+    let repeat = census("helper.dag", "1", false, false);
+    let body = census("helper.dag", "2", false, false);
+    let wider = census("helper.dag", "12345", false, false);
+    let appended = census("helper.dag", "1", true, false);
+    let competing = census("helper.dag", "1", true, true);
+    let renamed = census("renamed.dag", "1", false, false);
     let existing = "census.helper.Existing";
     // The widened literal shifts the span of the following declaration. Checking the
     // actual location prevents an unrelated change elsewhere in the index masking this case.
     let original = &baseline.entries[existing].span;
+    assert_eq!(original.file, "helper.dag");
+    assert_eq!(renamed.entries[existing].span.file, "renamed.dag");
+    assert_ne!(
+        baseline, renamed,
+        "source file identity belongs to the index"
+    );
     let shifted = &wider.entries[existing].span;
     assert_eq!(original.file, shifted.file);
     assert_eq!(

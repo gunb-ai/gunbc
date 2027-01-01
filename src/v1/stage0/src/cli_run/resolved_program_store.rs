@@ -76,14 +76,12 @@
 //! `test.claim.resolved_program_store_seed_copy_witness::the_seed_carries_the_modeled_entry_budget_verbatim`
 //! pins the copy to the row.
 
-use crate::shared_codec::{
-    self, decode_root, encode_root, DecodeError, Decoder, Encoder, SharedCodec,
-};
+use crate::closure_identity::hash_field;
+use crate::shared_codec::{self, DecodeError, Decoder, Encoder, SharedCodec};
 use crate::v1_compiler_compile::ResolvedGraph;
 use crate::v1_std_core::NewlineIndex;
 use im::HashMap;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -328,11 +326,6 @@ pub(super) struct ProgramScope {
     pub slot: String,
 }
 
-fn field(h: &mut Sha256, bytes: &[u8]) {
-    h.update((bytes.len() as u64).to_le_bytes());
-    h.update(bytes);
-}
-
 /// The scope axis. `store_root` is taken so a store nested inside a source root it keys is refused:
 /// the store would then be enumerated by a resolve that reads that root, so the run that publishes an
 /// entry would change the facts that key it, and every later lookup would miss.
@@ -356,9 +349,9 @@ pub(super) fn program_scope(
         }
     }
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"scope");
-    field(&mut h, workspace_root.to_string_lossy().as_bytes());
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"scope");
+    hash_field(&mut h, workspace_root.to_string_lossy().as_bytes());
     Ok(finish_scope(
         h,
         compiler,
@@ -380,20 +373,20 @@ fn finish_scope(
 ) -> ProgramScope {
     h.update((source_roots.len() as u64).to_le_bytes());
     for root in source_roots {
-        field(&mut h, root.as_bytes());
+        hash_field(&mut h, root.as_bytes());
     }
-    field(&mut h, admission.as_bytes());
-    field(&mut h, entry_file.as_bytes());
+    hash_field(&mut h, admission.as_bytes());
+    hash_field(&mut h, entry_file.as_bytes());
     h.update((functions.len() as u64).to_le_bytes());
     for f in functions {
-        field(&mut h, f.as_bytes());
+        hash_field(&mut h, f.as_bytes());
     }
     let scope = format!("{:x}", h.finalize());
     let mut s = Sha256::new();
-    field(&mut s, KEY_TAG);
-    field(&mut s, b"slot");
-    field(&mut s, compiler.as_bytes());
-    field(&mut s, scope.as_bytes());
+    hash_field(&mut s, KEY_TAG);
+    hash_field(&mut s, b"slot");
+    hash_field(&mut s, compiler.as_bytes());
+    hash_field(&mut s, scope.as_bytes());
     ProgramScope {
         compiler: compiler.to_string(),
         scope,
@@ -489,7 +482,7 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
                 names.sort();
                 let mut h = Sha256::new();
                 for n in names {
-                    field(&mut h, n.as_bytes());
+                    hash_field(&mut h, n.as_bytes());
                 }
                 Ok(format!("listing:{:x}", h.finalize()))
             }
@@ -557,13 +550,13 @@ pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> Str
 /// The closure axis: the digest of the facts, in order.
 pub(super) fn closure_digest(facts: &[ObservedFact]) -> String {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"closure");
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"closure");
     h.update((facts.len() as u64).to_le_bytes());
     for f in facts {
-        field(&mut h, f.kind.as_bytes());
-        field(&mut h, f.observation.as_bytes());
-        field(&mut h, f.path.as_bytes());
+        hash_field(&mut h, f.kind.as_bytes());
+        hash_field(&mut h, f.observation.as_bytes());
+        hash_field(&mut h, f.path.as_bytes());
     }
     format!("{:x}", h.finalize())
 }
@@ -614,8 +607,8 @@ pub(super) fn observe_read_set(
     recorded: &super::demand_acquire::AcquiredReads,
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Result<Vec<ObservedFact>, String> {
-    let mut facts = Vec::with_capacity(recorded.facts.len());
-    for (kind, path) in &recorded.facts {
+    let mut facts = Vec::with_capacity(recorded.len());
+    for ((kind, path), held) in recorded {
         if path.contains('\n') {
             return Err(format!("the read-set path {path:?} cannot be recorded"));
         }
@@ -635,7 +628,7 @@ pub(super) fn observe_read_set(
                 }
             }
         }
-        let held = recorded.observed(kind, path);
+        let held = held.as_deref();
         if (kind == "dir" && held != Some(observation.as_str()))
             || (kind == "file" && held.is_some_and(|held| held != observation))
         {
@@ -661,15 +654,14 @@ pub(super) fn observe_read_set(
 }
 
 pub(super) fn acquired_reads(facts: Vec<ObservedFact>) -> super::demand_acquire::AcquiredReads {
-    let mut held = super::demand_acquire::AcquiredReads::default();
-    for fact in facts {
-        if fact.kind == "dir" || fact.kind == "file" {
-            held.observed
-                .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
-        }
-        held.facts.insert((fact.kind, fact.path));
-    }
-    held
+    facts
+        .into_iter()
+        .map(|fact| {
+            let observation =
+                matches!(fact.kind.as_str(), "dir" | "file").then_some(fact.observation);
+            ((fact.kind, fact.path), observation)
+        })
+        .collect()
 }
 
 /// Whether every fact of a manifest still holds. `Ok(false)` when one does not -- the tree moved, a
@@ -908,15 +900,14 @@ pub(super) fn commit(
             cause: "the resolve's read set was not collected".to_string(),
         };
     };
-    if recorded.facts.is_empty() {
+    if recorded.is_empty() {
         return Commit::Refused {
             cause: "the resolve recorded no read set".to_string(),
         };
     }
     if let Some(slice) = slice {
         if let Some((kind, path)) = recorded
-            .facts
-            .iter()
+            .keys()
             .find(|(_, path)| !inside_a_source_root(path, slice))
         {
             return Commit::Refused {
@@ -1204,12 +1195,12 @@ pub(super) struct BinarySourceSlice {
 /// The closure axis of a slice: its roots and their tree objects, in order, under the key tag.
 pub(super) fn binary_slice_closure(roots: &[(String, String)]) -> String {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"binary-slice");
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"binary-slice");
     h.update((roots.len() as u64).to_le_bytes());
     for (root, tree) in roots {
-        field(&mut h, root.as_bytes());
-        field(&mut h, tree.as_bytes());
+        hash_field(&mut h, root.as_bytes());
+        hash_field(&mut h, tree.as_bytes());
     }
     format!("{:x}", h.finalize())
 }
@@ -1282,8 +1273,8 @@ pub(super) fn binary_slice_scope(
     functions: &[String],
 ) -> ProgramScope {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"binary-slice-scope");
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"binary-slice-scope");
     finish_scope(h, compiler, source_roots, admission, entry_file, functions)
 }
 
@@ -1551,20 +1542,25 @@ fn unpack_binary_source_slice(
 }
 
 #[cfg(test)]
+fn read_set(ws: &Path, entries: &[(&str, &str)]) -> super::demand_acquire::AcquiredReads {
+    entries
+        .iter()
+        .map(|&(kind, path)| {
+            let held = (kind == "dir").then(|| observe_directory(ws, path));
+            ((kind.to_owned(), path.to_owned()), held)
+        })
+        .collect()
+}
+
+#[cfg(test)]
 mod key_algebra_tests {
     use super::*;
 
     /// A private temporary directory per case, removed at the end of it.
-    struct Scratch(PathBuf);
+    struct Scratch(crate::cli_run::PrivateProbeRoot);
     impl Scratch {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "gunbc-resolved-program-{name}-{}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("scratch dir");
-            Self(dir)
+        fn new() -> Self {
+            Self(crate::cli_run::test_directory())
         }
         fn write(&self, rel: &str, content: &str) {
             let path = self.0.join(rel);
@@ -1572,11 +1568,6 @@ mod key_algebra_tests {
                 std::fs::create_dir_all(parent).expect("parent");
             }
             std::fs::write(path, content).expect("write");
-        }
-    }
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
@@ -1593,23 +1584,8 @@ mod key_algebra_tests {
         .expect("scope")
     }
 
-    fn read_set(entries: &[(&str, &str)]) -> BTreeSet<(String, String)> {
-        entries
-            .iter()
-            .map(|(k, p)| (k.to_string(), p.to_string()))
-            .collect()
-    }
-
-    fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
-        let acquired = super::super::demand_acquire::AcquiredReads {
-            facts: recorded.clone(),
-            observed: recorded
-                .iter()
-                .filter(|(kind, _)| kind == "dir")
-                .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
-                .collect(),
-        };
-        observe_read_set(ws, &acquired, &HashMap::new()).expect("observed")
+    fn facts(ws: &Path, entries: &[(&str, &str)]) -> Vec<ObservedFact> {
+        observe_read_set(ws, &read_set(ws, entries), &HashMap::new()).expect("observed")
     }
 
     /// THE COMPILER AXIS IS THE CAUSAL FOLD: a build slice differing anywhere, or the same slice under
@@ -1619,7 +1595,7 @@ mod key_algebra_tests {
     #[test]
     fn the_compiler_axis_moves_with_the_slice_and_the_toolchain_and_nothing_else() {
         use crate::closure_identity::compiler_identity_from_sources;
-        let s = Scratch::new("compiler-fold");
+        let s = Scratch::new();
         let base = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: x");
         let same = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: x");
         let slice = compiler_identity_from_sources("sha256:slice-b", "rustc 1.93.0; host: x");
@@ -1650,10 +1626,9 @@ mod key_algebra_tests {
     /// and scope under another compiler must not find the previous program.
     #[test]
     fn a_different_compiler_moves_only_the_compiler_axis() {
-        let s = Scratch::new("compiler-axis");
+        let s = Scratch::new();
         s.write("dag/probe/serve.dag", "module probe.serve\n");
-        let recorded = read_set(&[("file", "dag/probe/serve.dag")]);
-        let closure = closure_digest(&facts(&s.0, &recorded));
+        let closure = closure_digest(&facts(&s.0, &[("file", "dag/probe/serve.dag")]));
         let a = scope(&s.0, "sha256:aaaa", &["serve"]);
         let b = scope(&s.0, "sha256:bbbb", &["serve"]);
         assert_eq!(a.scope, b.scope, "the scope axis is build-independent");
@@ -1668,16 +1643,16 @@ mod key_algebra_tests {
     /// not read does not.
     #[test]
     fn only_a_consulted_file_moves_the_closure_axis() {
-        let s = Scratch::new("closure-axis");
+        let s = Scratch::new();
         s.write(
             "dag/probe/serve.dag",
             "module probe.serve\nfn serve() -> Int { 1 }\n",
         );
         s.write("dag/probe/unread.dag", "module probe.unread\n");
-        let recorded = read_set(&[
+        let recorded = [
             ("file", "dag/probe/serve.dag"),
             ("probe", "dag/probe/absent.dag"),
-        ]);
+        ];
         let before = closure_digest(&facts(&s.0, &recorded));
         s.write(
             "dag/probe/unread.dag",
@@ -1702,10 +1677,9 @@ mod key_algebra_tests {
     /// A PROBED PATH THAT APPEARS moves the closure axis: the resolve chose without it.
     #[test]
     fn a_probed_path_that_appears_invalidates_the_manifest() {
-        let s = Scratch::new("probe-axis");
+        let s = Scratch::new();
         s.write("dag/probe/serve.dag", "module probe.serve\n");
-        let recorded = read_set(&[("probe", "dag/probe/shadow")]);
-        let held = facts(&s.0, &recorded);
+        let held = facts(&s.0, &[("probe", "dag/probe/shadow")]);
         assert!(manifest_holds(&s.0, &held).expect("observable"));
         s.write("dag/probe/shadow/x.dag", "module probe.shadow.x\n");
         assert!(
@@ -1717,7 +1691,7 @@ mod key_algebra_tests {
     /// THE SCOPE AXIS: the same closure asked for another function is another program.
     #[test]
     fn a_different_requested_function_moves_the_scope_axis() {
-        let s = Scratch::new("scope-axis");
+        let s = Scratch::new();
         let one = scope(&s.0, "sha256:aaaa", &["serve"]);
         let two = scope(&s.0, "sha256:aaaa", &["serve", "helper"]);
         assert_ne!(one.scope, two.scope);
@@ -1728,12 +1702,12 @@ mod key_algebra_tests {
     /// parse as this scope's or does not digest to its name.
     #[test]
     fn a_manifest_parses_back_to_its_facts_and_nothing_else() {
-        let s = Scratch::new("manifest");
+        let s = Scratch::new();
         s.write("dag/probe/serve.dag", "module probe.serve\n");
         let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
         let f = facts(
             &s.0,
-            &read_set(&[("file", "dag/probe/serve.dag"), ("dir", "dag/probe")]),
+            &[("file", "dag/probe/serve.dag"), ("dir", "dag/probe")],
         );
         let text = manifest_text(&sc, &f);
         assert_eq!(parse_manifest(&text, &sc).expect("parses"), f);
@@ -1754,7 +1728,7 @@ mod key_algebra_tests {
     /// A store nested inside a source root is REFUSED with both paths named.
     #[test]
     fn a_store_nested_in_a_source_root_is_refused() {
-        let s = Scratch::new("nested");
+        let s = Scratch::new();
         let err = program_scope(
             "sha256:aaaa",
             &s.0.join("dag").join(STORE_LEAF),
@@ -1772,7 +1746,7 @@ mod key_algebra_tests {
     #[test]
     fn a_private_service_store_is_selected_only_for_its_owner() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let scratch = Scratch::new("private-service");
+        let scratch = Scratch::new();
         let root = scratch.0.join(STORE_LEAF);
         let service = root.join(SERVICE_LEAF);
         std::fs::create_dir_all(&service).unwrap();
@@ -1788,7 +1762,7 @@ mod key_algebra_tests {
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
         std::fs::remove_dir(&service).unwrap();
         assert_eq!(select(owner).unwrap(), Some(root.clone()));
-        std::os::unix::fs::symlink(&scratch.0, &service).unwrap();
+        std::os::unix::fs::symlink(scratch.0.path(), &service).unwrap();
         assert!(select(owner).is_err());
     }
 
@@ -1805,7 +1779,7 @@ mod key_algebra_tests {
     /// manifest of a removed program goes with it.
     #[test]
     fn the_budget_removes_the_least_recently_used_program_and_its_manifest() {
-        let s = Scratch::new("budget");
+        let s = Scratch::new();
         let root = s.0.join(STORE_LEAF);
         let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
         std::fs::create_dir_all(layout(&root).join(PROGRAMS_DIR)).unwrap();
@@ -1839,22 +1813,16 @@ mod binary_slice_tests {
     use std::process::Command;
 
     /// A private git repository per case, removed at the end of it.
-    struct Repo(PathBuf);
+    struct Repo(crate::cli_run::PrivateProbeRoot);
     impl Repo {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "gunbc-binary-slice-test-{name}-{}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("repo dir");
-            let repo = Self(dir);
+        fn new() -> Self {
+            let repo = Self(crate::cli_run::test_directory());
             repo.git(&["init", "-q"]);
             repo
         }
         fn git(&self, args: &[&str]) -> String {
             let out = Command::new("git")
-                .current_dir(&self.0)
+                .current_dir(self.0.path())
                 .args([
                     "-c",
                     "user.name=t",
@@ -1884,18 +1852,13 @@ mod binary_slice_tests {
             self.git(&["rev-parse", "HEAD"])
         }
     }
-    impl Drop for Repo {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn roots() -> Vec<String> {
         vec!["dag".to_string(), "src/v2".to_string()]
     }
 
-    fn two_root_repo(name: &str) -> (Repo, String) {
-        let r = Repo::new(name);
+    fn two_root_repo() -> (Repo, String) {
+        let r = Repo::new();
         r.write(
             "dag/probe/entry.dag",
             "module probe.entry\nfn main() -> Int { 1 }\n",
@@ -1923,24 +1886,6 @@ mod binary_slice_tests {
             subject: "subject".to_string(),
             omitted: Default::default(),
         }
-    }
-
-    /// The reads an acquisition over `ws` would hand the commit: each directory fact keeps the listing
-    /// it held when it was read, as `demand_acquire` records it.
-    fn read_set(
-        ws: &Path,
-        entries: &[(&str, &str)],
-    ) -> Option<super::super::demand_acquire::AcquiredReads> {
-        let facts: BTreeSet<(String, String)> = entries
-            .iter()
-            .map(|(k, p)| (k.to_string(), p.to_string()))
-            .collect();
-        let observed = facts
-            .iter()
-            .filter(|(kind, _)| kind == "dir")
-            .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
-            .collect();
-        Some(super::super::demand_acquire::AcquiredReads { facts, observed })
     }
 
     /// A build identity names its revision in exactly the three spellings build.rs stamps; anything
@@ -1999,7 +1944,7 @@ mod binary_slice_tests {
             );
             return;
         }
-        let repo = Repo::new("cold-batch");
+        let repo = Repo::new();
         repo.write("src/v2/fixture.dag", "module v2.fixture\n");
         repo.write("dag/gunbc/compute/remote_build_client.dag", r#"module gunbc.compute.remote_build_client
 type ProcessExit = ExitSuccess | ExitFailure { code: Int, reason: String }
@@ -2011,7 +1956,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
         let revision = repo.commit();
         repo.write("fixture-id", "");
         let result = Command::new(std::env::current_exe().unwrap())
-            .current_dir(&repo.0)
+            .current_dir(repo.0.path())
             .env(CHILD, revision)
             .env(
                 "GUNBC_REMOTE_BUILD_IDENTITY_FILE",
@@ -2056,7 +2001,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
     /// The red: a slice read from the worktree's files would carry the broken module.
     #[test]
     fn an_edit_in_the_worktree_is_neither_in_the_key_nor_in_the_exported_slice() {
-        let (r, c) = two_root_repo("worktree-edit");
+        let (r, c) = two_root_repo();
         let before = observe_binary_source_slice(
             &r.0,
             BinarySourceRevision::Commit { commit: c.clone() },
@@ -2094,7 +2039,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
     /// and the warm hit and the cold resolve under one key would read different sources.
     #[test]
     fn a_checkout_attribute_neither_drops_nor_rewrites_an_exported_file() {
-        let (r, c) = two_root_repo("export-attributes");
+        let (r, c) = two_root_repo();
         let info = r.0.join(".git").join("info");
         std::fs::create_dir_all(&info).expect("info");
         std::fs::write(
@@ -2124,7 +2069,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
     /// the same slice, so the binaries of both share one program.
     #[test]
     fn the_closure_axis_moves_with_a_source_root_and_nothing_else() {
-        let (r, c1) = two_root_repo("closure-axis");
+        let (r, c1) = two_root_repo();
         let slice = |c: &str| {
             observe_binary_source_slice(
                 &r.0,
@@ -2147,7 +2092,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
     /// A revision the checkout's object store does not hold, or a root with no tree at it, refuses.
     #[test]
     fn a_revision_the_checkout_does_not_hold_refuses() {
-        let (r, _) = two_root_repo("absent-revision");
+        let (r, _) = two_root_repo();
         let absent = BinarySourceRevision::Commit {
             commit: "1111111111111111111111111111111111111111".to_string(),
         };
@@ -2170,7 +2115,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
     /// with no source tree on disk, from any working directory (the scope has no workspace axis).
     #[test]
     fn a_committed_program_is_read_back_by_its_slice() {
-        let (r, c) = two_root_repo("round-trip");
+        let (r, c) = two_root_repo();
         let store = r.0.join("bin").join(STORE_LEAF);
         let slice =
             observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
@@ -2192,10 +2137,10 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
             &exported,
             &scope,
             Some(&slice),
-            read_set(
+            Some(read_set(
                 &exported,
                 &[("file", "dag/probe/entry.dag"), ("dir", "src/v2")],
-            ),
+            )),
             &empty_record(),
         );
         assert!(matches!(committed, Commit::Stored { .. }), "stored");
@@ -2226,7 +2171,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
     /// under. The red: a lookup that served whatever file sat at the address would answer Hit.
     #[test]
     fn a_program_of_another_binary_is_missed_or_refused_never_served() {
-        let (r, c) = two_root_repo("stale-identity");
+        let (r, c) = two_root_repo();
         let store = r.0.join("bin").join(STORE_LEAF);
         let slice =
             observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
@@ -2248,7 +2193,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
                 &exported,
                 &other,
                 Some(&slice),
-                read_set(&exported, &[("file", "dag/probe/entry.dag")]),
+                Some(read_set(&exported, &[("file", "dag/probe/entry.dag")])),
                 &empty_record(),
             ),
             Commit::Stored { .. }
@@ -2274,7 +2219,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
     /// roots commits nothing, because the slice does not address that input.
     #[test]
     fn a_read_set_outside_the_slice_commits_nothing() {
-        let (r, c) = two_root_repo("outside-read");
+        let (r, c) = two_root_repo();
         let store = r.0.join("bin").join(STORE_LEAF);
         let slice =
             observe_binary_source_slice(&r.0, BinarySourceRevision::Commit { commit: c }, &roots())
@@ -2293,10 +2238,10 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
                 &exported,
                 &scope,
                 Some(&slice),
-                read_set(
+                Some(read_set(
                     &exported,
                     &[("file", "dag/probe/entry.dag"), ("probe", outside)],
-                ),
+                )),
                 &empty_record(),
             );
             assert!(

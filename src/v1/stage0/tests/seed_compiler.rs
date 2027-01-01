@@ -287,8 +287,7 @@ fn source_chars() {
             "{file}"
         );
         reset_host_text_chars_conversions();
-        let checked =
-            v1_compiler::module_path_index::parsed_dag_file::parse_dag_content_checked(text, file);
+        let checked = v1_compiler::module_path_index::parse_dag_content_checked(text, file);
         assert_eq!(take_host_text_chars_conversions(), 1, "{file}");
         assert_eq!(checked.is_ok(), valid, "{file}");
     }
@@ -741,15 +740,7 @@ fn recorded_fixture() {
     };
     use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use v1_compiler::v1_interpreter::{evaluate_entry, ExecutionMode::*, InterpContext, Value};
-    let dir = std::env::temp_dir().join(format!(
-        "gunbc-replay-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&dir).unwrap();
+    let dir = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
     let input = dir.join("subject");
     let store = Rc::new(RecordedFixtureStore::open(dir.join("fixtures")));
     let source = SourceFile {
@@ -782,14 +773,7 @@ fn predicate() -> Bool {
     let value = evaluate_entry(&ctx, "predicate", &[]).unwrap();
     let empty = serde_json::json!([]);
     store
-        .record(
-            "fixture.Predicate",
-            "0123456789abcdef",
-            &empty,
-            &value,
-            &ctx,
-            100,
-        )
+        .record("fixture.Predicate", "0123456789abcdef", &empty, &value, 100)
         .unwrap();
     let saved = store
         .lookup("fixture.Predicate", "0123456789abcdef", &empty, 100)
@@ -863,7 +847,6 @@ fn predicate() -> Bool {
     broken.response = serde_json::json!({"tag":"corrupt"});
     fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
     assert!(replay().is_err());
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -953,7 +936,7 @@ fn import_resolution() {
     use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
         ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous, ReferenceDerivedCandidateRow,
     };
-    use v1_compiler::v1_compiler_emit_rust::{
+    use v1_compiler::v1_compiler_rust_render::{
         reference_derived_name_occurrence as occurrence,
         reference_derived_occurrence_index as index, reference_derived_row_diagnostics,
     };

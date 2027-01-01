@@ -165,12 +165,13 @@ fn driver_count(control: product.compute_board.digital_control.DigitalControlInt
 
 fn equation_refusals(control: product.compute_board.digital_control.DigitalControlIntent) -> std.types.List<BoardArticleRefusal> {
   fold(control.equations, init: [], f: fn(acc, e) {
-    let undeclared = if product.compute_board.digital_control.intent_declares_signal(intent: control, name: e.driven) {
+    let driven_is_declared = product.compute_board.digital_control.intent_declares_signal(intent: control, name: e.driven)
+    let undeclared = if driven_is_declared {
       []
     } else {
       [DrivenSignalUndeclared { signal: e.driven as std.types.NonEmptyStr }]
     }
-    let direction = if product.compute_board.digital_control.intent_declares_signal(intent: control, name: e.driven) && !signal_is_output(control: control, name: e.driven) {
+    let direction = if driven_is_declared && !signal_is_output(control: control, name: e.driven) {
       [DrivenSignalIsAnInput { signal: e.driven as std.types.NonEmptyStr }]
     } else {
       []

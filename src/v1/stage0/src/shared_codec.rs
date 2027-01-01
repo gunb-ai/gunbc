@@ -26,15 +26,14 @@
 //! collection takes an id like an `Rc`; a later handle on the same root (`ptr_eq`) is a back-reference;
 //! and an `im::HashMap` version is written as a difference from an earlier version it shares nodes
 //! with -- the entries that are not the same stored entry, and the keys it dropped -- which the
-//! decoder applies to an O(1) clone of that version, so the decoded versions share nodes again. A
-//! version is found through the address of its first entry, which a version and its predecessor share
-//! when the update did not copy that node; an address match is never taken as sharing on its own.
+//! decoder applies to an O(1) clone of that version, so the decoded versions share nodes again. The
+//! encoder samples entry addresses to find an earlier version, then checks the actual difference.
 //!
 //! EVERY MALFORMED INPUT IS A TYPED REFUSAL, never a panic and never a plausible value: truncation,
 //! an unknown tag, a back-reference to an id not yet assigned, a back-reference into an allocation
 //! still being decoded (a cycle), a back-reference to an allocation of another type, invalid UTF-8,
 //! a length larger than the remaining input, and bytes left over after the root. The envelope
-//! (`seal` / `open`, and the streaming `seal_root_to` / `open_root_from` the store uses) adds the
+//! (`seal_root_to` and `open_root_from`) adds the
 //! format version, the request key the payload was stored under, and a SHA-256 of the payload. The
 //! streaming pair never holds the payload in memory: it is written and read through a bounded buffer
 //! and hashed as it passes, and a payload whose digest does not match is refused after decoding, the
@@ -44,18 +43,16 @@
 //! bytes left, which is sound only if every element consumes input; `()` therefore writes a marker
 //! byte, and so must any field-less type an implementation adds.
 //!
-//! CONSUMER (gunbc.design_argument::consumption): declared frontier. The seed's resolved-program
-//! store (`v1_compiler.cli_run` `load_entry_for_functions`) encodes and decodes the resolved graph
-//! through this module, and the emitter writes the implementations for generated types; both are
-//! held changes named in `gunbc.shared_codec_seed_growth`. Until they land, only the tests below call
-//! it.
+//! The resolved-program store streams whole graphs. Provider acquisition also uses
+//! `encode_root` for the smaller values that form its identity.
 
+use sha2::{Digest, Sha256};
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
-
 
 const RC_NEW: u8 = 0;
 const RC_BACK: u8 = 1;
@@ -211,7 +208,7 @@ type HeldRoot = (Rc<dyn Any>, u64);
 /// the key; a type mismatch is still refused, by the decoder's downcast.
 pub struct Encoder {
     out: Vec<u8>,
-    sink: Option<Box<dyn std::io::Write>>,
+    sink: Option<Rc<RefCell<dyn std::io::Write>>>,
     digest: Sha256,
     written: u64,
     sink_error: Option<std::io::Error>,
@@ -241,7 +238,7 @@ impl Encoder {
         }
     }
 
-    fn streaming(sink: Box<dyn std::io::Write>) -> Self {
+    fn streaming(sink: Rc<RefCell<dyn std::io::Write>>) -> Self {
         Encoder {
             out: Vec::with_capacity(STREAM_BUFFER),
             sink: Some(sink),
@@ -252,13 +249,13 @@ impl Encoder {
     /// Hand the buffered bytes to the sink, hashing them. After a write error nothing more is
     /// written; the error is reported when the encoding finishes.
     fn drain(&mut self) {
-        let Some(sink) = self.sink.as_mut() else {
+        let Some(sink) = &self.sink else {
             return;
         };
         if self.sink_error.is_none() {
             self.digest.update(&self.out);
             self.written += self.out.len() as u64;
-            if let Err(e) = sink.write_all(&self.out) {
+            if let Err(e) = sink.borrow_mut().write_all(&self.out) {
                 self.sink_error = Some(e);
             }
         }
@@ -312,12 +309,12 @@ pub struct Decoder<'a> {
     /// Bytes read from `source` so far.
     fetched: usize,
     pos: usize,
-    digest: Option<Sha256>,
+    digest: Sha256,
     table: Vec<Option<Rc<dyn Any>>>,
 }
 
 impl<'a> Decoder<'a> {
-    fn new(source: &'a mut dyn std::io::Read, length: usize, digest: Option<Sha256>) -> Self {
+    fn new(source: &'a mut dyn std::io::Read, length: usize) -> Self {
         Decoder {
             source,
             length,
@@ -325,7 +322,7 @@ impl<'a> Decoder<'a> {
             next: 0,
             fetched: 0,
             pos: 0,
-            digest,
+            digest: Sha256::new(),
             table: Vec::new(),
         }
     }
@@ -351,9 +348,7 @@ impl<'a> Decoder<'a> {
                 at: self.fetched,
                 cause: e.to_string(),
             })?;
-        if let Some(d) = self.digest.as_mut() {
-            d.update(&self.buffer);
-        }
+        self.digest.update(&self.buffer);
         self.fetched += want;
         self.next = 0;
         Ok(true)
@@ -483,9 +478,10 @@ pub fn encode_root<T: SharedCodec>(root: &T) -> Vec<u8> {
 }
 
 /// Decode a root value that must consume the whole input.
-pub fn decode_root<T: SharedCodec>(bytes: &[u8]) -> Result<T, DecodeError> {
+#[cfg(test)]
+fn decode_root<T: SharedCodec>(bytes: &[u8]) -> Result<T, DecodeError> {
     let mut source = bytes;
-    let mut dec = Decoder::new(&mut source, bytes.len(), None);
+    let mut dec = Decoder::new(&mut source, bytes.len());
     decode_whole(&mut dec)
 }
 
@@ -507,55 +503,37 @@ impl<T: SharedCodec + 'static> SharedCodec for Rc<T> {
     fn encode(&self, enc: &mut Encoder) {
         if Rc::strong_count(self) == 1 {
             enc.byte(RC_UNIQUE);
-            stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || (**self).encode(enc));
-            return;
+        } else {
+            let key = Rc::as_ptr(self) as usize;
+            if let Some(&id) = enc.seen.get(&key) {
+                enc.byte(RC_BACK);
+                enc.varint(id);
+                return;
+            }
+            enc.seen.insert(key, enc.next_id);
+            enc.next_id += 1;
+            enc.byte(RC_NEW);
         }
-        let key = Rc::as_ptr(self) as *const () as usize;
-        if let Some(id) = enc.seen.get(&key) {
-            let id = *id;
-            enc.byte(RC_BACK);
-            enc.varint(id);
-            return;
-        }
-        let id = enc.next_id;
-        enc.next_id += 1;
-        enc.seen.insert(key, id);
-        enc.byte(RC_NEW);
         stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || (**self).encode(enc));
     }
 
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let at = dec.pos;
-        match dec.tag(3, "Rc")? {
-            RC_UNIQUE => Ok(Rc::new(stacker::maybe_grow(
-                256 * 1024,
-                8 * 1024 * 1024,
-                || T::decode(dec),
-            )?)),
-            RC_NEW => {
-                let slot = dec.table.len();
-                dec.table.push(None);
-                let value = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || T::decode(dec))?;
-                let rc = Rc::new(value);
-                dec.table[slot] = Some(rc.clone() as Rc<dyn Any>);
-                Ok(rc)
-            }
-            _ => {
-                let id = dec.varint()?;
-                let assigned = dec.table.len();
-                match usize::try_from(id).ok().and_then(|i| dec.table.get(i)) {
-                    None => Err(DecodeError::BackReferenceUnassigned { at, id, assigned }),
-                    Some(None) => Err(DecodeError::BackReferenceCyclic { at, id }),
-                    Some(Some(any)) => any.clone().downcast::<T>().map_err(|_| {
-                        DecodeError::BackReferenceTypeMismatch {
-                            at,
-                            id,
-                            expected: std::any::type_name::<T>(),
-                        }
-                    }),
-                }
-            }
+        let tag = dec.tag(3, "Rc")?;
+        if tag == RC_BACK {
+            let id = dec.varint()?;
+            return referenced(dec, at, id);
         }
+        let slot = dec.table.len();
+        if tag == RC_NEW {
+            dec.table.push(None);
+        }
+        let value = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || T::decode(dec))?;
+        let rc = Rc::new(value);
+        if tag == RC_NEW {
+            dec.table[slot] = Some(rc.clone());
+        }
+        Ok(rc)
     }
 }
 
@@ -704,18 +682,47 @@ impl<T: SharedCodec> SharedCodec for Option<T> {
     }
 }
 
+fn encode_sequence<'a, T: SharedCodec + 'a>(
+    enc: &mut Encoder,
+    items: impl ExactSizeIterator<Item = &'a T>,
+) {
+    enc.length(items.len());
+    for item in items {
+        item.encode(enc);
+    }
+}
+
+fn encode_pairs<'a, K: SharedCodec + 'a, V: SharedCodec + 'a>(
+    enc: &mut Encoder,
+    entries: impl ExactSizeIterator<Item = (&'a K, &'a V)>,
+) {
+    enc.length(entries.len());
+    for (k, v) in entries {
+        k.encode(enc);
+        v.encode(enc);
+    }
+}
+
+// The tuple codec reads map keys before their values. Insert one entry at a time
+// so an ordered collection keeps its first key when later keys compare equal.
+fn decode_collection<T: SharedCodec, C: Extend<T>>(
+    dec: &mut Decoder<'_>,
+    make: impl FnOnce(usize) -> C,
+) -> Result<C, DecodeError> {
+    let n = dec.length()?;
+    let mut out = make(n);
+    for _ in 0..n {
+        out.extend(std::iter::once(T::decode(dec)?));
+    }
+    Ok(out)
+}
+
 impl<T: SharedCodec> SharedCodec for Vec<T> {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|v| v.encode(enc));
+        encode_sequence(enc, self.iter());
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = Vec::with_capacity(n);
-        for _ in 0..n {
-            out.push(T::decode(dec)?);
-        }
-        Ok(out)
+        decode_collection::<T, Self>(dec, Vec::with_capacity)
     }
 }
 
@@ -805,45 +812,47 @@ fn encode_shared_root<C: SharedRoot>(c: &C, enc: &mut Encoder, whole: impl FnOnc
 }
 
 /// The value a back-reference or a difference names: decoded, finished, and of this type.
-fn referenced<C: SharedRoot>(dec: &Decoder<'_>, at: usize, id: u64) -> Result<C, DecodeError> {
+fn referenced<T: 'static>(dec: &Decoder<'_>, at: usize, id: u64) -> Result<Rc<T>, DecodeError> {
     let assigned = dec.table.len();
     match usize::try_from(id).ok().and_then(|i| dec.table.get(i)) {
         None => Err(DecodeError::BackReferenceUnassigned { at, id, assigned }),
         Some(None) => Err(DecodeError::BackReferenceCyclic { at, id }),
-        Some(Some(any)) => any.downcast_ref::<C>().cloned().ok_or(
-            DecodeError::BackReferenceTypeMismatch {
-                at,
-                id,
-                expected: std::any::type_name::<C>(),
-            },
-        ),
+        Some(Some(any)) => {
+            any.clone()
+                .downcast::<T>()
+                .map_err(|_| DecodeError::BackReferenceTypeMismatch {
+                    at,
+                    id,
+                    expected: std::any::type_name::<T>(),
+                })
+        }
     }
 }
 
 /// Read a collection written by `encode_shared_root`. `apply` reads a difference and applies it to
 /// the named version's clone.
-fn decode_shared_root<C: SharedRoot>(
+fn decode_shared_root<T: SharedCodec, C: SharedRoot + Default + Extend<T>>(
     dec: &mut Decoder<'_>,
-    empty: impl FnOnce() -> C,
-    whole: impl FnOnce(&mut Decoder<'_>) -> Result<C, DecodeError>,
     apply: impl FnOnce(&mut Decoder<'_>, C, u64) -> Result<C, DecodeError>,
 ) -> Result<C, DecodeError> {
     let at = dec.pos;
     match dec.tag(5, std::any::type_name::<C>())? {
-        COLL_EMPTY => Ok(empty()),
-        COLL_FLAT => whole(dec),
+        COLL_EMPTY => Ok(C::default()),
+        COLL_FLAT => decode_collection::<T, C>(dec, |_| C::default()),
         COLL_BACK => {
             let id = dec.varint()?;
-            referenced(dec, at, id)
+            Ok((*referenced::<C>(dec, at, id)?).clone())
         }
         tag => {
             let slot = dec.table.len();
             dec.table.push(None);
             let value = if tag == COLL_NEW {
-                stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || whole(dec))?
+                stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
+                    decode_collection::<T, C>(dec, |_| C::default())
+                })?
             } else {
                 let id = dec.varint()?;
-                let base: C = referenced(dec, at, id)?;
+                let base = (*referenced::<C>(dec, at, id)?).clone();
                 let length = dec.length_unbounded()?;
                 let value =
                     stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || apply(dec, base, id))?;
@@ -887,25 +896,10 @@ impl<T: SharedCodec + Clone + 'static> SharedCodec for im::Vector<T> {
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|v| v.encode(enc));
-        })
+        encode_shared_root(self, enc, |enc| encode_sequence(enc, self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            im::Vector::new,
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::Vector::new();
-                for _ in 0..n {
-                    out.push_back(T::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<T, Self>(dec, no_difference)
     }
 }
 
@@ -926,25 +920,10 @@ impl<T: SharedCodec + Ord + Clone + 'static> SharedCodec for im::OrdSet<T> {
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|v| v.encode(enc));
-        })
+        encode_shared_root(self, enc, |enc| encode_sequence(enc, self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            im::OrdSet::new,
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::OrdSet::new();
-                for _ in 0..n {
-                    out.insert(T::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<T, Self>(dec, no_difference)
     }
 }
 
@@ -969,29 +948,10 @@ where
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|(k, v)| {
-                k.encode(enc);
-                v.encode(enc);
-            });
-        })
+        encode_shared_root(self, enc, |enc| encode_pairs(enc, self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            im::OrdMap::new,
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::OrdMap::new();
-                for _ in 0..n {
-                    let k = K::decode(dec)?;
-                    out.insert(k, V::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<(K, V), Self>(dec, no_difference)
     }
 }
 
@@ -1037,21 +997,13 @@ where
                 }
             }
         }
-        let removed: Vec<&K> = base
-            .keys()
-            .filter(|k| !self.contains_key(*k))
-            .collect();
+        let removed: Vec<&K> = base.keys().filter(|k| !self.contains_key(*k)).collect();
         if (changed.len() + removed.len()) * 2 > self.len() {
             return None;
         }
         Some(Box::new(move |enc: &mut Encoder| {
-            enc.length(removed.len());
-            removed.iter().for_each(|k| k.encode(enc));
-            enc.length(changed.len());
-            changed.iter().for_each(|(k, v)| {
-                k.encode(enc);
-                v.encode(enc);
-            });
+            encode_sequence(enc, removed.into_iter());
+            encode_pairs(enc, changed.into_iter());
         }))
     }
 }
@@ -1066,44 +1018,25 @@ where
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|(k, v)| {
-                k.encode(enc);
-                v.encode(enc);
-            });
-        })
+        encode_shared_root(self, enc, |enc| encode_pairs(enc, self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            || im::HashMap::with_hasher(S::default()),
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::HashMap::with_hasher(S::default());
-                for _ in 0..n {
-                    let k = K::decode(dec)?;
-                    out.insert(k, V::decode(dec)?);
+        decode_shared_root::<(K, V), Self>(dec, |dec, mut out, id| {
+            let at = dec.pos;
+            let removed = dec.length()?;
+            for _ in 0..removed {
+                let k = K::decode(dec)?;
+                if out.remove(&k).is_none() {
+                    return Err(DecodeError::DifferenceInconsistent { at, id });
                 }
-                Ok(out)
-            },
-            |dec, mut out, id| {
-                let at = dec.pos;
-                let removed = dec.length()?;
-                for _ in 0..removed {
-                    let k = K::decode(dec)?;
-                    if out.remove(&k).is_none() {
-                        return Err(DecodeError::DifferenceInconsistent { at, id });
-                    }
-                }
-                let changed = dec.length()?;
-                for _ in 0..changed {
-                    let k = K::decode(dec)?;
-                    out.insert(k, V::decode(dec)?);
-                }
-                Ok(out)
-            },
-        )
+            }
+            let changed = dec.length()?;
+            for _ in 0..changed {
+                let k = K::decode(dec)?;
+                out.insert(k, V::decode(dec)?);
+            }
+            Ok(out)
+        })
     }
 }
 
@@ -1132,25 +1065,10 @@ where
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|k| k.encode(enc));
-        })
+        encode_shared_root(self, enc, |enc| encode_sequence(enc, self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            || im::HashSet::with_hasher(S::default()),
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::HashSet::with_hasher(S::default());
-                for _ in 0..n {
-                    out.insert(K::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<K, Self>(dec, no_difference)
     }
 }
 
@@ -1161,54 +1079,28 @@ where
     S: BuildHasher + Default,
 {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|(k, v)| {
-            k.encode(enc);
-            v.encode(enc);
-        });
+        encode_pairs(enc, self.iter());
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = HashMap::with_capacity_and_hasher(n, S::default());
-        for _ in 0..n {
-            let k = K::decode(dec)?;
-            out.insert(k, V::decode(dec)?);
-        }
-        Ok(out)
+        decode_collection::<(K, V), Self>(dec, |n| Self::with_capacity_and_hasher(n, S::default()))
     }
 }
 
 impl<K: SharedCodec + Ord, V: SharedCodec> SharedCodec for BTreeMap<K, V> {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|(k, v)| {
-            k.encode(enc);
-            v.encode(enc);
-        });
+        encode_pairs(enc, self.iter())
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = BTreeMap::new();
-        for _ in 0..n {
-            let k = K::decode(dec)?;
-            out.insert(k, V::decode(dec)?);
-        }
-        Ok(out)
+        decode_collection::<(K, V), Self>(dec, |_| Self::new())
     }
 }
 
 impl<T: SharedCodec + Ord> SharedCodec for BTreeSet<T> {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|v| v.encode(enc));
+        encode_sequence(enc, self.iter())
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = BTreeSet::new();
-        for _ in 0..n {
-            out.insert(T::decode(dec)?);
-        }
-        Ok(out)
+        decode_collection::<T, Self>(dec, |_| Self::new())
     }
 }
 
@@ -1231,11 +1123,8 @@ tuple_codec!(A, B, C);
 tuple_codec!(A, B, C, D);
 
 // ---------------------------------------------------------------------------------------------
-// THE ENVELOPE. A stored payload is `magic | format version | request key | payload length |
-// payload | SHA-256(payload)`. `open` checks all of them, in that order, before the payload is
-// handed to `decode_root`, so a flipped byte, a short file, a payload stored under another key or
-// written by another format version refuses instead of decoding into something plausible.
-
+// The store checks the header before reading the payload. The digest covers the exact
+// payload bytes and must match before an opened value can escape.
 pub const ENVELOPE_MAGIC: &[u8; 8] = b"GUNBCRP\0";
 
 /// Bumped whenever an encoding in this module or in an implementation for a generated type changes.
@@ -1275,193 +1164,8 @@ impl fmt::Display for EnvelopeError {
 
 impl std::error::Error for EnvelopeError {}
 
-
-// SHA-256 (FIPS 180-4), self-contained: the codec seals its own envelope and
-// the runtime partition crate carries no external hasher. Deterministic pure
-// Rust; the store's keying digest lives in the seed-build crate and is not
-// this function's consumer.
-const SHA256_K: [u32; 64] = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-];
-
-/// SHA-256 over a stream: blocks are compressed as they fill, so nothing the size of the message is
-/// ever held.
-#[derive(Clone)]
-struct Sha256 {
-    h: [u32; 8],
-    block: [u8; 64],
-    filled: usize,
-    total: u64,
-}
-
-impl Sha256 {
-    fn new() -> Self {
-        Sha256 {
-            h: [
-                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-                0x5be0cd19,
-            ],
-            block: [0u8; 64],
-            filled: 0,
-            total: 0,
-        }
-    }
-
-    fn update(&mut self, mut data: &[u8]) {
-        self.total = self.total.wrapping_add(data.len() as u64);
-        if self.filled > 0 {
-            let take = (64 - self.filled).min(data.len());
-            self.block[self.filled..self.filled + take].copy_from_slice(&data[..take]);
-            self.filled += take;
-            data = &data[take..];
-            if self.filled < 64 {
-                return;
-            }
-            let block = self.block;
-            self.compress(&block);
-            self.filled = 0;
-        }
-        let mut chunks = data.chunks_exact(64);
-        for chunk in &mut chunks {
-            self.compress(chunk);
-        }
-        let rest = chunks.remainder();
-        self.block[..rest.len()].copy_from_slice(rest);
-        self.filled = rest.len();
-    }
-
-    fn finish(mut self) -> [u8; 32] {
-        let bit_len = self.total.wrapping_mul(8);
-        let mut tail = [0u8; 128];
-        tail[..self.filled].copy_from_slice(&self.block[..self.filled]);
-        tail[self.filled] = 0x80;
-        let end = if self.filled < 56 { 64 } else { 128 };
-        tail[end - 8..end].copy_from_slice(&bit_len.to_be_bytes());
-        for chunk in tail[..end].chunks_exact(64) {
-            self.compress(chunk);
-        }
-        let mut out = [0u8; 32];
-        for (i, word) in self.h.iter().enumerate() {
-            out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
-        }
-        out
-    }
-
-    fn compress(&mut self, chunk: &[u8]) {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-        let h = &mut self.h;
-        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
-            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(SHA256_K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
-    }
-}
-
-fn private_sha256(message: &[u8]) -> [u8; 32] {
-    let mut d = Sha256::new();
-    d.update(message);
-    d.finish()
-}
-
 const ENVELOPE_HEADER: usize = 8 + 4 + 32 + 8;
 const ENVELOPE_TRAILER: usize = 32;
-
-pub fn seal(key: &[u8; 32], payload: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(ENVELOPE_HEADER + payload.len() + ENVELOPE_TRAILER);
-    out.extend_from_slice(ENVELOPE_MAGIC);
-    out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
-    out.extend_from_slice(key);
-    out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
-    out.extend_from_slice(payload);
-    out.extend_from_slice(&private_sha256(payload));
-    out
-}
-
-pub fn open<'a>(expected_key: &[u8; 32], sealed: &'a [u8]) -> Result<&'a [u8], EnvelopeError> {
-    let needed = ENVELOPE_HEADER + ENVELOPE_TRAILER;
-    if sealed.len() < needed {
-        return Err(EnvelopeError::Truncated {
-            length: sealed.len(),
-            needed,
-        });
-    }
-    if &sealed[0..8] != ENVELOPE_MAGIC {
-        return Err(EnvelopeError::MagicMismatch);
-    }
-    let mut v = [0u8; 4];
-    v.copy_from_slice(&sealed[8..12]);
-    let found = u32::from_le_bytes(v);
-    if found != FORMAT_VERSION {
-        return Err(EnvelopeError::VersionMismatch {
-            found,
-            expected: FORMAT_VERSION,
-        });
-    }
-    if &sealed[12..44] != expected_key {
-        return Err(EnvelopeError::KeyMismatch);
-    }
-    let mut l = [0u8; 8];
-    l.copy_from_slice(&sealed[44..52]);
-    let declared = u64::from_le_bytes(l);
-    let present = sealed.len() - needed;
-    if declared != present as u64 {
-        return Err(EnvelopeError::PayloadLengthMismatch { declared, present });
-    }
-    let payload = &sealed[ENVELOPE_HEADER..ENVELOPE_HEADER + present];
-    if private_sha256(payload).as_slice() != &sealed[ENVELOPE_HEADER + present..] {
-        return Err(EnvelopeError::DigestMismatch);
-    }
-    Ok(payload)
-}
 
 /// Why a stored program could not be opened from a reader: its envelope, its payload, or the read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1498,44 +1202,30 @@ pub fn seal_root_to<T: SharedCodec, W: std::io::Write + std::io::Seek + 'static>
     header.extend_from_slice(key);
     header.extend_from_slice(&0u64.to_le_bytes());
     sink.write_all(&header)?;
-    let shared = Rc::new(std::cell::RefCell::new(Some(sink)));
-    let mut enc = Encoder::streaming(Box::new(SharedSink(shared.clone())));
-    root.encode(&mut enc);
-    enc.drain();
-    if let Some(e) = enc.sink_error.take() {
-        return Err(e);
-    }
-    let (written, digest) = (enc.written, enc.digest.clone().finish());
-    drop(enc);
-    let mut sink = shared
-        .borrow_mut()
-        .take()
-        .expect("the encoder's sink is returned once it is dropped");
+    // Erase the writer type only inside the encoder. Its handle dies with this block.
+    let writer = Rc::new(RefCell::new(sink));
+    let (written, digest) = {
+        let mut enc = Encoder::streaming(writer.clone());
+        root.encode(&mut enc);
+        enc.drain();
+        if let Some(error) = enc.sink_error {
+            return Err(error);
+        }
+        (enc.written, enc.digest.finalize())
+    };
+    let mut sink = Rc::into_inner(writer)
+        .expect("the encoder released the writer")
+        .into_inner();
     sink.write_all(&digest)?;
     sink.seek(std::io::SeekFrom::Start(
         (ENVELOPE_MAGIC.len() + 4 + 32) as u64,
     ))?;
     sink.write_all(&written.to_le_bytes())?;
     sink.seek(std::io::SeekFrom::End(0))?;
-    Ok((sink, ENVELOPE_HEADER as u64 + written + ENVELOPE_TRAILER as u64))
-}
-
-/// The encoder owns its sink as a `Write`; this lends it one the caller takes back afterwards.
-struct SharedSink<W>(Rc<std::cell::RefCell<Option<W>>>);
-
-impl<W: std::io::Write> std::io::Write for SharedSink<W> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        match self.0.borrow_mut().as_mut() {
-            Some(w) => w.write(buf),
-            None => Err(std::io::Error::other("the sink was taken back")),
-        }
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        match self.0.borrow_mut().as_mut() {
-            Some(w) => w.flush(),
-            None => Ok(()),
-        }
-    }
+    Ok((
+        sink,
+        ENVELOPE_HEADER as u64 + written + ENVELOPE_TRAILER as u64,
+    ))
 }
 
 /// Open an envelope of `size` bytes from `source` and decode its payload, never holding the payload:
@@ -1591,16 +1281,12 @@ pub fn open_root_from<T: SharedCodec>(
             present: present as usize,
         })
     })?;
-    let mut dec = Decoder::new(source, length, Some(Sha256::new()));
+    let mut dec = Decoder::new(source, length);
     let decoded = decode_whole::<T>(&mut dec);
     if decoded.is_err() {
         dec.drain().map_err(OpenError::Decode)?;
     }
-    let digest = dec
-        .digest
-        .take()
-        .expect("the enveloped decoder hashes")
-        .finish();
+    let digest: [u8; ENVELOPE_TRAILER] = dec.digest.finalize().into();
     let mut trailer = [0u8; ENVELOPE_TRAILER];
     dec.source
         .read_exact(&mut trailer)
@@ -1872,53 +1558,80 @@ mod tests {
 
     const KEY: [u8; 32] = [7u8; 32];
 
+    // A whole-payload reference for the streaming writer, including malformed payloads.
+    fn seal(key: &[u8; 32], payload: &[u8]) -> Vec<u8> {
+        [
+            ENVELOPE_MAGIC.as_slice(),
+            &FORMAT_VERSION.to_le_bytes(),
+            key,
+            &(payload.len() as u64).to_le_bytes(),
+            payload,
+            &Sha256::digest(payload),
+        ]
+        .concat()
+    }
+
+    fn open(key: &[u8; 32], mut bytes: &[u8]) -> Result<Rc<Node>, OpenError> {
+        let size = bytes.len() as u64;
+        open_root_from(key, &mut bytes, size)
+    }
+
     #[test]
     fn sealed_payload_opens_under_its_key() {
-        let payload = encode_root(&diamond());
-        let sealed = seal(&KEY, &payload);
-        assert_eq!(open(&KEY, &sealed), Ok(payload.as_slice()));
+        let root = diamond();
+        assert_eq!(open(&KEY, &seal(&KEY, &encode_root(&root))), Ok(root));
     }
 
     #[test]
     fn a_flipped_payload_byte_refuses() {
         let mut sealed = seal(&KEY, &encode_root(&diamond()));
         sealed[ENVELOPE_HEADER + 3] ^= 0x01;
-        assert_eq!(open(&KEY, &sealed), Err(EnvelopeError::DigestMismatch));
+        assert_eq!(
+            open(&KEY, &sealed),
+            Err(OpenError::Envelope(EnvelopeError::DigestMismatch))
+        );
     }
 
     #[test]
     fn a_payload_under_another_key_refuses() {
-        let sealed = seal(&KEY, b"payload");
-        assert_eq!(open(&[8u8; 32], &sealed), Err(EnvelopeError::KeyMismatch));
+        let sealed = seal(&KEY, &encode_root(&diamond()));
+        assert_eq!(
+            open(&[8u8; 32], &sealed),
+            Err(OpenError::Envelope(EnvelopeError::KeyMismatch))
+        );
     }
 
     #[test]
     fn another_format_version_refuses() {
-        let mut sealed = seal(&KEY, b"payload");
+        let mut sealed = seal(&KEY, &encode_root(&diamond()));
         sealed[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
         assert_eq!(
             open(&KEY, &sealed),
-            Err(EnvelopeError::VersionMismatch {
+            Err(OpenError::Envelope(EnvelopeError::VersionMismatch {
                 found: FORMAT_VERSION + 1,
                 expected: FORMAT_VERSION
-            })
+            }))
         );
     }
 
     #[test]
     fn a_short_or_foreign_file_refuses() {
-        let sealed = seal(&KEY, b"payload");
+        let mut sealed = seal(&KEY, &encode_root(&diamond()));
         assert!(matches!(
             open(&KEY, &sealed[..sealed.len() - 1]),
-            Err(EnvelopeError::PayloadLengthMismatch { .. })
+            Err(OpenError::Envelope(
+                EnvelopeError::PayloadLengthMismatch { .. }
+            ))
         ));
         assert!(matches!(
             open(&KEY, &sealed[..10]),
-            Err(EnvelopeError::Truncated { .. })
+            Err(OpenError::Envelope(EnvelopeError::Truncated { .. }))
         ));
-        let mut foreign = sealed.clone();
-        foreign[0] = b'X';
-        assert_eq!(open(&KEY, &foreign), Err(EnvelopeError::MagicMismatch));
+        sealed[0] = b'X';
+        assert_eq!(
+            open(&KEY, &sealed),
+            Err(OpenError::Envelope(EnvelopeError::MagicMismatch))
+        );
     }
 
     // ── PERSISTENT COLLECTIONS ──────────────────────────────────────────────────────────────────
@@ -1938,10 +1651,19 @@ mod tests {
             (im::Vector<i64>, im::Vector<i64>),
         ) = decode_root(&bytes).expect("round trip");
         assert_eq!(decoded, value);
-        assert!(decoded.0 .0.ptr_eq(&decoded.0 .1), "two handles on one map root");
-        assert!(decoded.1 .0.ptr_eq(&decoded.1 .1), "two handles on one vector root");
         assert!(
-            bytes.len() < encode_root(&table(500)).len() + encode_root(&(0..500).collect::<im::Vector<i64>>()).len() + 64,
+            decoded.0 .0.ptr_eq(&decoded.0 .1),
+            "two handles on one map root"
+        );
+        assert!(
+            decoded.1 .0.ptr_eq(&decoded.1 .1),
+            "two handles on one vector root"
+        );
+        assert!(
+            bytes.len()
+                < encode_root(&table(500)).len()
+                    + encode_root(&(0..500).collect::<im::Vector<i64>>()).len()
+                    + 64,
             "the second handles are written as back-references"
         );
     }
@@ -1952,7 +1674,10 @@ mod tests {
         let decoded: (im::HashMap<String, i64>, im::HashMap<String, i64>) =
             decode_root(&encode_root(&value)).expect("round trip");
         assert_eq!(decoded, value);
-        assert!(!decoded.0.ptr_eq(&decoded.1), "sharing must not be invented");
+        assert!(
+            !decoded.0.ptr_eq(&decoded.1),
+            "sharing must not be invented"
+        );
     }
 
     #[test]
@@ -1961,7 +1686,12 @@ mod tests {
         let grown = base.update("added".to_string(), -1);
         let shrunk = base.without("key-7");
         let replaced = base.update("key-9".to_string(), 99);
-        let versions = (base.clone(), grown.clone(), shrunk.clone(), replaced.clone());
+        let versions = (
+            base.clone(),
+            grown.clone(),
+            shrunk.clone(),
+            replaced.clone(),
+        );
         let whole = encode_root(&base).len();
         let bytes = encode_root(&versions);
         assert!(
@@ -2034,17 +1764,37 @@ mod tests {
 
     #[test]
     fn sha256_streams_to_the_one_shot_digest() {
-        let abc = private_sha256(b"abc");
-        assert_eq!(
-            abc[..4],
-            [0xba, 0x78, 0x16, 0xbf],
-            "FIPS 180-4 test vector for \"abc\""
-        );
-        let message: Vec<u8> = (0..1000u32).map(|i| (i * 7) as u8).collect();
-        for step in [1, 3, 63, 64, 65, 999] {
-            let mut d = Sha256::new();
-            message.chunks(step).for_each(|c| d.update(c));
-            assert_eq!(d.finish(), private_sha256(&message), "chunks of {step}");
+        // A single zero byte is the entire encoded empty string. Keep the stored trailer
+        // independent of both the streaming writer and the reference implementation.
+        assert_eq!(encode_root(&String::new()), [0]);
+        let expected = [
+            0x6e, 0x34, 0x0b, 0x9c, 0xff, 0xb3, 0x7a, 0x98, 0x9c, 0xa5, 0x44, 0xe6, 0xbb, 0x78,
+            0x0a, 0x2c, 0x78, 0x90, 0x1d, 0x3f, 0xb3, 0x37, 0x38, 0x76, 0x85, 0x11, 0xa3, 0x06,
+            0x17, 0xaf, 0xa0, 0x1d,
+        ];
+        let (out, _) =
+            seal_root_to(&KEY, &String::new(), std::io::Cursor::new(Vec::new())).unwrap();
+        assert_eq!(&out.get_ref()[ENVELOPE_HEADER + 1..], expected);
+
+        for length in [
+            1,
+            3,
+            63,
+            64,
+            65,
+            999,
+            STREAM_BUFFER - 1,
+            STREAM_BUFFER,
+            STREAM_BUFFER * 2 + 5,
+        ] {
+            let text = "x".repeat(length);
+            let (out, size) = seal_root_to(&KEY, &text, std::io::Cursor::new(Vec::new())).unwrap();
+            let bytes = out.into_inner();
+            assert_eq!(bytes, seal(&KEY, &encode_root(&text)));
+            assert_eq!(
+                open_root_from::<String>(&KEY, &mut bytes.as_slice(), size),
+                Ok(text)
+            );
         }
     }
 
@@ -2063,31 +1813,24 @@ mod tests {
 
     #[test]
     fn a_streamed_envelope_refuses_damage_by_its_cause() {
-        let sealed = seal(&KEY, &encode_root(&diamond()));
-        let size = sealed.len() as u64;
-        let mut flipped = sealed.clone();
-        flipped[ENVELOPE_HEADER + 3] ^= 0x01;
-        let r: Result<Rc<Node>, _> = open_root_from(&KEY, &mut flipped.as_slice(), size);
-        assert_eq!(r, Err(OpenError::Envelope(EnvelopeError::DigestMismatch)));
-        let r: Result<Rc<Node>, _> =
-            open_root_from(&KEY, &mut &sealed[..sealed.len() - 1], size - 1);
-        assert!(
-            matches!(r, Err(OpenError::Envelope(EnvelopeError::PayloadLengthMismatch { .. }))),
-            "{r:?}"
+        // An early decode error still requires draining the rest of the payload.
+        let mut damaged = seal(&KEY, &vec![7; STREAM_BUFFER + 100]);
+        damaged[ENVELOPE_HEADER + STREAM_BUFFER] ^= 1;
+        assert_eq!(
+            open(&KEY, &damaged),
+            Err(OpenError::Envelope(EnvelopeError::DigestMismatch))
         );
-        let r: Result<Rc<Node>, _> = open_root_from(&[8u8; 32], &mut sealed.as_slice(), size);
-        assert_eq!(r, Err(OpenError::Envelope(EnvelopeError::KeyMismatch)));
+
         // A payload that hashes correctly and does not decode is a codec refusal, not damage.
         let undecodable = seal(&KEY, &[7]);
-        let r: Result<Rc<String>, _> = open_root_from(
-            &KEY,
-            &mut undecodable.as_slice(),
-            undecodable.len() as u64,
-        );
+        let r: Result<Rc<String>, _> =
+            open_root_from(&KEY, &mut undecodable.as_slice(), undecodable.len() as u64);
         assert!(
-            matches!(r, Err(OpenError::Decode(DecodeError::UnknownTag { tag: 7, .. }))),
+            matches!(
+                r,
+                Err(OpenError::Decode(DecodeError::UnknownTag { tag: 7, .. }))
+            ),
             "{r:?}"
         );
     }
-
 }

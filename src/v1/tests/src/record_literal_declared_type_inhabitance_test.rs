@@ -1,15 +1,13 @@
+use crate::helpers::source_file;
 use std::rc::Rc;
 
 use v1_compiler::v1_compiler_artifact::RenderTarget;
-use v1_compiler::v1_compiler_compile::{compile_sources, SourceFile};
+use v1_compiler::v1_compiler_compile::compile_sources;
 use v1_compiler::v1_std_core::CompilerDiagnostic;
 
 fn compile(path: &str, content: &str) -> Rc<v1_compiler::v1_compiler_compile::PipelineResult> {
     compile_sources(
-        Rc::new(im::vector![Rc::new(SourceFile {
-            path: path.to_string(),
-            content: content.to_string(),
-        })]),
+        Rc::new(im::vector![source_file(path, content)]),
         RenderTarget::Rust,
     )
 }

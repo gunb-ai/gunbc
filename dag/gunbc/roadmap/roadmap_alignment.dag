@@ -56,15 +56,17 @@ fn alignment_link_project(node_id: String, index: AlignmentIndex) -> AlignmentLi
       Present { value: node } =>
         match node.line {
           gunbc.roadmap.roadmap_status.TicketLine { ticket } =>
+            let needs = gunbc.roadmap.roadmap_status.ticket_needs(t: ticket)
+            let checks = gunbc.roadmap.roadmap_status.ticket_checks(t: ticket)
             LinkProjected {
               link: AlignmentChainLink {
                 node_id: node_id,
                 purpose: ticket.headline,
                 boundary: gunbc.roadmap.roadmap_status.ticket_scope(t: ticket),
-                current_approach: gunbc.roadmap.roadmap_status.ticket_needs(t: ticket),
-                red_control: gunbc.roadmap.roadmap_status.ticket_checks(t: ticket),
-                handback: gunbc.roadmap.roadmap_status.ticket_checks(t: ticket),
-                displaced_cost: gunbc.roadmap.roadmap_status.ticket_needs(t: ticket),
+                current_approach: needs,
+                red_control: checks,
+                handback: checks,
+                displaced_cost: needs,
               },
             }
           gunbc.roadmap.roadmap_status.DerivableLine { prs: _, title: _, description: _ } => LinkRowUndeclared { node_id: node_id }

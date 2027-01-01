@@ -15,24 +15,26 @@ type RoadmapEventCarrierLayout {
 }
 
 
+fn roadmap_event_tip_listed(listing: String) -> String? {
+  let ref = concat("\trefs/heads/", roadmap_events_branch as String)
+  match filter(split(s: listing, delimiter: "\n"), l => l.ends_with(ref)).first() {
+    Absent => none
+    Present { value: line } => Present { value: substring(s: line, start: 0, end: string_length(s: line) - string_length(s: ref)) }
+  }
+}
+
 fn roadmap_event_branch_tip(layout: RoadmapEventCarrierLayout) -> Optional<String> {
-  match carrier_exec(
-    layout: layout,
-    workdir: layout.worktree as String,
-    args: extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)
-  ) {
-    CarrierExecFailed { exit_code: _, stderr: _ } => none
-    CarrierExecOk { stdout: out } => {
-      let line = match filter(xs: split(s: std.algebra.trim(s: out), delimiter: "\n"),
-                              predicate: l => l != "").first() {
-        Absent => ""
-        Present { value: l } => l
+  match roadmap_event_snapshot_open(layout: layout) {
+    CarrierSnapshotRefused { reason: _ } => none
+    CarrierSnapshotReady { layout: private } => {
+      let listed = carrier_exec(layout: private, workdir: private.worktree as String, args: extdeps.git.shape_git_ls_remote_heads_args(remote: private.remote, branch: roadmap_events_branch))
+      match roadmap_event_snapshot_close(layout: private) {
+        SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => none
+        _ => match listed {
+          CarrierExecFailed { exit_code: _, stderr: _ } => none
+          CarrierExecOk { stdout } => roadmap_event_tip_listed(listing: stdout)
+        }
       }
-      let sha = std.algebra.trim(s: match split(s: line, delimiter: "\t").first() {
-        Absent => ""
-        Present { value: v } => v
-      })
-      if sha == "" { Absent } else { Present { value: sha } }
     }
   }
 }
@@ -276,26 +278,29 @@ fn roadmap_event_snapshot_common_dir(layout: RoadmapEventCarrierLayout) -> Snaps
   }
 }
 
+fn roadmap_event_snapshot_open(layout: RoadmapEventCarrierLayout) -> CarrierSnapshot {
+  match roadmap_event_snapshot_common_dir(layout: layout) {
+    SnapshotCommonDirRefused { reason } => CarrierSnapshotRefused { reason: concat("common-dir: ", reason) }
+    SnapshotCommonDirRead { path: common_dir } => {
+      let temporary = extdeps.shell.shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
+      if !temporary.success { CarrierSnapshotRefused { reason: "cannot create private event snapshot" } }
+      else {
+        let snapshot = RoadmapEventCarrierLayout {
+          remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as std.types.FilePath, git_program: layout.git_program, directory_program: layout.directory_program }
+        match roadmap_event_snapshot_repository_init(snapshot: snapshot, common_dir: common_dir) {
+          SnapshotRepositoryReady => CarrierSnapshotReady { layout: snapshot }
+          SnapshotRepositoryRefused { step, reason } => CarrierSnapshotRefused {
+            reason: carrier_report_with_snapshot_close(text: join([step, ": ", reason], ""), close: roadmap_event_snapshot_close(layout: snapshot)) }
+        }
+      }
+    }
+  }
+}
+
 fn roadmap_event_private_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierSnapshot {
   match roadmap_event_carrier_ensure(layout: layout) {
     CarrierEnsureRefused { step, reason } => CarrierSnapshotRefused { reason: concat(step, concat(": ", reason)) }
-    CarrierReady =>
-      match roadmap_event_snapshot_common_dir(layout: layout) {
-        SnapshotCommonDirRefused { reason } => CarrierSnapshotRefused { reason: concat("common-dir: ", reason) }
-        SnapshotCommonDirRead { path: common_dir } => {
-          let temporary = extdeps.shell.shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
-          if !temporary.success { CarrierSnapshotRefused { reason: "cannot create private event snapshot" } }
-          else {
-            let snapshot = RoadmapEventCarrierLayout {
-              remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as std.types.FilePath, git_program: layout.git_program, directory_program: layout.directory_program }
-            match roadmap_event_snapshot_repository_init(snapshot: snapshot, common_dir: common_dir) {
-              SnapshotRepositoryReady => CarrierSnapshotReady { layout: snapshot }
-              SnapshotRepositoryRefused { step, reason } => CarrierSnapshotRefused {
-                reason: carrier_report_with_snapshot_close(text: join([step, ": ", reason], ""), close: roadmap_event_snapshot_close(layout: snapshot)) }
-            }
-          }
-        }
-      }
+    CarrierReady => roadmap_event_snapshot_open(layout: layout)
   }
 }
 
