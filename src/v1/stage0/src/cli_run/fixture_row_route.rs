@@ -394,20 +394,34 @@ fn run_single_check(
             },
             FixtureCheckReadout::Compiled { files },
         ) => check_emitted_text("emitted_text", &files, emitted_file, includes, excludes),
-        (RefusalExpected { diagnostics, .. }, FixtureCheckReadout::Refused { rows: observed }) => {
-            let located = located_rows(&observed);
-            let observed: Vec<(String, String)> = observed
+        (RefusalExpected { diagnostics, .. }, outcome) => {
+            // Preserve declaration order in the detail, even though comparison
+            // ignores both order and repeated occurrences of the same pair.
+            let expected: Vec<_> = diagnostics
                 .iter()
-                .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone()))
+                .map(|d| (d.diagnostic_class.as_str(), d.subject_name.as_str()))
                 .collect();
-            let expected_pairs: Vec<(String, String)> = diagnostics
-                .iter()
-                .map(|d| (d.diagnostic_class.clone(), d.subject_name.clone()))
-                .collect();
-            observed_verdict(
-                blocking_sets_match(&expected_pairs, &observed),
-                format!("arm=refusal expected={expected_pairs:?} observed={located:?}"),
-            )
+            match outcome {
+                FixtureCheckReadout::Refused { rows } => {
+                    let observed = rows
+                        .iter()
+                        .map(|r| (r.diagnostic_class.as_str(), r.subject_name.as_str()));
+                    observed_verdict(
+                        blocking_sets_match(&expected, observed),
+                        format!(
+                            "arm=refusal expected={expected:?} observed={:?}",
+                            located_rows(&rows)
+                        ),
+                    )
+                }
+                FixtureCheckReadout::Compiled { files } => CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=refusal expected=refused observed=clean_compile emitted={} file(s) \
+                         expected_blocking={expected:?}",
+                        files.len()
+                    ),
+                },
+            }
         }
         // The compile decided the opposite of what the row states: a refusal that did not fire, or
         // text expected from a compile that refused. Both are observations, and both did not hold.
@@ -434,50 +448,22 @@ fn run_single_check(
             ),
             }
         }
-        (RefusalExpected { diagnostics, .. }, FixtureCheckReadout::Compiled { files }) => {
-            let expected_blocking: Vec<(String, String)> = diagnostics
-                .iter()
-                .map(|d| (d.diagnostic_class.clone(), d.subject_name.clone()))
-                .collect();
-            CheckVerdict::DidNotHold {
-                detail: format!(
-                    "arm=refusal expected=refused observed=clean_compile emitted={} file(s) \
-                     expected_blocking={expected_blocking:?}",
-                    files.len()
-                ),
-            }
-        }
-        // THE PRESENCE ARM: read the emitted-file list WHOLE from the SAME route compile, and ask
-        // only whether every named path was emitted. A clean compile that omitted one is a
-        // `DidNotHold` -- the compile answered and the row is wrong -- never the `ReadPathNotEmitted`
-        // refusal the text arm raises for a name that may simply be misspelled. A compile that
-        // refused is also `DidNotHold`: it rendered no body, so the obligation "the route renders
-        // this body" is not met; failing closed toward red is correct for a claim whose subject IS the
-        // render, and keeps an unobserved leg from counting on neither side.
+        // A presence check observes the entire file list. A missing path or
+        // a refused compile disproves the expectation. A text check instead
+        // needs the named file before it can make an observation.
         (EmittedPathsPresentExpected { paths }, FixtureCheckReadout::Compiled { files }) => {
-            let missing: Vec<&String> = paths
+            let missing: Vec<_> = paths
                 .iter()
                 .filter(|wanted| !files.iter().any(|(path, _)| path == *wanted))
                 .collect();
-            if missing.is_empty() {
-                CheckVerdict::Held {
-                    detail: format!(
-                        "arm=paths_present expected={paths:?} emitted={} file(s)",
-                        files.len()
-                    ),
-                }
+            let count = files.len();
+            let detail = if missing.is_empty() {
+                format!("arm=paths_present expected={paths:?} emitted={count} file(s)")
             } else {
-                CheckVerdict::DidNotHold {
-                    detail: format!(
-                        "arm=paths_present missing={missing:?} emitted={} file(s) observed={:?}",
-                        files.len(),
-                        files
-                            .iter()
-                            .map(|(path, _)| path.clone())
-                            .collect::<Vec<String>>()
-                    ),
-                }
-            }
+                let observed: Vec<_> = files.iter().map(|(path, _)| path).collect();
+                format!("arm=paths_present missing={missing:?} emitted={count} file(s) observed={observed:?}")
+            };
+            observed_verdict(missing.is_empty(), detail)
         }
         (EmittedPathsPresentExpected { paths }, FixtureCheckReadout::Refused { rows }) => {
             CheckVerdict::DidNotHold {
@@ -505,19 +491,19 @@ fn check_emitted_text(
             emitted: files.iter().map(|(p, _)| p.clone()).collect(),
         });
     };
-    if emitted_text_matches(content, includes, excludes) {
+    let missing: Vec<_> = includes
+        .iter()
+        .filter(|s| !content.contains(s.as_str()))
+        .collect();
+    let present: Vec<_> = excludes
+        .iter()
+        .filter(|s| content.contains(s.as_str()))
+        .collect();
+    if missing.is_empty() && present.is_empty() {
         CheckVerdict::Held {
             detail: String::new(),
         }
     } else {
-        let missing: Vec<&String> = includes
-            .iter()
-            .filter(|needle| !content.contains(needle.as_str()))
-            .collect();
-        let present: Vec<&String> = excludes
-            .iter()
-            .filter(|needle| content.contains(needle.as_str()))
-            .collect();
         CheckVerdict::DidNotHold {
             detail: format!(
                 "arm={arm} emitted_file={emitted_file} missing_include={missing:?} \
@@ -611,27 +597,12 @@ fn located_rows(rows: &[super::emit_host::FixtureBlockingRow]) -> Vec<String> {
         .collect()
 }
 
-fn blocking_sets_match(expected: &[(String, String)], observed: &[(String, String)]) -> bool {
-    let normalized = |rows: &[(String, String)]| {
-        let mut normalized_rows: Vec<(String, String)> = rows.to_vec();
-        normalized_rows.sort();
-        normalized_rows.dedup();
-        normalized_rows
-    };
-    normalized(expected) == normalized(observed)
-}
-
-fn emitted_text_matches(
-    content: &str,
-    includes: &im::Vector<String>,
-    excludes: &im::Vector<String>,
+fn blocking_sets_match<'a>(
+    expected: &[(&str, &str)],
+    observed: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> bool {
-    includes
-        .iter()
-        .all(|needle| content.contains(needle.as_str()))
-        && excludes
-            .iter()
-            .all(|needle| !content.contains(needle.as_str()))
+    let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
+    expected == observed.into_iter().collect()
 }
 
 // THE SEAM THE UNWIND-BOUNDARY CONTROL ARMS. Test-only: `#[cfg(test)]` means it is not in a built
@@ -794,10 +765,6 @@ mod unwind_boundary_tests {
 mod tests {
     use super::*;
 
-    fn pair(class: &str, subject: &str) -> (String, String) {
-        (class.to_string(), subject.to_string())
-    }
-
     /// THE RED CONTROL OF THE REFUSAL ARM, MEASURED ON THE COMPARISON ITSELF. A fixture whose
     /// expected refusal does not fire, or fires a DIFFERENT refusal, must not read held -- and the
     /// state that makes that authorable is membership ("is my expected row among them?"), which
@@ -806,39 +773,38 @@ mod tests {
     /// stranger.
     #[test]
     fn a_refusal_expectation_holds_only_on_the_exact_blocking_set() {
-        let expected = vec![pair("MethodNotFound", "probe")];
+        let expected = [("MethodNotFound", "probe")];
+        let other = ("FieldNotFound", "other");
+        assert!(blocking_sets_match(
+            &[expected[0], other],
+            [other, expected[0]]
+        ));
         // Agreement.
-        assert!(blocking_sets_match(&expected, &expected));
+        assert!(blocking_sets_match(&expected, expected));
         // A repeat of one located refusal is the same fact stated twice.
         assert!(blocking_sets_match(
             &expected,
-            &[
-                pair("MethodNotFound", "probe"),
-                pair("MethodNotFound", "probe")
-            ]
+            [("MethodNotFound", "probe"), ("MethodNotFound", "probe")]
         ));
         // THE WALL DID NOT FIRE: a clean compile is not a refusal, and here the caller has already
         // separated that arm (it never reaches this function with an empty observed set from a
         // Compiled readout), but an empty blocking population must not match a stated refusal.
-        assert!(!blocking_sets_match(&expected, &[]));
+        assert!(!blocking_sets_match(&expected, []));
         // THE WALL FIRED FOR A DIFFERENT REASON -- the class moved.
         assert!(!blocking_sets_match(
             &expected,
-            &[pair("FieldNotFound", "probe")]
+            [("FieldNotFound", "probe")]
         ));
         // ...or the subject moved, which the old Bool could not tell apart from agreement.
         assert!(!blocking_sets_match(
             &expected,
-            &[pair("MethodNotFound", "other")]
+            [("MethodNotFound", "other")]
         ));
         // THE WALL FIRED ALONGSIDE A STRANGER: a closure that started refusing is a change in what
         // the fixture proves, not noise to ignore.
         assert!(!blocking_sets_match(
             &expected,
-            &[
-                pair("MethodNotFound", "probe"),
-                pair("UnresolvedType", "std.gone")
-            ]
+            [("MethodNotFound", "probe"), ("UnresolvedType", "std.gone")]
         ));
     }
 
@@ -852,15 +818,12 @@ mod tests {
     fn a_located_refusal_expectation_with_no_rows_can_never_hold() {
         assert!(!blocking_sets_match(
             &[],
-            &[pair("DeclaredTypeNotInhabited", "probe")]
+            [("DeclaredTypeNotInhabited", "probe")]
         ));
-        assert!(!blocking_sets_match(
-            &[],
-            &[pair("UnresolvedType", "std.gone")]
-        ));
+        assert!(!blocking_sets_match(&[], [("UnresolvedType", "std.gone")]));
         // And the only set the empty expectation matches is a compile that reported no blocking row
         // at all -- which the caller routes to `Compiled`, never here.
-        assert!(blocking_sets_match(&[], &[]));
+        assert!(blocking_sets_match(&[], []));
     }
 
     /// THE POSITIVE AND NEGATIVE TEXT ARMS, including the pair that the deleted builtin's single
@@ -871,27 +834,30 @@ mod tests {
     #[test]
     fn an_emitted_text_expectation_reads_includes_and_excludes_over_the_one_file() {
         let content = "fn probe() { v1_rt::string_length(&s) }";
-        let includes = |needles: &[&str]| -> im::Vector<String> {
-            needles.iter().map(|s| s.to_string()).collect()
+        let files = [("probe.rs".to_owned(), content.to_owned())];
+        let check = |want: &[&str], avoid: &[&str]| {
+            let needles = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect();
+            check_emitted_text("text", &files, "probe.rs", &needles(want), &needles(avoid))
         };
-        assert!(emitted_text_matches(
-            content,
-            &includes(&["v1_rt::string_length(&"]),
-            &includes(&["v2_std_algebra::length("])
+        let absent = "v2_std_algebra::length(";
+        assert!(matches!(check(&[], &[]), CheckVerdict::Held { .. }));
+        assert!(matches!(
+            check(&["v1_rt::string_length(&"], &[absent]),
+            CheckVerdict::Held { .. }
         ));
-        // The include missing: did not hold.
-        assert!(!emitted_text_matches(
-            content,
-            &includes(&["v2_std_algebra::length("]),
-            &im::Vector::new()
-        ));
-        // The exclude present: did not hold, even with everything else true -- this is the arm that
-        // makes an emission regression visible rather than a compile that merely still runs.
-        assert!(!emitted_text_matches(
-            content,
-            &includes(&["fn probe"]),
-            &includes(&["string_length"])
-        ));
+        for (want, avoid) in [
+            (&[absent][..], &[][..]),
+            (&["fn probe"], &["string_length"]),
+        ] {
+            assert!(matches!(
+                check(want, avoid),
+                CheckVerdict::DidNotHold { .. }
+            ));
+        }
+        assert!(
+            matches!(check(&[absent], &["fn probe"]), CheckVerdict::DidNotHold { detail }
+            if detail == r#"arm=text emitted_file=probe.rs missing_include=["v2_std_algebra::length("] present_exclude=["fn probe"]"#)
+        );
     }
 
     /// A FIXTURE THE RUNNER CANNOT COMPILE IS THE RUNNER'S REFUSAL, NOT A VERDICT ABOUT THE
