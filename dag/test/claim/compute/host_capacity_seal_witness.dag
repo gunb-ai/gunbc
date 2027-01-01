@@ -39,12 +39,14 @@ test fn the_ledger_root_is_the_provisioned_compute_directory_plus_its_own_member
 
 test fn an_admitted_host_resolves_its_ledger_to_the_host_carrier_not_its_dashboard_instance() -> Bool {
   let default_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default))
+  let seat_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)))
   match gunbc.compute.host_capacity.host_capacity_home_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr) {
     gunbc.compute.host_capacity.HostCapacityHomeUnknown { host: _ } => false
     gunbc.compute.host_capacity.HostCapacityHomeFound { home: h } =>
       ((h.instance_root as String) == "/opt/gunbc")
         && ((h.host_identity as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
-        && std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: h.compute_build_memory_ceiling)) == default_kib
+        && std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: h.compute_build_memory_ceiling)) == seat_kib
+        && std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: h.compute_build_memory_ceiling)) != default_kib
   }
 }
 
