@@ -597,74 +597,9 @@ fn host_shell_lib_text() -> std.optional.Optional<String> {
   }) { std.optional.Present { value: text } } else { std.optional.Absent }
 }
 
-type ProbeDeclaredModuleLine {
-  basename: String
-  attribute_lines: std.types.List<String>
-}
-
-type ProbeLibScan {
-  pending_attributes: std.types.List<String>
-  declarations: std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine>
-}
-
-fn probe_declared_module_lines(text: String) -> std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine> {
-  fold(
-    split(s: text, delimiter: "\n"),
-    init: test.claim.stage0_executable_assembly_witness.ProbeLibScan { pending_attributes: [], declarations: [] },
-    f: fn(acc, line) {
-      if test.claim.stage0_executable_assembly_witness.probe_line_is_comment(line: line) { acc }
-      else if test.claim.stage0_executable_assembly_witness.probe_line_declares_module(line: line) {
-        test.claim.stage0_executable_assembly_witness.ProbeLibScan {
-          pending_attributes: [],
-          declarations: concat(acc.declarations, [test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine { basename: test.claim.stage0_executable_assembly_witness.probe_declared_basename(line: line), attribute_lines: acc.pending_attributes }])
-        }
-      }
-      else if test.claim.stage0_executable_assembly_witness.probe_line_ends_a_block(line: line) { test.claim.stage0_executable_assembly_witness.ProbeLibScan { pending_attributes: [], declarations: acc.declarations } }
-      else { test.claim.stage0_executable_assembly_witness.ProbeLibScan { pending_attributes: concat(acc.pending_attributes, [line]), declarations: acc.declarations } }
-    }
-  ).declarations
-}
-
-fn probe_line_is_comment(line: String) -> Bool {
-  std.host_text.starts_with(text: line, prefix: "//")
-}
-
-fn probe_line_declares_module(line: String) -> Bool {
-  std.host_text.starts_with(text: line, prefix: "pub mod ") && test.claim.stage0_executable_assembly_witness.probe_line_ends_a_block(line: line)
-}
-
-fn probe_line_ends_a_block(line: String) -> Bool {
-  (line == "}") || ends_with(s: line, suffix: ";")
-}
-
-fn probe_declared_basename(line: String) -> String {
-  match std.algebra.list_head(xs: split(s: line, delimiter: ";")) {
-    std.optional.Absent => ""
-    std.optional.Present { value: without_terminator } =>
-      match std.algebra.list_head(xs: std.algebra.skip(xs: split(s: without_terminator, delimiter: " "), n: 2)) {
-        std.optional.Absent => ""
-        std.optional.Present { value: declared_basename } => declared_basename
-      }
-  }
-}
-
-fn probe_declaration_carries_macro_use(declaration: test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine) -> Bool {
-  any(xs: declaration.attribute_lines, predicate: fn(line) { line == "#[macro_use]" })
-}
-
-fn probe_declaration_mentions_macro_use(declaration: test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine) -> Bool {
-  any(xs: declaration.attribute_lines, predicate: fn(line) { string_contains(s: line, pattern: "macro_use") })
-}
-
-fn probe_declared_line_matches(basename: String, declarations: std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine>) -> std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine> {
-  fold(declarations, init: [], f: fn(acc, declaration) { if declaration.basename == basename { concat(acc, [declaration]) } else { acc } })
-}
-
-fn probe_carried_by_host_shell_lib(declarations: std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine>, basename: String, macro_use_expected: Bool) -> Bool {
-  let matches = test.claim.stage0_executable_assembly_witness.probe_declared_line_matches(basename: basename, declarations: declarations)
-  (std.algebra.length(xs: matches) == 1)
-    && (macro_use_expected == any(xs: matches, predicate: fn(declaration) { test.claim.stage0_executable_assembly_witness.probe_declaration_carries_macro_use(declaration: declaration) }))
-    && (macro_use_expected || !any(xs: matches, predicate: fn(declaration) { test.claim.stage0_executable_assembly_witness.probe_declaration_mentions_macro_use(declaration: declaration) }))
+fn probe_carried_by_host_shell_lib(text: String, basename: String, macro_use_expected: Bool) -> Bool {
+  (std.algebra.length(xs: split(s: text, delimiter: concat("\npub mod ", basename, ";"))) == 2)
+    && (macro_use_expected == string_contains(s: text, pattern: concat("\n#[macro_use]\npub mod ", basename, ";")))
 }
 
 fn probe_registration_sits_in_its_route_artifact(
@@ -684,22 +619,22 @@ fn probe_carries_both_routes(
   artifact_plain: std.types.List<String>,
   artifact_macro_use: std.types.List<String>
 ) -> Bool {
-  let declarations = test.claim.stage0_executable_assembly_witness.probe_declared_module_lines(text: text)
-  fold(rows, init: true, f: fn(acc, row) {
+  (std.algebra.length(xs: split(s: text, delimiter: "macro_use")) - 1 == std.algebra.length(xs: artifact_macro_use))
+    && fold(rows, init: true, f: fn(acc, row) {
     acc
-      && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(declarations: declarations, basename: row.basename, macro_use_expected: test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route))
+      && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(text: text, basename: row.basename, macro_use_expected: test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route))
       && test.claim.stage0_executable_assembly_witness.probe_registration_sits_in_its_route_artifact(row: row, artifact_plain: artifact_plain, artifact_macro_use: artifact_macro_use)
   })
     && any(xs: rows, predicate: fn(row) { test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) })
     && any(xs: rows, predicate: fn(row) { !test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) })
     && fold(artifact_plain, init: true, f: fn(acc, basename) {
          acc
-           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(declarations: declarations, basename: basename, macro_use_expected: false)
+           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(text: text, basename: basename, macro_use_expected: false)
            && (any(xs: hand, predicate: fn(name) { name == basename }) || test.claim.stage0_executable_assembly_witness.probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: false))
        })
     && fold(artifact_macro_use, init: true, f: fn(acc, basename) {
          acc
-           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(declarations: declarations, basename: basename, macro_use_expected: true)
+           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(text: text, basename: basename, macro_use_expected: true)
            && test.claim.stage0_executable_assembly_witness.probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: true)
        })
 }
