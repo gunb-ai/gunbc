@@ -11,6 +11,11 @@ test fn a_nonempty_str_reason_is_accepted_by_the_retyped_field() -> gunbc.instru
 
 data reason_empty_literal_red_source: String = "module probe_reason_empty_literal_red\nimport v2.workflow.floor_terminal_ledger { ClaimObservation, ObservationUnrepresentable }\nfn f() -> ClaimObservation { ObservationUnrepresentable { reason: \"\" } }\n"
 
+data reason_empty_literal_twin_source: String = "module probe_reason_empty_literal_twin\nimport v2.workflow.floor_terminal_ledger { ClaimObservation, ObservationUnrepresentable }\nfn f(s: std.types.NonEmptyStr) -> ClaimObservation { ObservationUnrepresentable { reason: s } }\n"
+
 test fn an_empty_literal_reason_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reason_empty_literal_red_source)), rendered_path: "src/probe_reason_empty_literal_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)")])
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reason_empty_literal_red_source)), rendered_path: "src/probe_reason_empty_literal_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: reason_empty_literal_twin_source)), emitted_file: "src/probe_reason_empty_literal_twin.rs", includes: ["fn f"], excludes: []),
+  ])
 }
