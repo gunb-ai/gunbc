@@ -29,7 +29,7 @@ fn heal_committed_population() -> HealCommitted {
   match gunbc.heal_check.heal_mirror_listing() {
     gunbc.heal_check.HealListingRefused { cause: c } => HealCommittedRefused { cause: c }
     gunbc.heal_check.HealListed { entries: listing } => {
-      let committed = heal_committed_mirrors(listing: listing, hand: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames())
+      let committed = heal_committed_mirrors(listing: listing, hand: gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_filenames())
       if count(committed) == 0 {
         HealCommittedRefused { cause: "the committed generated population is empty" }
       } else {
@@ -47,7 +47,7 @@ fn heal_emitted_population(work: String) -> HealEmittedPopulation {
   match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_emitted_dir(work: work), name: "generated.txt")) {
     gunbc.heal_check.HealReadAbsent { cause: why } => HealEmittedRefused { cause: concat("the emission wrote no generated roster: ", why) }
     gunbc.heal_check.HealReadBytes { content: roster } => {
-      let hand = v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames()
+      let hand = gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_filenames()
       let all_emitted = gunbc.heal_check.heal_lines(text: roster)
       let emitted = filter(all_emitted, n => !gunbc.heal_check.heal_list_has(xs: hand, x: n))
       if count(emitted) == 0 {
@@ -93,7 +93,7 @@ fn heal_rs_under(dir: String, depth: Int) -> HealScan {
 type HealHome = HealHomeFound { home: String } | HealHomeNone | HealHomeUnknown { cause: String }
 
 fn heal_hand_home_of(basename: String) -> HealHome {
-  fold(v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs(), init: HealHomeNone, f: fn(found, home) {
+  fold(gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_dirs(), init: HealHomeNone, f: fn(found, home) {
     match found {
       HealHomeNone =>
         match heal_rs_under(dir: gunbc.heal_check.heal_join_path(dir: gunbc.heal_check.heal_stage0_mirror_directory, name: home), depth: 0) {
@@ -118,7 +118,7 @@ fn heal_partition(emitted_dir: String) -> HealPartition {
   }
 }
 
-data heal_emitted_not_committed_advice: String = "The module has no row in v2.workflow.rust_crate_partition. If the seed's own crate needs it (a module under src/v1, or one that v1.compiler.seed_host_policy seed_rust_module_inputs lists, or one that such a module reaches directly or through others), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; if it is meant for a partition crate, add its row there."
+data heal_emitted_not_committed_advice: String = "The module has no row in gunbc.stage0.stage0_crate_partition. If the seed's own crate needs it (a module under src/v1, or one that v1.compiler.seed_host_policy seed_rust_module_inputs lists, or one that such a module reaches directly or through others), install its first mirror from the round's emitted bytes as its own commit, rebuild the compiler from that commit and run heal again; if it is meant for a partition crate, add its row there."
 
 fn heal_emitted_not_committed(basename: String, partition: HealPartition) -> gunbc.heal_check.HealFinding {
   match partition {
@@ -176,8 +176,8 @@ fn heal_hand_read_failure(basename: String, emitted: std.types.List<String>, dec
 }
 
 fn heal_hand_findings(emitted: std.types.List<String>, emitted_src: String, work: String) -> std.types.List<gunbc.heal_check.HealFinding> {
-  let declared = v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_stage0_files()
-  fold(v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames(), init: [], f: fn(acc, n) {
+  let declared = gunbc.stage0.stage0_crate_layout.emitter_produced_divergent_stage0_files()
+  fold(gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_filenames(), init: [], f: fn(acc, n) {
     let is_declared = gunbc.heal_check.heal_list_has(xs: declared, x: n)
     match gunbc.heal_check.heal_read(path: gunbc.heal_check.heal_join_path(dir: emitted_src, name: n)) {
       gunbc.heal_check.HealReadAbsent { cause: why } =>
