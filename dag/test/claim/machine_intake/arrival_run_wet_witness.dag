@@ -55,6 +55,14 @@ data host_021171_manager_answer_with_another_manager_id: String = join([host_021
 
 data host_021171_manager_answer_of_another_chassis: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair_of_another_board, host_021171_manager_answer_close_tail], "")
 
+data host_021171_manager_answer_to_clock_of_another_resource_type: String = ",\n  \"@odata.type\": \"#ComputerSystem.v1_0_0.ComputerSystem\",\n  \"Actions\": {\n    \"#Manager.Reset\": {\n      \"@Redfish.ActionInfo\": \"/redfish/v1/Managers/bmc/ResetActionInfo\",\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.Reset\"\n    },\n    \"#Manager.ResetToDefaults\": {\n      \"ResetType@Redfish.AllowableValues\": [\n        \"ResetAll\"\n      ],\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.ResetToDefaults\"\n    }\n  },\n  \"DateTime\": "
+
+data host_021171_manager_answer_to_clock_without_a_type: String = ",\n  \"Actions\": {\n    \"#Manager.Reset\": {\n      \"@Redfish.ActionInfo\": \"/redfish/v1/Managers/bmc/ResetActionInfo\",\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.Reset\"\n    },\n    \"#Manager.ResetToDefaults\": {\n      \"ResetType@Redfish.AllowableValues\": [\n        \"ResetAll\"\n      ],\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.ResetToDefaults\"\n    }\n  },\n  \"DateTime\": "
+
+data host_021171_manager_answer_of_another_resource_type: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_of_another_resource_type, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
+
+data host_021171_manager_answer_without_a_type: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_without_a_type, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
+
 data host_021171_manager_answer_with_an_empty_firmware_version: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair_empty, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
 fn host_021171_wet_captures() -> gunbc.machine_intake.arrival_run.ArrivalRunCaptures {
   host_021171_wet_captures_accounts(manager_body: host_021171_manager_stand_in, census_text: host_021171_census_stand_in, account_bodies: ["{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\",\"Id\":\"1\",\"UserName\":\"root\",\"Enabled\":true,\"RoleId\":\"priv-admin\"}"], prior_life: host_021171_wet_live_facts(read_back: host_021171_wet_live_read_back()))
@@ -435,6 +443,8 @@ fn wet_record_of_manager_answer(manager_body: String, run_wire: std.types.NonEmp
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_id_names_another_manager_refuses_naming_both"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_of_another_chassis_refuses_naming_the_chassis"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_with_an_empty_firmware_version_refuses_by_its_own_name"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_of_another_resource_type_refuses_naming_the_type"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_without_a_type_refuses_naming_the_missing_field"),
   ]
 {
   gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(
@@ -505,6 +515,24 @@ test fn the_manager_answer_whose_id_names_another_manager_refuses_naming_both() 
   }
 }
 
+test fn the_manager_answer_of_another_resource_type_refuses_naming_the_type() -> Bool {
+  match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_another_resource_type, run_wire: "witness-run-0206" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "#ComputerSystem.v1_0_0.ComputerSystem")
+        && std.algebra.string_contains(s: reason as String, pattern: "not a Manager of any schema version")
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
+  }
+}
+
+test fn the_manager_answer_without_a_type_refuses_naming_the_missing_field() -> Bool {
+  match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_without_a_type, run_wire: "witness-run-0207" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "@odata.type")
+        && std.algebra.string_contains(s: reason as String, pattern: "/redfish/v1/Managers/bmc")
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
+  }
+}
+
 test fn the_manager_answer_of_another_chassis_refuses_naming_the_chassis() -> Bool {
   match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_another_chassis, run_wire: "witness-run-0205" as std.types.NonEmptyStr) {
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "/redfish/v1/Chassis/SRV13_1L2T")
@@ -532,10 +560,27 @@ fn wet_record_of_lan_print(lan_print: String, run_wire: std.types.NonEmptyStr) -
   )
 }
 
+fn witness_census_lan_addresses(census: extdeps.bmc.ipmi_channel.IpmiControllerChannelCensus) -> std.types.List<String> {
+  flat_map(census.members, m => match m {
+    extdeps.bmc.ipmi_channel.IpmiLanChannelMember { ipv4: extdeps.bmc.ipmi_channel.IpmiLanIpv4Assigned { address: address } } => [extdeps.network.ipv4.render_ipv4_address(addr: address) as String]
+    _ => []
+  })
+}
+
+fn witness_manager_answer_carries_this_runs_lease(read: gunbc.machine_intake.mtjade1_access_observation.CurrentManagerRead) -> Bool {
+  match read.identity.endpoint {
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedDhcpLease { address: address, prefix: prefix, basis: basis } =>
+      (extdeps.network.ipv4.render_ipv4_address(addr: address) as String) == "192.168.0.77" && prefix == 24 && (basis as String) == "this run's ipmitool lan print"
+    _ => false
+  }
+}
+
 test fn the_run_answers_with_the_lease_of_the_lan_print_it_read() -> Bool {
   match wet_record_of_lan_print(lan_print: witness_arrival_lan_print, run_wire: "witness-run-0301" as std.types.NonEmptyStr) {
-    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } =>
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: observation, manager_read: manager_read, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } =>
       (observation.endpoint.host as String) == "192.168.0.77"
+        && witness_census_lan_addresses(census: observation.channel_census) == ["192.168.0.77"]
+        && witness_manager_answer_carries_this_runs_lease(read: manager_read)
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: _reason } => false
   }
 }
@@ -624,6 +669,132 @@ data witness_recorded_lan_print_with_a_split_netmask: String = witness_lan_print
   line: "Subnet Mask             : 255.0.255.0",
 )
 
+fn witness_lan_print_line_duplicated_after(text: String, line: String) -> String {
+  join(concat(split(s: text, delimiter: "\n"), [line]), "\n")
+}
+
+fn witness_lan_print_line_duplicated_before(text: String, field: extdeps.bmc.ipmitool_print_read.IpmiLanPrintField, line: String) -> String {
+  let label = extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: field) as String
+  join(flat_map(split(s: text, delimiter: "\n"), l => if std.algebra.length(extdeps.bmc.ipmitool_print_read.labelled_cells(line: l, label: label)) > 0 { [line, l] } else { [l] }), "\n")
+}
+
+data witness_lan_print_with_the_address_line_standing_twice: String = witness_lan_print_line_duplicated_after(
+  text: witness_arrival_lan_print,
+  line: "IP Address              : 192.168.0.77",
+)
+
+data witness_lan_print_with_the_address_line_standing_twice_first: String = witness_lan_print_line_duplicated_before(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.IpAddress,
+  line: "IP Address              : 192.168.0.77",
+)
+
+data witness_lan_print_with_the_source_line_standing_twice: String = witness_lan_print_line_duplicated_after(
+  text: witness_arrival_lan_print,
+  line: "IP Address Source       : DHCP Address",
+)
+
+data witness_lan_print_with_the_source_line_standing_twice_first: String = witness_lan_print_line_duplicated_before(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.IpAddressSource,
+  line: "IP Address Source       : DHCP Address",
+)
+
+data witness_lan_print_with_the_mask_line_standing_twice: String = witness_lan_print_line_duplicated_after(
+  text: witness_arrival_lan_print,
+  line: "Subnet Mask             : 255.255.255.0",
+)
+
+data witness_lan_print_with_the_mask_line_standing_twice_first: String = witness_lan_print_line_duplicated_before(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.SubnetMask,
+  line: "Subnet Mask             : 255.255.255.0",
+)
+
+data witness_lan_print_static_with_the_gateway_line_standing_twice: String = witness_lan_print_line_duplicated_after(
+  text: witness_recorded_lan_print_with_a_static_source,
+  line: "Default Gateway IP      : 192.168.1.1",
+)
+
+data witness_lan_print_static_with_the_gateway_line_standing_twice_first: String = witness_lan_print_line_duplicated_before(
+  text: witness_recorded_lan_print_with_a_static_source,
+  field: extdeps.bmc.ipmitool_print_read.DefaultGatewayIp,
+  line: "Default Gateway IP      : 192.168.1.1",
+)
+
+data witness_lan_print_static_with_the_mac_line_standing_twice: String = witness_lan_print_line_duplicated_after(
+  text: witness_recorded_lan_print_with_a_static_source,
+  line: "MAC Address             : ac:1f:6b:e3:f5:7b",
+)
+
+data witness_lan_print_static_with_the_mac_line_standing_twice_first: String = witness_lan_print_line_duplicated_before(
+  text: witness_recorded_lan_print_with_a_static_source,
+  field: extdeps.bmc.ipmitool_print_read.MacAddress,
+  line: "MAC Address             : ac:1f:6b:e3:f5:7b",
+)
+
+fn a_field_standing_twice_refuses(lan_print: String, naming: std.types.NonEmptyStr) -> Bool {
+  match gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: lan_print, asked: witness_arrival_endpoint()) {
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldStandingTwice { label: label, count: count } =>
+      (label as String) == (naming as String) && count == 2
+    _ => false
+  }
+}
+
+test fn a_lan_print_with_the_address_line_standing_twice_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_address_line_standing_twice, naming: "IP Address" as std.types.NonEmptyStr)
+}
+
+test fn a_lan_print_with_the_address_line_standing_twice_first_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_address_line_standing_twice_first, naming: "IP Address" as std.types.NonEmptyStr)
+}
+
+test fn a_lan_print_with_the_source_line_standing_twice_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_source_line_standing_twice, naming: "IP Address Source" as std.types.NonEmptyStr)
+}
+
+test fn a_lan_print_with_the_source_line_standing_twice_first_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_source_line_standing_twice_first, naming: "IP Address Source" as std.types.NonEmptyStr)
+}
+
+test fn a_lan_print_with_the_mask_line_standing_twice_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_mask_line_standing_twice, naming: "Subnet Mask" as std.types.NonEmptyStr)
+}
+
+test fn a_lan_print_with_the_mask_line_standing_twice_first_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_mask_line_standing_twice_first, naming: "Subnet Mask" as std.types.NonEmptyStr)
+}
+
+test fn a_static_lan_print_with_the_gateway_line_standing_twice_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_static_with_the_gateway_line_standing_twice, naming: "Default Gateway IP" as std.types.NonEmptyStr)
+}
+
+test fn a_static_lan_print_with_the_gateway_line_standing_twice_first_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_static_with_the_gateway_line_standing_twice_first, naming: "Default Gateway IP" as std.types.NonEmptyStr)
+}
+
+test fn a_static_lan_print_with_the_mac_line_standing_twice_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_static_with_the_mac_line_standing_twice, naming: "MAC Address" as std.types.NonEmptyStr)
+}
+
+test fn a_static_lan_print_with_the_mac_line_standing_twice_first_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_static_with_the_mac_line_standing_twice_first, naming: "MAC Address" as std.types.NonEmptyStr)
+}
+
+fn a_mask_gap_sentence(lan_print: String) -> std.types.NonEmptyStr {
+  gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network_refusal(
+    gap: gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: lan_print, asked: witness_arrival_endpoint()),
+  )
+}
+
+test fn the_absent_the_malformed_and_the_repeated_mask_are_three_refusals() -> Bool {
+  let absent = a_mask_gap_sentence(lan_print: witness_recorded_lan_print_without_subnet_mask)
+  let malformed = a_mask_gap_sentence(lan_print: witness_recorded_lan_print_with_a_split_netmask)
+  let repeated = a_mask_gap_sentence(lan_print: witness_lan_print_with_the_mask_line_standing_twice)
+  (absent as String) != (malformed as String) && (malformed as String) != (repeated as String) && (absent as String) != (repeated as String)
+    && std.algebra.string_contains(s: malformed as String, pattern: "255.0.255.0")
+}
+
 fn witness_endpoint_at(host: std.types.NonEmptyStr) -> extdeps.bmc.endpoint.BmcControllerEndpoint {
   extdeps.bmc.endpoint.BmcControllerEndpoint { host: host }
 }
@@ -667,7 +838,7 @@ test fn a_lan_print_naming_another_address_refuses_naming_both() -> Bool {
 
 test fn a_lan_print_without_the_subnet_mask_line_refuses_by_label() -> Bool {
   match gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: witness_recorded_lan_print_without_subnet_mask, asked: witness_arrival_endpoint()) {
-    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkUnreadable { label: label } => (label as String) == "Subnet Mask"
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldAbsent { label: label } => (label as String) == "Subnet Mask"
     _ => false
   }
 }
@@ -761,14 +932,14 @@ test fn a_static_address_source_is_read_as_the_static_standing() -> Bool {
 
 test fn a_static_address_source_without_the_gateway_line_refuses_by_label() -> Bool {
   match gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: witness_recorded_lan_print_static_without_gateway, asked: witness_arrival_endpoint()) {
-    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkUnreadable { label: label } => (label as String) == "Default Gateway IP"
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldAbsent { label: label } => (label as String) == "Default Gateway IP"
     _ => false
   }
 }
 
-test fn a_lan_print_with_a_split_netmask_refuses_by_label() -> Bool {
+test fn a_lan_print_with_a_split_netmask_refuses_naming_the_field_and_the_answer() -> Bool {
   match gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: witness_recorded_lan_print_with_a_split_netmask, asked: witness_arrival_endpoint()) {
-    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkUnreadable { label: label } => (label as String) == "Subnet Mask"
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldMalformed { label: label, reported: reported } => (label as String) == "Subnet Mask" && (reported as String) == "255.0.255.0"
     _ => false
   }
 }

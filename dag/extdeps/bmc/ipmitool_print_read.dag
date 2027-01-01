@@ -260,11 +260,31 @@ fn ipmitool_lan_print_field_label(field: IpmiLanPrintField) -> std.types.NonEmpt
   }
 }
 
-fn ipmitool_lan_print_field(stdout: String, field: IpmiLanPrintField) -> std.types.NonEmptyStr? {
-  match ipmitool_labelled_value(stdout: stdout, label: ipmitool_lan_print_field_label(field: field) as String) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: value } => if value == "" { std.optional.Absent } else { std.optional.Present { value: value as std.types.NonEmptyStr } }
+type IpmiLabelledFieldValue
+  = LabelledFieldValueRead { text: std.types.NonEmptyStr }
+  | LabelledFieldAbsent
+  | LabelledFieldStandingTwice { label: std.types.NonEmptyStr, count: Int }
+
+fn ipmitool_labelled_field_values(stdout: String, label: String) -> std.types.List<String> {
+  flat_map(split(s: stdout, delimiter: "\n"), l => labelled_cells(line: l, label: label))
+}
+
+fn ipmitool_labelled_field(stdout: String, label: String) -> IpmiLabelledFieldValue {
+  let values = filter(ipmitool_labelled_field_values(stdout: stdout, label: label), v => v != "")
+  if std.algebra.length(values) == 0 {
+    LabelledFieldAbsent
+  } else if std.algebra.length(values) == 1 {
+    match first(values) {
+      std.optional.Present { value: head } => LabelledFieldValueRead { text: head as std.types.NonEmptyStr }
+      std.optional.Absent => LabelledFieldAbsent
+    }
+  } else {
+    LabelledFieldStandingTwice { label: label as std.types.NonEmptyStr, count: std.algebra.length(values) }
   }
+}
+
+fn ipmitool_lan_print_required_field(stdout: String, field: IpmiLanPrintField) -> IpmiLabelledFieldValue {
+  ipmitool_labelled_field(stdout: stdout, label: ipmitool_lan_print_field_label(field: field) as String)
 }
 
 type IpmiLanPrintAddressSource

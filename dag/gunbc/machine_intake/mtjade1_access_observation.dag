@@ -16,6 +16,8 @@ type RecordedManagerCaptureGap
   | CaptureBoundToAnotherChassis { chassis: String }
   | CaptureNamesAnotherResource { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
   | ManagerIdNamesAnotherManager { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | ManagerTypeAbsent { resource: std.types.NonEmptyStr }
+  | ManagerTypeIsAnotherResource { observed: std.types.NonEmptyStr }
   | CaptureFirmwareVersionEmpty { resource: std.types.NonEmptyStr }
 
 type RecordedManagerDecode
@@ -43,6 +45,8 @@ fn capture_gap_text(gap: RecordedManagerCaptureGap) -> std.types.NonEmptyStr {
     CaptureBoundToAnotherChassis { chassis: c } => join(["the recorded Manager capture is the Manager of chassis ", c, ", not the board this reader declared"], "") as std.types.NonEmptyStr
     CaptureNamesAnotherResource { expected: e, observed: o } => join(["the answer is the Manager at ", o, ", not the resource this reader asked for: ", e as String], "") as std.types.NonEmptyStr
     ManagerIdNamesAnotherManager { expected: e, observed: o } => join(["the answer calls itself Manager ", o, ", which is not the last part of the resource this reader asked for: ", e as String], "") as std.types.NonEmptyStr
+    ManagerTypeAbsent { resource: r } => join(["the Manager answer at ", r as String, " carries no @odata.type, so its resource type cannot be read"], "") as std.types.NonEmptyStr
+    ManagerTypeIsAnotherResource { observed: o } => join(["the answer calls itself ", o, ", which is not a Manager of any schema version"], "") as std.types.NonEmptyStr
     CaptureFirmwareVersionEmpty { resource: r } => join(["the Manager answer at ", r as String, " carries an empty FirmwareVersion, so no firmware version can be read from it"], "") as std.types.NonEmptyStr
   }
 }
@@ -278,6 +282,28 @@ fn check_manager_id_names_the_resource(root: extdeps.languages.json.emit.JsonVal
   }
 }
 
+fn nth_part(parts: std.types.List<String>, n: Int) -> String? {
+  if n <= 0 { first(parts) } else { nth_part(parts: parts.skip(n: 1), n: n - 1) }
+}
+
+fn answer_type_is_manager(text: String) -> Bool {
+  let parts = std.host_text.string_split_on(s: text, delimiter: ".")
+  if std.algebra.length(parts) != 3 {
+    false
+  } else {
+    match nth_part(parts: parts, n: 0) {
+      std.optional.Present { value: kind } => kind == "#Manager" && match nth_part(parts: parts, n: 1) {
+        std.optional.Present { value: version } => version != "" && match nth_part(parts: parts, n: 2) {
+          std.optional.Present { value: last } => last == "Manager"
+          std.optional.Absent => false
+        }
+        std.optional.Absent => false
+      }
+      std.optional.Absent => false
+    }
+  }
+}
+
 fn decode_fresh_manager_answer(
   content: String,
   resource: std.types.NonEmptyStr,
@@ -286,14 +312,23 @@ fn decode_fresh_manager_answer(
   match extdeps.languages.json.parse.parse_json_document(s: content) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
     extdeps.languages.json.parse.JsonDocumentParsed { value: root } => {
-      let odata = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.id")
-      match extdeps.languages.json.parse.json_field_value(r: odata) {
-        std.optional.Absent => field_unread(field: "@odata.id", cause: read_cause(r: odata))
-        std.optional.Present { value: observed } =>
-          if observed == (resource as String) {
-            check_manager_id_names_the_resource(root: root, resource: resource, binding: binding)
+      let odata_type = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.type")
+      match extdeps.languages.json.parse.json_field_value(r: odata_type) {
+        std.optional.Absent => RecordedManagerRefused { gap: ManagerTypeAbsent { resource: resource } }
+        std.optional.Present { value: observed_type } =>
+          if !answer_type_is_manager(text: observed_type as String) {
+            RecordedManagerRefused { gap: ManagerTypeIsAnotherResource { observed: observed_type } }
           } else {
-            RecordedManagerRefused { gap: CaptureNamesAnotherResource { expected: resource, observed: observed as std.types.NonEmptyStr } }
+            let odata = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.id")
+            match extdeps.languages.json.parse.json_field_value(r: odata) {
+              std.optional.Absent => field_unread(field: "@odata.id", cause: read_cause(r: odata))
+              std.optional.Present { value: observed } =>
+                if observed == (resource as String) {
+                  check_manager_id_names_the_resource(root: root, resource: resource, binding: binding)
+                } else {
+                  RecordedManagerRefused { gap: CaptureNamesAnotherResource { expected: resource, observed: observed as std.types.NonEmptyStr } }
+                }
+            }
           }
       }
     }
