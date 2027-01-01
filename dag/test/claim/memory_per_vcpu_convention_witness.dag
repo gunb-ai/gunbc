@@ -4,14 +4,14 @@ module test.claim.memory_per_vcpu_convention_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_arm_three_gb_is_supported_but_not_universal() -> Bool {
-  let supported = match gunbc.runner.memory_per_vcpu_convention.convention_verdict(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention) {
-    gunbc.memory_provisioning.EvidenceSupported { supporting_count: s, contrasting_count: _ } => s >= 1
-    gunbc.memory_provisioning.EvidenceUnsupported { consulted_count: _, contrasting_count: _ } => false
+  match gunbc.runner.memory_per_vcpu_convention.convention_verdict(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention) {
+    gunbc.memory_provisioning.EvidenceSupported { standings } =>
+      any(standings, standing => gunbc.memory_provisioning.standing_supports(standing: standing))
+        && gunbc.runner.memory_per_vcpu_convention.conforming_count(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention) >= 1
+        && gunbc.runner.memory_per_vcpu_convention.non_conforming_count(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention) >= 1
+        && !gunbc.runner.memory_per_vcpu_convention.convention_is_universal(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention)
+    gunbc.memory_provisioning.EvidenceUnsupported { standings } => false
   }
-  supported
-    && gunbc.runner.memory_per_vcpu_convention.conforming_count(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention) >= 1
-    && gunbc.runner.memory_per_vcpu_convention.non_conforming_count(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention) >= 1
-    && !gunbc.runner.memory_per_vcpu_convention.convention_is_universal(c: gunbc.runner.memory_per_vcpu_convention.arm64_three_gb_per_vcpu_convention)
 }
 
 test fn w_x64_four_gb_is_supported_but_not_universal() -> Bool {
@@ -44,9 +44,23 @@ test fn w_red_a_ratio_nobody_quotes_is_unsupported() -> Bool {
     origin: gunbc.runner.memory_per_vcpu_convention.Unattributed { searched: gunbc.runner.memory_per_vcpu_convention.origin_search_receipt() },
     consulted: gunbc.runner.memory_per_vcpu_convention.arm_benchmarks(),
   }
-  let unsupported = match gunbc.runner.memory_per_vcpu_convention.convention_verdict(c: bogus) {
-    gunbc.memory_provisioning.EvidenceUnsupported { consulted_count: n, contrasting_count: _ } => n == 5
-    gunbc.memory_provisioning.EvidenceSupported { supporting_count: _, contrasting_count: _ } => false
+  match gunbc.runner.memory_per_vcpu_convention.convention_verdict(c: bogus) {
+    gunbc.memory_provisioning.EvidenceUnsupported { standings } =>
+      !any(standings, standing => gunbc.memory_provisioning.standing_supports(standing: standing))
+        && any(standings, standing => gunbc.memory_provisioning.standing_contradicts(standing: standing))
+        && gunbc.runner.memory_per_vcpu_convention.conforming_count(c: bogus) == 0
+    gunbc.memory_provisioning.EvidenceSupported { standings } => false
   }
-  unsupported && gunbc.runner.memory_per_vcpu_convention.conforming_count(c: bogus) == 0
+}
+
+test fn w_an_unreadable_survey_neither_conforms_nor_contradicts() -> Bool {
+  let convention = gunbc.runner.memory_per_vcpu_convention.MemoryPerVcpuConvention {
+    architecture: extdeps.toolchain.types.Aarch64,
+    per_vcpu: extdeps.ci_runner.types.QuotedDecimalGigabytes { value: std.measure.gigabyte(count: 3) },
+    origin: gunbc.runner.memory_per_vcpu_convention.Unattributed { searched: gunbc.runner.memory_per_vcpu_convention.origin_search_receipt() },
+    consulted: [gunbc.memory_provisioning.ubicloud_arm_benchmark, gunbc.memory_provisioning.github_arm_benchmark],
+  }
+  gunbc.runner.memory_per_vcpu_convention.conforming_count(c: convention) == 1
+    && gunbc.runner.memory_per_vcpu_convention.non_conforming_count(c: convention) == 0
+    && !gunbc.runner.memory_per_vcpu_convention.convention_is_universal(c: convention)
 }
