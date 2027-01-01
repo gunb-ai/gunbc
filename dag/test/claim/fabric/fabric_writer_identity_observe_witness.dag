@@ -19,7 +19,7 @@ test fn the_receipt_renders_each_reading_and_only_a_served_reading_grounds_the_r
   let local = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, binding: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, read: gunbc.fabric.fabric_storage_wire.FabricIdentityUnproxied, observed_at: "2026-09-21T06:00:00Z" as std.types.NonEmptyStr }
   let unread = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, binding: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, read: gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: "the fabric DB is unplaced" as std.types.NonEmptyStr } }, observed_at: "2026-09-21T06:00:00Z" as std.types.NonEmptyStr }
   let t = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: present)
-  t.contains("fabric_writer_identity host=host-c7e1f9\n") && t.contains("binding=served https://srv1.example.ts.net:10000/fabric-storage\n") && t.contains("identity=present srv2@example.ts.net\n")
+  t.contains("fabric_writer_identity host=host-c7e1f9\n") && t.contains("binding=served https://srv1.example.ts.net:10000/fabric-storage\n") && t.contains("identity=present\n")
     && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: absent).contains("identity=absent\n")
     && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: local).contains("binding=local\n") && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: local).contains("identity=unproxied\n")
     && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: unread).contains("binding=unplaced\n") && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: unread).contains("identity=unread ")
@@ -27,7 +27,7 @@ test fn the_receipt_renders_each_reading_and_only_a_served_reading_grounds_the_r
     && (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_ground(read: absent.read) { gunbc.fabric.fabric_writer_identity_observe.WriterPrincipalUnavailable { reason: _ } => true  _ => false })
     && (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_ground(read: local.read) { gunbc.fabric.fabric_writer_identity_observe.NotAReadingOfTheDoor { reason: r } => (r as String).contains("placed host")  _ => false })
     && (match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_ground(read: unread.read) { gunbc.fabric.fabric_writer_identity_observe.NotAReadingOfTheDoor { reason: _ } => true  _ => false })
-    && t.contains("ground=user-principal-observed srv2@example.ts.net\n")
+    && t.contains("ground=user-principal-observed\n")
     && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: absent).contains("ground=principal-unavailable ")
     && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_reading_grounds_roster(read: present.read)
     && gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_reading_grounds_roster(read: absent.read)
@@ -40,5 +40,76 @@ test fn the_receipt_write_failure_is_one_fixed_sentence() -> Bool {
   match gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_write_failure_exit() {
     std.process.ExitFailure { code: c, reason: r } => c == extdeps.process.posix_exit.exit_code_general_error && r == "fabric_writer_identity_observe: the receipt could not be written"
     _ => false
+  }
+}
+
+test fn a_writer_identity_receipt_names_each_reading_in_fixed_words_and_never_the_login() -> Bool {
+  let marker_login = "MARKERlogin" as std.types.NonEmptyStr
+  let marker_user = "MARKERuser" as std.types.NonEmptyStr
+  let marker_words = "MARKER curl words" as std.types.NonEmptyStr
+  let served = gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: "https://srv1.example.ts.net:10000/fabric-storage" as std.types.NonEmptyStr }
+  let presented = gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: extdeps.tailscale.identity.TailnetUser { login: marker_login } }
+  let no_identity = gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: extdeps.tailscale.identity.TailnetIdentityAbsent }
+  let local_peer = gunbc.fabric.fabric_storage_wire.FabricIdentityLocalPeer { user: marker_user }
+  let unattested = gunbc.fabric.fabric_storage_wire.FabricIdentityUnattested
+  let unreachable = gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: marker_words } }
+  let undecodable = gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricReplyUndecodable { detail: marker_words } }
+  let at = "2026-09-21T06:00:00Z" as std.types.NonEmptyStr
+  let head_c7 = "fabric_writer_identity host=host-c7e1f9\nobserved_at=2026-09-21T06:00:00Z\nbinding=served https://srv1.example.ts.net:10000/fabric-storage\n"
+  let head_74 = "fabric_writer_identity host=host-74c35a\nobserved_at=2026-09-21T06:00:00Z\nbinding=served https://srv1.example.ts.net:10000/fabric-storage\n"
+  let present = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: presented, observed_at: at }
+  let absent = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, binding: served, read: no_identity, observed_at: at }
+  let local = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, binding: served, read: local_peer, observed_at: at }
+  let unattested_receipt = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, binding: served, read: unattested, observed_at: at }
+  let unreachable_receipt = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: unreachable, observed_at: at }
+  let undecodable_receipt = gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, binding: served, read: undecodable, observed_at: at }
+  let t_present = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: present)
+  let t_absent = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: absent)
+  let t_local = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: local)
+  let t_unattested = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: unattested_receipt)
+  let t_unreachable = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: unreachable_receipt)
+  let t_undecodable = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: undecodable_receipt)
+  t_present == join([head_c7, "identity=present\nground=user-principal-observed\n"], "")
+    && !t_present.contains("MARKER")
+    && t_absent == join([head_74, "identity=absent\nground=principal-unavailable the proxy presented no login for this host (a tagged device, or no proxy on the route); a login roster cannot admit it and its wall needs another principal\n"], "")
+    && !t_absent.contains("MARKER")
+    && t_local == "fabric_writer_identity host=host-dc8318\nobserved_at=2026-09-21T06:00:00Z\nbinding=served https://srv1.example.ts.net:10000/fabric-storage\nidentity=local\nground=local-peer-observed\n"
+    && !t_local.contains("MARKER")
+    && t_unattested == "fabric_writer_identity host=host-ab7230\nobserved_at=2026-09-21T06:00:00Z\nbinding=served https://srv1.example.ts.net:10000/fabric-storage\nidentity=unattested\nground=not-a-reading-of-the-door the door attested no peer: it was reached on a listener the kernel attests nothing about\n"
+    && !t_unattested.contains("MARKER")
+    && t_unreachable == join([head_c7, "identity=unread store could not be reached\nground=not-a-reading-of-the-door the door was not read: store could not be reached\n"], "")
+    && !t_unreachable.contains("MARKER")
+    && t_undecodable == join([head_74, "identity=unread reply was not understood\nground=not-a-reading-of-the-door the door was not read: reply was not understood\n"], "")
+    && !t_undecodable.contains("MARKER")
+}
+
+test fn a_writer_identity_receipt_answers_the_refused_fault_variants_in_closed_words() -> Bool {
+  match std.fabric_storage.fabric_object_ref_of_wire(wire: "0f1e2d3c4b5a6978") {
+    std.optional.Present { value: obj } =>
+      let marker_words = "MARKER fault words" as std.types.NonEmptyStr
+      let served = gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: "https://srv1.example.ts.net:10000/fabric-storage" as std.types.NonEmptyStr }
+      let at = "2026-09-21T06:00:00Z" as std.types.NonEmptyStr
+      let store_refused = gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: marker_words } } }
+      let object_missing = gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricObjectMissing { object: obj } }
+      let object_corrupt = gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: marker_words } }
+      let head_name_refused = gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricHeadNameRefused { name: marker_words } }
+      let writer_refused = gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: marker_words, head: "MARKERhead" as std.types.NonEmptyStr } } }
+      let head_c7 = "fabric_writer_identity host=host-c7e1f9\nobserved_at=2026-09-21T06:00:00Z\nbinding=served https://srv1.example.ts.net:10000/fabric-storage\n"
+      let t_store_refused = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: store_refused, observed_at: at })
+      let t_object_missing = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: object_missing, observed_at: at })
+      let t_object_corrupt = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: object_corrupt, observed_at: at })
+      let t_head_name = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: head_name_refused, observed_at: at })
+      let t_writer = gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_text(r: gunbc.fabric.fabric_writer_identity_observe.FabricWriterIdentityReceipt { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, binding: served, read: writer_refused, observed_at: at })
+      t_store_refused == join([head_c7, "identity=unread store refused the read\nground=not-a-reading-of-the-door the door was not read: store refused the read\n"], "")
+        && !t_store_refused.contains("MARKER")
+        && t_object_missing == join([head_c7, "identity=unread object was missing\nground=not-a-reading-of-the-door the door was not read: object was missing\n"], "")
+        && !t_object_missing.contains("MARKER")
+        && t_object_corrupt == join([head_c7, "identity=unread object was corrupt\nground=not-a-reading-of-the-door the door was not read: object was corrupt\n"], "")
+        && !t_object_corrupt.contains("MARKER")
+        && t_head_name == join([head_c7, "identity=unread head name was refused\nground=not-a-reading-of-the-door the door was not read: head name was refused\n"], "")
+        && !t_head_name.contains("MARKER")
+        && t_writer == join([head_c7, "identity=unread writer was refused\nground=not-a-reading-of-the-door the door was not read: writer was refused\n"], "")
+        && !t_writer.contains("MARKER")
+    std.optional.Absent => false
   }
 }
