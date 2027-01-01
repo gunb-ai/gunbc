@@ -722,20 +722,25 @@ pub(super) fn restore_from_shared_store(
     }
 }
 
-/// The structured counter: ONE JSON line per entry preparation, appended to `receipt.jsonl` in the
-/// job-private root's parent-of-store (the root itself), carrying the final outcome and, for a miss,
-/// the cause. It is the record a later reader counts; the eprintln beside it is only the live log.
-/// `seed_sha256` rides on a HIT as builder PROVENANCE (the recorded identity of the binary that
-/// built the product, per the serve contract); the reader is the hit-rate audit that reads
-/// `receipt.jsonl`, and it never gates admission. Other outcomes carry no seed.
+/// A hit records the builder's seed as provenance. Only a miss can lack a cause.
+pub(super) enum ProductReceipt<'a> {
+    Hit(&'a str),
+    Miss(Option<&'a str>),
+    Refused(&'a str),
+}
+
+/// Append the final outcome once to the job's receipt.jsonl.
 pub(super) fn record_outcome(
     store: &Path,
     entry: &str,
     key: &ProductKey,
-    outcome: &str,
-    cause: Option<&str>,
-    seed_sha256: Option<&str>,
+    receipt: ProductReceipt<'_>,
 ) {
+    let (outcome, cause, seed_sha256) = match receipt {
+        ProductReceipt::Hit(seed) => ("hit", None, Some(seed)),
+        ProductReceipt::Miss(cause) => ("miss", cause, None),
+        ProductReceipt::Refused(cause) => ("refused", Some(cause), None),
+    };
     let line = serde_json::json!({
         "entry": entry,
         "key": key.digest,
@@ -877,7 +882,10 @@ mod tests {
         super::super::admit_entry(entry, workspace).expect("the spelling admits")
     }
     use super::*;
-    use crate::cli_run::{create_private_probe_root, test_directory, PrivateProbeRoot};
+    use crate::cli_run::emitted_closure_compile_host::plant_cargo_config_scratch;
+    use crate::cli_run::{
+        create_private_probe_root, test_directory, write_test_files, PrivateProbeRoot,
+    };
 
     #[test]
     fn the_serve_verification_refuses_a_workspace_closure_that_is_not_the_recorded_one() {
@@ -1241,12 +1249,21 @@ mod tests {
     // A subject tree on disk, for the whole-source-subject observation controls.
     fn write_subject_tree(files: &[(&str, &str)]) -> PrivateProbeRoot {
         let root = test_directory();
-        for (rel, body) in files {
-            let p = root.join(rel);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(&p, body).unwrap();
-        }
+        write_test_files(&root, files);
         root
+    }
+
+    fn compiler_subject() -> PrivateProbeRoot {
+        write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")])
+    }
+
+    fn config_axis(key: &ProductKey) -> &str {
+        key.axes
+            .iter()
+            .find(|(name, _)| *name == "build_configuration")
+            .expect("build_configuration axis")
+            .1
+            .as_str()
     }
 
     // SPLIT CONTROLS (review P2): each cargo-home rule is its own test, so each has its own red.
@@ -1407,24 +1424,15 @@ mod tests {
     // workspace chain is empty. Workspace and build location are disjoint scratch trees.
     #[test]
     fn the_config_discovery_follows_the_build_location_not_the_workspace() {
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let workspace = compiler_subject();
         let build = test_directory();
         let baseline = derive_key(&[], "dag/e", &workspace, &build).expect("baseline key");
-        std::fs::create_dir_all(build.join(".cargo")).unwrap();
-        std::fs::write(
-            build.join(".cargo/config.toml"),
-            "[profile.release]\nopt-level = 1\n",
-        )
-        .unwrap();
+        write_test_files(
+            &build,
+            &[(".cargo/config.toml", "[profile.release]\nopt-level = 1\n")],
+        );
         let with_config =
             derive_key(&[], "dag/e", &workspace, &build).expect("key with build config");
-        let config_axis = |k: &ProductKey| {
-            k.axes
-                .iter()
-                .find(|(n, _)| *n == "build_configuration")
-                .map(|(_, v)| v.clone())
-                .expect("build_configuration axis")
-        };
         assert_ne!(
             config_axis(&baseline),
             config_axis(&with_config),
@@ -1448,21 +1456,12 @@ mod tests {
         std::fs::create_dir_all(&phys).unwrap();
         std::os::unix::fs::symlink(x.join("physroot"), base.join("alias")).unwrap();
         let build = base.join("alias/runner");
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let workspace = compiler_subject();
         let baseline = derive_key(&[], "dag/e", &workspace, &build).expect("baseline key");
-        let config_axis = |k: &ProductKey| {
-            k.axes
-                .iter()
-                .find(|(n, _)| *n == "build_configuration")
-                .map(|(_, v)| v.clone())
-                .expect("build_configuration axis")
-        };
-        std::fs::create_dir_all(x.join(".cargo")).unwrap();
-        std::fs::write(
-            x.join(".cargo/config.toml"),
-            "[profile.release]\nopt-level = 3\n",
-        )
-        .unwrap();
+        write_test_files(
+            &x,
+            &[(".cargo/config.toml", "[profile.release]\nopt-level = 3\n")],
+        );
         let with_config = derive_key(&[], "dag/e", &workspace, &build).expect("key with config");
         assert_ne!(
             config_axis(&baseline),
@@ -1507,14 +1506,11 @@ mod tests {
     // expectation once named a classification only the red stub produced).
     #[test]
     fn a_discovered_config_with_a_top_level_include_refuses_the_key() {
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
-        let build = test_directory();
-        std::fs::create_dir_all(build.join(".cargo")).unwrap();
-        std::fs::write(
-            build.join(".cargo/config.toml"),
+        let workspace = compiler_subject();
+        let build = plant_cargo_config_scratch(
             "include = \"profile.toml\"\n[profile.release]\nopt-level = 1\n",
-        )
-        .unwrap();
+            &[],
+        );
         let cause = derive_key(&[], "dag/e", &workspace, &build)
             .expect_err("an included file the lane cannot read must refuse the key");
         assert!(
@@ -1528,7 +1524,7 @@ mod tests {
     // than absence (here: a symlink that points at itself) is a typed refusal, never an absence.
     #[test]
     fn an_unreadable_discovered_config_refuses_the_key() {
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let workspace = compiler_subject();
         let build = test_directory();
         std::fs::create_dir_all(build.join(".cargo")).unwrap();
         let looped = build.join(".cargo/config.toml");
@@ -1546,12 +1542,14 @@ mod tests {
     // a.toml) refuses the key; pre-change code skipped the repeat silently and minted.
     #[test]
     fn a_chain_repeating_include_refuses_the_key() {
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
-        let build = test_directory();
-        std::fs::create_dir_all(build.join(".cargo")).unwrap();
-        std::fs::write(build.join(".cargo/config.toml"), "include = [\"a.toml\"]\n").unwrap();
-        std::fs::write(build.join(".cargo/a.toml"), "include = [\"b.toml\"]\n").unwrap();
-        std::fs::write(build.join(".cargo/b.toml"), "include = [\"last.toml\"]\n").unwrap();
+        let workspace = compiler_subject();
+        let build = plant_cargo_config_scratch(
+            "include = [\"a.toml\"]\n",
+            &[
+                ("a.toml", "include = [\"b.toml\"]\n"),
+                ("b.toml", "include = [\"last.toml\"]\n"),
+            ],
+        );
         std::os::unix::fs::symlink(build.join(".cargo/a.toml"), build.join(".cargo/last.toml"))
             .expect("repeat link");
         let cause = derive_key(&[], "dag/e", &workspace, &build)
@@ -1568,15 +1566,11 @@ mod tests {
     // config.toml shadowed beside it is never opened and cannot refuse or move the key.
     #[test]
     fn an_extensionless_config_shadows_the_toml_spelling_in_the_key() {
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
-        let build = test_directory();
-        std::fs::create_dir_all(build.join(".cargo")).unwrap();
-        std::fs::write(build.join(".cargo/config.toml"), "[[ malformed\n").unwrap();
-        std::fs::write(
-            build.join(".cargo/config"),
-            "[profile.release]\nopt-level = 3\n",
-        )
-        .unwrap();
+        let workspace = compiler_subject();
+        let build = plant_cargo_config_scratch(
+            "[[ malformed\n",
+            &[("config", "[profile.release]\nopt-level = 3\n")],
+        );
         let shadowed = derive_key(&[], "dag/e", &workspace, &build)
             .expect("the shadowed config.toml is never opened; the key must mint");
         std::fs::remove_file(build.join(".cargo/config.toml")).expect("drop shadowed file");
@@ -1593,24 +1587,14 @@ mod tests {
     // a.toml, b.toml, optional last.toml symlinked to a.toml) mints pre-change at key level too.
     #[test]
     fn a_sibling_graph_repeat_refuses_the_key() {
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
-        let build = test_directory();
-        std::fs::create_dir_all(build.join(".cargo")).unwrap();
-        std::fs::write(
-            build.join(".cargo/config.toml"),
+        let workspace = compiler_subject();
+        let build = plant_cargo_config_scratch(
             "include = [\"a.toml\", \"b.toml\", { path = \"last.toml\", optional = true }]\n",
-        )
-        .unwrap();
-        std::fs::write(
-            build.join(".cargo/a.toml"),
-            "[profile.release]\nopt-level = 0\n",
-        )
-        .unwrap();
-        std::fs::write(
-            build.join(".cargo/b.toml"),
-            "[profile.release]\nopt-level = 3\n",
-        )
-        .unwrap();
+            &[
+                ("a.toml", "[profile.release]\nopt-level = 0\n"),
+                ("b.toml", "[profile.release]\nopt-level = 3\n"),
+            ],
+        );
         let _ = derive_key(&[], "dag/e", &workspace, &build)
             .expect("the optional include absent mints at key level");
         std::os::unix::fs::symlink(build.join(".cargo/a.toml"), build.join(".cargo/last.toml"))
@@ -1631,23 +1615,13 @@ mod tests {
     #[test]
     fn a_home_equal_to_a_met_ancestor_cargo_dir_changes_the_key() {
         crate::cli_run::in_fresh_process(|| {
-            let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
-            let base = test_directory();
+            let workspace = compiler_subject();
+            let config = "[build]\ntarget = [\"vendor/custom.json\"]\n";
+            let base = write_subject_tree(&[(".cargo/config", config)]);
             let ancestor_cargo = base.join(".cargo");
-            std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
-            std::fs::write(
-                ancestor_cargo.join("config"),
-                "[build]\ntarget = [\"vendor/custom.json\"]\n",
-            )
-            .expect("ancestor config");
             let build = base.join("build");
             std::fs::create_dir_all(&build).expect("build dir");
-            let other_home = test_directory();
-            std::fs::write(
-                other_home.join("config"),
-                "[build]\ntarget = [\"vendor/custom.json\"]\n",
-            )
-            .expect("home config");
+            let other_home = write_subject_tree(&[("config", config)]);
             std::env::set_var("CARGO_HOME", &ancestor_cargo);
             let met = derive_key(&[], "dag/e", &workspace, &build)
                 .expect("a home the ancestor walk met mints at key level");
@@ -1668,7 +1642,7 @@ mod tests {
     #[test]
     fn both_lanes_derive_the_same_producer_identity_for_one_tree_and_toolchain() {
         let build = test_directory();
-        let tree = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let tree = compiler_subject();
         // Fast lane: drive the REAL production `derive_key` over the workspace (= tree). Its producer
         // axis is produced only by the shared `derive_producer_identity_for_subject` (side-chat P1-1),
         // so this control fails if the fast lane ever diverges from the one composition.
@@ -1707,7 +1681,7 @@ mod tests {
     // compiler_identity_from_causes(WholeSourceSubject{that digest}, "rustc 1.93.0; host: x86_64-unknown-linux-gnu").
     #[test]
     fn the_subcommand_body_prints_the_pinned_fold_output_for_a_fixed_tree() {
-        let tree = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let tree = compiler_subject();
         let identity = derive_producer_identity_for_subject(
             &tree,
             "rustc 1.93.0; host: x86_64-unknown-linux-gnu",
@@ -1725,7 +1699,7 @@ mod tests {
     // identity, so this control goes green-when-it-must-not.
     #[test]
     fn a_manifest_that_is_not_a_regular_file_is_refused_not_silently_omitted() {
-        let tree = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let tree = compiler_subject();
         std::fs::create_dir(tree.join("Cargo.lock")).unwrap();
         match derive_producer_identity_for_subject(
             &tree,
@@ -1746,7 +1720,7 @@ mod tests {
     // unreadable inputs, never for a genuinely absent optional manifest.
     #[test]
     fn a_genuinely_absent_optional_manifest_still_folds() {
-        let tree = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+        let tree = compiler_subject();
         assert!(
             derive_producer_identity_for_subject(&tree, "tc").is_ok(),
             "a genuinely absent optional manifest must not refuse"
@@ -2119,7 +2093,7 @@ mod tests {
                 panic!("expected a miss")
             };
             assert_eq!(cause, "auth");
-            record_outcome(&store, "e", &k, "miss", Some(cause), None);
+            record_outcome(&store, "e", &k, ProductReceipt::Miss(Some(cause)));
             let text = std::fs::read_to_string(root.join(RECEIPT)).unwrap();
             assert_eq!(text.lines().count(), 1);
             assert!(text.contains("\"cause\":\"auth\"") && text.contains("\"outcome\":\"miss\""));
