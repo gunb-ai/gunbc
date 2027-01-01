@@ -1,36 +1,31 @@
 module gunbc.serving.card_admission
 
 
-type CardReading { settled: std.nat.Nat, hottest: std.nat.Nat?, allowed: std.nat.Nat? }
+type CardReading { settled: std.nat.Nat, hottest: std.types.List<std.nat.Nat>, allowed: std.types.List<std.nat.Nat?> }
 
-fn highest(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat? {
-  if count(xs) == 0 { std.optional.Absent } else { std.optional.Present { value: fold(xs, init: 0, f: (most, x) => std.nat.nat_max(a: most, b: x)) } }
+fn hottest_read(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<std.nat.Nat> {
+  flat_map(filter(gunbc.serving.card_temperature_20261231.peaks, p => p.setup == setup.key).take(n: 1), p => p.celsius)
 }
 
-fn hottest_read(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.nat.Nat? {
-  highest(xs: flat_map(gunbc.serving.request_count.published_cells(setup: setup), c => match c.standing {
-    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: r } => match r { std.optional.Present { value: v } => [v.hottest], std.optional.Absent => [] }
-    _ => []
-  }))
-}
-
-fn allowed_at_work(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.nat.Nat? {
+fn allowed_at_work(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<std.nat.Nat?> {
   let cards = flat_map(gunbc.fleet.power_rule_parts.parts_of(hosts: [gunbc.serving.serving_deployment.host_of(d: d)]), m => m.cards)
-  highest(xs: flat_map(d.boards, b => map(filter(cards, c => c.board == b), c => gunbc.serving.compute_benchmark_records.natural(n: std.measure.celsius_count(c: c.part.hottest)))))
+  map(d.boards, b => match first(filter(cards, c => c.board == b)) { std.optional.Present { value: c } => std.checked_arithmetic.checked_int_to_nat(n: std.measure.celsius_count(c: c.part.hottest)), std.optional.Absent => std.optional.Absent })
 }
 
 fn reading_of(d: gunbc.serving.serving_deployment.ServingDeployment) -> CardReading {
   CardReading { settled: gunbc.serving.request_count.deployed(setup: d.setup), hottest: hottest_read(setup: d.setup), allowed: allowed_at_work(d: d) }
 }
 
+fn too_hot(read: std.nat.Nat, allowed: std.nat.Nat?) -> std.types.List<String> {
+  match allowed {
+    std.optional.Absent => ["the temperature its maker allows has not been read"]
+    std.optional.Present { value: a } => if read > a { [join(["a card reached ", to_string(read), " C and may work at ", to_string(a), " C"], "")] } else { [] }
+  }
+}
+
 fn objections(r: CardReading) -> std.types.List<String> {
-  concat(if r.settled == 0 { ["no number of requests is settled at which its longest reply finishes in time"] } else { [] }, match r.hottest {
-    std.optional.Absent => ["its temperature under work has not been read"]
-    std.optional.Present { value: h } => match r.allowed {
-      std.optional.Absent => ["the temperature its maker allows has not been read"]
-      std.optional.Present { value: a } => if h > a { [join(["it reached ", to_string(h), " C and may work at ", to_string(a), " C"], "")] } else { [] }
-    }
-  })
+  concat(if r.settled == 0 { ["no number of requests is settled at which its longest reply finishes in time"] } else { [] },
+    if count(r.hottest) == 0 || count(r.hottest) != count(r.allowed) { ["the temperature of each of its cards under work has not been read"] } else { flat_map(std.algebra.zip_map(r.hottest, r.allowed, (t, a) => too_hot(read: t, allowed: a)), why => why) })
 }
 
 fn held_if_refused(d: gunbc.serving.serving_deployment.ServingDeployment, why: std.types.List<String>) -> gunbc.serving.serving_deployment.ServingDeployment {

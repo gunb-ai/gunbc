@@ -1,0 +1,41 @@
+module gunbc.serving.card_temperature
+
+
+type SetupPeaks { setup: std.types.NonEmptyStr, celsius: std.types.List<std.nat.Nat> }
+
+type Sample { card: std.nat.Nat, celsius: std.nat.Nat }
+
+fn sample_of(cells: std.types.List<String>) -> std.types.List<Sample> {
+  match gunbc.fleet.part_heat_recordings.number_at(fields: cells, at: 2) {
+    std.optional.Absent => []
+    std.optional.Present { value: c } => match gunbc.fleet.part_heat_recordings.number_at(fields: cells, at: 4) { std.optional.Present { value: t } => if t > 0 { [Sample { card: c, celsius: t }] } else { [] }, std.optional.Absent => [] }
+  }
+}
+
+fn whole_lines(rows: std.types.List<std.types.List<String>>) -> std.types.List<std.types.List<String>> {
+  let width = match first(rows) { std.optional.Present { value: r } => count(r), std.optional.Absent => 0 }
+  match last(rows) { std.optional.Present { value: r } => if count(r) < width { rows.take(n: std.nat.nat_saturating_sub(a: count(rows), b: 1)) } else { rows }, std.optional.Absent => rows }
+}
+
+fn peaks_of(dmon: String, cards: std.nat.Nat) -> std.types.List<std.nat.Nat>? {
+  let rows = whole_lines(rows: gunbc.serving.compute_benchmark_records.dmon_rows(text: dmon))
+  let samples = flat_map(rows, r => sample_of(cells: r))
+  let seen = sort_by(gunbc.serving.compute_benchmark.distinct(xs: map(samples, s => s.card)), c => c)
+  let each = map(seen, c => count(filter(samples, s => s.card == c)))
+  if count(rows) == 0 || count(samples) != count(rows) || count(seen) != cards || any(each, n => n + 1 < count(rows) / cards) { std.optional.Absent } else {
+    std.optional.Present { value: map(seen, c => gunbc.serving.compute_benchmark.at_percent(values: map(filter(samples, s => s.card == c), s => s.celsius), percent: 100)) }
+  }
+}
+
+fn higher(a: std.types.List<std.nat.Nat>, b: std.types.List<std.nat.Nat>) -> std.types.List<std.nat.Nat> {
+  if count(a) == 0 { b } else { std.algebra.zip_map(a, b, (x, y) => std.nat.nat_max(a: x, b: y)) }
+}
+
+fn is_run_of(run: String, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Bool {
+  let named = concat(gunbc.serving.compute_benchmark_records.slug(setup: setup), "-p")
+  any(["", "compute-run-", "heat-run-"], p => starts_with(s: run, prefix: concat(p, named)))
+}
+
+fn peaks_text(date: String, peaks: std.types.List<SetupPeaks>) -> String {
+  join(["module gunbc.serving.card_temperature_", date, "\n\n\ndata peaks: std.types.List<gunbc.serving.card_temperature.SetupPeaks> = [\n", join(map(peaks, p => join(["  gunbc.serving.card_temperature.SetupPeaks { setup: \"", p.setup as String, "\" as std.types.NonEmptyStr, celsius: [", join(map(p.celsius, c => to_string(c)), ", "), "] },\n"], "")), ""), "]\n"], "")
+}

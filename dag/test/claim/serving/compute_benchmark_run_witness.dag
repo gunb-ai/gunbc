@@ -388,3 +388,23 @@ test fn a_restart_is_only_for_a_card_that_drafts_as_its_own_number_of_requests_w
   asked("2", "never") == "the card could not be emptied, so its engine was left running" && asked("4", "never") == "the card could not be emptied, so its engine was left running"
     && all([asked("2", "one request only"), asked("4", "in batches"), asked("2", "in batches"), asked("2", "unreported")], e => e == "more than the number of requests differs, so nothing was changed")
 }
+
+fn refused_card() -> gunbc.instruments.compute_benchmark_run.Bench {
+  let b = card()
+  gunbc.instruments.compute_benchmark_run.Bench {
+    setup: b.setup, login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit,
+    measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner, admitted: false,
+  }
+}
+
+fn asked_of_the_router(steps: std.types.List<gunbc.instruments.compute_benchmark_run.Step>) -> std.types.List<String> {
+  flat_map(filter(steps, s => s.payload == gunbc.instruments.compute_benchmark_run.router_set), s => s.argv.skip(n: 3).take(n: 1))
+}
+
+fn states_asked(b: gunbc.instruments.compute_benchmark_run.Bench) -> std.types.List<String> {
+  concat(asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: "in")), asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.undo_steps(b: b, former: was(state: "in"))))
+}
+
+test fn no_command_returns_a_refused_card_to_the_router() -> Bool { states_asked(b: card()) == ["in", "in"] && states_asked(b: refused_card()) == ["hold", "hold"] }
+
+test fn an_engine_still_recovers_while_its_card_is_refused() -> Bool { touches_engine(steps: gunbc.instruments.compute_benchmark_run.undo_steps(b: refused_card(), former: was(state: "in")), b: refused_card()) }
