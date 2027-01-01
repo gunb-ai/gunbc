@@ -520,6 +520,17 @@ test fn all_three_paths_naming_the_staged_file_give_no_receipt() -> Bool {
   }
 }
 
+test fn a_digest_measured_at_the_published_name_in_another_directory_gives_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
+      let elsewhere = join(["/var/tmp/gunbc-image-staging/", manifest_published_path(input: i, digest_hex: fixture_digest) as String], "") as std.types.NonEmptyStr
+      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: elsewhere, publication_path: manifest_published_path(input: i, digest_hex: fixture_digest))) == std.optional.Absent
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
 test fn a_staged_digest_outside_the_publication_directory_gives_no_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
