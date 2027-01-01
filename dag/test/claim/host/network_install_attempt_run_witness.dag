@@ -1138,3 +1138,100 @@ test fn a_staging_port_that_demands_another_attempt_s_proof_withholds_the_bindin
         && ! test.claim.host.network_install_attempt_run_witness.edge_write_followed(answer: answer)
   }
 }
+
+fn carrier_port(host: product.host_identity.HostIdentity, mac: std.types.NonEmptyStr) -> gunbc.host.network_install.BootNicCarrier {
+  gunbc.host.network_install.CarrierBootPort {
+    host: host,
+    mac: mac,
+    observed_at: "2026-12-28T02:24:57Z" as std.types.NonEmptyStr,
+  }
+}
+
+fn carrier_agreement_answer(call: test.claim.host.network_install_witness.RunGateCall, carrier: gunbc.host.network_install.BootNicCarrier) -> RunFrameAnswer {
+  test.claim.host.network_install_attempt_run_witness.run_answer(
+    frame: test.claim.host.network_install_attempt_run_witness.run_frame_answer(
+      initial: test.claim.host.network_install_attempt_run_witness.empty_store(),
+      answer: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" }
+    ),
+    ports: test.claim.host.network_install_attempt_run_witness.ports_for(
+      journal: gunbc.host.network_install.JournalSlotAbsent,
+      hold: gunbc.host.network_install.HoldFree,
+      stage: test.claim.host.network_install_attempt_run_witness.published_stage(),
+      stage_confirms_open_head: false,
+      proof_owner: call.install_subject.attempt.attempt as std.types.NonEmptyStr,
+      unit: call.install_subject.attempt.unit
+    ),
+    call: call,
+    seed: std.optional.Absent,
+    boot_nic_readings: test.claim.host.network_install_attempt_run_witness.one_observed_boot_port(host: call.host),
+    boot_nic_carrier: carrier,
+    reading: call.reading,
+    contents_report: call.contents_report,
+    os_observation: call.os_observation,
+    decided_at: call.decided_at
+  )
+}
+
+test fn a_board_carrier_port_that_agrees_with_the_edge_observation_reaches_the_staging_port() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.staged_call() {
+    std.optional.Absent => false
+    std.optional.Present { value: call } =>
+      let answer = test.claim.host.network_install_attempt_run_witness.carrier_agreement_answer(
+        call: call,
+        carrier: test.claim.host.network_install_attempt_run_witness.carrier_port(
+          host: call.host,
+          mac: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client)
+        )
+      )
+      test.claim.host.network_install_attempt_run_witness.attempt_was_written(answer: answer)
+        && test.claim.host.network_install_attempt_run_witness.controller_was_asked(answer: answer)
+        && test.claim.host.network_install_attempt_run_witness.store_open_with(
+             answer: answer, attempt_id: call.install_subject.attempt.attempt as std.types.NonEmptyStr
+           )
+  }
+}
+
+test fn a_board_carrier_port_that_names_another_port_than_the_edge_records_nothing() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.staged_call() {
+    std.optional.Absent => false
+    std.optional.Present { value: call } =>
+      let answer = test.claim.host.network_install_attempt_run_witness.carrier_agreement_answer(
+        call: call,
+        carrier: test.claim.host.network_install_attempt_run_witness.carrier_port(
+          host: call.host,
+          mac: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.other_client)
+        )
+      )
+      test.claim.host.network_install_attempt_run_witness.refusal_names(
+        answer: answer,
+        needle: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.other_client)
+      )
+        && test.claim.host.network_install_attempt_run_witness.refusal_names(
+             answer: answer,
+             needle: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client)
+           )
+        && ! test.claim.host.network_install_attempt_run_witness.attempt_was_written(answer: answer)
+        && ! test.claim.host.network_install_attempt_run_witness.controller_was_asked(answer: answer)
+        && ! test.claim.host.network_install_attempt_run_witness.edge_write_followed(answer: answer)
+  }
+}
+
+test fn a_board_carrier_port_read_from_another_host_records_nothing_and_stages_nothing() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.staged_call() {
+    std.optional.Absent => false
+    std.optional.Present { value: call } =>
+      let answer = test.claim.host.network_install_attempt_run_witness.carrier_agreement_answer(
+        call: call,
+        carrier: test.claim.host.network_install_attempt_run_witness.carrier_port(
+          host: test.claim.host.observed_boot_nic_binding_witness.installed_host,
+          mac: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client)
+        )
+      )
+      test.claim.host.network_install_attempt_run_witness.refusal_names(
+        answer: answer, needle: "a different host's board carrier reading"
+      )
+        && ! test.claim.host.network_install_attempt_run_witness.attempt_was_written(answer: answer)
+        && ! test.claim.host.network_install_attempt_run_witness.controller_was_asked(answer: answer)
+        && ! test.claim.host.network_install_attempt_run_witness.edge_write_followed(answer: answer)
+  }
+}

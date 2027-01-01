@@ -988,21 +988,6 @@ fn network_install_boot_nic_request_refusal(host: product.host_identity.HostIden
   }
 }
 
-type NetworkInstallStagingPort {
-  stage_binding: fn(gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> NetworkInstallBindingEvidence
-}
-
-type NetworkInstallStagingDecision
-  = StagingRefused { cause: NetworkInstallDispatchRefusalCause }
-  | Staged { binding: NetworkInstallBindingEvidence }
-
-fn network_install_staging_decision(port: NetworkInstallStagingPort, host: product.host_identity.HostIdentity, readings: std.types.List<BootNicReading>, carrier: BootNicCarrier, request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest) -> NetworkInstallStagingDecision {
-  match network_install_boot_nic_request_refusal(host: host, readings: readings, carrier: carrier, request: request) {
-    std.optional.Present { value: cause } => StagingRefused { cause: cause }
-    std.optional.Absent => Staged { binding: port.stage_binding(request: request) }
-  }
-}
-
 fn network_install_client_for(host: product.host_identity.HostIdentity) -> std.optional.Optional<NetworkInstallClientRow> {
   match std.list.first_where(xs: network_install_client_bindings, keep: row => row.host == host) {
     std.optional.Present { value: row } =>
@@ -1139,14 +1124,14 @@ type NetworkInstallRunPorts {
   read_journal: fn(NetworkInstallJournalQuery) -> NetworkInstallJournalReading
   read_hold: fn(product.host_identity.HostIdentity) -> NetworkInstallHoldReading
   acquire_hold: fn(NetworkInstallHoldRequest) -> NetworkInstallHoldReading
-  stage_binding: fn(NetworkInstallStageRequest) -> NetworkInstallBindingEvidence
+  stage_binding: fn(gunbc.host.network_install.NetworkInstallStageRequest) -> NetworkInstallBindingEvidence
   withdraw_binding: fn(product.host_identity.HostIdentity) -> NetworkInstallWithdrawal
   observe_install: fn(NetworkInstallInstallQuery) -> gunbc.provisioning.network_install_receipt.NetworkInstallReadings
   commit_completion: fn(NetworkInstallCompletion) -> NetworkInstallJournalCommitAnswer
   release_hold: fn(product.host_identity.HostIdentity, std.types.NonEmptyStr, NetworkInstallReleaseAuthority) -> NetworkInstallHoldRelease
   read_attempt: fn(gunbc.host.network_install_attempt.NetworkInstallAttemptQuery) -> gunbc.host.network_install_attempt.NetworkInstallAttemptReading
   record_attempt: fn(gunbc.host.network_install_attempt.NetworkInstallAttemptNew) -> gunbc.host.network_install_attempt.NetworkInstallAttemptRecordAnswer
-  close_attempt: fn(NetworkInstallAttemptCloseRequest) -> gunbc.host.network_install_attempt.NetworkInstallAttemptCloseAnswer
+  close_attempt: fn(gunbc.host.network_install.NetworkInstallAttemptCloseRequest) -> gunbc.host.network_install_attempt.NetworkInstallAttemptCloseAnswer
 }
 
 type NetworkInstallRunOutcome
