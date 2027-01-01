@@ -926,12 +926,6 @@ test fn the_removals_and_the_second_reading_come_after_the_gate_reads() -> Bool 
     && first_write > second_reading
 }
 
-fn edge_order_run() -> EdgeRun {
-  let stray = edge_stale_unowned_path()
-  let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
-  edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-}
-
 test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool {
   let stray = edge_stale_unowned_path()
   let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: false)
@@ -941,75 +935,4 @@ test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool 
     && !edge_dispatched(run: run, needles: ["dd ", "status=none"])
     && !edge_dispatched(run: run, needles: ["mv ", "-fT"])
     && edge_answered(run: run, needles: ["systemctl", "restart"]) == false
-}
-
-fn edge_apply_route() -> EdgeRun {
-  let stray = edge_stale_unowned_path()
-  edge_run_with(
-    scenario: edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true),
-    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-    purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily,
-    requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests,
-  )
-}
-
-fn edge_apply_stale_reason() -> String {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } =>
-      match run.stale_install_files {
-        gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: r } => r
-        gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: r } => r
-        _ => ""
-      }
-    EdgeRunEnded { cause: _, legs: _ } => ""
-  }
-}
-
-fn edge_apply_found_outcome() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleOutcome> {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } =>
-      match run.stale_install_files {
-        gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: _, not_tried: _, outcome: outcome, dirs: _ } => std.optional.Present { value: outcome }
-        _ => std.optional.Absent
-      }
-    EdgeRunEnded { cause: _, legs: _ } => std.optional.Absent
-  }
-}
-
-fn edge_apply_found_dirs() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemovalRun> {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } =>
-      match run.stale_install_files {
-        gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: _, not_tried: _, outcome: _, dirs: dirs } => std.optional.Present { value: dirs }
-        _ => std.optional.Absent
-      }
-    EdgeRunEnded { cause: _, legs: _ } => std.optional.Absent
-  }
-}
-
-fn edge_apply_removal_reason() -> String {
-  match edge_apply_found_outcome() {
-    std.optional.Present { value: o } => match o {
-      gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: r, found: _, beside: _ } => r
-      gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: _, subject: _, reason: r, beside: _ } => r
-      _ => ""
-    }
-    std.optional.Absent => ""
-  }
-}
-
-fn edge_standing_text() -> String {
-  join(
-    map(
-      gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins,
-      pp => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_standing_text(
-        standing: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_standing(pin: pp, observations: edge_member_observations()),
-      ),
-    ),
-    "",
-  )
-}
-
-fn edge_standing_holds(pattern: String) -> Bool {
-  string_contains(s: edge_standing_text(), pattern: pattern)
 }
