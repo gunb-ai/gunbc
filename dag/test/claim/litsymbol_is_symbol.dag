@@ -2,11 +2,21 @@ module test.claim.litsymbol_is_symbol
 
 
 test fn two_carets_compare() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.eq\nfn f() -> Bool { ^tag == ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.eq\nfn f() -> Bool { ^tag == ^tag }\n")
+    ),
+    paths: ["src/litsymbol_eq.rs"]
+  )
 }
 
 test fn quoted_string_still_inhabits_string() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.litstr\nfn f() -> String { \"tag\" }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.litstr\nfn f() -> String { \"tag\" }\n")
+    ),
+    paths: ["src/litsymbol_litstr.rs"]
+  )
 }
 
 test fn symbol_at_int_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -29,34 +39,136 @@ test fn quoted_string_at_int_refuses() -> gunbc.instruments.multi_module_compile
   )
 }
 
+fn symbol_is_symbol_pair() -> gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic {
+  gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Symbol)")
+}
+
 test fn symbol_at_bool_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atbool\nfn f() -> Bool { ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atbool\nfn f() -> Bool { ^tag }\n")
+    ),
+    rendered_path: "src/litsymbol_atbool.rs",
+    rows: [test.claim.litsymbol_is_symbol.symbol_is_symbol_pair()]
+  )
 }
 
 test fn symbol_at_record_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atrec\ntype P { x: Int }\nfn f() -> P { ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atrec\ntype P { x: Int }\nfn f() -> P { ^tag }\n")
+    ),
+    rendered_path: "src/litsymbol_atrec.rs",
+    rows: [test.claim.litsymbol_is_symbol.symbol_is_symbol_pair()]
+  )
 }
 
 test fn symbol_at_string_stays_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atstr\nfn f() -> String { ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atstr\nfn f() -> String { ^tag }\n")
+    ),
+    paths: ["src/litsymbol_atstr.rs"]
+  )
+}
+
+fn declared_arg_uninhabited_pair() -> gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic {
+  gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'v'")
 }
 
 test fn caret_symbol_named_type_is_not_the_minted_carrier() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.usersym\ntype Symbol { x: Int }\nfn takes_int(v: Int) -> Int { v }\nfn leak(v: Symbol) -> Int { takes_int(v: v) }\n")), source_b: "module litsymbol.useroth\ntype Other { x: Int }\nfn takes_int(v: Int) -> Int { v }\nfn leak(v: Other) -> Int { takes_int(v: v) }\n", relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0))
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.usersym\ntype Symbol { x: Int }\nfn takes_int(v: Int) -> Int { v }\nfn leak(v: Symbol) -> Int { takes_int(v: v) }\n")
+    ),
+    rendered_path: "src/litsymbol_usersym.rs",
+    rows: [test.claim.litsymbol_is_symbol.declared_arg_uninhabited_pair()]
+  )
+}
+
+test fn caret_symbol_named_other_type_is_not_the_minted_carrier_either() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.useroth\ntype Other { x: Int }\nfn takes_int(v: Int) -> Int { v }\nfn leak(v: Other) -> Int { takes_int(v: v) }\n")
+    ),
+    rendered_path: "src/litsymbol_useroth.rs",
+    rows: [test.claim.litsymbol_is_symbol.declared_arg_uninhabited_pair()]
+  )
+}
+
+test fn caret_symbol_named_type_twin_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.usersym\ntype Symbol { x: Int }\nfn takes_int(v: Int) -> Int { v }\nfn leak(v: Int) -> Int { takes_int(v: v) }\n")
+    ),
+    paths: ["src/litsymbol_usersym.rs"]
+  )
 }
 
 test fn symbol_at_secret_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atsecret\nfn f() -> Secret { ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atsecret\nfn f() -> Secret { ^tag }\n")
+    ),
+    rendered_path: "src/litsymbol_atsecret.rs",
+    rows: [test.claim.litsymbol_is_symbol.symbol_is_symbol_pair()]
+  )
+}
+
+test fn symbol_at_secret_twin_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.oksecret\nfn f() -> Secret { \"tag\" as Secret }\n")
+    ),
+    paths: ["src/litsymbol_oksecret.rs"]
+  )
 }
 
 test fn symbol_at_bytes_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atbytes\nfn f() -> Bytes { ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atbytes\nfn f() -> Bytes { ^tag }\n")
+    ),
+    rendered_path: "src/litsymbol_atbytes.rs",
+    rows: [test.claim.litsymbol_is_symbol.symbol_is_symbol_pair()]
+  )
+}
+
+test fn symbol_at_bytes_twin_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.okbytes\nfn f() -> Bytes { std.bytes.octets_bytes(o: [104]) }\n")
+    ),
+    paths: ["src/litsymbol_okbytes.rs"]
+  )
 }
 
 test fn symbol_at_float_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atfloat\nfn f() -> Float { ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atfloat\nfn f() -> Float { ^tag }\n")
+    ),
+    rendered_path: "src/litsymbol_atfloat.rs",
+    rows: [test.claim.litsymbol_is_symbol.symbol_is_symbol_pair()]
+  )
+}
+
+test fn symbol_at_float_twin_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.okfloat\nfn f() -> Float { 1 as Float }\n")
+    ),
+    paths: ["src/litsymbol_okfloat.rs"]
+  )
 }
 
 test fn symbol_at_json_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atjson\nfn f() -> Json { ^tag }\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module litsymbol.atjson\nfn f() -> Json { ^tag }\n")
+    ),
+    rendered_path: "src/litsymbol_atjson.rs",
+    rows: [test.claim.litsymbol_is_symbol.symbol_is_symbol_pair()]
+  )
 }
+
