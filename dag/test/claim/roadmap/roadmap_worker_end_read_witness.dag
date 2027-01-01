@@ -671,21 +671,28 @@ fn resumed_raw_named(unit: Int) -> String {
   join(["{\"type\":\"turn.resumed\",\"ordinal\":", to_string(unit + 1), ",\"round\":2,\"cause\":\"engine refused\",\"unit_ordinal\":", to_string(unit), "}"], "")
 }
 
-fn wet_reading(raw: String, run: gunbc.roadmap.roadmap_workflow_progress.WorkerRunEvidence) -> test.claim.roadmap.roadmap_worker_end_read_witness.WorkerEndWetReading {
-  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_worker_end_read.XXXXXX").path
-  let inst = test.claim.roadmap.roadmap_worker_end_read_witness.wet_instance(root: root)
-  let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: inst, node: "rn_node-1", attempt_key: "feedfacefeedface")
-  let made_worker = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker) as std.types.FilePath).success
-  let made_repo = extdeps.shell.shell.Mkdir.Parents(path: inst.repo_root).success
-  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents), content: raw).success
-  let stream = gunbc.roadmap.roadmap_belt_actuate.belt_attempt_provider_stream(instance: inst, node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: "feedfacefeedface")
-  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: test.claim.roadmap.roadmap_worker_end_read_witness.wet_evidence(stream: stream, run: run))
-  let projected = gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_events(observation: stream.events)
-  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root).success
-  test.claim.roadmap.roadmap_worker_end_read_witness.WorkerEndWetReading {
-    setup: made_worker && made_repo && wrote && removed && gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_readable(observation: stream.events),
-    projected: projected,
-    progress: progress,
+fn wet_reading(raw: String, run: gunbc.roadmap.roadmap_workflow_progress.WorkerRunEvidence, check: fn(test.claim.roadmap.roadmap_worker_end_read_witness.WorkerEndWetReading) -> Bool) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_worker_end_read.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      let root: String = scratch.path
+      let inst = test.claim.roadmap.roadmap_worker_end_read_witness.wet_instance(root: root)
+      let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: inst, node: "rn_node-1", attempt_key: "feedfacefeedface")
+      let made_worker = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker) as std.types.FilePath).success
+      let made_repo = extdeps.shell.shell.Mkdir.Parents(path: inst.repo_root).success
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents), content: raw).success
+      let stream = gunbc.roadmap.roadmap_belt_actuate.belt_attempt_provider_stream(instance: inst, node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: "feedfacefeedface")
+      let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: test.claim.roadmap.roadmap_worker_end_read_witness.wet_evidence(stream: stream, run: run))
+      let projected = gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_events(observation: stream.events)
+      check(test.claim.roadmap.roadmap_worker_end_read_witness.WorkerEndWetReading {
+        setup: made_worker && made_repo && wrote && gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_readable(observation: stream.events),
+        projected: projected,
+        progress: progress,
+      })
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 
@@ -740,16 +747,17 @@ fn wet_evidence(stream: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProviderSt
 }
 
 test fn a_dead_named_resume_run_ends_by_its_own_process_through_the_real_projection() -> Bool {
-  let r = test.claim.roadmap.roadmap_worker_end_read_witness.wet_reading(
+  test.claim.roadmap.roadmap_worker_end_read_witness.wet_reading(
     raw: test.claim.roadmap.roadmap_worker_end_read_witness.stream_of([test.claim.roadmap.roadmap_worker_end_read_witness.completed_raw_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_raw_named(unit: 1)]),
     run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 3)),
+    check: r =>
+      r.setup
+        && r.projected.contains("{\"type\":\"turn.resumed\",\"unit_ordinal\":1}")
+        && !r.projected.contains("\"tokens\"")
+        && gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: r.progress.provider) == "failed"
+        && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: r.progress.provider, run_gone_session_ended: false)
+        && !test.claim.roadmap.roadmap_worker_end_read_witness.is_awaiting_worker(handoff: r.progress.handoff),
   )
-  r.setup
-    && r.projected.contains("{\"type\":\"turn.resumed\",\"unit_ordinal\":1}")
-    && !r.projected.contains("\"tokens\"")
-    && gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: r.progress.provider) == "failed"
-    && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: r.progress.provider, run_gone_session_ended: false)
-    && !test.claim.roadmap.roadmap_worker_end_read_witness.is_awaiting_worker(handoff: r.progress.handoff)
 }
 
 
@@ -880,8 +888,7 @@ test fn a_later_run_at_the_newest_number_with_no_conclusion_refuses_like_exit_ze
 }
 
 
-fn spawn_record_wet_instance(tag: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
-  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_spawn_record_", tag, ".XXXXXX"], "")).path
+fn spawn_record_instance_at(dir: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
     deployment: gunbc.deployment_risk.deployment_id(name: "spawn-record-wet" as std.types.NonEmptyStr),
     instance_id: "spawn-record-wet" as std.types.NonEmptyStr,
@@ -904,23 +911,44 @@ fn spawn_record_attempt_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.H
   extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: "rn_spawn_record" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, attempt_key: "feedfacefeedface", directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot) as std.types.FilePath).success
 }
 
-fn record_the_belt_writes_then_reads_back(worker_slot: std.optional.Optional<Int>) -> gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord {
-  let i = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_wet_instance(tag: "belt-written")
-  let _made = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_attempt_dir(instance: i)
-  let _written = gunbc.roadmap.roadmap_belt_actuate.belt_persist_spawn_failure_for_instance(instance: i, node: test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_node(), attempt_key: "feedfacefeedface", step: "container create", detail: "the runtime refused the unit", worker_slot: worker_slot)
-  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: i, node: "rn_spawn_record", attempt_key: "feedfacefeedface", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure) {
-    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => gunbc.roadmap.roadmap_workflow_progress.spawn_failure_record_read(content: c)
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: join(["the record the belt wrote could not be read back: ", e], "") }
+fn record_the_belt_writes_then_reads_back(worker_slot: std.optional.Optional<Int>, check: fn(gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord) -> Bool) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_spawn_record_belt-written.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      let i = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_instance_at(dir: scratch.path)
+      let _made = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_attempt_dir(instance: i)
+      let _written = gunbc.roadmap.roadmap_belt_actuate.belt_persist_spawn_failure_for_instance(instance: i, node: test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_node(), attempt_key: "feedfacefeedface", step: "container create", detail: "the runtime refused the unit", worker_slot: worker_slot)
+      check(match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: i, node: "rn_spawn_record", attempt_key: "feedfacefeedface", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure) {
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => gunbc.roadmap.roadmap_workflow_progress.spawn_failure_record_read(content: c)
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: join(["the record the belt wrote could not be read back: ", e], "") }
+      })
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 
-fn record_a_planted_text_reads_back(tag: String, text: String) -> gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord {
-  let i = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_wet_instance(tag: tag)
-  let _made = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_attempt_dir(instance: i)
-  let _written = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: i, node: "rn_spawn_record", attempt_key: "feedfacefeedface", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure, content: text)
-  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(instance: i, node: "rn_spawn_record", attempt_key: "feedfacefeedface", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure) {
-    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => gunbc.roadmap.roadmap_workflow_progress.spawn_failure_record_read(content: c)
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: join(["the planted record could not be read back: ", e], "") }
+fn record_a_planted_text_reads_back(tag: String, text: String, check: fn(gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord) -> Bool) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: join(["/tmp/gunbc_spawn_record_", tag, ".XXXXXX"], "") as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      let i = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_instance_at(dir: scratch.path)
+      let _made = test.claim.roadmap.roadmap_worker_end_read_witness.spawn_record_attempt_dir(instance: i)
+      let _written = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(instance: i, node: "rn_spawn_record", attempt_key: "feedfacefeedface", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure, content: text)
+      check(match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_at(
+        instance: i,
+        node: "rn_spawn_record",
+        attempt_key: "feedfacefeedface",
+        member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure,
+      ) {
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => gunbc.roadmap.roadmap_workflow_progress.spawn_failure_record_read(content: c)
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: join(["the planted record could not be read back: ", e], "") }
+      })
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 
@@ -952,31 +980,33 @@ test fn a_start_record_beside_an_unreadable_slot_set_refuses_conclusion_and_keep
 }
 
 test fn the_spawn_record_the_belt_writes_reads_back_as_the_record_it_names() -> Bool {
-    let named_slot = test.claim.roadmap.roadmap_worker_end_read_witness.record_the_belt_writes_then_reads_back(worker_slot: std.optional.Present { value: 4 })
-    let plain_text = test.claim.roadmap.roadmap_worker_end_read_witness.record_the_belt_writes_then_reads_back(worker_slot: std.optional.Absent)
-    let unreadable = test.claim.roadmap.roadmap_worker_end_read_witness.record_a_planted_text_reads_back(tag: "unreadable", text: "{\"worker_slot\": x, \"evidence\": \"the runtime refused\"}")
-    let brace_in_text = test.claim.roadmap.roadmap_worker_end_read_witness.record_a_planted_text_reads_back(tag: "braceintext", text: "container create: the runtime refused {\"note\": \"x\"}")
-    match named_slot {
-      gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal: 4 } => true
-      _ => false
-    }
-      && match plain_text {
-        gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: _ } => true
+    test.claim.roadmap.roadmap_worker_end_read_witness.record_the_belt_writes_then_reads_back(worker_slot: std.optional.Present { value: 4 }, check: named_slot =>
+    test.claim.roadmap.roadmap_worker_end_read_witness.record_the_belt_writes_then_reads_back(worker_slot: std.optional.Absent, check: plain_text =>
+    test.claim.roadmap.roadmap_worker_end_read_witness.record_a_planted_text_reads_back(tag: "unreadable", text: "{\"worker_slot\": x, \"evidence\": \"the runtime refused\"}", check: unreadable =>
+    test.claim.roadmap.roadmap_worker_end_read_witness.record_a_planted_text_reads_back(tag: "braceintext", text: "container create: the runtime refused {\"note\": \"x\"}", check: brace_in_text =>
+      (match named_slot {
+        gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal: 4 } => true
         _ => false
       }
-      && match unreadable {
-        gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: _ } => true
-        _ => false
-      }
-      && match brace_in_text {
-        gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: _ } => true
-        _ => false
-      }
-      && match test.claim.roadmap.roadmap_worker_end_read_witness.record_a_planted_text_reads_back(tag: "notanumber", text: "{\"worker_slot\":\"not a number\", \"evidence\": \"the runtime refused\"}") {
-        gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: _ } => true
-        gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: _ } => false
-        gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal: _, evidence: _ } => false
-      }
+        && match plain_text {
+          gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: _ } => true
+          _ => false
+        }
+        && match unreadable {
+          gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: _ } => true
+          _ => false
+        }
+        && match brace_in_text {
+          gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: _ } => true
+          _ => false
+        }
+        && test.claim.roadmap.roadmap_worker_end_read_witness.record_a_planted_text_reads_back(tag: "notanumber", text: "{\"worker_slot\":\"not a number\", \"evidence\": \"the runtime refused\"}", check: not_a_number =>
+          match not_a_number {
+            gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: _ } => true
+            gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: _ } => false
+            gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal: _, evidence: _ } => false
+          })
+      )))))
 }
 
 test fn an_unreadable_run_list_ends_nothing_and_owes_no_capture() -> Bool {
@@ -1219,10 +1249,15 @@ fn wet_open_slot(store: gunbc.durable_cas_file_store.SlotStore, ordinal: Int) ->
 }
 
 test fn a_slot_list_with_a_closed_highest_slot_chooses_the_newest_started_one() -> Bool {
-  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_witness_slotlist.XXXXXX").path
-  let result = test.claim.roadmap.roadmap_worker_end_read_witness.wet_slotlist_cell(root: root)
-  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
-  result && removed.success
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_witness_slotlist.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      test.claim.roadmap.roadmap_worker_end_read_witness.wet_slotlist_cell(root: scratch.path)
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
+  }
 }
 
 fn wet_slotlist_cell(root: String) -> Bool {
@@ -1271,10 +1306,15 @@ fn wet_slotlist_cell(root: String) -> Bool {
 }
 
 test fn a_slot_list_with_an_undecodable_slot_refuses_without_choosing() -> Bool {
-  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_witness_slotunread.XXXXXX").path
-  let result = test.claim.roadmap.roadmap_worker_end_read_witness.wet_slotunread_cell(root: root)
-  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
-  result && removed.success
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_witness_slotunread.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      test.claim.roadmap.roadmap_worker_end_read_witness.wet_slotunread_cell(root: scratch.path)
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
+  }
 }
 
 fn wet_slotunread_cell(root: String) -> Bool {
