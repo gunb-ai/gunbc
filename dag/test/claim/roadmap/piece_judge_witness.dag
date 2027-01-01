@@ -95,14 +95,29 @@ test fn a_failure_beside_a_missing_result_is_proof_only_without_the_work_and_whe
   map(fell, f => judged(main: all_passed, control: f)) == ["proven", "proven", "proven"]
     && all(fell, f => starts_with(s: judged(main: more_passed, control: f), prefix: "unclear ") && starts_with(s: judged(main: f, control: fail(ran: [])), prefix: "unclear No result on main: t (1 of 2 tests "))
     && starts_with(s: judged(main: only_lost, control: fell_by_time()), prefix: "unclear No result on main: ") && starts_with(s: judged(main: all_passed, control: only_lost), prefix: "unclear No result without the work: ")
-    && [at_merge_kept(with_work: "pass", without: "fail", kept: fell_by_time()), at_merge_read(with_work: fell_by_time(), without: fail(ran: [])), at_merge_read(with_work: all_passed, without: fell_by_time())] == ["unclear", "unclear", "proven"]
 }
 
 fn fell_by_time() -> gunbc.roadmap.piece_judge.TestRead { beside(cs: [broke(name: "b"), ended(name: "c", outcome: "TimedOut")]) }
 
-fn at_merge_read(with_work: gunbc.roadmap.piece_judge.TestRead, without: gunbc.roadmap.piece_judge.TestRead) -> String {
-  let control = gunbc.roadmap.piece_judge.without_work(with_work: with_work, without: without, kept: with_work)
-  if starts_with(s: judged(main: pass(ran: ["b"]), control: control), prefix: "proven") { "proven" } else { "unclear" }
+fn all_passed_by_name() -> gunbc.roadmap.piece_judge.TestRead { beside(cs: [held(name: "b"), held(name: "c")]) }
+
+fn read_at_merge(with_work: gunbc.roadmap.piece_judge.TestRead, without: gunbc.roadmap.piece_judge.TestRead, kept: gunbc.roadmap.piece_judge.TestRead) -> String {
+  judged(main: all_passed_by_name(), control: gunbc.roadmap.piece_judge.without_work(with_work: with_work, without: without, kept: kept))
+}
+
+test fn a_failure_beside_a_missing_result_counts_at_the_merge_only_without_the_work() -> Bool {
+  read_at_merge(with_work: all_passed_by_name(), without: fell_by_time(), kept: all_passed_by_name()) == "proven"
+    && starts_with(s: read_at_merge(with_work: fell_by_time(), without: fail(ran: []), kept: all_passed_by_name()), prefix: "unclear No result without the work: t (where the work merged: 1 of 2 tests ")
+}
+
+test fn an_original_test_that_fell_beside_a_missing_result_settles_nothing() -> Bool {
+  starts_with(s: read_at_merge(with_work: all_passed_by_name(), without: fail(ran: []), kept: fell_by_time()), prefix: "unclear No result without the work: t (its original test on main: 1 of 2 tests ")
+}
+
+test fn a_held_test_counts_whatever_its_steps_cost() -> Bool {
+  map([gunbc.target_invocation.ClaimEvalStepsAdmitted { eval_steps: 1, budget_steps: 2 }, gunbc.target_invocation.ClaimEvalStepsBlocked { eval_steps: 3, budget_steps: 2 }, gunbc.target_invocation.ClaimEvalStepsUnjudged],
+    s => of(target: one(), cs: [gunbc.compute.remote_build_client.RemoteTestClaim { measurement: none, entry: entry, label: one().label, verdict: gunbc.target_invocation.ClaimHeld, outcome: Present { value: "Pass" }, eval_step_standing: Present { value: s } }]))
+    == ["pass", "pass", "pass"]
 }
 
 fn why(cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> String {
