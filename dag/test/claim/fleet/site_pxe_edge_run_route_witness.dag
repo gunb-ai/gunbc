@@ -519,17 +519,6 @@ fn edge_run_legs(run: EdgeRun) -> std.types.List<String> {
   }
 }
 
-fn edge_bound_deadline(bindings: std.types.List<std.operation_argv.OperationInputBinding>) -> String {
-  match first(filter(bindings, b => (b.name as String) == "wall_deadline")) {
-    std.optional.Absent => ""
-    std.optional.Present { value: b } => match b.value {
-      std.operation_argv.InputText { text: t } => t
-      std.operation_argv.InputTextList { items: i } => join(i, " ")
-      _ => ""
-    }
-  }
-}
-
 fn edge_bound_stdin(bindings: std.types.List<std.operation_argv.OperationInputBinding>) -> String {
   match first(filter(bindings, b => (b.name as String) == "stdin_payload")) {
     std.optional.Absent => ""
@@ -938,4 +927,34 @@ test fn the_run_names_only_the_clients_own_stale_install_file() -> Bool {
     && edge_cause(run: daily) == ""
     && client_removed == [own]
     && daily_removed == [unowned]
+}
+
+test fn one_admitted_request_reads_exactly_its_installer_image() -> Bool {
+  let request = test.claim.fleet.site_pxe_edge_served_content_witness.admitted_request()
+  let stray = edge_stale_unowned_path()
+  let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
+  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: [request])
+  let build = edge_build(scenario: scenario, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: [request])
+  let lan_route = edge_last_index(run: run, category: "lan-route")
+  let lan_addr = edge_last_index(run: run, category: "lan-addr")
+  let last_lan = if lan_route > lan_addr { lan_route } else { lan_addr }
+  let first_image = edge_first_index(run: run, category: "image-digest")
+  let first_remove = edge_first_index(run: run, category: "file-remove")
+  let first_write = edge_first_index(run: run, category: "file-stage")
+  let compared = std.list.distinct_by_key(xs: edge_compared_paths(run: run), key: p => p)
+  let served = std.list.distinct_by_key(xs: edge_file_paths(build: build), key: p => p)
+  let boot = test.claim.fleet.site_pxe_edge_served_content_witness.expected_grub_path
+  let seed_user = join([test.claim.fleet.site_pxe_edge_served_content_witness.expected_seed_dir, "/user-data"], "")
+  let seed_meta = join([test.claim.fleet.site_pxe_edge_served_content_witness.expected_seed_dir, "/meta-data"], "")
+  edge_cause(run: run) == ""
+    && edge_category_count(run: run, category: "image-digest") == 1
+    && first_image > last_lan
+    && first_remove > -1
+    && first_image < first_remove
+    && first_write > -1
+    && first_image < first_write
+    && compared == served
+    && any(compared, p => p == boot)
+    && any(compared, p => p == seed_user)
+    && any(compared, p => p == seed_meta)
 }
