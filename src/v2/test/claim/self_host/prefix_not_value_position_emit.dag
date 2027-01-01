@@ -5,7 +5,6 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data corpus_overlay_module_source: String = "module corpus_shape_probe\n\nfn rust_decl_type_container_overlay_is_admitted(\n  authored_is_leaf: Bool,\n  closed_alias: Bool,\n  resolved_child_count: Int,\n) -> Bool {\n  authored_is_leaf\n    && !closed_alias\n    && resolved_child_count > 0\n}\n"
 
-data corpus_overlay_body: String = "authored_is_leaf && !closed_alias && resolved_child_count > 0"
 data corpus_overlay_function: String = "pub fn rust_decl_type_container_overlay_is_admitted(authored_is_leaf: bool, closed_alias: bool, resolved_child_count: i64) -> bool { authored_is_leaf && !closed_alias && resolved_child_count > 0 }"
 
 data corpus_overlay_probe_path: String = "src/v2/test/claim/self_host/prefix_not_value_position_emit.dag"
@@ -423,7 +422,7 @@ test fn equality_operand_named_like_the_false_token_without_a_binding_refuses() 
 }
 
 test fn a_written_false_as_comparison_operand_refuses_under_its_own_name() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission() {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_module_source) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
@@ -432,11 +431,31 @@ test fn a_written_false_as_comparison_operand_refuses_under_its_own_name() -> Bo
 
 data false_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool) -> Bool {\n  x == false\n}\n"
 
-fn false_operand_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+data named_false_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x == false\n}\n"
+
+data named_true_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_true: Bool) -> Bool {\n  x && true\n}\n"
+
+test fn a_written_false_as_operand_of_a_parameter_named_like_the_token_refuses() -> Bool {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.named_false_operand_module_source) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+test fn a_written_true_as_operand_of_a_parameter_named_like_the_token_refuses() -> Bool {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.named_true_operand_module_source) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn false_operand_ingest(source: String) -> v2.compiler.source_authority.SourceRootIngest {
   std.algebra.Cons {
     head: v2.compiler.source_authority.DagSourceReadWitness {
       source: extdeps.communication.medium.Medium {
-        carried: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_module_source,
+        carried: source,
         fidelity: extdeps.communication.medium.Lossless
       },
       artifact: v2.std.artifact.Artifact {
@@ -460,9 +479,9 @@ fn false_operand_admission() -> v2.compiler.name_resolve.Admission {
   }
 }
 
-fn false_operand_emission() -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
+fn false_operand_emission(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
   match v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_ingest(),
+    ingest: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_ingest(source: source),
     admission: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_admission(),
     lm: v2.extdeps.languages.dag.dag_language_model()
   ) {
