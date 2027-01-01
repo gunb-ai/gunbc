@@ -342,33 +342,33 @@ fn refusal_names(answer: RunFrameAnswer, needle: String) -> Bool {
   if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
     false
   } else {
-  match refusal_of(outcome: answer.outcome) {
-    std.optional.Present { value: text } => std.algebra.string_contains(s: text as String, pattern: needle)
-    std.optional.Absent => false
-  }  }
-
+    match refusal_of(outcome: answer.outcome) {
+      std.optional.Present { value: text } => std.algebra.string_contains(s: text as String, pattern: needle)
+      std.optional.Absent => false
+    }
+  }
 }
 
 fn refused_and_store_absent(answer: RunFrameAnswer) -> Bool {
   if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
     false
   } else {
-  match refusal_of(outcome: answer.outcome) {
-    std.optional.Present { value: _ } => answer.reading == gunbc.host.network_install_attempt.AttemptSlotAbsent
-    std.optional.Absent => false
-  }  }
-
+    match refusal_of(outcome: answer.outcome) {
+      std.optional.Present { value: _ } => answer.reading == gunbc.host.network_install_attempt.AttemptSlotAbsent
+      std.optional.Absent => false
+    }
+  }
 }
 
 fn store_open_with(answer: RunFrameAnswer, attempt_id: std.types.NonEmptyStr) -> Bool {
   if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
     false
   } else {
-  match answer.reading {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.attempt_id == attempt_id
-    _ => false
-  }  }
-
+    match answer.reading {
+      gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.attempt_id == attempt_id
+      _ => false
+    }
+  }
 }
 
 fn one_observed_boot_port(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.host.network_install.BootNicReading> {
@@ -811,44 +811,44 @@ fn record_is_open(answer: RunFrameAnswer) -> Bool {
   if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
     false
   } else {
-  match answer.reading {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: _ } => true
-    _ => false
-  }  }
-
+    match answer.reading {
+      gunbc.host.network_install_attempt.AttemptReadingOpen { record: _ } => true
+      _ => false
+    }
+  }
 }
 
 fn record_open_id_is(answer: RunFrameAnswer, attempt_id: std.types.NonEmptyStr) -> Bool {
   if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
     false
   } else {
-  match answer.reading {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.attempt_id == attempt_id
-    _ => false
-  }  }
-
+    match answer.reading {
+      gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.attempt_id == attempt_id
+      _ => false
+    }
+  }
 }
 
 fn record_open_card_is(answer: RunFrameAnswer, card_mac: std.types.NonEmptyStr) -> Bool {
   if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
     false
   } else {
-  match answer.reading {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.card_mac == card_mac
-    _ => false
-  }  }
-
+    match answer.reading {
+      gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.card_mac == card_mac
+      _ => false
+    }
+  }
 }
 
 fn record_open_owner_is(answer: RunFrameAnswer, owner: std.types.NonEmptyStr) -> Bool {
   if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
     false
   } else {
-  match answer.reading {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.dispatch_owner == owner
-    _ => false
-  }  }
-
+    match answer.reading {
+      gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.dispatch_owner == owner
+      _ => false
+    }
+  }
 }
 
 test fn d_po_is_refused() -> Bool {
@@ -902,7 +902,9 @@ test fn d_po_record_open_card() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: call } => test.claim.host.network_install_attempt_run_witness.record_open_card_is(
       answer: test.claim.host.network_install_attempt_run_witness.published_answer(call: call),
-      card_mac: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client)
+      card_mac: gunbc.host.network_install.boot_nic_carrier_mac(
+        address: test.claim.host.install_refusal_reason_witness.client
+      )
     )
   }
 }
