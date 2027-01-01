@@ -4,22 +4,16 @@
 use self::ConstructorRoster::*;
 use self::NodeLookupStatus::*;
 use self::PatternSubject::*;
-pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::std_types::SourceSpan;
 pub use crate::v1_compiler_infer_env::TypeEnv;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CompilerDiagnostic::*;
 use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::DeclarationMarker::*;
-use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::MatchPattern::*;
-use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{
-    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, InferredNode,
-    MatchPattern, NewlineIndex, Node, ParsedModuleItemKind,
+    CompilerDiagnostic, Connective, ErrorNode, InferredNode, MatchPattern, NewlineIndex, Node,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -442,56 +436,20 @@ pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
 pub fn synthesize_optional_present_variant(scrut: Rc<Node>) -> Rc<Node> {
     {
         let inner = crate::v1_compiler_infer_types::extract_optional_inner_node(scrut.clone());
-        let value_field = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "value".to_string(),
-            span: scrut.span.clone(),
-            ident_span: Some(crate::v1_std_core::kernel_span("value".to_string())),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: Some(Rc::new(InferredNode::Resolved {
+        let value_field = crate::v1_std_core::make_kernel_node(
+            "value".to_string(),
+            scrut.span.clone(),
+            Rc::new(vec![]),
+            Some(Rc::new(InferredNode::Resolved {
                 node: inner.clone(),
             })),
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
-        let present_node = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "Present".to_string(),
-            span: scrut.span.clone(),
-            ident_span: Some(crate::v1_std_core::kernel_span("Present".to_string())),
-            children: Rc::new(vec![value_field.clone()]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        );
+        let present_node = crate::v1_std_core::make_kernel_node(
+            "Present".to_string(),
+            scrut.span.clone(),
+            Rc::new(vec![value_field.clone()]),
+            std::option::Option::None,
+        );
         present_node
     }
 }
@@ -502,135 +460,45 @@ pub fn synthesize_witness_holds_variant(scrut: Rc<Node>) -> Rc<Node> {
             Some(child) => crate::v1_compiler_infer_types::child_type_node(child.clone()),
             std::option::Option::None => crate::v1_std_core::error_type(),
         };
-        let value_field = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "value".to_string(),
-            span: scrut.span.clone(),
-            ident_span: Some(crate::v1_std_core::kernel_span("value".to_string())),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: Some(Rc::new(InferredNode::Resolved {
+        let value_field = crate::v1_std_core::make_kernel_node(
+            "value".to_string(),
+            scrut.span.clone(),
+            Rc::new(vec![]),
+            Some(Rc::new(InferredNode::Resolved {
                 node: inner.clone(),
             })),
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
-        Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "Holds".to_string(),
-            span: scrut.span.clone(),
-            ident_span: Some(crate::v1_std_core::kernel_span("Holds".to_string())),
-            children: Rc::new(vec![value_field.clone()]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        })
+        );
+        crate::v1_std_core::make_kernel_node(
+            "Holds".to_string(),
+            scrut.span.clone(),
+            Rc::new(vec![value_field.clone()]),
+            std::option::Option::None,
+        )
     }
 }
 
 pub fn synthesize_witness_violates_variant(scrut: Rc<Node>) -> Rc<Node> {
     {
-        let diagnostic_type = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "Diagnostic".to_string(),
-            span: scrut.span.clone(),
-            ident_span: Some(crate::v1_std_core::kernel_span("Diagnostic".to_string())),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
-        let diagnostic_field = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "diagnostic".to_string(),
-            span: scrut.span.clone(),
-            ident_span: Some(crate::v1_std_core::kernel_span("diagnostic".to_string())),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: Some(Rc::new(InferredNode::Resolved {
+        let diagnostic_type = crate::v1_std_core::make_kernel_node(
+            "Diagnostic".to_string(),
+            scrut.span.clone(),
+            Rc::new(vec![]),
+            std::option::Option::None,
+        );
+        let diagnostic_field = crate::v1_std_core::make_kernel_node(
+            "diagnostic".to_string(),
+            scrut.span.clone(),
+            Rc::new(vec![]),
+            Some(Rc::new(InferredNode::Resolved {
                 node: diagnostic_type.clone(),
             })),
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
-        Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "Violates".to_string(),
-            span: scrut.span.clone(),
-            ident_span: Some(crate::v1_std_core::kernel_span("Violates".to_string())),
-            children: Rc::new(vec![diagnostic_field.clone()]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        })
+        );
+        crate::v1_std_core::make_kernel_node(
+            "Violates".to_string(),
+            scrut.span.clone(),
+            Rc::new(vec![diagnostic_field.clone()]),
+            std::option::Option::None,
+        )
     }
 }
 

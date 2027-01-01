@@ -393,38 +393,30 @@ pub fn nat_decimal_split(value: i64) -> Rc<NatDecimalSplit> {
 pub fn nat_decimal_split_advance(s: Rc<NatDecimalSplit>) -> Rc<NatDecimalSplit> {
     match (*decimal_digit_successor(s.units.clone())).clone() {
         crate::std_nat::DecimalDigitSuccessor::DecimalDigitNext { digit: d, .. } => {
-            let __rb_0_0 = s.quotient.clone();
-            let __rb_1_0 = d.clone();
-            let mut __rb_h = s;
+            let (__rb_next, mut __rb_h) = (
+                NatDecimalSplit {
+                    quotient: s.quotient.clone(),
+                    units: d.clone(),
+                },
+                s,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.quotient = __rb_0_0;
-                    __rb_r.units = __rb_1_0;
-                }
-                None => {
-                    __rb_h = Rc::new(NatDecimalSplit {
-                        quotient: __rb_0_0,
-                        units: __rb_1_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
         crate::std_nat::DecimalDigitSuccessor::DecimalDigitCarry => {
-            let __rb_0_0 = v1_rt::int_add(s.quotient.clone(), 1);
-            let __rb_1_0 = DecimalDigit::D0;
-            let mut __rb_h = s;
+            let (__rb_next, mut __rb_h) = (
+                NatDecimalSplit {
+                    quotient: v1_rt::int_add(s.quotient.clone(), 1),
+                    units: DecimalDigit::D0,
+                },
+                s,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.quotient = __rb_0_0;
-                    __rb_r.units = __rb_1_0;
-                }
-                None => {
-                    __rb_h = Rc::new(NatDecimalSplit {
-                        quotient: __rb_0_0,
-                        units: __rb_1_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }

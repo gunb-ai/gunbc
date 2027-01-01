@@ -14366,6 +14366,23 @@ fn eval_algebra_method_inner(
             what: format!("method '{}'", method),
         });
     };
+    let list_and_closure = |name: &str| {
+        let items = expect_list(&receiver, name)?;
+        let f = args
+            .first()
+            .ok_or_else(|| type_error(format!("{name} requires a closure argument")))?;
+        Ok::<_, InterpError>((items, f))
+    };
+    // A single true result settles any. A single false result settles all.
+    let short_circuit = |name: &str, decisive: bool| {
+        let (items, f) = list_and_closure(name)?;
+        for item in items.iter() {
+            if apply_closure(f, std::slice::from_ref(item), env, ctx)?.is_truthy() == decisive {
+                return Ok(Value::Bool(decisive));
+            }
+        }
+        Ok(Value::Bool(!decisive))
+    };
     match arm {
         eval_algebra_method_inner_arm!("method_call.lookup") => {
             let key = args
@@ -14375,26 +14392,24 @@ fn eval_algebra_method_inner(
         }
 
         eval_algebra_method_inner_arm!("method_call.map") => {
-            list_method_with_closure("map", receiver, args, env, ctx, |items, f, env, ctx| {
-                items
-                    .iter()
-                    .map(|item| apply_closure(f, std::slice::from_ref(item), env, ctx))
-                    .collect::<InterpResult<Vec<Value>>>()
-                    .map(list_value)
-            })
+            let (items, f) = list_and_closure("map")?;
+            items
+                .iter()
+                .map(|item| apply_closure(f, std::slice::from_ref(item), env, ctx))
+                .collect::<InterpResult<Vec<Value>>>()
+                .map(list_value)
         }
 
         eval_algebra_method_inner_arm!("method_call.filter") => {
-            list_method_with_closure("filter", receiver, args, env, ctx, |items, f, env, ctx| {
-                let mut result = Vec::new();
-                for item in items.iter() {
-                    let keep = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
-                    if keep.is_truthy() {
-                        result.push(item.clone());
-                    }
+            let (items, f) = list_and_closure("filter")?;
+            let mut result = Vec::new();
+            for item in items.iter() {
+                let keep = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                if keep.is_truthy() {
+                    result.push(item.clone());
                 }
-                Ok(list_value(result))
-            })
+            }
+            Ok(list_value(result))
         }
 
         eval_algebra_method_inner_arm!("method_call.fold") => {
@@ -14410,68 +14425,43 @@ fn eval_algebra_method_inner(
             Ok(acc)
         }
 
-        eval_algebra_method_inner_arm!("method_call.flat_map") => list_method_with_closure(
-            "flat_map",
-            receiver,
-            args,
-            env,
-            ctx,
-            |items, f, env, ctx| {
-                let mut result = Vec::new();
-                for item in items.iter() {
-                    let mapped = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
-                    if matches!(&mapped, Value::Str(_)) {
-                        result.push(mapped);
-                    } else {
-                        match free_monoid_to_vec(&mapped) {
-                            Some(inner) => result.extend(inner),
-                            None => result.push(mapped),
-                        }
+        eval_algebra_method_inner_arm!("method_call.flat_map") => {
+            let (items, f) = list_and_closure("flat_map")?;
+            let mut result = Vec::new();
+            for item in items.iter() {
+                let mapped = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                if matches!(&mapped, Value::Str(_)) {
+                    result.push(mapped);
+                } else {
+                    match free_monoid_to_vec(&mapped) {
+                        Some(inner) => result.extend(inner),
+                        None => result.push(mapped),
                     }
                 }
-                Ok(list_value(result))
-            },
-        ),
-
-        eval_algebra_method_inner_arm!("method_call.any") => {
-            list_method_with_closure("any", receiver, args, env, ctx, |items, f, env, ctx| {
-                for item in items.iter() {
-                    if apply_closure(f, std::slice::from_ref(item), env, ctx)?.is_truthy() {
-                        return Ok(Value::Bool(true));
-                    }
-                }
-                Ok(Value::Bool(false))
-            })
+            }
+            Ok(list_value(result))
         }
 
-        eval_algebra_method_inner_arm!("method_call.all") => {
-            list_method_with_closure("all", receiver, args, env, ctx, |items, f, env, ctx| {
-                for item in items.iter() {
-                    if !apply_closure(f, std::slice::from_ref(item), env, ctx)?.is_truthy() {
-                        return Ok(Value::Bool(false));
-                    }
-                }
-                Ok(Value::Bool(true))
-            })
-        }
+        eval_algebra_method_inner_arm!("method_call.any") => short_circuit("any", true),
+
+        eval_algebra_method_inner_arm!("method_call.all") => short_circuit("all", false),
 
         eval_algebra_method_inner_arm!("method_call.sort_by") => {
-            list_method_with_closure("sort_by", receiver, args, env, ctx, |items, f, env, ctx| {
-                let mut keyed: Vec<(Value, Value)> = items
-                    .iter()
-                    .map(|item| {
-                        let key = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
-                        Ok((key, item.clone()))
-                    })
-                    .collect::<InterpResult<_>>()?;
-                admit_emitted_ord_keys(keyed.iter().map(|(k, _)| k), "sort_by")?;
-                keyed.sort_by(|(ka, _), (kb, _)| {
-                    canonical_content_cmp(ka, kb).expect("admitted scalar keys are ordered")
-                });
-                Ok(list_value(
-                    keyed.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
-                ))
-            })
+            let (items, f) = list_and_closure("sort_by")?;
+            let mut keyed: Vec<(Value, Value)> = items
+                .iter()
+                .map(|item| {
+                    let key = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                    Ok((key, item.clone()))
+                })
+                .collect::<InterpResult<_>>()?;
+            admit_emitted_ord_keys(keyed.iter().map(|(k, _)| k), "sort_by")?;
+            keyed.sort_by(|(ka, _), (kb, _)| {
+                canonical_content_cmp(ka, kb).expect("admitted scalar keys are ordered")
+            });
+            Ok(list_value(
+                keyed.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+            ))
         }
 
         eval_algebra_method_inner_arm!("method_call.list_push") => {
@@ -14570,11 +14560,7 @@ fn eval_algebra_method_inner(
         eval_algebra_method_inner_arm!("method_call.skip") => {
             let items = expect_list(&receiver, "skip")?;
             let n = expect_int(args.first(), "skip")?;
-            let dropped = if n < 0 {
-                items.len()
-            } else {
-                (n as usize).min(items.len())
-            };
+            let dropped = rrb_count(n, items.len());
             let skipped = Value::List(Rc::new(rrb_skip(&items, n)));
             // PRODUCER 2 OF THE CONTRACT — front-drop: the same rule `Cons` uses, for k.
             eval_recompute_extend_range_hash(ctx, &items, dropped, items.len(), &skipped);
@@ -14584,11 +14570,7 @@ fn eval_algebra_method_inner(
         eval_algebra_method_inner_arm!("method_call.take") => {
             let items = expect_list(&receiver, "take")?;
             let n = expect_int(args.first(), "take")?;
-            let kept = if n < 0 {
-                items.len()
-            } else {
-                (n as usize).min(items.len())
-            };
+            let kept = rrb_count(n, items.len());
             let taken = Value::List(Rc::new(rrb_take(&items, n)));
             // PRODUCER 3 OF THE CONTRACT — the back-trim half of the range rule.
             eval_recompute_extend_range_hash(ctx, &items, 0, kept, &taken);
@@ -14809,24 +14791,18 @@ fn eval_algebra_method_inner(
             }
         }
 
-        eval_algebra_method_inner_arm!("method_call.index_by") => list_method_with_closure(
-            "index_by",
-            receiver,
-            args,
-            env,
-            ctx,
-            |items, f, env, ctx| {
-                let mut m = HamtMap::new();
-                for item in items.iter() {
-                    let key = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
-                    let ck = CanonKey::new(key).ok_or_else(|| {
-                        type_error("index_by key is not a valid map key (closure/fn/NaN)")
-                    })?;
-                    m.insert(ck, item.clone());
-                }
-                Ok(map_value(m))
-            },
-        ),
+        eval_algebra_method_inner_arm!("method_call.index_by") => {
+            let (items, f) = list_and_closure("index_by")?;
+            let mut m = HamtMap::new();
+            for item in items.iter() {
+                let key = apply_closure(f, std::slice::from_ref(item), env, ctx)?;
+                let ck = CanonKey::new(key).ok_or_else(|| {
+                    type_error("index_by key is not a valid map key (closure/fn/NaN)")
+                })?;
+                m.insert(ck, item.clone());
+            }
+            Ok(map_value(m))
+        }
     }
 }
 
@@ -22760,24 +22736,6 @@ fn apply_closure_inner(
     }
 }
 
-fn list_method_with_closure<F>(
-    method_name: &str,
-    receiver: Value,
-    args: &[Value],
-    env: &Rc<Env>,
-    ctx: &InterpContext,
-    f: F,
-) -> InterpResult<Value>
-where
-    F: FnOnce(&RrbVector<Value>, &Value, &Rc<Env>, &InterpContext) -> InterpResult<Value>,
-{
-    let items = expect_list(&receiver, method_name)?;
-    let closure = args
-        .first()
-        .ok_or_else(|| type_error(format!("{} requires a closure argument", method_name)))?;
-    f(&items, closure, env, ctx)
-}
-
 #[cfg(test)]
 thread_local! {
     static FLATTEN_COUNTERS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
@@ -23045,27 +23003,26 @@ fn value_to_list_carrier(val: &Value) -> Option<Rc<RrbVector<Value>>> {
     }
 }
 
+// The evaluator credits exactly the range selected by the persistent operation.
+fn rrb_count(n: i64, len: usize) -> usize {
+    if n < 0 {
+        len
+    } else {
+        (n as usize).min(len)
+    }
+}
+
 /// std.primitives skip_contract on the persistent carrier: the suffix after `n` members, sharing
 /// the receiver's tree, O(log n) rather than a copy of the remainder. A negative `n` keeps the
 /// reading the copying form had (`n as usize` saturates past the end), which skips everything.
 pub(crate) fn rrb_skip<T: Clone>(items: &RrbVector<T>, n: i64) -> RrbVector<T> {
-    let k = if n < 0 {
-        items.len()
-    } else {
-        (n as usize).min(items.len())
-    };
-    items.skip(k)
+    items.skip(rrb_count(n, items.len()))
 }
 
 /// std.primitives take_contract on the persistent carrier: the first `n` members, sharing the
 /// receiver's tree. A negative `n` keeps every member, as the copying form's saturating cast did.
 pub(crate) fn rrb_take<T: Clone>(items: &RrbVector<T>, n: i64) -> RrbVector<T> {
-    let k = if n < 0 {
-        items.len()
-    } else {
-        (n as usize).min(items.len())
-    };
-    items.take(k)
+    items.take(rrb_count(n, items.len()))
 }
 
 #[cfg(test)]

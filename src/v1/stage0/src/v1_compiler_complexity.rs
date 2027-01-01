@@ -124,18 +124,19 @@ pub fn cache_summary(
     summary: Rc<ComplexitySummary>,
 ) -> Rc<CostInternTable> {
     {
-        let __rb_0_0 =
-            v1_rt::rc_map_insert(table.summaries.clone(), func_name.clone(), summary.clone());
-        let mut __rb_h = table;
+        let (__rb_next, mut __rb_h) = (
+            CostInternTable {
+                summaries: v1_rt::rc_map_insert(
+                    table.summaries.clone(),
+                    func_name.clone(),
+                    summary.clone(),
+                ),
+            },
+            table,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.summaries = __rb_0_0;
-            }
-            None => {
-                __rb_h = Rc::new(CostInternTable {
-                    summaries: __rb_0_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -7871,46 +7872,30 @@ pub fn resolve_callback_cost(
             ),
         },
         std::option::Option::None => {
-            let __rb_0_0 = std::option::Option::None;
-            let __rb_0_1 = Rc::new(CostExpr::CostConst { value: 1 });
-            let __rb_0_2 = Rc::new(CostExpr::CostConst { value: 1 });
-            let __rb_0_3 = v1_rt::rc_empty_map::<String, Rc<CostExpr>>();
-            let __rb_0_4 = Certainty::Conservative;
-            let __rb_1_0 = recv_r.table.clone();
-            let mut __rb_h = recv_r;
+            let (__rb_0, __rb_1, mut __rb_h) = (
+                ComplexitySummary {
+                    peak_space: std::option::Option::None,
+                    work: Rc::new(CostExpr::CostConst { value: 1 }),
+                    span: Rc::new(CostExpr::CostConst { value: 1 }),
+                    output_size: v1_rt::rc_empty_map::<String, Rc<CostExpr>>(),
+                    certainty: Certainty::Conservative,
+                },
+                recv_r.table.clone(),
+                recv_r,
+            );
             match Rc::get_mut(&mut __rb_h) {
                 Some(__rb_r) => {
                     match Rc::get_mut(&mut __rb_r.summary) {
-                        Some(__rb_c) => {
-                            __rb_c.peak_space = __rb_0_0;
-                            __rb_c.work = __rb_0_1;
-                            __rb_c.span = __rb_0_2;
-                            __rb_c.output_size = __rb_0_3;
-                            __rb_c.certainty = __rb_0_4;
-                        }
-                        None => {
-                            __rb_r.summary = Rc::new(ComplexitySummary {
-                                peak_space: __rb_0_0,
-                                work: __rb_0_1,
-                                span: __rb_0_2,
-                                output_size: __rb_0_3,
-                                certainty: __rb_0_4,
-                            });
-                        }
+                        Some(__rb_p) => *__rb_p = __rb_0,
+                        None => __rb_r.summary = Rc::new(__rb_0),
                     }
-                    __rb_r.table = __rb_1_0;
+                    __rb_r.table = __rb_1;
                 }
                 None => {
                     __rb_h = Rc::new(SummaryResult {
-                        summary: Rc::new(ComplexitySummary {
-                            peak_space: __rb_0_0,
-                            work: __rb_0_1,
-                            span: __rb_0_2,
-                            output_size: __rb_0_3,
-                            certainty: __rb_0_4,
-                        }),
-                        table: __rb_1_0,
-                    });
+                        summary: Rc::new(__rb_0),
+                        table: __rb_1,
+                    })
                 }
             }
             __rb_h
