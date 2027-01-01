@@ -29,7 +29,7 @@ fn record_path(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, run
 }
 
 fn workload_text(w: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> String {
-  join(["workload new text ", number(t: w.new_text), ", replies ", number(t: w.output), " or ", number(t: w.long_output), ", rounds ", to_string(w.rounds_per_width), ", overlap floor ", to_string(w.together_floor), ", prompt band ", to_string(std.measure.permille_count(p: w.prompt_band))], "")
+  join(["workload new text ", number(t: w.new_text), ", replies ", number(t: w.output), " or ", number(t: w.long_output), ", rounds ", to_string(w.rounds_per_width), if w.bare_rounds == w.rounds_per_width { "" } else { concat(" and ", concat(to_string(w.bare_rounds), " without new text")) }, ", overlap floor ", to_string(w.together_floor), ", prompt band ", to_string(std.measure.permille_count(p: w.prompt_band))], "")
 }
 
 fn setup_receipt(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> String {
@@ -133,7 +133,14 @@ fn fallen_clock_percent(rows: std.types.List<std.types.List<String>>) -> std.nat
   if count(busy) == 0 { 0 } else { count(filter(busy, r => reading(cells: r, i: 12) * 2 < usual)) * 100 / count(busy) }
 }
 
-type RunDraw { draw: product.part_power_rule.WorkingDraw, memory_clock: std.nat.Nat }
+type RunDraw { draw: product.part_power_rule.WorkingDraw, memory_clock: std.nat.Nat, fallen: std.nat.Nat, warming: std.nat.Nat }
+
+fn tenths_celsius(rows: std.types.List<std.types.List<String>>) -> std.nat.Nat { gunbc.serving.compute_benchmark.total(xs: map(rows, r => reading(cells: r, i: 4))) * 10 / std.nat.nat_max(a: 1, b: count(rows)) }
+
+fn still_warming(rows: std.types.List<std.types.List<String>>) -> std.nat.Nat {
+  let third = count(rows) / 3
+  std.nat.nat_saturating_sub(a: tenths_celsius(rows: rows.skip(n: third * 2)), b: tenths_celsius(rows: rows.skip(n: third).take(n: third)))
+}
 
 fn mean_milliwatts(rows: std.types.List<std.types.List<String>>) -> std.measure.Milliwatt {
   std.measure.milliwatt(count: gunbc.serving.compute_benchmark.total(xs: map(rows, r => reading(cells: r, i: 3))) * 1000 / std.nat.nat_max(a: 1, b: count(rows)))
@@ -147,14 +154,28 @@ fn working_draw(rows: std.types.List<std.types.List<String>>) -> RunDraw? {
   let highest = gunbc.serving.compute_benchmark.at_percent(values: map(rows, r => reading(cells: r, i: 12)), percent: 100)
   let busy = filter(rows, r => reading(cells: r, i: 6) >= 50)
   let working = filter(busy, r => reading(cells: r, i: 12) * 2 >= highest)
-  if count(working) == 0 || !all(rows, r => all([3, 6, 12], i => is_read(cells: r, i: i))) { std.optional.Absent } else { std.optional.Present { value: RunDraw { memory_clock: highest, draw: product.part_power_rule.WorkingDraw {
+  if count(working) == 0 || !all(rows, r => all([3, 6, 12], i => is_read(cells: r, i: i))) { std.optional.Absent } else { std.optional.Present { value: RunDraw { memory_clock: highest, fallen: count(busy) - count(working), warming: still_warming(rows: rows), draw: product.part_power_rule.WorkingDraw {
     work: mean_milliwatts(rows: working), busy: std.measure.permille(count: count(busy) * 1000 / count(rows)), rest: mean_milliwatts(rows: filter(rows, r => reading(cells: r, i: 6) < 50)),
   } } } }
 }
 
-fn working_draws(dmon: String) -> std.types.List<RunDraw?> {
-  let rows = dmon_rows(text: dmon)
+fn working_draws(dmon: String, keep: fn(std.types.List<String>) -> Bool) -> std.types.List<RunDraw?> {
+  let rows = filter(dmon_rows(text: dmon), r => keep(r))
   map(sort_by(gunbc.serving.compute_benchmark.distinct(xs: map(rows, r => reading(cells: r, i: 2))), c => c), c => working_draw(rows: filter(rows, r => reading(cells: r, i: 2) == c)))
+}
+
+fn work_window(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> Window {
+  let own = flat_map([extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm], p => phase_windows(requests: requests, phase: p, keep: qs => qs, from: q => q.started, to: q => q.completed))
+  Window { from: gunbc.serving.compute_benchmark.at_percent(values: map(own, w => w.from), percent: 0), to: gunbc.serving.compute_benchmark.at_percent(values: map(own, w => w.to), percent: 100) }
+}
+
+fn inside(row: std.types.List<String>, window: Window) -> Bool {
+  let at = row_micros(row: row)
+  at >= window.from && at < window.to + 1000000
+}
+
+fn flagged_seconds(flags: String, card: std.nat.Nat, cards: std.nat.Nat) -> std.nat.Nat {
+  slowed_samples(read: filter(map(split(s: flags, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l == "Active" || l == "Not Active"), card: card, cards: cards)
 }
 
 fn slowed_percent(flagged: std.nat.Nat?, fallen: std.nat.Nat) -> std.nat.Nat? {
@@ -236,6 +257,12 @@ fn drafts_during(engine: String, windows: std.types.List<Window>, requests: std.
 fn drafts_of(engine: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.DraftReading {
   drafts_during(engine: engine, windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => qs, from: q => q.started, to: q => q.completed),
     requests: gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm)))
+}
+
+fn offered_seen(engine: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.nat.Nat? {
+  let own = filter(engine_replies(engine: engine, windows: [work_window(requests: requests)]), e => any(requests, q => q.prompt_tokens == std.optional.Present { value: std.measure.token_count(count: e.prompt) }))
+  let counted = flat_map(own, e => match e.offered { std.optional.Present { value: n } => [n], std.optional.Absent => [] })
+  if count(counted) == 0 || count(counted) != count(own) { std.optional.Absent } else { std.optional.Present { value: gunbc.serving.compute_benchmark.total(xs: counted) } }
 }
 
 fn read_drafts(path: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.DraftReading {

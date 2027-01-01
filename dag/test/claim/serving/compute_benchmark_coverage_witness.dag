@@ -144,7 +144,7 @@ test fn a_changed_setup_no_longer_owns_its_published_results() -> Bool {
 
 test fn a_changed_workload_no_longer_owns_its_published_results() -> Bool {
   let w = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
-  let changed = fn(new_text, floor) { gunbc.serving.compute_benchmark_coverage.SpeedWorkload { prompts: w.prompts, middle: w.middle, prompt_band: w.prompt_band, widths: w.widths, new_text: std.measure.token_count(count: new_text), output: w.output, long_output: w.long_output, together_floor: floor, rounds_per_width: w.rounds_per_width } }
+  let changed = fn(new_text, floor) { gunbc.serving.compute_benchmark_coverage.SpeedWorkload { prompts: w.prompts, middle: w.middle, prompt_band: w.prompt_band, widths: w.widths, new_text: std.measure.token_count(count: new_text), output: w.output, long_output: w.long_output, together_floor: floor, rounds_per_width: w.rounds_per_width, bare_rounds: w.bare_rounds } }
   let owned = fn(workload) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261231.results, setup: srv4_at(limit: 30), workload: workload)) }
   owned(changed(2000, 50)) > 0 && owned(changed(4000, 50)) == 0 && owned(changed(2000, 60)) == 0
 }
