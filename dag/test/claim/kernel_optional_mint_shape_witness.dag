@@ -4,7 +4,9 @@ module test.claim.kernel_optional_mint_shape_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn the_conforming_declaration_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(test.claim.kernel_optional_mint_shape_witness.optional_manifest(test.claim.kernel_optional_mint_shape_witness.conforming_optional_source))
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.kernel_optional_mint_shape_witness.conforming_optional_source)),
+    paths: ["src/std_optional.rs"])
 }
 
 test fn a_concrete_payload_type_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -25,10 +27,6 @@ test fn a_third_arm_is_refused() -> gunbc.instruments.multi_module_compile_fixtu
 
 test fn a_declaration_spelled_without_a_type_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.kernel_optional_mint_shape_witness.missing_type_parameter_source)), rendered_path: "src/std_optional.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "KernelMintShapeMismatch", subject: "Optional")])
-}
-
-fn optional_manifest(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/optional.dag", source)], "std/optional.dag")
 }
 
 
