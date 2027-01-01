@@ -2,7 +2,7 @@ module v2.workflow.rust_crate_partition
 
 
 
-data rust_crate_partition_module_bearing_unit_target: Int = 16
+data rust_crate_partition_module_bearing_unit_target: Int = 17
 
 data stage0_unit_runtime: gunbc.crate_partition.CompilationUnitId = "stage0-unit-runtime" as gunbc.crate_partition.CompilationUnitId
 data stage0_unit_std_primitives: gunbc.crate_partition.CompilationUnitId = "stage0-unit-std-primitives" as gunbc.crate_partition.CompilationUnitId
@@ -19,6 +19,7 @@ data stage0_unit_v1_analysis: gunbc.crate_partition.CompilationUnitId = "stage0-
 data stage0_unit_v1_infer: gunbc.crate_partition.CompilationUnitId = "stage0-unit-v1-infer" as gunbc.crate_partition.CompilationUnitId
 data stage0_unit_v1_emit_decls: gunbc.crate_partition.CompilationUnitId = "stage0-unit-v1-emit-decls" as gunbc.crate_partition.CompilationUnitId
 data stage0_unit_v1_rust_render: gunbc.crate_partition.CompilationUnitId = "stage0-unit-v1-rust-render" as gunbc.crate_partition.CompilationUnitId
+data stage0_unit_v1_host_support: gunbc.crate_partition.CompilationUnitId = "stage0-unit-v1-host-support" as gunbc.crate_partition.CompilationUnitId
 data stage0_unit_v1_emit_rust: gunbc.crate_partition.CompilationUnitId = "stage0-unit-v1-emit-rust" as gunbc.crate_partition.CompilationUnitId
 data stage0_unit_extdeps_languages: gunbc.crate_partition.CompilationUnitId = "stage0-unit-extdeps-languages" as gunbc.crate_partition.CompilationUnitId
 data stage0_unit_v1_artifact: gunbc.crate_partition.CompilationUnitId = "stage0-unit-v1-artifact" as gunbc.crate_partition.CompilationUnitId
@@ -226,6 +227,36 @@ fn stage0_v1_rust_render_modules() -> std.types.List<String> {
   ]
 }
 
+fn stage0_v1_host_support_modules() -> std.types.List<String> {
+  [
+    "extdeps_bazel_bazel",
+    "extdeps_bazel_label",
+    "extdeps_bazel_target_pattern",
+    "extdeps_process_posix_exit",
+    "gunbc_cli_diagnostic",
+    "gunbc_crate_partition",
+    "gunbc_emitted_crate_workspace",
+    "gunbc_host_memory_policy",
+    "gunbc_instruments_multi_module_compile_fixture",
+    "gunbc_invocation_termination",
+    "gunbc_native_claim_program",
+    "gunbc_native_hit_evidence",
+    "gunbc_rust_crate_package_ident",
+    "gunbc_stage0_stage0_cargo_manifest",
+    "gunbc_test_operands",
+    "std_process",
+    "std_serialization",
+    "v1_compiler_annotation_bind",
+    "v1_compiler_dag_collect",
+    "v1_compiler_emit_go",
+    "v1_compiler_emit_python",
+    "v1_compiler_emitted_workspace",
+    "v1_compiler_runtime_go",
+    "v1_compiler_seed_host_policy",
+    "v1_compiler_stage0_crates"
+  ]
+}
+
 fn stage0_v1_emit_rust_modules() -> std.types.List<String> {
   [
     "v1_compiler_emit_rust"
@@ -298,6 +329,7 @@ fn stage0_all_partitioned_modules() -> std.types.List<String> {
     |> concat(stage0_v1_emit_modules())
     |> concat(stage0_v1_emit_decls_modules())
     |> concat(stage0_v1_rust_render_modules())
+    |> concat(stage0_v1_host_support_modules())
     |> concat(stage0_v1_emit_rust_modules())
     |> concat(stage0_v1_analysis_modules())
     |> concat(stage0_v1_execution_modules())
@@ -462,6 +494,20 @@ fn stage0_module_bearing_crate_rows() -> std.types.List<gunbc.crate_partition.St
         "v1-stage0-runtime",
         "v1-stage0-v1-semantics",
         "v1-stage0-v1-emit-support"
+      ],
+      carries_non_empty_wrappers: false
+    },
+    gunbc.crate_partition.Stage0PartitionCrateRow {
+      unit_id: stage0_unit_v1_host_support,
+      package_name: "v1-stage0-v1-host-support",
+      crate_dir: "src/v1/stage0_v1_host_support",
+      kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
+      modules: stage0_v1_host_support_modules(),
+      reexport_packages: [
+        "v1-stage0-runtime",
+        "v1-stage0-v1-parse",
+        "v1-stage0-v1-emit",
+        "v1-stage0-v1-rust-render"
       ],
       carries_non_empty_wrappers: false
     },
