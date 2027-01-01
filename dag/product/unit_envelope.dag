@@ -1,0 +1,91 @@
+module product.unit_envelope
+
+
+type Block {
+  label: std.types.NonEmptyStr
+  short: std.measure.Micrometer
+  middle: std.measure.Micrometer
+  long: std.measure.Micrometer
+}
+
+type UnitParts {
+  label: std.types.NonEmptyStr
+  board_up: std.measure.Micrometer
+  board_along: std.measure.Micrometer
+  tallest: std.measure.Micrometer
+  loose: std.types.List<Block>
+  heat: std.measure.Watt
+}
+
+type LoosePlace = Beside | Above | Behind | Elsewhere
+
+data loose_places: std.types.List<LoosePlace> = [Beside, Above, Behind, Elsewhere]
+
+type UnitLimits {
+  under_board: std.measure.Micrometer
+  edge: std.measure.Micrometer
+  rise: std.measure.CelsiusDelta
+  air_speed: std.measure.MicrometrePerSecond
+}
+
+type AcrossBound = BoundByParts | BoundByAir
+
+type UnitEnvelope {
+  across: std.measure.Micrometer
+  along: std.measure.Micrometer
+  up: std.measure.Micrometer
+  bound: AcrossBound
+}
+
+fn um(m: std.measure.Micrometer) -> std.nat.Nat { std.measure.micrometer_count(m: m) }
+
+fn most(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat { fold(xs, init: 0, f: (acc, x) => std.nat.nat_max(a: acc, b: x)) }
+
+fn total(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat { fold(xs, init: 0, f: (acc, x) => acc + x) }
+
+type Box { across: std.nat.Nat, along: std.nat.Nat, up: std.nat.Nat }
+
+fn parts_box(parts: UnitParts, limits: UnitLimits, place: LoosePlace) -> Box {
+  let stack = um(m: limits.under_board) + um(m: parts.tallest)
+  let along = um(m: parts.board_along)
+  let up = um(m: parts.board_up)
+  let short = most(xs: map(parts.loose, b => um(m: b.short)))
+  let middle = most(xs: map(parts.loose, b => um(m: b.middle)))
+  let row = total(xs: map(parts.loose, b => um(m: b.long)))
+  match place {
+    Beside => Box { across: stack + short, along: std.nat.nat_max(a: along, b: row), up: std.nat.nat_max(a: up, b: middle) }
+    Above => Box { across: std.nat.nat_max(a: stack, b: short), along: std.nat.nat_max(a: along, b: row), up: up + middle }
+    Behind => Box { across: std.nat.nat_max(a: stack, b: short), along: along + middle, up: std.nat.nat_max(a: up, b: row) }
+    Elsewhere => Box { across: stack, along: along, up: up }
+  }
+}
+
+fn air_across(parts: UnitParts, limits: UnitLimits, up: std.nat.Nat) -> std.nat.Nat? {
+  let speed = std.measure.micrometre_per_second_count(v: limits.air_speed)
+  match product.printed_chassis.card_cooling_route.required_flow(heat: parts.heat, rise: limits.rise) {
+    std.optional.Absent => none
+    std.optional.Present { value: f } => if speed * up == 0 { none } else {
+      std.optional.Present { value: product.site_envelope.ceil_div(a: std.measure.millilitre_per_second_count(f: f) * std.measure.mega_factor() * std.measure.mega_factor(), b: speed * up) }
+    }
+  }
+}
+
+fn smallest_unit(parts: UnitParts, limits: UnitLimits, place: LoosePlace) -> UnitEnvelope? {
+  let box = parts_box(parts: parts, limits: limits, place: place)
+  match air_across(parts: parts, limits: limits, up: box.up) {
+    std.optional.Absent => none
+    std.optional.Present { value: air } => {
+      let edges = 2 * um(m: limits.edge)
+      std.optional.Present { value: UnitEnvelope {
+        across: std.measure.micrometer(count: std.nat.nat_max(a: box.across, b: air)),
+        along: std.measure.micrometer(count: box.along + edges),
+        up: std.measure.micrometer(count: box.up + edges),
+        bound: if air > box.across { BoundByAir } else { BoundByParts },
+      } }
+    }
+  }
+}
+
+fn millilitres(e: UnitEnvelope) -> std.nat.Nat {
+  um(m: e.across) / 100 * (um(m: e.along) / 100) * (um(m: e.up) / 100) / 1000000
+}

@@ -1,0 +1,39 @@
+module test.claim.unit_envelope_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn mm(n: std.nat.Nat) -> std.measure.Micrometer { std.measure.micrometer(count: n * 1000) }
+
+fn held(speed: std.nat.Nat) -> product.unit_envelope.UnitLimits {
+  product.unit_envelope.UnitLimits { under_board: mm(n: 20), edge: mm(n: 10), rise: std.measure.celsius_delta(count: 15), air_speed: std.measure.micrometre_per_second(count: speed) }
+}
+
+fn unit(tallest: std.nat.Nat, heat: std.nat.Nat) -> product.unit_envelope.UnitParts {
+  product.unit_envelope.UnitParts {
+    label: "fixture", board_up: mm(n: 300), board_along: mm(n: 250), tallest: mm(n: tallest),
+    loose: [product.unit_envelope.Block { label: "box", short: mm(n: 80), middle: mm(n: 150), long: mm(n: 160) }], heat: std.measure.watt(count: heat),
+  }
+}
+
+fn size(tallest: std.nat.Nat, heat: std.nat.Nat, speed: std.nat.Nat, place: product.unit_envelope.LoosePlace) -> String {
+  gunbc.unit_sizes.size_text(parts: unit(tallest: tallest, heat: heat), limits: held(speed: speed), place: place)
+}
+
+test fn a_loose_part_costs_the_dimension_it_is_put_in() -> Bool {
+  starts_with(s: size(tallest: 100, heat: 100, speed: 1000000, place: product.unit_envelope.Beside), prefix: "200 wide x 270 deep x 320 high")
+    && starts_with(s: size(tallest: 100, heat: 100, speed: 1000000, place: product.unit_envelope.Above), prefix: "120 wide x 270 deep x 470 high")
+    && starts_with(s: size(tallest: 100, heat: 100, speed: 1000000, place: product.unit_envelope.Behind), prefix: "120 wide x 420 deep x 320 high")
+    && starts_with(s: size(tallest: 100, heat: 100, speed: 1000000, place: product.unit_envelope.Elsewhere), prefix: "120 wide x 270 deep x 320 high")
+}
+
+fn hot(tallest: std.nat.Nat) -> String { size(tallest: tallest, heat: 1500, speed: 1000000, place: product.unit_envelope.Elsewhere) }
+
+test fn a_thin_part_stops_helping_once_air_sets_the_width() -> Bool {
+  ends_with(s: hot(tallest: 40), suffix: "set by AIR") && hot(tallest: 40) == hot(tallest: 60)
+    && ends_with(s: size(tallest: 40, heat: 100, speed: 1000000, place: product.unit_envelope.Elsewhere), suffix: "set by parts")
+}
+
+test fn still_air_is_refused() -> Bool {
+  starts_with(s: size(tallest: 40, heat: 100, speed: 0, place: product.unit_envelope.Elsewhere), prefix: "REFUSED")
+}

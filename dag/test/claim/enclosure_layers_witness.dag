@@ -1,0 +1,91 @@
+module test.claim.enclosure_layers_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn layer(label: std.types.NonEmptyStr, holds: product.enclosure_layers.Grain, does: std.types.List<product.enclosure_layers.Duty>, fans: product.enclosure_layers.FanNoise) -> product.enclosure_layers.Layer {
+  product.enclosure_layers.Layer { label: label, holds: holds, made_of: "fixture", does: does, unread: [], fans: fans, by_hand: [], parts: [], when_taken_out: none }
+}
+
+fn design(loss: product.enclosure_layers.LossAllowed, purpose: std.types.List<product.enclosure_layers.Duty>, layers: std.types.List<product.enclosure_layers.Layer>) -> product.enclosure_layers.EnclosureDesign {
+  product.enclosure_layers.EnclosureDesign {
+    label: "fixture",
+    aims: product.enclosure_layers.Aims { loss: loss, fire_may_take: product.enclosure_layers.OneRack, neighbours: product.enclosure_layers.OneOwner, doubled_on_purpose: purpose },
+    layers: layers, seen_in: [], still_to_read: "fixture",
+  }
+}
+
+fn reading(d: product.enclosure_layers.EnclosureDesign, duty: product.enclosure_layers.Duty) -> String {
+  join(map(filter(product.enclosure_layers.assess_enclosure(design: d), a => a.span.duty == duty), a => gunbc.enclosure_comparison.standing_text(standing: a.standing)), "; ")
+}
+
+data one_machine_lost: product.enclosure_layers.LossAllowed = product.enclosure_layers.MayStop { grain: product.enclosure_layers.OneMachine }
+
+data supply_inside: std.types.List<product.enclosure_layers.Layer> = [
+  layer(label: "box", holds: product.enclosure_layers.OneMachine, does: [product.enclosure_layers.TurnMainsToDirect, product.enclosure_layers.StopShock], fans: product.enclosure_layers.NoFans),
+  layer(label: "bay", holds: product.enclosure_layers.OneRack, does: [product.enclosure_layers.StopShock], fans: product.enclosure_layers.NoFans),
+]
+
+data supply_shared: std.types.List<product.enclosure_layers.Layer> = [
+  layer(label: "box", holds: product.enclosure_layers.OneMachine, does: [product.enclosure_layers.StopShock], fans: product.enclosure_layers.NoFans),
+  layer(label: "bay", holds: product.enclosure_layers.OneRack, does: [product.enclosure_layers.TurnMainsToDirect, product.enclosure_layers.StopShock], fans: product.enclosure_layers.NoFans),
+]
+
+test fn moving_the_supply_out_ends_the_need_for_a_shock_proof_machine() -> Bool {
+  let shared = design(loss: one_machine_lost, purpose: [], layers: supply_shared)
+  reading(d: design(loss: one_machine_lost, purpose: [], layers: supply_inside), duty: product.enclosure_layers.StopShock) == "AGAIN: box + bay"
+    && reading(d: shared, duty: product.enclosure_layers.StopShock) == "once: bay"
+    && map(supply_shared, l => gunbc.enclosure_comparison.duties_text(ds: product.enclosure_layers.idle_duties(design: shared, layer: l))) == ["keep hands off mains voltage", "nothing"]
+}
+
+test fn sharing_a_supply_beyond_the_allowed_loss_asks_for_a_spare() -> Bool {
+  reading(d: design(loss: one_machine_lost, purpose: [], layers: supply_inside), duty: product.enclosure_layers.SpareSupply) == ""
+    && reading(d: design(loss: one_machine_lost, purpose: [], layers: supply_shared), duty: product.enclosure_layers.SpareSupply) == "NOBODY"
+    && reading(d: design(loss: product.enclosure_layers.NothingMayStop, purpose: [], layers: supply_inside), duty: product.enclosure_layers.SpareSupply) == "NOBODY"
+}
+
+test fn a_second_layer_is_redundant_unless_it_is_meant() -> Bool {
+  reading(d: design(loss: one_machine_lost, purpose: [product.enclosure_layers.StopShock], layers: supply_inside), duty: product.enclosure_layers.StopShock) == "again, on purpose: box + bay"
+}
+
+fn with_fans(noise: product.enclosure_layers.FanNoise) -> product.enclosure_layers.EnclosureDesign {
+  design(loss: one_machine_lost, purpose: [], layers: [layer(label: "box", holds: product.enclosure_layers.OneMachine, does: [product.enclosure_layers.MoveAir], fans: noise)])
+}
+
+test fn quiet_fans_leave_nothing_to_muffle() -> Bool {
+  reading(d: with_fans(noise: product.enclosure_layers.LoudFans), duty: product.enclosure_layers.MuffleFans) == "NOBODY"
+    && reading(d: with_fans(noise: product.enclosure_layers.QuietFans), duty: product.enclosure_layers.MuffleFans) == ""
+}
+
+test fn an_unread_layer_is_unknown_and_not_missing() -> Bool {
+  reading(d: gunbc.enclosure_comparison.easystack, duty: product.enclosure_layers.ShieldRadio) == "UNKNOWN, ask about: open tray + hall"
+    && reading(d: gunbc.enclosure_comparison.conventional, duty: product.enclosure_layers.ShieldRadio) == "once: server case"
+}
+
+test fn both_built_designs_move_air_and_make_direct_current_twice() -> Bool {
+  all([gunbc.enclosure_comparison.conventional, gunbc.enclosure_comparison.easystack], d =>
+    starts_with(s: reading(d: d, duty: product.enclosure_layers.MoveAir), prefix: "AGAIN") && starts_with(s: reading(d: d, duty: product.enclosure_layers.TurnMainsToDirect), prefix: "AGAIN"))
+}
+
+fn behind(d: product.enclosure_layers.EnclosureDesign) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(d.layers, l => product.enclosure_layers.reached_behind(layer: l))
+}
+
+test fn only_the_conventional_machine_is_reached_from_behind() -> Bool {
+  std.algebra.length(behind(d: gunbc.enclosure_comparison.conventional)) == 2 && std.algebra.length(behind(d: gunbc.enclosure_comparison.easystack)) == 0
+}
+
+fn bay_with_fans(comes_out: product.enclosure_layers.ComesOut, spare: std.types.List<product.enclosure_layers.Duty>) -> String {
+  let bay = product.enclosure_layers.Layer {
+    label: "bay", holds: product.enclosure_layers.OneRack, made_of: "fixture", does: concat([product.enclosure_layers.MoveAir], spare), unread: [], fans: product.enclosure_layers.QuietFans, by_hand: [],
+    parts: [gunbc.enclosure_comparison.part(label: "fan", does: product.enclosure_layers.MoveAir, comes_out: comes_out, from: product.enclosure_layers.FrontSide)], when_taken_out: none,
+  }
+  join(map(product.enclosure_layers.part_lives(design: design(loss: one_machine_lost, purpose: [], layers: [bay])), l => gunbc.enclosure_comparison.part_life_text(life: l)), "; ")
+}
+
+test fn a_spare_that_leaves_with_its_peers_covers_failure_and_not_repair() -> Bool {
+  let spare = [product.enclosure_layers.SpareFans]
+  bay_with_fans(comes_out: product.enclosure_layers.AloneWhileRunning, spare: spare) == "  fan (bay)  fails: lost to nobody; is replaced: lost to nobody"
+    && bay_with_fans(comes_out: product.enclosure_layers.WithAllItsPeers, spare: spare) == "  fan (bay)  fails: lost to nobody; is replaced: TOO MANY LOSE IT: every machine in the rack"
+    && bay_with_fans(comes_out: product.enclosure_layers.AloneWhileRunning, spare: []) == "  fan (bay)  fails: TOO MANY LOSE IT: every machine in the rack; is replaced: TOO MANY LOSE IT: every machine in the rack"
+}

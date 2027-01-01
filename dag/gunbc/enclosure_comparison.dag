@@ -1,0 +1,285 @@
+module gunbc.enclosure_comparison
+
+
+fn video(locator: std.types.NonEmptyStr) -> extdeps.external_authority.ExternalAuthority {
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: locator } }
+}
+
+fn front(carries: std.types.NonEmptyStr) -> product.enclosure_layers.Hookup { product.enclosure_layers.Hookup { carries: carries, side: product.enclosure_layers.FrontSide } }
+
+fn back(carries: std.types.NonEmptyStr) -> product.enclosure_layers.Hookup { product.enclosure_layers.Hookup { carries: carries, side: product.enclosure_layers.BackSide } }
+
+fn part(label: std.types.NonEmptyStr, does: product.enclosure_layers.Duty, comes_out: product.enclosure_layers.ComesOut, from: product.enclosure_layers.HookupSide) -> product.enclosure_layers.WorkingPart {
+  product.enclosure_layers.WorkingPart { label: label, does: does, comes_out: comes_out, from: from }
+}
+
+data conventional: product.enclosure_layers.EnclosureDesign = product.enclosure_layers.EnclosureDesign {
+  label: "conventional datacenter",
+  aims: product.enclosure_layers.Aims {
+    loss: product.enclosure_layers.NothingMayStop,
+    fire_may_take: product.enclosure_layers.OneRoom,
+    neighbours: product.enclosure_layers.ManyOwners,
+    doubled_on_purpose: [product.enclosure_layers.KeepStrangersOut],
+  },
+  layers: [
+    product.enclosure_layers.Layer {
+      label: "server case", holds: product.enclosure_layers.OneMachine, made_of: "closed sheet steel",
+      does: [product.enclosure_layers.MoveAsOne, product.enclosure_layers.StopShock, product.enclosure_layers.StopFire, product.enclosure_layers.ShieldRadio, product.enclosure_layers.KeepWarmAirBack, product.enclosure_layers.MoveAir, product.enclosure_layers.SpareFans, product.enclosure_layers.TurnMainsToDirect, product.enclosure_layers.SpareSupply],
+      unread: [], fans: product.enclosure_layers.LoudFans, by_hand: [back(carries: "power"), back(carries: "network")],
+      parts: [part(label: "case fan", does: product.enclosure_layers.MoveAir, comes_out: product.enclosure_layers.AloneWhileRunning, from: product.enclosure_layers.FrontSide), part(label: "power supply", does: product.enclosure_layers.TurnMainsToDirect, comes_out: product.enclosure_layers.AloneWhileRunning, from: product.enclosure_layers.BackSide)], when_taken_out: std.optional.Present { value: product.enclosure_layers.BlankedByHand },
+    },
+    product.enclosure_layers.Layer {
+      label: "cabinet", holds: product.enclosure_layers.OneRack, made_of: "steel frame, doors and side panels",
+      does: [product.enclosure_layers.CarryWeight, product.enclosure_layers.KeepNeighboursOut, product.enclosure_layers.KeepStrangersOut, product.enclosure_layers.KeepWarmAirBack],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "aisle containment", holds: product.enclosure_layers.OneRow, made_of: "clear panels on a metal frame",
+      does: [product.enclosure_layers.KeepWarmAirBack],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "data hall", holds: product.enclosure_layers.OneRoom, made_of: "fire-rated walls and a raised floor",
+      does: [product.enclosure_layers.StopFire, product.enclosure_layers.KeepStrangersOut, product.enclosure_layers.MoveAir, product.enclosure_layers.SpareFans, product.enclosure_layers.TurnMainsToDirect, product.enclosure_layers.SpareSupply, product.enclosure_layers.RideThroughOutage],
+      unread: [], fans: product.enclosure_layers.LoudFans, by_hand: [],
+      parts: [part(label: "hall cooling unit", does: product.enclosure_layers.MoveAir, comes_out: product.enclosure_layers.AloneWhileRunning, from: product.enclosure_layers.FrontSide), part(label: "battery converter", does: product.enclosure_layers.TurnMainsToDirect, comes_out: product.enclosure_layers.AloneWhileRunning, from: product.enclosure_layers.FrontSide)], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "building", holds: product.enclosure_layers.OneSite, made_of: "concrete or steel frame",
+      does: [product.enclosure_layers.KeepWeatherOut, product.enclosure_layers.KeepStrangersOut],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+  ],
+  seen_in: [],
+  still_to_read: "every row is general knowledge: one named facility's published design, and its fire and electrical drawings",
+}
+
+data easystack: product.enclosure_layers.EnclosureDesign = product.enclosure_layers.EnclosureDesign {
+  label: "Hetzner EasyStack",
+  aims: product.enclosure_layers.Aims {
+    loss: product.enclosure_layers.MayStop { grain: product.enclosure_layers.OneMachine },
+    fire_may_take: product.enclosure_layers.OneRoom,
+    neighbours: product.enclosure_layers.OneOwner,
+    doubled_on_purpose: [product.enclosure_layers.KeepStrangersOut],
+  },
+  layers: [
+    product.enclosure_layers.Layer {
+      label: "open tray", holds: product.enclosure_layers.OneMachine, made_of: "folded sheet steel, open at the top and front",
+      does: [product.enclosure_layers.MoveAsOne, product.enclosure_layers.StopShock, product.enclosure_layers.KeepWarmAirBack, product.enclosure_layers.MoveAir, product.enclosure_layers.TurnMainsToDirect],
+      unread: [product.enclosure_layers.StopFire, product.enclosure_layers.ShieldRadio],
+      fans: product.enclosure_layers.LoudFans, by_hand: [front(carries: "power"), front(carries: "network")],
+      parts: [part(label: "tray fan", does: product.enclosure_layers.MoveAir, comes_out: product.enclosure_layers.AfterItsLayerStops, from: product.enclosure_layers.FrontSide), part(label: "power supply", does: product.enclosure_layers.TurnMainsToDirect, comes_out: product.enclosure_layers.AfterItsLayerStops, from: product.enclosure_layers.FrontSide)], when_taken_out: std.optional.Present { value: product.enclosure_layers.BlankedByHand },
+    },
+    product.enclosure_layers.Layer {
+      label: "shelf column", holds: product.enclosure_layers.OneRack, made_of: "steel posts that hold cables, with blank plates",
+      does: [product.enclosure_layers.CarryWeight, product.enclosure_layers.KeepWarmAirBack],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "closed cold aisle", holds: product.enclosure_layers.OneRow, made_of: "clear roof panels and end doors",
+      does: [product.enclosure_layers.KeepWarmAirBack],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "hall", holds: product.enclosure_layers.OneRoom, made_of: "steel frame, sloped vented roof, walk-in raised floor",
+      does: [product.enclosure_layers.KeepWeatherOut, product.enclosure_layers.KeepStrangersOut, product.enclosure_layers.MoveAir, product.enclosure_layers.TurnMainsToDirect, product.enclosure_layers.SpareSupply, product.enclosure_layers.RideThroughOutage],
+      unread: [product.enclosure_layers.StopFire, product.enclosure_layers.ShieldRadio, product.enclosure_layers.SpareFans],
+      fans: product.enclosure_layers.LoudFans, by_hand: [],
+      parts: [part(label: "floor fan", does: product.enclosure_layers.MoveAir, comes_out: product.enclosure_layers.ComesOutUnread, from: product.enclosure_layers.FrontSide), part(label: "battery converter", does: product.enclosure_layers.TurnMainsToDirect, comes_out: product.enclosure_layers.ComesOutUnread, from: product.enclosure_layers.FrontSide)], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "fenced park", holds: product.enclosure_layers.OneSite, made_of: "fence and gate",
+      does: [product.enclosure_layers.KeepStrangersOut],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+  ],
+  seen_in: [video(locator: "www.youtube.com/watch?v=MQeJYEN_lrg"), video(locator: "www.youtube.com/watch?v=5eo8nz_niiM"), video(locator: "docs.hetzner.com/general/infrastructure-and-availability/data-centers-and-connection/")],
+  still_to_read: "how a tray fire is held, whether the floor fans have a spare, what shields radio noise, how loud a tray fan is, and that one lost server is acceptable",
+}
+
+data open_cloudserver: product.enclosure_layers.EnclosureDesign = product.enclosure_layers.EnclosureDesign {
+  label: "Microsoft Open CloudServer V2",
+  aims: product.enclosure_layers.Aims {
+    loss: product.enclosure_layers.MayStop { grain: product.enclosure_layers.OneMachine },
+    fire_may_take: product.enclosure_layers.OneRoom,
+    neighbours: product.enclosure_layers.OneOwner,
+    doubled_on_purpose: [product.enclosure_layers.KeepStrangersOut],
+  },
+  layers: [
+    product.enclosure_layers.Layer {
+      label: "blade", holds: product.enclosure_layers.OneMachine, made_of: "open sheet metal blade",
+      does: [product.enclosure_layers.MoveAsOne, product.enclosure_layers.KeepWarmAirBack],
+      unread: [product.enclosure_layers.StopFire, product.enclosure_layers.ShieldRadio], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: std.optional.Present { value: product.enclosure_layers.BlankedByHand },
+    },
+    product.enclosure_layers.Layer {
+      label: "shared chassis", holds: product.enclosure_layers.OneRack, made_of: "sheet metal box for 24 blades, with side walls",
+      does: [product.enclosure_layers.StopShock, product.enclosure_layers.KeepWarmAirBack, product.enclosure_layers.MoveAir, product.enclosure_layers.SpareFans, product.enclosure_layers.TurnMainsToDirect],
+      unread: [product.enclosure_layers.SpareSupply, product.enclosure_layers.MuffleFans, product.enclosure_layers.StopFire], fans: product.enclosure_layers.NoiseUnread, by_hand: [],
+      parts: [part(label: "one of six fans", does: product.enclosure_layers.MoveAir, comes_out: product.enclosure_layers.WithAllItsPeers, from: product.enclosure_layers.BackSide), part(label: "one of six supplies", does: product.enclosure_layers.TurnMainsToDirect, comes_out: product.enclosure_layers.ComesOutUnread, from: product.enclosure_layers.BackSide)], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "bought rack", holds: product.enclosure_layers.OneRack, made_of: "ordinary rack for four chassis",
+      does: [product.enclosure_layers.CarryWeight],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "aisle", holds: product.enclosure_layers.OneRow, made_of: "not described by the chassis specification",
+      does: [], unread: [product.enclosure_layers.KeepWarmAirBack], fans: product.enclosure_layers.NoFans, by_hand: [], parts: [], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "hall and building", holds: product.enclosure_layers.OneRoom, made_of: "not described by the chassis specification",
+      does: [],
+      unread: [product.enclosure_layers.StopFire, product.enclosure_layers.ShieldRadio, product.enclosure_layers.KeepWeatherOut, product.enclosure_layers.KeepStrangersOut, product.enclosure_layers.RideThroughOutage, product.enclosure_layers.MoveAir, product.enclosure_layers.TurnMainsToDirect], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+  ],
+  seen_in: [video(locator: "www.opencompute.org/documents/microsoft-ocs-v2-chassis/")],
+  still_to_read: "whether a supply has a spare and comes out alone, how loud the fans are, what shields radio noise, and everything outside the chassis",
+}
+
+data printed_today: product.enclosure_layers.EnclosureDesign = product.enclosure_layers.EnclosureDesign {
+  label: "our printed cassette today",
+  aims: product.enclosure_layers.Aims {
+    loss: product.enclosure_layers.MayStop { grain: product.enclosure_layers.OneMachine },
+    fire_may_take: product.enclosure_layers.OneRoom,
+    neighbours: product.enclosure_layers.OneOwner,
+    doubled_on_purpose: [product.enclosure_layers.KeepStrangersOut],
+  },
+  layers: [
+    product.enclosure_layers.Layer {
+      label: "printed tray", holds: product.enclosure_layers.OneMachine, made_of: "printed panels joined by tabs",
+      does: [product.enclosure_layers.MoveAir],
+      unread: [product.enclosure_layers.StopFire, product.enclosure_layers.ShieldRadio, product.enclosure_layers.MuffleFans], fans: product.enclosure_layers.NoiseUnread, by_hand: [back(carries: "network")],
+      parts: [part(label: "tray fan", does: product.enclosure_layers.MoveAir, comes_out: product.enclosure_layers.AfterItsLayerStops, from: product.enclosure_layers.BackSide)], when_taken_out: std.optional.Present { value: product.enclosure_layers.StaysOpen },
+    },
+    product.enclosure_layers.Layer {
+      label: "supply on the shelf", holds: product.enclosure_layers.OneMachine, made_of: "bought supply in its own metal case",
+      does: [product.enclosure_layers.StopShock, product.enclosure_layers.TurnMainsToDirect],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [back(carries: "power")],
+      parts: [part(label: "power supply", does: product.enclosure_layers.TurnMainsToDirect, comes_out: product.enclosure_layers.AfterItsLayerStops, from: product.enclosure_layers.BackSide)], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "shelf", holds: product.enclosure_layers.OneRack, made_of: "ordinary shelf",
+      does: [product.enclosure_layers.CarryWeight],
+      unread: [], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+    product.enclosure_layers.Layer {
+      label: "house", holds: product.enclosure_layers.OneSite, made_of: "ordinary house",
+      does: [product.enclosure_layers.KeepWeatherOut, product.enclosure_layers.KeepStrangersOut],
+      unread: [product.enclosure_layers.StopFire, product.enclosure_layers.ShieldRadio, product.enclosure_layers.RideThroughOutage], fans: product.enclosure_layers.NoFans, by_hand: [],
+      parts: [], when_taken_out: none,
+    },
+  ],
+  seen_in: [],
+  still_to_read: "which side the cables leave today, how loud the tray is, what holds a fire, and whether anything covers an outage",
+}
+
+fn duty_text(duty: product.enclosure_layers.Duty) -> String {
+  match duty {
+    product.enclosure_layers.CarryWeight => "carry the weight"
+    product.enclosure_layers.MoveAsOne => "move the machine as one piece"
+    product.enclosure_layers.StopShock => "keep hands off mains voltage"
+    product.enclosure_layers.StopFire => "hold a fire"
+    product.enclosure_layers.ShieldRadio => "shield radio noise"
+    product.enclosure_layers.KeepWeatherOut => "keep weather out"
+    product.enclosure_layers.KeepStrangersOut => "keep strangers out"
+    product.enclosure_layers.KeepNeighboursOut => "keep other customers out"
+    product.enclosure_layers.KeepWarmAirBack => "keep warm air back"
+    product.enclosure_layers.MuffleFans => "muffle loud fans"
+    product.enclosure_layers.MoveAir => "move air"
+    product.enclosure_layers.SpareFans => "have a spare fan"
+    product.enclosure_layers.TurnMainsToDirect => "turn mains into direct current"
+    product.enclosure_layers.SpareSupply => "have a spare supply"
+    product.enclosure_layers.RideThroughOutage => "ride through an outage"
+  }
+}
+
+fn grain_text(grain: product.enclosure_layers.Grain) -> String {
+  match grain {
+    product.enclosure_layers.OneMachine => "machine"
+    product.enclosure_layers.OneRack => "rack"
+    product.enclosure_layers.OneRow => "row"
+    product.enclosure_layers.OneRoom => "room"
+    product.enclosure_layers.OneSite => "site"
+    product.enclosure_layers.Everywhere => "outside"
+  }
+}
+
+fn names(xs: std.types.List<std.types.NonEmptyStr>) -> String { join(map(xs, x => x as String), " + ") }
+
+fn duties_text(ds: std.types.List<product.enclosure_layers.Duty>) -> String {
+  if std.algebra.length(ds) == 0 { "nothing" } else { join(std.list.distinct_by_key(xs: map(ds, d => duty_text(duty: d)), key: t => t), ", ") }
+}
+
+fn standing_text(standing: product.enclosure_layers.SpanStanding) -> String {
+  match standing {
+    product.enclosure_layers.DoneOnce { by: b } => concat("once: ", b as String)
+    product.enclosure_layers.DoneAgain { by: bs } => concat("AGAIN: ", names(xs: bs))
+    product.enclosure_layers.DoneAgainOnPurpose { by: bs } => concat("again, on purpose: ", names(xs: bs))
+    product.enclosure_layers.NotDone => "NOBODY"
+    product.enclosure_layers.NotKnown { ask: bs } => concat("UNKNOWN, ask about: ", names(xs: bs))
+  }
+}
+
+fn span_text(a: product.enclosure_layers.AssessedSpan) -> String {
+  join(["  ", duty_text(duty: a.span.duty), " (", grain_text(grain: a.span.from), " to ", grain_text(grain: a.span.until), ")  ", standing_text(standing: a.standing)], "")
+}
+
+fn life_text(standing: product.enclosure_layers.LifeStanding) -> String {
+  match standing {
+    product.enclosure_layers.TooMuchStops { grain: g } => concat("TOO MANY LOSE IT: every machine in the ", grain_text(grain: g))
+    product.enclosure_layers.LifeUnread => "UNKNOWN"
+    product.enclosure_layers.Tolerated { stops: s } => match s {
+      product.enclosure_layers.StopsAll { grain: g } => concat("lost to one ", grain_text(grain: g))
+      _ => "lost to nobody"
+    }
+  }
+}
+
+fn part_life_text(life: product.enclosure_layers.PartLife) -> String {
+  join(["  ", life.part.label as String, " (", life.layer as String, ")  fails: ", life_text(standing: life.on_failure), "; is replaced: ", life_text(standing: life.on_repair), if life.part.from == product.enclosure_layers.BackSide { ", from behind" } else { "" }], "")
+}
+
+fn empty_text(layer: product.enclosure_layers.Layer) -> std.types.List<String> {
+  match layer.when_taken_out {
+    std.optional.Absent => [] as std.types.List<String>
+    std.optional.Present { value: e } => [join(["  ", layer.label as String, " taken out: its place ", match e {
+      product.enclosure_layers.ClosesItself => "closes itself"
+      product.enclosure_layers.BlankedByHand => "must be blanked by hand"
+      product.enclosure_layers.StaysOpen => "STAYS OPEN, and air leaks past the others"
+      product.enclosure_layers.EmptyUnread => "is UNKNOWN"
+    }], "")]
+  }
+}
+
+fn layer_text(design: product.enclosure_layers.EnclosureDesign, assessed: std.types.List<product.enclosure_layers.AssessedSpan>, layer: product.enclosure_layers.Layer) -> String {
+  let behind = product.enclosure_layers.reached_behind(layer: layer)
+  join([
+    "  ", layer.label as String, ": ", layer.made_of as String,
+    "\n    only it does: ", duties_text(ds: product.enclosure_layers.only_done_by(assessed: assessed, layer: layer)),
+    "\n    does for no reason given: ", duties_text(ds: product.enclosure_layers.idle_duties(design: design, layer: layer)),
+    if std.algebra.length(behind) == 0 { "" } else { concat("\n    someone reaches behind it for: ", names(xs: behind)) },
+  ], "")
+}
+
+fn design_text(design: product.enclosure_layers.EnclosureDesign) -> String {
+  let assessed = product.enclosure_layers.assess_enclosure(design: design)
+  join(concat(concat(concat(
+    [design.label as String, "", " each job, and who does it"],
+    map(assessed, a => span_text(a: a))),
+    concat(concat(concat(["", " through its life"], map(product.enclosure_layers.part_lives(design: design), l => part_life_text(life: l))), flat_map(design.layers, l => empty_text(layer: l))), concat(["", " each layer, inside out"], map(design.layers, l => layer_text(design: design, assessed: assessed, layer: l))))),
+    concat(concat(["", concat(" still to read: ", design.still_to_read as String)], map(design.seen_in, s => concat(" seen in: ", extdeps.uri.uri_wire(uri: s.uri)))), [""])), "\n")
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: join(map([conventional, easystack, open_cloudserver, printed_today], d => design_text(design: d)), "\n"), exit: std.process.ExitSuccess }
+}

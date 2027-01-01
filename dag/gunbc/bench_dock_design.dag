@@ -1,0 +1,217 @@
+module gunbc.bench_dock_design
+
+
+fn mm(n: std.nat.Nat) -> std.measure.Micrometer { std.measure.micrometer(count: n * 1000) }
+
+fn g(n: std.nat.Nat) -> std.measure.Gram { std.measure.gram(count: n) }
+
+fn mass(part: std.types.NonEmptyStr, low: std.nat.Nat, high: std.nat.Nat) -> product.bench_dock.PartMass { product.bench_dock.PartMass { part: part, low: g(n: low), high: g(n: high) } }
+
+data frame: product.bench_dock.CarrierFrame = product.bench_dock.CarrierFrame { base: mm(n: 12), board_margin: product.printed_chassis.cassette_layout.tray_margin, cover_gap: mm(n: 4), fan_wall: mm(n: 4), hand_gap: mm(n: 50), grip_bar: mm(n: 30) }
+
+data cooler_foot: std.measure.Micrometer = mm(n: 30)
+
+data fan_edge: std.measure.Micrometer = extdeps.fans.arctic.arctic_p14_mounting_pattern.frame_edge
+
+data fan_and_guard: std.measure.Micrometer = mm(n: 33)
+
+data plug_and_bend: std.measure.Micrometer = mm(n: 65)
+
+data inlet_plenum: std.measure.Micrometer = mm(n: 30)
+
+fn plus(a: std.measure.Micrometer, b: std.measure.Micrometer) -> std.measure.Micrometer { std.measure.measure_add(a, b) }
+
+data altra_board: product.bench_dock.CarriedBoard = product.bench_dock.CarriedBoard {
+  rear_edge: product.printed_chassis.cassette.board_w,
+  depth: product.printed_chassis.cassette.board_d,
+  parts_top: plus(a: cooler_foot, b: extdeps.cooling.noctua_ampere.nh_d9_amp_4926.height),
+  fan_edge: fan_edge, ahead: mm(n: 0), behind: plus(a: plug_and_bend, b: fan_and_guard),
+}
+
+fn collins_extent(pick_width: Bool) -> std.measure.Micrometer {
+  match product.printed_chassis.cassette_profiles.mt_collins_profile.outline {
+    product.printed_chassis.cassette_profile.BoardOutlineKnown { width: w, depth: d, standing: _ } => if pick_width { w } else { d }
+    product.printed_chassis.cassette_profile.BoardOutlinePending => if pick_width { extdeps.portwell.aptsa_627211_b4.collins_datasheet_mechanicals.second_board_dimension } else { extdeps.portwell.aptsa_627211_b4.collins_datasheet_mechanicals.first_board_dimension }
+  }
+}
+
+data collins_board: product.bench_dock.CarriedBoard = product.bench_dock.CarriedBoard {
+  rear_edge: collins_extent(pick_width: true),
+  depth: collins_extent(pick_width: false),
+  parts_top: plus(a: cooler_foot, b: extdeps.cooling.dynatron.dynatron_w1_active_height),
+  fan_edge: fan_edge, ahead: plus(a: fan_and_guard, b: inlet_plenum), behind: plug_and_bend,
+}
+
+data altra_masses: std.types.List<product.bench_dock.PartMass> = [
+  product.bench_dock.PartMass { part: "board", low: product.printed_chassis.component_mass.lower_mass(m: product.printed_chassis.component_mass.board_planning_mass), high: product.printed_chassis.component_mass.upper_mass(m: product.printed_chassis.component_mass.board_planning_mass) },
+  product.bench_dock.PartMass { part: "cooler", low: extdeps.cooling.noctua_ampere.nh_d9_amp_4926.mass, high: extdeps.cooling.noctua_ampere.nh_d9_amp_4926.mass },
+  product.bench_dock.PartMass { part: "processor", low: extdeps.cpu.ampere.ampere_altra_max_typical_package_mass, high: extdeps.cpu.ampere.ampere_altra_max_typical_package_mass },
+  mass(part: "eight memory modules", low: 160, high: 800),
+  mass(part: "printed panels", low: 500, high: 900),
+  mass(part: "metal frame and grips", low: 1500, high: 2400),
+  mass(part: "fan, guard and patch leads", low: 400, high: 700),
+]
+
+data collins_masses: std.types.List<product.bench_dock.PartMass> = [
+  mass(part: "board", low: 2500, high: 5000),
+  mass(part: "two coolers and processors", low: 1250, high: 1500),
+  mass(part: "memory", low: 300, high: 3200),
+  mass(part: "two supplies", low: 1600, high: 2400),
+  mass(part: "printed panels", low: 1500, high: 2500),
+  mass(part: "metal frame and grips", low: 2500, high: 3900),
+  mass(part: "three fans and leads", low: 1000, high: 1600),
+]
+
+type DockedUnit {
+  key: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
+  size: product.bench_dock.Size
+  mass: product.bench_dock.MassRange
+  grips: product.bench_dock.Grips
+  peak: std.measure.Watt
+  supply_stays: Bool
+}
+
+data tower: DockedUnit = DockedUnit {
+  key: "tower", label: "ordinary tower on a sled",
+  size: product.bench_dock.Size { across: mm(n: 215), depth: std.measure.micrometer(count: 538500), height: mm(n: 466) },
+  mass: product.bench_dock.MassRange { low: g(n: 13000), high: g(n: 17000) }, grips: product.bench_dock.NoTestedGrips,
+  peak: std.measure.watt(count: 400), supply_stays: false,
+}
+
+data rack_case: DockedUnit = DockedUnit {
+  key: "case", label: "4U rack case stood on its side",
+  size: product.bench_dock.Size { across: mm(n: 176), depth: mm(n: 655), height: mm(n: 442) },
+  mass: product.bench_dock.MassRange { low: g(n: 18000), high: g(n: 23000) }, grips: product.bench_dock.NoTestedGrips,
+  peak: std.measure.watt(count: 900), supply_stays: false,
+}
+
+data altra: DockedUnit = DockedUnit {
+  key: "altra", label: "srv2 Altra carrier",
+  size: product.bench_dock.carrier_size(frame: frame, board: altra_board), mass: product.bench_dock.mass_range(parts: altra_masses),
+  grips: product.bench_dock.TwoTestedGrips, peak: std.measure.watt(count: 400), supply_stays: true,
+}
+
+data collins: DockedUnit = DockedUnit {
+  key: "collins", label: "Mt. Collins carrier",
+  size: product.bench_dock.carrier_size(frame: frame, board: collins_board), mass: product.bench_dock.mass_range(parts: collins_masses),
+  grips: product.bench_dock.TwoTestedGrips, peak: std.measure.watt(count: 600), supply_stays: false,
+}
+
+data bench: product.bench_dock.Bench = product.bench_dock.Bench { width: mm(n: 1219), depth: mm(n: 762), top: mm(n: 600), front_gap: mm(n: 30), rear_gap: mm(n: 60), guide: mm(n: 12), pitch: product.printed_chassis.upright_rack.trial.pitch }
+
+data first_three: std.types.List<DockedUnit> = [tower, altra, collins]
+
+data lab_bench: std.types.List<DockedUnit> = [rack_case, altra, collins, altra, collins]
+
+data supply: product.bench_dock.FixedSupply = product.bench_dock.FixedSupply { beside_slot: mm(n: 100), below_deck: mm(n: 90), plug_bend: mm(n: 50) }
+
+fn unit_places(units: std.types.List<DockedUnit>) -> std.types.List<product.bench_dock.PlacedOnBench> {
+  product.bench_dock.place_units(bench: bench, units: map(units, u => product.bench_dock.BenchUnit { label: u.label, size: u.size }))
+}
+
+fn hands_height(u: DockedUnit) -> std.measure.Micrometer { plus(a: bench.top, b: u.size.height) }
+
+fn carry_limit(u: DockedUnit) -> std.measure.Gram {
+  product.bench_dock.lift_limit(reach: std.measure.micrometer(count: 200000 + std.measure.micrometer_count(m: u.size.across) / 2), hands: hands_height(u: u))
+}
+
+fn dock_unit_of(u: DockedUnit) -> product.equipment_dock.DockUnit {
+  product.equipment_dock.DockUnit { label: u.label, thickness: u.size.across, depth: u.size.depth, height: u.size.height, mass: u.mass.high, peak: u.peak, cords: 1 }
+}
+
+fn half_open(wide: std.nat.Nat, high: std.nat.Nat, low: std.nat.Nat, top: std.nat.Nat, fans: std.nat.Nat) -> product.bench_dock.AirPath {
+  product.bench_dock.AirPath { open_area: std.measure.square_millimeter(count: wide * high / 2), loss_low: low, loss_high: top, fans: fans }
+}
+
+type AirCase { label: std.types.NonEmptyStr, heat: std.measure.Watt, path: product.bench_dock.AirPath }
+
+data air_cases: std.types.List<AirCase> = [
+  AirCase { label: "Altra at today's load", heat: std.measure.watt(count: 100), path: half_open(wide: 168, high: 272, low: 5, top: 15, fans: 1) },
+  AirCase { label: "Altra at its full rating", heat: std.measure.watt(count: 350), path: half_open(wide: 168, high: 272, low: 5, top: 15, fans: 1) },
+  AirCase { label: "Mt. Collins with its 1U heatsinks", heat: std.measure.watt(count: 600), path: half_open(wide: 45, high: 428, low: 10, top: 25, fans: 3) },
+  AirCase { label: "Mt. Collins with 72 mm coolers", heat: std.measure.watt(count: 600), path: half_open(wide: 106, high: 428, low: 8, top: 20, fans: 3) },
+]
+
+fn step(label: std.types.NonEmptyStr, needs: std.types.List<product.bench_dock.ServiceState>, gives: std.types.List<product.bench_dock.ServiceState>, ends: std.types.List<product.bench_dock.ServiceState>) -> product.bench_dock.ServiceStep {
+  std.provision_order.ProvisionStep { label: label, needs: needs, provides: gives, withdraws: ends }
+}
+
+data running: std.types.List<product.bench_dock.ServiceState> = [product.bench_dock.MachineRunning, product.bench_dock.MainsConnected, product.bench_dock.LeadsPlugged, product.bench_dock.PatchPlugged, product.bench_dock.StopClosed, product.bench_dock.OnBench, product.bench_dock.CartFree]
+
+data removal: std.types.List<product.bench_dock.ServiceStep> = [
+  step(label: "Move its work elsewhere and shut it down", needs: [product.bench_dock.MachineRunning], gives: [product.bench_dock.MachineCold], ends: [product.bench_dock.MachineRunning]),
+  step(label: "Switch off its supply and pull the mains plug", needs: [product.bench_dock.MachineCold, product.bench_dock.MainsConnected], gives: [product.bench_dock.MainsOff], ends: [product.bench_dock.MainsConnected]),
+  step(label: "Unplug the power leads and park them under the deck", needs: [product.bench_dock.MainsOff, product.bench_dock.LeadsPlugged], gives: [product.bench_dock.LeadsParked], ends: [product.bench_dock.LeadsPlugged]),
+  step(label: "Unplug the network leads at the front strip", needs: [product.bench_dock.MainsOff, product.bench_dock.PatchPlugged], gives: [product.bench_dock.PatchParked], ends: [product.bench_dock.PatchPlugged]),
+  step(label: "Hook the cart to the bench and lock its wheels", needs: [product.bench_dock.CartFree], gives: [product.bench_dock.CartLocked], ends: [product.bench_dock.CartFree]),
+  step(label: "Drop the front stop", needs: [product.bench_dock.StopClosed, product.bench_dock.CartLocked], gives: [product.bench_dock.StopOpen], ends: [product.bench_dock.StopClosed]),
+  step(label: "Pull it onto the cart by the front handle", needs: [product.bench_dock.StopOpen, product.bench_dock.CartLocked, product.bench_dock.LeadsParked, product.bench_dock.PatchParked, product.bench_dock.OnBench], gives: [product.bench_dock.OnCart], ends: [product.bench_dock.OnBench]),
+  step(label: "Close the cart's stop and strap it", needs: [product.bench_dock.OnCart], gives: [product.bench_dock.CartStrapped], ends: []),
+  step(label: "Unhook the cart, roll away and blank the empty place", needs: [product.bench_dock.CartStrapped], gives: [product.bench_dock.CartFree], ends: [product.bench_dock.CartLocked]),
+]
+
+fn kv_int(k: String, n: std.nat.Nat) -> extdeps.languages.json.emit.JsonKeyValue { extdeps.languages.json.emit.json_kv(key: k, value: extdeps.languages.json.emit.json_int(n: n)) }
+
+fn kv_text(k: String, s: String) -> extdeps.languages.json.emit.JsonKeyValue { extdeps.languages.json.emit.json_kv(key: k, value: extdeps.languages.json.emit.json_string(s: s)) }
+
+fn handling_text(h: product.bench_dock.Handling) -> String {
+  match h {
+    product.bench_dock.OnePersonMayCarry => "one person may carry it"
+    product.bench_dock.WeighBeforeCarrying => "weigh it before anyone carries it"
+    product.bench_dock.CartOnly => "cart only"
+  }
+}
+
+fn unit_json(u: DockedUnit) -> extdeps.languages.json.emit.JsonValue {
+  let limit = carry_limit(u: u)
+  extdeps.languages.json.emit.json_object(members: [
+    kv_text(k: "key", s: u.key as String), kv_text(k: "label", s: u.label as String),
+    kv_int(k: "across", n: std.measure.micrometer_count(m: u.size.across)), kv_int(k: "depth", n: std.measure.micrometer_count(m: u.size.depth)), kv_int(k: "height", n: std.measure.micrometer_count(m: u.size.height)),
+    kv_int(k: "mass_low", n: std.measure.gram_count(g: u.mass.low)), kv_int(k: "mass_high", n: std.measure.gram_count(g: u.mass.high)), kv_int(k: "carry_limit", n: std.measure.gram_count(g: limit)),
+    kv_text(k: "handling", s: handling_text(h: product.bench_dock.handling(grips: u.grips, mass: u.mass, limit: limit))),
+    kv_int(k: "tips_at_mn", n: std.measure.millinewton_count(f: product.bench_dock.sideways_push_that_tips(size: u.size, mass: u.mass.low))),
+  ])
+}
+
+fn place_json(p: product.bench_dock.PlacedOnBench) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([kv_text(k: "label", s: p.unit.label as String)], match p.place {
+    product.bench_dock.BenchPlaced { left: l, width: w } => [kv_int(k: "left", n: std.measure.micrometer_count(m: l)), kv_int(k: "width", n: std.measure.micrometer_count(m: w))]
+    product.bench_dock.BenchTooShallow { over: o } => [kv_int(k: "too_deep_by", n: std.measure.micrometer_count(m: o))]
+    product.bench_dock.BenchTooNarrow { over: o } => [kv_int(k: "too_wide_by", n: std.measure.micrometer_count(m: o))]
+  }))
+}
+
+fn share_text(n: product.bench_dock.FanNeed) -> String {
+  match n {
+    product.bench_dock.FansTurnAt { share: s } => concat(to_string(std.measure.percent_count(p: s)), "%")
+    product.bench_dock.FansCannot => "not enough at full speed"
+  }
+}
+
+fn air_json(c: AirCase) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat([kv_text(k: "label", s: c.label as String), kv_int(k: "watts", n: std.measure.watt_count(w: c.heat))], match product.printed_chassis.card_cooling_route.required_flow(heat: c.heat, rise: std.measure.celsius_delta(count: 15)) {
+    std.optional.Absent => [kv_text(k: "fans", s: "no flow")]
+    std.optional.Present { value: f } => [
+      kv_int(k: "flow", n: std.measure.millilitre_per_second_count(f: f)),
+      kv_text(k: "fans_low", s: share_text(n: product.bench_dock.fans_needed(path: c.path, flow: f, loss: c.path.loss_low))),
+      kv_text(k: "fans_high", s: share_text(n: product.bench_dock.fans_needed(path: c.path, flow: f, loss: c.path.loss_high))),
+    ]
+  }))
+}
+
+fn figures() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "units", value: extdeps.languages.json.emit.json_array(elements: map([tower, rack_case, altra, collins], u => unit_json(u: u)))),
+    extdeps.languages.json.emit.json_kv(key: "first_three", value: extdeps.languages.json.emit.json_array(elements: map(unit_places(units: first_three), p => place_json(p: p)))),
+    extdeps.languages.json.emit.json_kv(key: "lab_bench", value: extdeps.languages.json.emit.json_array(elements: map(unit_places(units: lab_bench), p => place_json(p: p)))),
+    extdeps.languages.json.emit.json_kv(key: "leads", value: extdeps.languages.json.emit.json_array(elements: map(product.bench_dock.altra_leads(supply: supply, frame: frame), l => extdeps.languages.json.emit.json_object(members: [kv_text(k: "socket", s: l.socket as String), kv_int(k: "run", n: std.measure.micrometer_count(m: l.run)), kv_int(k: "spare", n: std.measure.micrometer_count(m: l.spare))])))),
+    extdeps.languages.json.emit.json_kv(key: "air", value: extdeps.languages.json.emit.json_array(elements: map(air_cases, c => air_json(c: c)))),
+    extdeps.languages.json.emit.json_kv(key: "removal", value: extdeps.languages.json.emit.json_array(elements: map(removal, s => extdeps.languages.json.emit.json_string(s: s.label as String)))),
+    kv_int(k: "removal_problems", n: std.algebra.length(product.bench_dock.service_problems(steps: removal, starts: running))),
+  ])
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: concat(extdeps.languages.json.emit.serialize_json(v: figures()), "\n"), exit: std.process.ExitSuccess }
+}

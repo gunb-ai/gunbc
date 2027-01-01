@@ -1,0 +1,81 @@
+module test.claim.bench_dock_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn mm(n: std.nat.Nat) -> std.measure.Micrometer { std.measure.micrometer(count: n * 1000) }
+
+fn board(parts_top: std.nat.Nat, depth: std.nat.Nat) -> product.bench_dock.CarriedBoard {
+  product.bench_dock.CarriedBoard { rear_edge: mm(n: 300), depth: mm(n: depth), parts_top: mm(n: parts_top), fan_edge: mm(n: 140), ahead: mm(n: 0), behind: mm(n: 60) }
+}
+
+fn size(parts_top: std.nat.Nat, depth: std.nat.Nat) -> product.bench_dock.Size {
+  product.bench_dock.carrier_size(frame: gunbc.bench_dock_design.frame, board: board(parts_top: parts_top, depth: depth))
+}
+
+fn across(parts_top: std.nat.Nat) -> std.nat.Nat { std.measure.micrometer_count(m: size(parts_top: parts_top, depth: 250).across) / 1000 }
+
+test fn a_lower_cooler_narrows_a_carrier_until_its_fan_sets_the_width() -> Bool {
+  across(parts_top: 200) == 204 && across(parts_top: 160) == 164 && across(parts_top: 100) == 148 && across(parts_top: 40) == 148
+}
+
+fn deep_fits(depth: std.nat.Nat) -> Bool {
+  any(product.bench_dock.place_units(bench: gunbc.bench_dock_design.bench, units: [product.bench_dock.BenchUnit { label: "fixture", size: size(parts_top: 100, depth: depth) }]), p => match p.place {
+    product.bench_dock.BenchPlaced { left: _, width: _ } => true
+    _ => false
+  })
+}
+
+test fn a_carrier_deeper_than_the_bench_is_refused() -> Bool { deep_fits(depth: 580) && !deep_fits(depth: 590) }
+
+fn all_placed(units: std.types.List<gunbc.bench_dock_design.DockedUnit>) -> Bool {
+  all(gunbc.bench_dock_design.unit_places(units: units), p => match p.place {
+    product.bench_dock.BenchPlaced { left: _, width: _ } => true
+    _ => false
+  })
+}
+
+test fn the_first_three_and_the_five_machine_bench_fit() -> Bool {
+  all_placed(units: gunbc.bench_dock_design.first_three) && all_placed(units: gunbc.bench_dock_design.lab_bench)
+    && !all_placed(units: concat(gunbc.bench_dock_design.lab_bench, [gunbc.bench_dock_design.tower]))
+}
+
+fn carried(low: std.nat.Nat, high: std.nat.Nat, grips: product.bench_dock.Grips) -> product.bench_dock.Handling {
+  product.bench_dock.handling(grips: grips, mass: product.bench_dock.MassRange { low: std.measure.gram(count: low), high: std.measure.gram(count: high) }, limit: std.measure.gram(count: 18000))
+}
+
+test fn weight_and_grips_decide_who_may_carry_it() -> Bool {
+  carried(low: 4000, high: 8000, grips: product.bench_dock.TwoTestedGrips) == product.bench_dock.OnePersonMayCarry
+    && carried(low: 10000, high: 20000, grips: product.bench_dock.TwoTestedGrips) == product.bench_dock.WeighBeforeCarrying
+    && carried(low: 19000, high: 20000, grips: product.bench_dock.TwoTestedGrips) == product.bench_dock.CartOnly
+    && carried(low: 4000, high: 8000, grips: product.bench_dock.NoTestedGrips) == product.bench_dock.CartOnly
+}
+
+test fn a_higher_lift_lowers_the_limit() -> Bool {
+  let at = map([750, 1150], h => std.measure.gram_count(g: product.bench_dock.lift_limit(reach: mm(n: 250), hands: mm(n: h))))
+  at == [23000, 20240]
+}
+
+fn problems(steps: std.types.List<product.bench_dock.ServiceStep>) -> std.nat.Nat {
+  std.algebra.length(product.bench_dock.service_problems(steps: steps, starts: gunbc.bench_dock_design.running))
+}
+
+test fn removal_runs_in_order_and_refuses_a_skipped_disconnect() -> Bool {
+  let without = filter(gunbc.bench_dock_design.removal, s => !starts_with(s: s.label as String, prefix: "Unplug the power leads"))
+  problems(steps: gunbc.bench_dock_design.removal) == 0 && problems(steps: without) == 1
+}
+
+test fn every_power_lead_reaches_and_a_deeper_supply_uses_its_spare() -> Bool {
+  let near = product.bench_dock.altra_leads(supply: gunbc.bench_dock_design.supply, frame: gunbc.bench_dock_design.frame)
+  let far = product.bench_dock.altra_leads(supply: product.bench_dock.FixedSupply { beside_slot: mm(n: 100), below_deck: mm(n: 400), plug_bend: mm(n: 50) }, frame: gunbc.bench_dock_design.frame)
+  std.algebra.length(near) == 4 && all(near, l => std.measure.micrometer_count(m: l.spare) > 250000) && any(far, l => std.measure.micrometer_count(m: l.spare) == 0)
+}
+
+fn fans(wide: std.nat.Nat, flow: std.nat.Nat) -> product.bench_dock.FanNeed {
+  product.bench_dock.fans_needed(path: gunbc.bench_dock_design.half_open(wide: wide, high: 428, low: 10, top: 10, fans: 3), flow: std.measure.millilitre_per_second(count: flow), loss: 10)
+}
+
+test fn a_narrow_path_stalls_the_quiet_fans_and_a_wide_one_does_not() -> Bool {
+  fans(wide: 45, flow: 33000) == product.bench_dock.FansCannot
+    && match fans(wide: 106, flow: 33000) { product.bench_dock.FansTurnAt { share: _ } => true product.bench_dock.FansCannot => false }
+}
