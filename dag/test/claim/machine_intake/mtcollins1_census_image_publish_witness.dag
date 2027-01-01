@@ -134,3 +134,25 @@ test fn the_export_host_target_is_the_principal_the_ownership_admission_requires
     std.optional.Present { value: k } => gunbc.fleet.fleet_posix_accounts.fleet_account_key_matches(a: k, b: gunbc.machine_intake.boot_image_export_ownership.boot_image_export_ownership_requirement.required_owner)
   }
 }
+
+fn published_unmeasured() -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  match census_built() {
+    Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: none, size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/x.iso did not answer one byte count and its path: <>" } }
+  }
+}
+
+test fn an_unmeasured_byte_count_fails_the_census_publishing_command_naming_the_reason() -> Bool {
+  let held = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => published_clean(ok: ok))
+  let unmeasured = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => published_unmeasured())
+  match gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_exit_of(a: held, rendered: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: held), receipt_written: true, write_error: "") {
+    std.process.ExitSuccess =>
+      match gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_exit_of(a: unmeasured, rendered: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: unmeasured), receipt_written: true, write_error: "") {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          string_contains(s: reason, pattern: "did not answer one byte count")
+            && gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_holds(a: unmeasured) == false
+        std.process.ExitSuccess => false
+      }
+    std.process.ExitFailure { code: _, reason: _ } => false
+  }
+}

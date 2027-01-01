@@ -158,6 +158,34 @@ test fn the_receipt_names_the_measured_digest_and_never_a_location() -> Bool {
   }
 }
 
+fn unmeasured_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: "/srv/bmc/gunbc-host.iso")),
+    path: "/srv/bmc/gunbc-host.iso",
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+    staging_residue: std.optional.Absent,
+    size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/gunbc-host.iso answered no byte count: <x>" },
+  }
+}
+
+test fn a_publication_without_a_measured_size_names_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let build = gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: unmeasured_publication(input: input)) {
+        std.optional.Absent =>
+          match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: holding_publication(input: input)) {
+            std.optional.Present { value: receipt } => std.algebra.string_contains(s: gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: receipt) as String, pattern: "size=2000000000")
+            std.optional.Absent => false
+          }
+        std.optional.Present { value: _ } => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
 test fn a_publication_that_did_not_hold_yields_no_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
