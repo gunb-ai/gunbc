@@ -35,6 +35,7 @@ type EdgeLeg {
 type EdgeState {
   unanswered: std.types.List<String>,
   tree_reads: Int,
+  cmp_written: std.types.List<String>,
 }
 
 type EdgeRun
@@ -348,7 +349,28 @@ fn edge_listing_at(listings: std.types.List<std.types.List<String>>, i: Int) -> 
 }
 
 fn edge_read_state(state: EdgeState) -> EdgeState {
-  EdgeState { unanswered: state.unanswered, tree_reads: state.tree_reads + 1 }
+  EdgeState { unanswered: state.unanswered, tree_reads: state.tree_reads + 1, cmp_written: state.cmp_written }
+}
+
+fn edge_cmp_command(cmd: String) -> Bool {
+  let text = edge_normalize(command: cmd)
+  string_contains(s: text, pattern: "cmp") && string_contains(s: text, pattern: "-s")
+}
+
+fn edge_last_word(command: String) -> String {
+  let parts = filter(split(s: edge_normalize(command: command), delimiter: " "), p => p != "")
+  match get(xs: parts, index: length(parts) - 1) {
+    std.optional.Present { value: w } => w
+    std.optional.Absent => ""
+  }
+}
+
+fn edge_cmp_state(state: EdgeState, path: String) -> EdgeState {
+  EdgeState { unanswered: state.unanswered, tree_reads: state.tree_reads, cmp_written: concat(state.cmp_written, [path]) }
+}
+
+fn edge_cmp_seen(state: EdgeState, path: String) -> Bool {
+  any(state.cmp_written, p => p == path)
 }
 
 fn edge_answered_leg(state: EdgeState, observation: extdeps.transports.shell.ShellExchangeObservation) -> v2.std.operation_realization.OperationStep<EdgeState> {
@@ -362,6 +384,13 @@ fn edge_answered_leg(state: EdgeState, observation: extdeps.transports.shell.She
 fn edge_script_answer(legs: std.types.List<EdgeLeg>, listings: std.types.List<std.types.List<String>>, state: EdgeState, cmd: String) -> v2.std.operation_realization.OperationStep<EdgeState> {
   if edge_tree_listing_command(cmd: cmd) {
     edge_answered_leg(state: edge_read_state(state: state), observation: edge_shell_ok(stdout: edge_listing_text(paths: edge_listing_at(listings: listings, i: state.tree_reads))))
+  } else if edge_cmp_command(cmd: cmd) {
+    let path = edge_last_word(command: cmd)
+    if edge_cmp_seen(state: state, path: path) {
+      edge_answered_leg(state: state, observation: edge_shell_ok(stdout: ""))
+    } else {
+      edge_answered_leg(state: edge_cmp_state(state: state, path: path), observation: edge_shell_failed(exit_code: 1, stderr: ""))
+    }
   } else {
     match first(filter(legs, l => edge_leg_matches(leg: l, command: cmd))) {
       std.optional.Present { value: m } => edge_answered_leg(state: state, observation: m.answer)
