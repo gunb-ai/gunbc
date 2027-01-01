@@ -676,10 +676,11 @@ pub fn stage0_partition_row_features(
     row: Rc<Stage0PartitionCrateRow>,
     deps: Rc<Vec<Rc<CargoDependency>>>,
     rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
 ) -> Rc<Vec<Rc<CargoFeature>>> {
     match row.kind.clone() {
     crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => crate::v1_compiler_runtime_rust::rust_runtime_cargo_features(),
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => if stage0_partition_row_forwards_work_counter(row.clone(), deps, rows.clone()) {
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => if stage0_partition_row_forwards_work_counter(row.clone(), deps, rows.clone(), host_dependencies) {
         Rc::new(vec![crate::v1_compiler_runtime_rust::rt_text_lookup_work_counter_forward(stage0_foundation_package_name(rows.clone()))])
     } else {
         Rc::new(vec![])
@@ -693,8 +694,11 @@ pub fn stage0_partition_row_forwards_work_counter(
     row: Rc<Stage0PartitionCrateRow>,
     deps: Rc<Vec<Rc<CargoDependency>>>,
     rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
 ) -> bool {
-    ((stage0_partition_row_is_layered_core(row.clone()) && stage0_list_contains_package(crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies(), row.package_name.clone())) && stage0_deps_link_package(deps, stage0_foundation_package_name(rows)))
+    ((stage0_partition_row_is_layered_core(row.clone())
+        && stage0_list_contains_package(host_dependencies, row.package_name.clone()))
+        && stage0_deps_link_package(deps, stage0_foundation_package_name(rows)))
 }
 
 pub fn stage0_partition_row_is_layered_core(row: Rc<Stage0PartitionCrateRow>) -> bool {
@@ -798,6 +802,7 @@ pub fn stage0_partition_row_to_spec_outcome(
     row: Rc<Stage0PartitionCrateRow>,
     package_idents: Rc<Vec<Rc<PackageIdentBinding>>>,
     rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0PartitionRowSpecOutcome> {
     {
@@ -823,7 +828,7 @@ pub fn stage0_partition_row_to_spec_outcome(
     modules: row.modules.clone(),
     reexport_packages: row.reexport_packages.clone(),
     dependencies: deps.clone(),
-    features: v1_rt::concat(stage0_partition_row_features(row.clone(), deps.clone(), rows.clone()), if execution.clone() {
+    features: v1_rt::concat(stage0_partition_row_features(row.clone(), deps.clone(), rows.clone(), host_dependencies), if execution.clone() {
             interpreter_features()
         } else {
             Rc::new(vec![])
@@ -1233,14 +1238,12 @@ pub fn emit_stage0_crate_lib_outcome(spec: Rc<Stage0CrateSpec>) -> Rc<Stage0Crat
 }
 
 pub fn stage0_crate_plan_outcome() -> Rc<Stage0CratePlanOutcome> {
-    partition_crate_plan_outcome_over(
-        crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(),
-        stage0_foundation_runtime_dependencies(),
-    )
+    partition_crate_plan_outcome_over(crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(), crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies(), stage0_foundation_runtime_dependencies())
 }
 
 pub fn partition_crate_plan_outcome_over(
     rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0CratePlanOutcome> {
     match (*crate::gunbc_rust_crate_package_ident::rust_crate_package_idents(Rc::new({
@@ -1264,6 +1267,7 @@ pub fn partition_crate_plan_outcome_over(
         } => stage0_crate_plan_from_admitted_rows(
             bindings.clone(),
             rows.clone(),
+            host_dependencies,
             registry_dependencies,
         ),
     }
@@ -1272,6 +1276,7 @@ pub fn partition_crate_plan_outcome_over(
 pub fn stage0_crate_plan_from_admitted_rows(
     package_idents: Rc<Vec<Rc<PackageIdentBinding>>>,
     rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0CratePlanOutcome> {
     rows.clone().iter().cloned().fold(Rc::new(Stage0CratePlanOutcome::Stage0CratePlanOk {
@@ -1285,7 +1290,7 @@ pub fn stage0_crate_plan_from_admitted_rows(
     crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanIdentRefused { cause: cause, .. } => Rc::new(Stage0CratePlanOutcome::Stage0CratePlanIdentRefused {
     cause: cause.clone(),
 }),
-    crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanOk { plan: plan, .. } => match (*stage0_partition_row_to_spec_outcome(row.clone(), package_idents.clone(), rows.clone(), registry_dependencies.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanOk { plan: plan, .. } => match (*stage0_partition_row_to_spec_outcome(row.clone(), package_idents.clone(), rows.clone(), host_dependencies.clone(), registry_dependencies.clone())).clone() {
     crate::v1_compiler_stage0_crates::Stage0PartitionRowSpecOutcome::Stage0PartitionRowSpecRefused { cause: cause, .. } => Rc::new(Stage0CratePlanOutcome::Stage0CratePlanRefused {
     cause: cause.clone(),
 }),
@@ -1324,17 +1329,15 @@ pub fn emit_stage0_crate_boundary_files_outcome(
 }
 
 pub fn stage0_crate_boundary_emit_outcome() -> Rc<Stage0CrateBoundaryEmitOutcome> {
-    partition_crate_boundary_emit_outcome_over(
-        crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(),
-        stage0_foundation_runtime_dependencies(),
-    )
+    partition_crate_boundary_emit_outcome_over(crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(), crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies(), stage0_foundation_runtime_dependencies())
 }
 
 pub fn partition_crate_boundary_emit_outcome_over(
     rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0CrateBoundaryEmitOutcome> {
-    match (*partition_crate_plan_outcome_over(rows, registry_dependencies)).clone() {
+    match (*partition_crate_plan_outcome_over(rows, host_dependencies, registry_dependencies)).clone() {
     crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanRefused { cause: cause, .. } => Rc::new(Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused {
     cause: stage0_map_package_dir_refusal_to_boundary(cause.clone()),
 }),

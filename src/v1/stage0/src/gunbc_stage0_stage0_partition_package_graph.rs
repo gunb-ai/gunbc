@@ -86,7 +86,7 @@ pub fn stage0_host_shell_package_name() -> String {
 pub fn stage0_host_shell_partition_dependencies() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {
-            Rc::new(vec!["v1-stage0-v1-infer".to_string(), "v1-stage0-v1-emit-rust".to_string(), "v1-stage0-v1-execution".to_string()])
+            Rc::new(vec!["v1-stage0-v1-infer".to_string(), "v1-stage0-v1-emit-rust".to_string(), "v1-stage0-v1-execution".to_string(), "v1-stage0-v1-host-support".to_string()])
         };
     }
     CACHED.with(|c: &Rc<Vec<String>>| c.clone())

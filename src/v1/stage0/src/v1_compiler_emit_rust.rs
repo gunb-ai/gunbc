@@ -15,7 +15,7 @@ pub use crate::gunbc_namespace_cut_reference_derived_candidate::{
     ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow,
 };
 pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
-pub use crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow;
+pub use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
 use crate::std_coercion::TypeDeclarationProvenance::*;
 use crate::std_coercion::TypeRealizationDecision::*;
 pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision};
@@ -3681,7 +3681,7 @@ pub fn emit_rust(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         typed,
         std::option::Option::None,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_emitted_tree_packages(),
         RustEmitOutputForm::StandaloneAssembly,
     )
 }
@@ -3690,7 +3690,7 @@ pub fn emit_rust_selected(
     typed: Rc<ResolvedGraph>,
     declarations: Option<Rc<EmitDeclarations>>,
     selection: Rc<RustModuleRenderSelection>,
-    partition_rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    packages: Rc<Stage0EmittedTreePackages>,
     output_form: RustEmitOutputForm,
 ) -> Rc<EmitResult> {
     {
@@ -4230,7 +4230,7 @@ pub fn emit_rust_selected(
                 crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly => true,
                 crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles => false,
             },
-            partition_rows,
+            packages.rows.clone(),
         );
         let lib_rs_refusals = match (*lib_rs_admission.clone()).clone() {
             crate::v1_compiler_rust_render::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
@@ -4272,6 +4272,7 @@ pub fn emit_rust_selected(
                 emit_standalone_rust_lane(
                     lib_rs_shell_names,
                     has_pipeline.clone(),
+                    packages.host_shell_dependencies.clone(),
                     main_file.clone(),
                 )
             }
@@ -30311,6 +30312,7 @@ pub fn emit_main_rs(
 pub fn render_lib_rs_from_paths(
     shell_names: Rc<Vec<String>>,
     has_compiler_tests: bool,
+    host_dependencies: Rc<Vec<String>>,
 ) -> Rc<TextFile> {
     {
         let mod_names = if has_compiler_tests.clone() {
@@ -30365,6 +30367,7 @@ pub fn render_lib_rs_from_paths(
             [
                 (crate::v1_compiler_rust_render::stage0_host_shell_partition_reexport_block(
                     generated_item_attr.clone(),
+                    host_dependencies,
                 ))
                 .as_str(),
                 "\n\n",
@@ -30403,10 +30406,11 @@ pub fn render_lib_rs_from_paths(
 pub fn emit_standalone_rust_lane(
     shell_names: Rc<Vec<String>>,
     has_compiler_tests: bool,
+    host_dependencies: Rc<Vec<String>>,
     main_file: Rc<TextFile>,
 ) -> Rc<Vec<Rc<TextFile>>> {
     {
-        let lib_file = render_lib_rs_from_paths(shell_names, has_compiler_tests);
+        let lib_file = render_lib_rs_from_paths(shell_names, has_compiler_tests, host_dependencies);
         Rc::new(vec![lib_file.clone(), main_file.clone()])
     }
 }

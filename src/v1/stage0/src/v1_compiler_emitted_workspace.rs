@@ -381,7 +381,7 @@ pub fn emitted_workspace_realization_of(
 }),
     crate::gunbc_emitted_crate_workspace::EmittedWorkspaceBuildOutcome::EmittedWorkspaceBuildPlanned { build: build, .. } => {
             let registry_dependencies = crate::v1_compiler_stage0_crates::emitted_crate_dependencies(rust_crate.demand.clone());
-match (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(build.rows.clone(), registry_dependencies.clone())).clone() {
+match (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(build.rows.clone(), Rc::new(vec![]), registry_dependencies.clone())).clone() {
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause: cause, .. } => Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
     cause: Rc::new(EmittedWorkspaceRealizationRefusal::EmittedWorkspaceRenderRefused {
     message: crate::v1_compiler_stage0_crates::stage0_crate_boundary_emit_refusal_message(cause.clone()),
@@ -446,7 +446,7 @@ pub fn emitted_workspace_red_realization(
 }),
     crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRedOutcome::EmittedWorkspaceRedPlanned { red, red_rows, .. } => {
         let rows = v1_rt::concat(red_rows.clone(), Rc::new({ let mut __result = Vec::new(); for r in workspace.build.rows.clone().iter().cloned() { if (r.crate_dir.clone() == crate::gunbc_emitted_crate_workspace::emitted_workspace_root_crate_dir()) { __result.push(r); } } __result }));
-match (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(rows.clone(), workspace.registry_dependencies.clone())).clone() {
+match (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(rows.clone(), Rc::new(vec![]), workspace.registry_dependencies.clone())).clone() {
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause: cause, .. } => Rc::new(EmittedWorkspaceRedRealization::EmittedWorkspaceRedRealizationRefused {
     message: crate::v1_compiler_stage0_crates::stage0_crate_boundary_emit_refusal_message(cause.clone()),
 }),

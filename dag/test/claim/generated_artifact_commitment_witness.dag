@@ -45,13 +45,14 @@ test fn every_seed_build_artifact_is_covered_by_the_seed_build() -> Bool {
   })
 }
 
-test fn no_generated_artifact_is_a_gunbc_source_module() -> Bool {
+fn is_gunbc_source(path: String) -> Bool {
+  ends_with(s: path, suffix: ".dag")
+}
+
+test fn no_generated_artifact_is_gunbc_source() -> Bool {
   length(gunbc.generated_artifact_registry.generated_artifact_registry) > 0
-    && all(gunbc.generated_artifact_registry.generated_artifact_registry, a =>
-      match gunbc.source_layout.layout_module_name_for_storage_path(path: gunbc.generated_artifact.artifact_path(a: a)) {
-        std.optional.Present { value: _ } => false
-        std.optional.Absent => true
-      })
+    && !any(gunbc.generated_artifact_registry.generated_artifact_registry, a => is_gunbc_source(path: gunbc.generated_artifact.artifact_path(a: a)))
+    && all(["src/v1/example.dag", "src/v2/example.dag", "dag/gunbc/example.dag"], p => is_gunbc_source(path: p))
 }
 
 test fn the_registry_holds_committed_and_uncommitted_artifacts() -> Bool {

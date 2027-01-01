@@ -3742,8 +3742,26 @@ pub fn stage0_package_name_to_crate_ident(package_name: String) -> String {
     v1_rt::replace(package_name.clone(), "-".to_string(), "_".to_string())
 }
 
-pub fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
-    Rc::new({ let mut __result = Vec::new(); for pkg in crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies().iter().cloned() { __result.push([(item_attr).as_str(), "pub use ", (stage0_package_name_to_crate_ident(pkg.clone())).as_str(), "::*;"].concat()); } __result }).join(&"\n".to_string())
+pub fn stage0_host_shell_partition_reexport_block(
+    item_attr: String,
+    host_dependencies: Rc<Vec<String>>,
+) -> String {
+    Rc::new({
+        let mut __result = Vec::new();
+        for pkg in host_dependencies.iter().cloned() {
+            __result.push(
+                [
+                    (item_attr).as_str(),
+                    "pub use ",
+                    (stage0_package_name_to_crate_ident(pkg.clone())).as_str(),
+                    "::*;",
+                ]
+                .concat(),
+            );
+        }
+        __result
+    })
+    .join(&"\n".to_string())
 }
 
 pub fn build_module_export_sets(

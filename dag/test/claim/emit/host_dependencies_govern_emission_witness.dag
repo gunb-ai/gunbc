@@ -1,0 +1,46 @@
+module test.claim.emit.host_dependencies_govern_emission_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data added: String = "fixture-added-host-crate"
+
+data foundation: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow = gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
+  package_name: "fixture-runtime",
+  crate_dir: "src/v1/fixture_runtime",
+  kind: gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate,
+  modules: ["fixture_runtime_module"],
+  reexport_packages: [],
+  carries_non_empty_wrappers: false
+}
+
+data added_row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow = gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
+  package_name: added,
+  crate_dir: "src/v1/fixture_added_host_crate",
+  kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
+  modules: ["fixture_added_module"],
+  reexport_packages: ["fixture-runtime"],
+  carries_non_empty_wrappers: false
+}
+
+fn forwarded_features(host_dependencies: std.types.List<String>) -> std.types.List<extdeps.rust.cargo.CargoFeature> {
+  match v1.compiler.stage0_crates.partition_crate_plan_outcome_over(rows: [foundation, added_row], host_dependencies: host_dependencies, registry_dependencies: []) {
+    v1.compiler.stage0_crates.Stage0CratePlanOk { plan } => plan.crates |> filter(c => c.package_name == added) |> flat_map(c => c.features)
+    _ => []
+  }
+}
+
+test fn a_crate_the_tree_declares_for_the_host_forwards_its_feature() -> Bool {
+  forwarded_features(host_dependencies: [added]) == [v1.compiler.runtime_rust.rt_text_lookup_work_counter_forward(dependency_package: "fixture-runtime")]
+    && forwarded_features(host_dependencies: []) == []
+}
+
+fn host_root(host_dependencies: std.types.List<String>) -> String {
+  v1.compiler.emit_rust.render_lib_rs_from_paths(shell_names: [], has_compiler_tests: true, host_dependencies: host_dependencies).content
+}
+
+test fn a_crate_the_tree_declares_for_the_host_is_reexported_by_its_root() -> Bool {
+  string_contains(s: host_root(host_dependencies: [added]), pattern: "pub use fixture_added_host_crate::*;")
+    && !string_contains(s: host_root(host_dependencies: []), pattern: "fixture_added_host_crate")
+    && !string_contains(s: host_root(host_dependencies: []), pattern: "v1_stage0_v1_infer")
+}

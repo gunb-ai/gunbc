@@ -114,7 +114,7 @@ fn emitted_workspace_realization_of(
             gunbc.emitted_crate_workspace.EmittedWorkspaceBuildRefused { cause: c } => EmittedWorkspaceRealizationRefused { cause: EmittedWorkspacePlanRefused { cause: c } }
             gunbc.emitted_crate_workspace.EmittedWorkspaceBuildPlanned { build: build } => {
               let registry_dependencies = v1.compiler.stage0_crates.emitted_crate_dependencies(demand: rust_crate.demand)
-              match v1.compiler.stage0_crates.partition_crate_boundary_emit_outcome_over(rows: build.rows, registry_dependencies: registry_dependencies) {
+              match v1.compiler.stage0_crates.partition_crate_boundary_emit_outcome_over(rows: build.rows, host_dependencies: [], registry_dependencies: registry_dependencies) {
                 v1.compiler.stage0_crates.Stage0CrateBoundaryEmitRefused { cause: cause } =>
                   EmittedWorkspaceRealizationRefused { cause: EmittedWorkspaceRenderRefused { message: v1.compiler.stage0_crates.stage0_crate_boundary_emit_refusal_message(cause: cause) } }
                 v1.compiler.stage0_crates.Stage0CrateBoundaryEmitOk { files: rendered } => {
@@ -163,7 +163,7 @@ fn emitted_workspace_red_realization(workspace: EmittedWorkspaceRealized) -> Emi
     gunbc.emitted_crate_workspace.EmittedWorkspaceRedRefused { cause: c } => EmittedWorkspaceRedRealizationRefused { message: gunbc.emitted_crate_workspace.emitted_workspace_refusal_message(cause: c) }
     gunbc.emitted_crate_workspace.EmittedWorkspaceRedPlanned { red: red, red_rows: red_rows } => {
       let rows = concat(red_rows, workspace.build.rows |> filter(r => r.crate_dir == gunbc.emitted_crate_workspace.emitted_workspace_root_crate_dir))
-      match v1.compiler.stage0_crates.partition_crate_boundary_emit_outcome_over(rows: rows, registry_dependencies: workspace.registry_dependencies) {
+      match v1.compiler.stage0_crates.partition_crate_boundary_emit_outcome_over(rows: rows, host_dependencies: [], registry_dependencies: workspace.registry_dependencies) {
         v1.compiler.stage0_crates.Stage0CrateBoundaryEmitRefused { cause: cause } =>
           EmittedWorkspaceRedRealizationRefused { message: v1.compiler.stage0_crates.stage0_crate_boundary_emit_refusal_message(cause: cause) }
         v1.compiler.stage0_crates.Stage0CrateBoundaryEmitOk { files: rendered } =>

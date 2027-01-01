@@ -111,7 +111,7 @@ fn compile_stage0(
         Rc::new(source_files),
         RenderTarget::Rust,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        packages.rows.clone(),
+        packages.clone(),
     );
     if let Some(message) =
         stage0_self_compile_refusal_message("v2 self-compile".to_string(), result.clone())
@@ -642,6 +642,7 @@ pub(crate) fn boundary_outcome_from_declared_partition(
     Ok(
         (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(
             packages.rows.clone(),
+            packages.host_shell_dependencies.clone(),
             crate::v1_compiler_stage0_crates::stage0_foundation_runtime_dependencies(),
         ))
         .clone(),
