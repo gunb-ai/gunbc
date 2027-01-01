@@ -687,6 +687,39 @@ fn site_pxe_edge_live_staging_run(host: gunbc.host_command_binding.CommandHost, 
   }
 }
 
+fn site_pxe_edge_live_staging_placed(host: gunbc.host_command_binding.CommandHost, root: std.types.NonEmptyStr, paths: SitePxeEdgeLiveStagingPaths, image_path: std.types.NonEmptyStr, record_path: std.types.NonEmptyStr, receipt_path: std.types.NonEmptyStr, size: std.measure.ByteSize) -> SitePxeEdgeLiveStagingOutcome {
+  let dir_path: std.types.NonEmptyStr = site_pxe_edge_live_staging_under(root: root, relative: paths.dir)
+  match site_pxe_edge_live_staging_leftovers_on(host: host, dir: dir_path) {
+    LeftoversRead { names: ns } =>
+      LiveStagingPlaced {
+        image_path: image_path,
+        record_path: record_path,
+        receipt_path: receipt_path,
+        size: size,
+        leftovers: map(ns, n => join([dir_path as String, "/", std.algebra.trim(s: n)], "")),
+        cause: "",
+      }
+    LeftoversRefused { reason: _ } =>
+      LiveStagingPlaced {
+        image_path: image_path,
+        record_path: record_path,
+        receipt_path: receipt_path,
+        size: size,
+        leftovers: [],
+        cause: "",
+      }
+    LeftoversUnobservable { reason: _ } =>
+      LiveStagingPlaced {
+        image_path: image_path,
+        record_path: record_path,
+        receipt_path: receipt_path,
+        size: size,
+        leftovers: [],
+        cause: "",
+      }
+  }
+}
+
 fn site_pxe_edge_live_staging_publish(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, digest_hex: std.types.NonEmptyStr, measured: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, build_key: std.types.NonEmptyStr, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
   match measured {
     gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
@@ -730,15 +763,7 @@ fn site_pxe_edge_live_staging_publish(host: gunbc.host_command_binding.CommandHo
                             std.optional.Absent =>
                               match site_pxe_edge_live_staging_run(host: host, root: root, source: source, digest_hex: digest_hex, size: size, rec: rec, paths: paths) {
                                 std.optional.Present { value: o } => o
-                                std.optional.Absent =>
-                                  LiveStagingPlaced {
-                                    image_path: image_path,
-                                    record_path: record_path,
-                                    receipt_path: receipt_path,
-                                    size: size,
-                                    leftovers: [],
-                                    cause: "",
-                                  }
+                                std.optional.Absent => site_pxe_edge_live_staging_placed(host: host, root: root, paths: paths, image_path: image_path, record_path: record_path, receipt_path: receipt_path, size: size)
                               }
                           }
                       }
