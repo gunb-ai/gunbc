@@ -4,20 +4,26 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data fixture_device: std.types.NonEmptyStr = "nvme0n1"
 
-data fixture_composed_id_serial: String = "WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1"
+data fixture_id_serial: String = "WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1"
 
 data fixture_id_serial_short: String = "20152C807439"
 
-data matching_image_udev_version: std.types.NonEmptyStr = "255.4-1ubuntu8.10"
+data matching_image_udev_version: std.types.NonEmptyStr = extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version
 
 data elder_host_udev_version: std.types.NonEmptyStr = "255.4-1ubuntu8.6"
 
-fn reading(id_serial: std.optional.Optional<String>, id_serial_short: std.optional.Optional<String>, udev_version: std.types.NonEmptyStr) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
-  extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
+fn written_answer(id_serial: std.optional.Optional<String>, id_serial_short: std.optional.Optional<String>, udev_version: std.types.NonEmptyStr) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+  extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
     device: fixture_device,
-    id_serial: id_serial,
-    id_serial_short: id_serial_short,
-    udev_version: udev_version,
+    text: (join(["DEVNAME=/dev/", fixture_device as String, "\n", test.fixture.installer_udev_answer.property_line(key: "ID_SERIAL", stated: id_serial), test.fixture.installer_udev_answer.property_line(key: "ID_SERIAL_SHORT", stated: id_serial_short), udev_version as String], "") as std.types.NonEmptyStr),
+    captured_in: "artifacts/host-observations/john-hand-install-2026-11-26/john-hand-steps.log" as std.types.NonEmptyStr,
+  }
+}
+
+fn answer_reading(id_serial: std.optional.Optional<String>, id_serial_short: std.optional.Optional<String>, udev_version: std.types.NonEmptyStr) -> std.optional.Optional<extdeps.storage.installer_disk_serial.InstallerUdevDiskReading> {
+  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: written_answer(id_serial: id_serial, id_serial_short: id_serial_short, udev_version: udev_version)) {
+    extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: reading } => std.optional.Present { value: reading }
+    extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => std.optional.Absent
   }
 }
 
@@ -25,78 +31,107 @@ fn short_present() -> std.optional.Optional<String> {
   std.optional.Present { value: fixture_id_serial_short }
 }
 
-test fn the_composed_id_serial_admits_its_spelling() -> Bool {
-  match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
-    reading: reading(id_serial: std.optional.Present { value: fixture_composed_id_serial }, id_serial_short: short_present(), udev_version: matching_image_udev_version),
-    image_udev_version: matching_image_udev_version
-  ) {
-    extdeps.storage.installer_disk_serial.Admitted { serial } =>
-      extdeps.storage.installer_disk_serial.installer_disk_serial_text(serial: serial) == fixture_composed_id_serial
-    extdeps.storage.installer_disk_serial.Refused { cause } => false
+test fn the_recorded_id_serial_admits_its_spelling() -> Bool {
+  match answer_reading(id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: short_present(), udev_version: matching_image_udev_version) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
+      reading: answer,
+      image_udev_version: matching_image_udev_version
+    ) {
+      extdeps.storage.installer_disk_serial.Admitted { serial } =>
+        extdeps.storage.installer_disk_serial.installer_disk_serial_text(serial: serial) == fixture_id_serial
+      extdeps.storage.installer_disk_serial.Refused { cause } => false
+    }
   }
 }
 
-test fn a_reading_without_id_serial_refuses() -> Bool {
-  match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
-    reading: reading(id_serial: std.optional.Absent, id_serial_short: short_present(), udev_version: matching_image_udev_version),
-    image_udev_version: matching_image_udev_version
-  ) {
-    extdeps.storage.installer_disk_serial.Refused {
-      cause: extdeps.storage.installer_disk_serial.ReadingIdSerialMissing { device },
-    } => device as String == fixture_device as String
-    _ => false
+test fn an_answer_without_id_serial_refuses() -> Bool {
+  match answer_reading(id_serial: std.optional.Absent, id_serial_short: short_present(), udev_version: matching_image_udev_version) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
+      reading: answer,
+      image_udev_version: matching_image_udev_version
+    ) {
+      extdeps.storage.installer_disk_serial.Refused {
+        cause: extdeps.storage.installer_disk_serial.ReadingIdSerialMissing { device },
+      } => device as String == fixture_device as String
+      _ => false
+    }
   }
 }
 
-test fn a_reading_with_an_empty_id_serial_refuses() -> Bool {
-  match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
-    reading: reading(id_serial: std.optional.Present { value: "" }, id_serial_short: short_present(), udev_version: matching_image_udev_version),
-    image_udev_version: matching_image_udev_version
-  ) {
-    extdeps.storage.installer_disk_serial.Refused {
-      cause: extdeps.storage.installer_disk_serial.ReadingIdSerialEmpty { device },
-    } => device as String == fixture_device as String
-    _ => false
+test fn an_answer_with_an_empty_id_serial_refuses() -> Bool {
+  match answer_reading(id_serial: std.optional.Present { value: "" }, id_serial_short: short_present(), udev_version: matching_image_udev_version) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
+      reading: answer,
+      image_udev_version: matching_image_udev_version
+    ) {
+      extdeps.storage.installer_disk_serial.Refused {
+        cause: extdeps.storage.installer_disk_serial.ReadingIdSerialEmpty { device },
+      } => device as String == fixture_device as String
+      _ => false
+    }
   }
 }
 
-test fn a_glob_valued_reading_refuses_with_its_spelling() -> Bool {
-  match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
-    reading: reading(id_serial: std.optional.Present { value: "*20152C807439*" }, id_serial_short: short_present(), udev_version: matching_image_udev_version),
-    image_udev_version: matching_image_udev_version
-  ) {
-    extdeps.storage.installer_disk_serial.Refused {
-      cause: extdeps.storage.installer_disk_serial.ReadingIdSerialOutsideTheRepertoire { spelling },
-    } => spelling == "*20152C807439*"
-    _ => false
+test fn a_glob_valued_answer_refuses_with_its_spelling() -> Bool {
+  match answer_reading(id_serial: std.optional.Present { value: "*20152C807439*" }, id_serial_short: short_present(), udev_version: matching_image_udev_version) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
+      reading: answer,
+      image_udev_version: matching_image_udev_version
+    ) {
+      extdeps.storage.installer_disk_serial.Refused {
+        cause: extdeps.storage.installer_disk_serial.ReadingIdSerialOutsideTheRepertoire { spelling },
+      } => spelling == "*20152C807439*"
+      _ => false
+    }
   }
 }
 
-test fn a_reading_with_edge_whitespace_refuses_the_whitespace_alone() -> Bool {
-  match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
-    reading: reading(id_serial: std.optional.Present { value: " 20152C807439 " }, id_serial_short: short_present(), udev_version: matching_image_udev_version),
-    image_udev_version: matching_image_udev_version
-  ) {
-    extdeps.storage.installer_disk_serial.Refused {
-      cause: extdeps.storage.installer_disk_serial.ReadingIdSerialEdgeWhitespace { spelling },
-    } => spelling == " 20152C807439 "
-    _ => false
+test fn an_answer_with_edge_whitespace_refuses_the_whitespace_alone() -> Bool {
+  match answer_reading(id_serial: std.optional.Present { value: " 20152C807439 " }, id_serial_short: short_present(), udev_version: matching_image_udev_version) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
+      reading: answer,
+      image_udev_version: matching_image_udev_version
+    ) {
+      extdeps.storage.installer_disk_serial.Refused {
+        cause: extdeps.storage.installer_disk_serial.ReadingIdSerialEdgeWhitespace { spelling },
+      } => spelling == " 20152C807439 "
+      _ => false
+    }
   }
 }
 
-test fn a_host_udev_version_other_than_the_images_refuses_naming_both() -> Bool {
-  match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
-    reading: reading(id_serial: std.optional.Present { value: fixture_composed_id_serial }, id_serial_short: short_present(), udev_version: elder_host_udev_version),
-    image_udev_version: matching_image_udev_version
-  ) {
-    extdeps.storage.installer_disk_serial.Refused {
-      cause: extdeps.storage.installer_disk_serial.ReadingUdevVersionDiffersFromImage {
-        host_udev_version,
-        image_udev_version,
-      },
-    } =>
-      host_udev_version == elder_host_udev_version as String &&
-      image_udev_version == matching_image_udev_version as String
-    _ => false
+test fn an_answer_from_another_udev_version_refuses_naming_both() -> Bool {
+  match answer_reading(id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: short_present(), udev_version: elder_host_udev_version) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
+      reading: answer,
+      image_udev_version: matching_image_udev_version
+    ) {
+      extdeps.storage.installer_disk_serial.Refused {
+        cause: extdeps.storage.installer_disk_serial.ReadingUdevVersionDiffersFromImage {
+          host_udev_version,
+          image_udev_version,
+        },
+      } =>
+        host_udev_version == elder_host_udev_version as String &&
+        image_udev_version == matching_image_udev_version as String
+      _ => false
+    }
+  }
+}
+
+test fn the_answer_of_one_device_yields_the_properties_recorded_for_it() -> Bool {
+  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: written_answer(id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: short_present(), udev_version: matching_image_udev_version)) {
+    extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: answer } =>
+      extdeps.storage.installer_disk_serial.installer_udev_disk_device(reading: answer) as String == fixture_device as String
+        && extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: fixture_id_serial }
+        && extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial_short(reading: answer) == std.optional.Present { value: fixture_id_serial_short }
+        && extdeps.storage.installer_disk_serial.installer_udev_disk_udev_version(reading: answer) as String == matching_image_udev_version as String
+    extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => false
   }
 }

@@ -1,11 +1,35 @@
 module extdeps.storage.installer_disk_serial
 
-type InstallerUdevDiskReading {
+type InstallerUdevDiskCapture {
   device: std.types.NonEmptyStr
-  id_serial: std.optional.Optional<String>
-  id_serial_short: std.optional.Optional<String>
-  udev_version: std.types.NonEmptyStr
+  text: std.types.NonEmptyStr
+  captured_in: std.types.NonEmptyStr
 }
+
+type InstallerUdevDiskReading
+  sole_constructor {
+    device: std.types.NonEmptyStr
+    id_serial: std.optional.Optional<String>
+    id_serial_short: std.optional.Optional<String>
+    id_model: std.optional.Optional<String>
+    udev_version: std.types.NonEmptyStr
+  }
+
+type InstallerUdevAnswerRefusal
+  = AnswerPropertyStandsTwice { device: std.types.NonEmptyStr, property: std.types.NonEmptyStr }
+  | AnswerDeviceNameMissing { asked: std.types.NonEmptyStr }
+  | AnswerDeviceNameDiffers { asked: std.types.NonEmptyStr, answered: std.types.NonEmptyStr }
+  | AnswerUdevVersionMissing { device: std.types.NonEmptyStr }
+  | AnswerUdevVersionStandsTwice { device: std.types.NonEmptyStr }
+
+type InstallerUdevAnswerAdmission
+  = AnswerAdmitted { reading: InstallerUdevDiskReading }
+  | AnswerRefused { cause: InstallerUdevAnswerRefusal }
+
+type InstallerUdevAnswerVersionLine
+  = VersionLineAbsent
+  | VersionLineOnce { version: String }
+  | VersionLineTwice
 
 type InstallerDiskSerial
   sole_constructor {
@@ -23,21 +47,175 @@ type InstallerDiskSerialAdmission
   = Admitted { serial: InstallerDiskSerial }
   | Refused { cause: InstallerDiskSerialRefusal }
 
+fn installer_udev_disk_capture_device(capture: InstallerUdevDiskCapture) -> std.types.NonEmptyStr =
+  capture.device
+
+fn installer_udev_strip_return(line: String) -> String =
+  if ends_with(s: line, suffix: "\r") {
+    substring(s: line, start: 0, end: string_length(s: line) - 1)
+  } else {
+    line
+  }
+
+fn installer_udev_answer_lines(capture: InstallerUdevDiskCapture) -> std.types.List<String> =
+  filter(map(split(s: capture.text as String, delimiter: "\n"), l => installer_udev_strip_return(line: l)), l => (std.algebra.trim(s: l) as String) != "")
+
+fn installer_udev_key_prefix(key: std.types.NonEmptyStr) -> String =
+  concat(key as String, "=")
+
+fn installer_udev_line_carries_key(line: String, key: std.types.NonEmptyStr) -> Bool =
+  starts_with(s: line, prefix: installer_udev_key_prefix(key: key))
+
+fn installer_udev_line_value(line: String, key: std.types.NonEmptyStr) -> String =
+  substring(s: line, start: string_length(s: key as String) + 1, end: string_length(s: line))
+
+fn installer_udev_recorded_property(lines: std.types.List<String>, key: std.types.NonEmptyStr) -> std.optional.Optional<String> =
+  match std.algebra.list_at_optional(xs: filter(lines, l => installer_udev_line_carries_key(line: l, key: key)), index: 0) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: line } => std.optional.Present { value: installer_udev_line_value(line: line, key: key) }
+  }
+
+fn installer_udev_key_stands_twice(lines: std.types.List<String>, key: std.types.NonEmptyStr) -> Bool =
+  std.algebra.count_where(xs: lines, predicate: l => installer_udev_line_carries_key(line: l, key: key)) > 1
+
+fn installer_udev_repeated_key(lines: std.types.List<String>) -> std.optional.Optional<std.types.NonEmptyStr> =
+  match std.algebra.list_at_optional(xs: filter(["DEVNAME", "ID_SERIAL", "ID_SERIAL_SHORT", "ID_MODEL"], k => installer_udev_key_stands_twice(lines: lines, key: k)), index: 0) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: key } => std.optional.Present { value: key }
+  }
+
+fn installer_udev_bare_lines(lines: std.types.List<String>) -> std.types.List<String> =
+  filter(lines, l => !string_contains(s: l, pattern: "="))
+
+fn installer_udev_answer_version_line(lines: std.types.List<String>) -> InstallerUdevAnswerVersionLine {
+  let bare = installer_udev_bare_lines(lines: lines)
+  match std.algebra.list_at_optional(xs: bare, index: 0) {
+    std.optional.Absent => VersionLineAbsent
+    std.optional.Present { value: first } =>
+      if std.algebra.count_where(xs: bare, predicate: l => true) > 1 {
+        VersionLineTwice
+      } else if (std.algebra.trim(s: first) as String) == "" {
+        VersionLineAbsent
+      } else {
+        VersionLineOnce { version: std.algebra.trim(s: first) as String }
+      }
+  }
+}
+
+fn installer_udev_answered_device_name(name: String) -> std.types.NonEmptyStr =
+  if starts_with(s: name, prefix: "/dev/") {
+    (substring(s: name, start: 5, end: string_length(s: name)) as std.types.NonEmptyStr)
+  } else {
+    (name as std.types.NonEmptyStr)
+  }
+
+fn installer_udev_disk_reading_admit(capture: InstallerUdevDiskCapture) -> InstallerUdevAnswerAdmission {
+  let lines = installer_udev_answer_lines(capture: capture)
+  let asked = installer_udev_answered_device_name(name: capture.device as String)
+  match installer_udev_repeated_key(lines: lines) {
+    std.optional.Present { value: key } =>
+      AnswerRefused { cause: AnswerPropertyStandsTwice { device: asked, property: key } }
+    std.optional.Absent => match installer_udev_recorded_property(lines: lines, key: "DEVNAME") {
+      std.optional.Absent =>
+        AnswerRefused { cause: AnswerDeviceNameMissing { asked: asked } }
+      std.optional.Present { value: answered } =>
+        if installer_udev_answered_device_name(name: answered) != asked {
+          AnswerRefused { cause: AnswerDeviceNameDiffers { asked: asked, answered: installer_udev_answered_device_name(name: answered) } }
+        } else {
+          match installer_udev_answer_version_line(lines: lines) {
+          VersionLineAbsent =>
+            AnswerRefused { cause: AnswerUdevVersionMissing { device: asked } }
+          VersionLineTwice =>
+            AnswerRefused { cause: AnswerUdevVersionStandsTwice { device: asked } }
+          VersionLineOnce { version: version } =>
+            AnswerAdmitted {
+              reading: InstallerUdevDiskReading {
+                device: asked,
+                id_serial: installer_udev_recorded_property(lines: lines, key: "ID_SERIAL"),
+                id_serial_short: installer_udev_recorded_property(lines: lines, key: "ID_SERIAL_SHORT"),
+                id_model: installer_udev_recorded_property(lines: lines, key: "ID_MODEL"),
+                udev_version: (version as std.types.NonEmptyStr)
+              }
+            }
+          }
+        }
+    }
+  }
+}
+
+fn installer_udev_disk_device(reading: InstallerUdevDiskReading) -> std.types.NonEmptyStr =
+  match reading { InstallerUdevDiskReading { device: device, id_serial: _, id_serial_short: _, id_model: _, udev_version: _ } => device }
+
+fn installer_udev_disk_id_serial(reading: InstallerUdevDiskReading) -> std.optional.Optional<String> =
+  match reading { InstallerUdevDiskReading { id_serial: id_serial } => id_serial }
+
+fn installer_udev_disk_id_serial_short(reading: InstallerUdevDiskReading) -> std.optional.Optional<String> =
+  match reading { InstallerUdevDiskReading { id_serial_short: id_serial_short } => id_serial_short }
+
+fn installer_udev_disk_id_model(reading: InstallerUdevDiskReading) -> std.optional.Optional<String> {
+  let stated = match reading { InstallerUdevDiskReading { id_model: id_model } => id_model }
+  match stated {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: model } =>
+      if model == "" {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: model }
+      }
+  }
+}
+
+fn installer_udev_disk_udev_version(reading: InstallerUdevDiskReading) -> std.types.NonEmptyStr =
+  match reading { InstallerUdevDiskReading { udev_version: udev_version } => udev_version }
+
+fn installer_udev_answer_refusal_text(refusal: InstallerUdevAnswerRefusal) -> String {
+  match refusal {
+    AnswerPropertyStandsTwice { device: device, property: property } =>
+      join(["the udev answer for ", device as String, " states ", property as String, " more than once, so it is not one answer about one device"], "")
+    AnswerDeviceNameMissing { asked: asked } =>
+      join(["the udev answer for ", asked as String, " records no DEVNAME, so it cannot be bound to the device it was asked about"], "")
+    AnswerDeviceNameDiffers { asked: asked, answered: answered } =>
+      join(["the udev answer for ", asked as String, " names DEVNAME ", answered as String, ", another device than the one asked about"], "")
+    AnswerUdevVersionMissing { device: device } =>
+      join(["the udev answer for ", device as String, " carries no udev package version line; capture it in the same answer with dpkg-query -W -f='", "$", "{", "Version", "}' udev"], "")
+    AnswerUdevVersionStandsTwice { device: device } =>
+      join(["the udev answer for ", device as String, " carries more than one udev package version line, so the answering system cannot be named"], "")
+  }
+}
+
+type InstallerDiskModel
+  = ModelNotStatedInTheAnswer
+  | ModelStated { token: extdeps.storage.device_identification.DeviceIdentificationToken }
+  | ModelUnusable { stated: String, cause: extdeps.storage.device_identification.DeviceIdentificationRefusal }
+
+fn installer_disk_model_of(reading: InstallerUdevDiskReading) -> InstallerDiskModel {
+  match installer_udev_disk_id_model(reading: reading) {
+    std.optional.Absent => ModelNotStatedInTheAnswer
+    std.optional.Present { value: stated } => match extdeps.storage.device_identification.admit_device_identification_token(spelling: stated) {
+      extdeps.storage.device_identification.DeviceIdentificationAdmitted { token } => ModelStated { token: token }
+      extdeps.storage.device_identification.DeviceIdentificationRefused { spelling, cause } => ModelUnusable { stated: spelling, cause: cause }
+    }
+  }
+}
+
 fn installer_disk_serial_admit(reading: InstallerUdevDiskReading, image_udev_version: std.types.NonEmptyStr) -> InstallerDiskSerialAdmission {
-  if ((reading.udev_version as String) != (image_udev_version as String)) {
+  let device = installer_udev_disk_device(reading: reading)
+  let reading_udev_version = installer_udev_disk_udev_version(reading: reading)
+  let stated_id_serial = installer_udev_disk_id_serial(reading: reading)
+  if ((reading_udev_version as String) != (image_udev_version as String)) {
     Refused {
       cause: ReadingUdevVersionDiffersFromImage {
-        device: reading.device as String,
-        host_udev_version: reading.udev_version as String,
+        device: device,
+        host_udev_version: reading_udev_version as String,
         image_udev_version: image_udev_version as String,
       },
     }
   } else {
-    match reading.id_serial {
-      std.optional.Absent => Refused { cause: ReadingIdSerialMissing { device: reading.device as String } }
+    match stated_id_serial {
+      std.optional.Absent => Refused { cause: ReadingIdSerialMissing { device: device } }
       std.optional.Present { value } =>
         if (value == "") {
-          Refused { cause: ReadingIdSerialEmpty { device: reading.device as String } }
+          Refused { cause: ReadingIdSerialEmpty { device: device } }
         } else {
           match extdeps.storage.device_identification.admit_device_identification_token(spelling: value) {
             extdeps.storage.device_identification.DeviceIdentificationAdmitted { token } =>
@@ -45,20 +223,20 @@ fn installer_disk_serial_admit(reading: InstallerUdevDiskReading, image_udev_ver
             extdeps.storage.device_identification.DeviceIdentificationRefused { spelling, cause } =>
               match cause {
                 extdeps.storage.device_identification.DeviceIdentificationEmpty =>
-                  Refused { cause: ReadingIdSerialEmpty { device: reading.device as String } }
+                  Refused { cause: ReadingIdSerialEmpty { device: device } }
                 extdeps.storage.device_identification.DeviceIdentificationNothingReported =>
-                  Refused { cause: ReadingIdSerialMissing { device: reading.device as String } }
+                  Refused { cause: ReadingIdSerialMissing { device: device } }
                 extdeps.storage.device_identification.DeviceIdentificationCharacterOutsideTheRepertoire =>
                   Refused {
                     cause: ReadingIdSerialOutsideTheRepertoire {
-                      device: reading.device as String,
+                      device: device,
                       spelling: spelling,
                     },
                   }
                 extdeps.storage.device_identification.DeviceIdentificationEdgeWhitespace =>
                   Refused {
                     cause: ReadingIdSerialEdgeWhitespace {
-                      device: reading.device as String,
+                      device: device,
                       spelling: spelling,
                     },
                   }

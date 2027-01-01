@@ -2011,6 +2011,10 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
       )
     InstallerViewRefused { host: host, cause: cause } =>
       join(["the installer's udev view of the target disk was refused (", host as String, ": ", extdeps.storage.installer_disk_serial.installer_disk_serial_refusal_text(refusal: cause), ")"], "")
+    InstallerViewAnswerRefused { host: host, device: device, cause: cause } =>
+      join(["the installer's udev answer for ", device as String, " on host ", host as String, " was refused: ", extdeps.storage.installer_disk_serial.installer_udev_answer_refusal_text(refusal: cause)], "")
+    InstallerViewIdModelUnusable { host: host, device: device, stated: stated, cause: cause } =>
+      join(["the installer's ID_MODEL ", stated, " for ", device as String, " on host ", host as String, " cannot be used in a match: ", extdeps.storage.device_identification.device_identification_refusal_text(refusal: cause) as String], "")
     InstallerImageUdevVersionUnknown { host: host, architecture: architecture } =>
       join(["no Noble 24.04.3 live-server udev version is on record for architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: architecture) as String, " (host ", host as String, ")"], "")
   }

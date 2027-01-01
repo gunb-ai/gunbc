@@ -54,12 +54,7 @@ fn reported_disk(host: product.host_identity.HostIdentity, read_at: std.types.Ep
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: std.optional.Present { value: expected_serial },
     reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
-    installer_view: std.optional.Present { value: extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
-      device: "nvme0n1" as std.types.NonEmptyStr,
-      id_serial: std.optional.Present { value: join(["nvme-view", expected_serial as String, "ns1"], "_") },
-      id_serial_short: std.optional.Present { value: expected_serial as String },
-      udev_version: "255.4-1ubuntu8.10" as std.types.NonEmptyStr,
-    } },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: join(["nvme-view", expected_serial as String, "ns1"], "_") }, id_serial_short: std.optional.Present { value: expected_serial as String }, id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as String }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -691,7 +686,8 @@ test fn w_a_never_read_disk_withholds_the_install() -> Bool {
     reading: (gunbc.provisioning.install_target_disk.NotRead { host: install_unit, why: "no OS to read, Redfish /Storage answered Members: []" as std.types.NonEmptyStr }),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.TargetDiskNeverRead { host: _, why: _ } } } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }
@@ -705,7 +701,8 @@ test fn w_a_model_only_reading_names_no_disk_to_erase() -> Bool {
     reading: model_only_disk(host: install_unit, read_at: reading_instant),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.TargetDiskSerialNotReported { host: _, source: _, reported: _ } } } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }
@@ -721,14 +718,27 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
       device: "nvme0n1" as std.types.NonEmptyStr,
       reported_serial: (std.optional.Present { value: "REPLACEMENT-DISK-0001" as std.types.NonEmptyStr }),
       reported_model: (std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr }),
-      installer_view: std.optional.Absent,
+      installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        id_serial: std.optional.Present { value: join(["nvme-view", "REPLACEMENT-DISK-0001", "ns1"], "_") },
+        id_serial_short: std.optional.Present { value: "REPLACEMENT-DISK-0001" },
+        id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" },
+        udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
+        captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr
+      ) },
       source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
-      captured_in: "artifacts/bmc/srv15-inband-recovery-2026-11-20/host_identity.txt" as std.types.NonEmptyStr,
+      captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
       read_at: reading_instant,
     }),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause } => match cause {
+      gunbc.host.network_install.TargetDiskIsNotTheDispatchedOne { host: h, expected: expected, reported: reported } =>
+        h == install_unit
+          && expected == expected_serial
+          && (reported as String) == "REPLACEMENT-DISK-0001"
+      _ => false
+    }
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }
@@ -1818,4 +1828,45 @@ test fn two_unadmitted_boot_handoffs_are_reported_apart() -> Bool {
     }
     gunbc.host.network_install.InstallBootProceeds { selected: _ } => false
   }
+}
+
+test fn an_answer_refused_installer_view_reports_what_was_wrong_with_the_answer() -> Bool {
+  let mixed = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerPropertyStandsTwice {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        property: "ID_SERIAL" as std.types.NonEmptyStr,
+      },
+    }
+  )
+  let foreign = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerDeviceNameDiffers {
+        asked: "nvme0n1" as std.types.NonEmptyStr,
+        answered: "sdb" as std.types.NonEmptyStr,
+      },
+    }
+  )
+  std.algebra.string_contains(s: mixed, pattern: "states ID_SERIAL more than once")
+    && std.algebra.string_contains(s: foreign, pattern: "names DEVNAME sdb")
+    && std.algebra.string_contains(s: foreign, pattern: "nvme0n1")
+    && mixed != foreign
+}
+
+test fn an_unusable_installer_id_model_names_the_spelling_it_rejected() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewIdModelUnusable {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      stated: "WDC%SDBQNTY",
+      cause: extdeps.storage.device_identification.DeviceIdentificationCharacterOutsideTheRepertoire,
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "WDC%SDBQNTY")
+    && std.algebra.string_contains(s: text, pattern: "cannot be used in a match")
+    && std.algebra.string_contains(s: text, pattern: "character outside the device repertoire")
 }

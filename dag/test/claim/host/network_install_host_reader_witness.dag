@@ -6,12 +6,7 @@ data host_021171_reader_fixture_disk: gunbc.provisioning.install_target_disk.Tar
   device: "nvme0n1" as std.types.NonEmptyStr,
   reported_serial: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr },
   reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
-  installer_view: std.optional.Present { value: extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
-    device: "nvme0n1" as std.types.NonEmptyStr,
-    id_serial: std.optional.Present { value: "nvme-view25466Q801557ns1" as std.types.NonEmptyStr },
-    id_serial_short: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr },
-    udev_version: "255.4-1ubuntu8.10" as std.types.NonEmptyStr,
-  } },
+  installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: host_021171_answer_id_serial }, id_serial_short: std.optional.Present { value: host_021171_reported_serial }, id_model: std.optional.Present { value: host_021171_reported_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr) },
   source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
   captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
   read_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant,
@@ -33,7 +28,7 @@ fn with_host_021171_target(apply: fn(gunbc.provisioning.install_target_disk.Inst
   }
 }
 
-test fn w_host_021171_s_committed_row_still_authorizes_the_nvme_it_reported() -> Bool {
+test fn w_the_admitting_fixture_row_authorizes_the_nvme_it_reported() -> Bool {
   with_host_021171_target(apply: target =>
     (target.device as String) == "nvme0n1"
       && target_reported_serial_text(target: target) == host_021171_reported_serial
@@ -62,6 +57,8 @@ fn installed_block_report(serial: String, model: String) -> String {
     )
   )
 }
+
+data host_021171_answer_id_serial: String = "nvme-view_25466Q801557_ns1"
 
 data host_021171_reported_serial: String = "25466Q801557"
 data host_021171_reported_model: String = "WD Green SN350 1TB 2G0C"
@@ -382,10 +379,35 @@ test fn p_the_admitted_target_is_the_nvme_device() -> Bool {
   with_host_021171_target(apply: target => (target.device as String) == "nvme0n1")
 }
 
-test fn p_the_admitted_pin_carries_the_reported_serial() -> Bool {
+test fn p_the_admitted_target_keeps_the_reported_sn_as_its_identity() -> Bool {
   with_host_021171_target(
     apply: target => target_reported_serial_text(target: target) == host_021171_reported_serial
   )
+}
+
+test fn p_the_admitted_pin_carries_the_installers_id_serial_not_the_sn() -> Bool {
+  with_host_021171_target(
+    apply: target =>
+      extdeps.storage.installer_disk_serial.installer_disk_serial_text(serial: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target))) == host_021171_answer_id_serial
+        && host_021171_answer_id_serial != host_021171_reported_serial
+  )
+}
+
+test fn w_the_committed_host_021171_row_is_refused_for_want_of_the_installers_answer() -> Bool {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(
+    reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
+    architecture: extdeps.toolchain.types.X86_64,
+    decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
+    window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+  ) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: _ } => false
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerReadingNotTaken { device: device, read_to_do: read_to_do } =>
+        (device as String) == "nvme0n1"
+          && std.algebra.string_contains(s: read_to_do as String, pattern: "udevadm info --query=property --name=/dev/nvme0n1")
+      _ => false
+    }
+  }
 }
 
 test fn p_the_block_parse_finds_the_root_on_the_positive_capture() -> Bool {
