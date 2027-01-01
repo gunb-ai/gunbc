@@ -846,7 +846,7 @@ fn run_outcome_with_boot_nic(
   boot_nic_carrier: gunbc.host.network_install.BootNicCarrier,
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
 ) -> gunbc.host.network_install.NetworkInstallRunOutcome {
-  gunbc.host.network_install.network_install_run(
+  match gunbc.host.network_install.network_install_run(
     ports: call.ports,
     host: call.host,
     install_subject: call.install_subject,
@@ -869,7 +869,9 @@ fn run_outcome_with_boot_nic(
     window: call.window,
     contents_report: call.contents_report,
     os_observation: call.os_observation
-  )
+  ) {
+    gunbc.host.network_install.NetworkInstallRunCarried { outcome: outcome, hold_carrying: _ } => outcome
+  }
 }
 
 test fn a_run_refuses_by_name_for_a_disagreement_in_the_boot_nic_readings_it_was_given() -> Bool {
@@ -4819,19 +4821,13 @@ fn staged_answer(
 }
 
 fn withdrawal_progress_after(evidence: gunbc.host.network_install.NetworkInstallBindingEvidence) -> String {
-  match test.claim.host.network_install_witness.dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: evidence,
-    population: test.claim.host.network_install_witness.population_of(host: test.claim.host.network_install_witness.install_unit),
-    reading: test.claim.host.network_install_witness.reported_disk(
-      host: test.claim.host.network_install_witness.install_unit,
-      read_at: test.claim.host.network_install_witness.reading_instant,
-    ),
-    decided_at: 1793300001000,
-  ) {
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => "admitted"
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause } => match left_binding_dispatch_progress(cause: cause) {
+  match gunbc.host.network_install.network_install_offer_answer(host: witness_host, binding: evidence) {
+    gunbc.host.network_install.OfferPublished { binding: _ } => "admitted"
+    gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: cause } => match left_binding_dispatch_progress(cause: cause) {
+      std.optional.Present { value: progress } => progress
+      std.optional.Absent => "unread"
+    }
+    gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: cause } => match left_binding_dispatch_progress(cause: cause) {
       std.optional.Present { value: progress } => progress
       std.optional.Absent => "unread"
     }
@@ -5180,23 +5176,27 @@ test fn two_files_that_survive_their_removal_are_both_on_the_install_receipt() -
   }
 }
 
-fn staging_refused_receipt(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<String> {
-  match test.claim.host.network_install_witness.dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
+fn staging_refusal_cause(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallDispatchRefusalCause> {
+  match gunbc.host.network_install.network_install_offer_answer(
+    host: test.claim.host.network_install_witness.install_unit,
     binding: gunbc.host.network_install_store.network_install_store_binding_staging_of(
       run: staging_run(standing: standing, mac: client),
       client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
       request: staging_request(mac: client),
     ),
-    population: test.claim.host.network_install_witness.population_of(host: test.claim.host.network_install_witness.install_unit),
-    reading: test.claim.host.network_install_witness.reported_disk(
-      host: test.claim.host.network_install_witness.install_unit,
-      read_at: test.claim.host.network_install_witness.reading_instant,
-    ),
-    decided_at: 1793300001000,
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause } => std.optional.Present {
+    gunbc.host.network_install.OfferPublished { binding: _ } => std.optional.Absent
+    gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: cause } => std.optional.Present { value: cause }
+    gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: cause } => std.optional.Present { value: cause }
+  }
+}
+
+fn staging_refused_receipt(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding) -> std.optional.Optional<String> {
+  match staging_refusal_cause(standing: standing) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: cause } => std.optional.Present {
       value: gunbc.host.network_install_ci.network_install_ci_receipt_body(
         receipt: gunbc.host.network_install.network_install_cause_refused_receipt(
           host: test.claim.host.network_install_witness.install_unit,
@@ -5206,7 +5206,6 @@ fn staging_refused_receipt(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeE
         ),
       ),
     }
-    _ => std.optional.Absent
   }
 }
 
