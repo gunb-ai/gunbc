@@ -40,15 +40,21 @@ test fn a_record_alias_receives_its_own_body_literal() -> gunbc.instruments.mult
 }
 
 test fn a_different_record_into_either_alias_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.alias_head_identity_probe_witness.refused_probe(
-    "dag/test/probe/alias_head_identity_refuses_probe.dag",
-    "src/test_probe_alias_head_identity_refuses_probe.rs",
-    [
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(WrScratchOtherRec)"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'p'"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 't'")
-    ]
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.alias_head_identity_probe_witness.refused_probe(
+      "dag/test/probe/alias_head_identity_refuses_probe.dag",
+      "src/test_probe_alias_head_identity_refuses_probe.rs",
+      [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(WrScratchOtherRec)"),
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'p'")
+      ]
+    ),
+    test.claim.alias_head_identity_probe_witness.refused_probe(
+      "dag/test/probe/alias_head_identity_generic_refuses_probe.dag",
+      "src/test_probe_alias_head_identity_generic_refuses_probe.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 't'")]
+    )
+  ])
 }
 
 test fn the_same_call_with_the_record_the_alias_names_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -56,7 +62,16 @@ test fn the_same_call_with_the_record_the_alias_names_is_written() -> gunbc.inst
     "dag/test/probe/alias_head_identity_refuses_ok_probe.dag",
     "src/test_probe_alias_head_identity_refuses_ok_probe.rs",
     [
-      "pub fn different_record_into_alias() -> i64 {\n    crate::test_probe_alias_head_identity_accepts_probe::px(crate::test_probe_alias_head_identity_accepts_probe::WrScratchRec {\n    x: 1,\n})\n}",
+      "pub fn different_record_into_alias() -> i64 {\n    crate::test_probe_alias_head_identity_accepts_probe::px(crate::test_probe_alias_head_identity_accepts_probe::WrScratchRec {\n    x: 1,\n})\n}"
+    ]
+  )
+}
+
+test fn the_same_call_with_the_record_the_generic_alias_names_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.alias_head_identity_probe_witness.emitted_probe(
+    "dag/test/probe/alias_head_identity_generic_ok_probe.dag",
+    "src/test_probe_alias_head_identity_generic_ok_probe.rs",
+    [
       "pub fn different_record_into_generic_alias() -> i64 {\n    crate::test_probe_alias_head_identity_accepts_probe::floor_of(Rc::new(crate::std_algebra::FieldOfFractions {\n    num: 1,\n    denom: 2,\n    _phantom: std::marker::PhantomData,\n}))\n}"
     ]
   )
