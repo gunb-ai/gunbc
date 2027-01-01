@@ -1180,6 +1180,22 @@ fn fleet_scp_upload_command(
   )
 }
 
+fn fleet_scp_download_command(
+  context: FleetSshExecutionContext,
+  target: SshTarget,
+  remote_path: std.types.NonEmptyStr,
+  local_path: std.types.NonEmptyStr,
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.ssh.openssh_client_commands.scp_download_command(
+    trust_words: fleet_ssh_option_words(context: context, target: target, connection: FleetSshFreshConnection),
+    principal: target.principal,
+    endpoint: ssh_target_destination(target: target) as std.types.NonEmptyStr,
+    remote_path: remote_path,
+    local_path: local_path,
+  )
+}
+
+
 fn shape_ssh_shell_exec(host: std.types.NonEmptyStr, argv: std.types.List<String>) -> std.types.List<String> {
   concat([host as String, "--"], argv)
 }

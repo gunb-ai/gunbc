@@ -743,7 +743,7 @@ fn unit_live_image_run_text(run: UnitLiveImageRun) -> String {
 type UnitLiveImageScratchPair
   = ScratchPairAcquired { runner_dir: std.types.NonEmptyStr, edge_dir: std.types.NonEmptyStr }
   | RunnerDirMissing { outcome: gunbc.host_command_binding.ScratchOutcome }
-  | EdgeDirMissing { outcome: gunbc.host_command_binding.ScratchOutcome }
+  | EdgeDirMissing { runner_dir: std.types.NonEmptyStr, outcome: gunbc.host_command_binding.ScratchOutcome }
 
 fn unit_live_image_acquire_scratch(kind: gunbc.host_command_binding.HostTransportKind, host: gunbc.host_command_binding.CommandHost) -> gunbc.host_command_binding.ScratchAcquisition {
   gunbc.host_command_binding.scratch_acquisition_of(
@@ -758,7 +758,7 @@ fn unit_live_image_acquire_scratch_pair(runner: fn() -> gunbc.host_command_bindi
     gunbc.host_command_binding.ScratchAcquired { dir: runner_dir } =>
       match edge() {
         gunbc.host_command_binding.ScratchAcquired { dir: edge_dir } => ScratchPairAcquired { runner_dir: runner_dir, edge_dir: edge_dir }
-        gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => EdgeDirMissing { outcome: o }
+        gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => EdgeDirMissing { runner_dir: runner_dir, outcome: o }
       }
     gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => RunnerDirMissing { outcome: o }
   }

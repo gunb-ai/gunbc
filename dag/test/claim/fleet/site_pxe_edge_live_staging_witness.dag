@@ -31,6 +31,13 @@ fn staging_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
   }
 }
 
+fn staging_publication_size(count: Int, path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
+    answer: join([to_string(count), " ", path as String, "\n"], ""),
+    path: path,
+  )
+}
+
 fn staging_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
     built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(
@@ -40,7 +47,7 @@ fn staging_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.U
     path: staging_source,
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
-    size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) },
+    size: staging_publication_size(count: 2000000000, path: staging_source),
   }
 }
 
@@ -184,8 +191,8 @@ fn staging_record_text() -> String {
   match staging_fixture() {
     std.optional.Present { value: f } =>
       match f.publication {
-        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: sz } } =>
-          gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_text(digest_hex: staging_digest, size: sz)
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } } =>
+          gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_text(digest_hex: staging_digest, size: m.size)
         _ => "unresolved"
       }
     std.optional.Absent => "unresolved"
@@ -1109,6 +1116,7 @@ fn staging_run(s: SitePxeEdgeLiveStagingScenario, observe: Bool) -> SitePxeEdgeL
           host: gunbc.host_command_binding.LocalCommandHost,
           mode: if observe { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingObserve } else { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRealize },
           root: staging_root,
+          source: staging_source,
           publication: f.publication,
           receipt: std.optional.Present { value: f.receipt },
         )
@@ -1950,6 +1958,7 @@ fn staging_run_with(
         host: gunbc.host_command_binding.LocalCommandHost,
         mode: if observe { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingObserve } else { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRealize },
         root: staging_root,
+        source: staging_source,
         publication: publication,
         receipt: receipt,
       )
@@ -2498,4 +2507,38 @@ test fn every_word_of_a_reading_ask_crosses_the_fleet_word_rule() -> Bool {
     cons: fn(acc, r) { if staging_tools_are_reads(tool: staging_tool_of_record(record: r)) { concat(acc, staging_full_words(record: r)) } else { acc } },
   )
   length(reads) > 4 && staging_words_are_portable(words: reads)
+}
+
+
+fn free_space_reading_of(s: SitePxeEdgeLiveStagingScenario) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace? {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: staging_frame(s: s),
+    subject: fn(_scope) { gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: gunbc.host_command_binding.LocalCommandHost, dir: staging_root) },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: v, route: _ } => std.optional.Present { value: v }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+  }
+}
+
+test fn the_room_is_read_from_the_recorded_disk_free_answer() -> Bool {
+  match free_space_reading_of(s: staging_with_free(bytes: "8000000000")) {
+    std.optional.Present { value: reading } =>
+      match reading {
+        gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceRead { available: a } => std.measure.byte_size_count(b: a) == 8000000000
+        gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: _ } => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn a_disk_free_reading_that_fails_leaves_the_room_unreadable() -> Bool {
+  match free_space_reading_of(s: staging_df_fails()) {
+    std.optional.Present { value: reading } =>
+      match reading {
+        gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: _ } => true
+        gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceRead { available: _ } => false
+      }
+    std.optional.Absent => false
+  }
 }

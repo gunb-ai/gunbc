@@ -368,9 +368,11 @@ fn site_pxe_edge_live_staging_size_matches(host: gunbc.host_command_binding.Comm
   match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_as_root_on(host: host, path: path as std.types.NonEmptyStr) {
     gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
       std.optional.Present { value: LiveStagingUnobservable { step: "staged size", reason: join(["the copy at ", path, " could not be measured: ", r, "; no digest was asked and nothing was published"], ""), leftovers: leftovers } }
-    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: s } =>
-      if std.measure.byte_size_count(b: s) != std.measure.byte_size_count(b: measured) {
-        std.optional.Present { value: LiveStagingRefused { step: "staged size", reason: join(["the copy at ", path, " holds ", site_pxe_edge_live_staging_size_text(s: s), " bytes where the publication measured ", site_pxe_edge_live_staging_size_text(s: measured), ": a short copy; no digest was asked and nothing was published"], ""), leftovers: leftovers } }
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } =>
+      if (m.path as String) != (path as String) {
+        std.optional.Present { value: LiveStagingUnobservable { step: "staged size", reason: join(["the copy at ", path, " was measured at ", m.path as String, ", where ", path, " was asked; the number speaks for another file and no digest was asked"], ""), leftovers: leftovers } }
+      } else if std.measure.byte_size_count(b: m.size) != std.measure.byte_size_count(b: measured) {
+        std.optional.Present { value: LiveStagingRefused { step: "staged size", reason: join(["the copy at ", path, " holds ", site_pxe_edge_live_staging_size_text(s: m.size), " bytes where the publication measured ", site_pxe_edge_live_staging_size_text(s: measured), ": a short copy; no digest was asked and nothing was published"], ""), leftovers: leftovers } }
       } else {
         std.optional.Absent
       }
@@ -689,7 +691,7 @@ fn site_pxe_edge_live_staging_publish(host: gunbc.host_command_binding.CommandHo
   match measured {
     gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
       LiveStagingUnobservable { step: "publication size", reason: join(["the publication names no measured size: ", r], ""), leftovers: [] }
-    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: size } =>
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: gunbc.provisioning.seeded_install_media_publish.SeededImageByteCount { size: size } } =>
       match site_pxe_edge_live_staging_paths(digest_hex: digest_hex) {
         std.optional.Absent =>
           LiveStagingRefused { step: "content-addressed path", reason: "the measured digest is not a sha256, so it names no content-addressed directory", leftovers: [] }
@@ -748,20 +750,20 @@ fn site_pxe_edge_live_staging_publish(host: gunbc.host_command_binding.CommandHo
   }
 }
 
-fn site_pxe_edge_live_staging_on(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
+fn site_pxe_edge_live_staging_on(host: gunbc.host_command_binding.CommandHost, mode: SitePxeEdgeLiveStagingMode, root: std.types.NonEmptyStr, source: std.types.NonEmptyStr, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> SitePxeEdgeLiveStagingOutcome {
   match publication {
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } => LiveStagingRefused { step: "publication", reason: r, leftovers: [] }
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } =>
       LiveStagingRefused { step: "publication", reason: "the derivation record was never written; nothing is staged from it", leftovers: [] }
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: published, work: _, staging_residue: _, size: sz } =>
       if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
-        site_pxe_edge_live_staging_publish(host: host, mode: mode, root: root, source: published, digest_hex: built.output_digest.hex, measured: sz, build_key: built.build_key, receipt: receipt)
+        site_pxe_edge_live_staging_publish(host: host, mode: mode, root: root, source: source, digest_hex: built.output_digest.hex, measured: sz, build_key: built.build_key, receipt: receipt)
       } else {
         LiveStagingRefused { step: "publication", reason: "the publication does not hold: its bytes were not measured, its build work was not removed, or a staging copy was left behind; nothing is staged from it", leftovers: [] }
       }
     gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: published, size: sz } =>
       if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
-        site_pxe_edge_live_staging_publish(host: host, mode: mode, root: root, source: published, digest_hex: built.output_digest.hex, measured: sz, build_key: built.build_key, receipt: receipt)
+        site_pxe_edge_live_staging_publish(host: host, mode: mode, root: root, source: source, digest_hex: built.output_digest.hex, measured: sz, build_key: built.build_key, receipt: receipt)
       } else {
         LiveStagingRefused { step: "publication", reason: "the publication does not hold: its bytes were not measured, its build work was not removed, or a staging copy was left behind; nothing is staged from it", leftovers: [] }
       }

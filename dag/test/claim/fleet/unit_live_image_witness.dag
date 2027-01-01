@@ -1076,3 +1076,138 @@ test fn an_unacquired_edge_scratch_names_its_own_outcome() -> Bool {
     _ => false
   }
 }
+
+fn john_publication_at(path: std.types.NonEmptyStr, size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: unit_built(key: "abc" as std.types.NonEmptyStr),
+    path: path,
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-unit-live-image.runner" },
+    staging_residue: std.optional.Absent,
+    size: size,
+  }
+}
+
+fn john_facts(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> gunbc.machine_intake.supermicro_h11ssl_unit_identity.SupermicroH11sslUnit4PublicationFacts {
+  gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_publication_facts(publication: publication)
+}
+
+test fn the_published_image_names_its_path_name_and_measured_size() -> Bool {
+  match john_facts(publication: john_publication_at(path: unit_standing_path, size: unit_size_at(count: 2000000000, path: unit_standing_path))) {
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.PublicationFacts { path: p, image_name: n, size: s } =>
+      p == unit_standing_path
+        && n == ("gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso" as std.types.NonEmptyStr)
+        && std.measure.byte_size_count(b: s) == 2000000000
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.PublicationFactsMissing => false
+  }
+}
+
+test fn a_size_measured_at_another_file_gives_the_entry_no_facts() -> Bool {
+  match john_facts(publication: john_publication_at(path: unit_standing_path, size: unit_size_at(count: 2000000000, path: "/srv/bmc/other.iso"))) {
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.PublicationFactsMissing => true
+    _ => false
+  }
+}
+
+test fn an_unreadable_size_gives_the_entry_no_facts() -> Bool {
+  match john_facts(publication: john_publication_at(path: unit_standing_path, size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "no answer" })) {
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.PublicationFactsMissing => true
+    _ => false
+  }
+}
+
+test fn a_refused_publication_gives_the_entry_no_facts() -> Bool {
+  match john_facts(publication: gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_refused(reason: "the stock media was absent")) {
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.PublicationFactsMissing => true
+    _ => false
+  }
+}
+
+test fn the_already_published_image_gives_the_entry_its_facts() -> Bool {
+  let standing = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished {
+    built: unit_built(key: "abc" as std.types.NonEmptyStr),
+    path: unit_standing_path,
+    size: unit_size_at(count: 2000000000, path: unit_standing_path),
+  }
+  match john_facts(publication: standing) {
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.PublicationFacts { path: p, size: s } => p == unit_standing_path && std.measure.byte_size_count(b: s) == 2000000000
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.PublicationFactsMissing => false
+  }
+}
+
+test fn the_john_staged_entry_refuses_before_any_dispatch() -> Bool {
+  let entry = gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_enter(mode: gunbc.machine_intake.supermicro_h11ssl_unit_identity.BuildAndCopyToEdge)
+  match entry {
+    gunbc.machine_intake.supermicro_h11ssl_unit_identity.NothingStaged { run: run } =>
+      match run {
+        gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.ConsoleSpeedMissing { unit: u }, read: r } =>
+          u.machine == gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+            && count(r) == 0
+            && string_contains(s: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_entry_text(entry: entry), pattern: "ipmitool sol info <channel>")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn john_entry_text_of(entry: gunbc.machine_intake.supermicro_h11ssl_unit_identity.SupermicroH11sslUnit4Entry) -> String {
+  gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_entry_text(entry: entry)
+}
+
+fn john_run() -> gunbc.fleet.unit_live_image.UnitLiveImageRun {
+  gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_observe()
+}
+
+fn john_build_refused() -> gunbc.fleet.unit_live_image.UnitLiveImageBuild {
+  gunbc.fleet.unit_live_image.BuildRefused { unit: john_row(), why: gunbc.fleet.unit_live_image.ConsoleSpeedNotOnTheRow }
+}
+
+fn john_copy_push_refused() -> gunbc.fleet.unit_live_image.UnitLiveImageCopy {
+  gunbc.fleet.unit_live_image.CopyRefused {
+    unit: john_row(),
+    image_name: "gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso" as std.types.NonEmptyStr,
+    why: gunbc.fleet.unit_live_image.PushNotDone { outcome: gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: "connection closed" } },
+    route: [gunbc.fleet.unit_live_image.PulledTo { local_path: unit_standing_path }],
+    runner_scratch_removed: std.optional.Present { value: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-unit-live-image.runner" } },
+    edge_scratch_removed: std.optional.Present { value: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-unit-live-image.edge" } },
+  }
+}
+
+fn john_copied_with(staged: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome) -> gunbc.fleet.unit_live_image.UnitLiveImageCopy {
+  gunbc.fleet.unit_live_image.Copied {
+    unit: john_row(),
+    image_name: "gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso" as std.types.NonEmptyStr,
+    needed: std.measure.byte_size(count: 2000000000),
+    route: [gunbc.fleet.unit_live_image.StagedFrom { pushed_path: "/var/tmp/gunbc-unit-live-image.edge/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso" }],
+    staged: staged,
+    runner_scratch_removed: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-unit-live-image.runner" },
+    edge_scratch_removed: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-unit-live-image.edge" },
+  }
+}
+
+test fn each_entry_answer_names_its_own_stage() -> Bool {
+  let nothing = john_entry_text_of(entry: gunbc.machine_intake.supermicro_h11ssl_unit_identity.NothingStaged { run: john_run() })
+  let ssh = john_entry_text_of(entry: gunbc.machine_intake.supermicro_h11ssl_unit_identity.SshContextRefused { run: john_run(), cause: "the key was not in the agent" })
+  let subject = john_entry_text_of(entry: gunbc.machine_intake.supermicro_h11ssl_unit_identity.EdgeSubjectRefused { run: john_run(), cause: "the edge is not the segment executor" })
+  let unpublished = john_entry_text_of(entry: gunbc.machine_intake.supermicro_h11ssl_unit_identity.ImageNotPublishedOnExportHost { run: john_run(), build: john_build_refused() })
+  let staged = john_entry_text_of(entry: gunbc.machine_intake.supermicro_h11ssl_unit_identity.StagedOnEdge { run: john_run(), build: john_build_refused(), copy: john_copy_push_refused() })
+  string_contains(s: ssh, pattern: "no fleet Secure Shell context was prepared")
+    && string_contains(s: ssh, pattern: "the key was not in the agent")
+    && string_contains(s: subject, pattern: "the site edge refused the staged route")
+    && string_contains(s: subject, pattern: "the edge is not the segment executor")
+    && string_contains(s: unpublished, pattern: "console serial speed on its row")
+    && string_contains(s: staged, pattern: "connection closed")
+    && !string_contains(s: nothing, pattern: "no fleet Secure Shell context")
+    && !string_contains(s: nothing, pattern: "the site edge refused")
+}
+
+test fn the_staged_entry_holds_only_when_the_image_was_placed_without_leftovers() -> Bool {
+  let placed = gunbc.machine_intake.supermicro_h11ssl_unit_identity.StagedOnEdge { run: john_run(), build: john_build_refused(), copy: john_copied_with(staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: "/srv/pxe/live/live.iso", record_path: "/srv/pxe/live/live.iso.built", receipt_path: "/srv/pxe/live/live-image.receipt", size: std.measure.byte_size(count: 2000000000), leftovers: [], cause: "placed" }) }
+  let with_leftover = gunbc.machine_intake.supermicro_h11ssl_unit_identity.StagedOnEdge { run: john_run(), build: john_build_refused(), copy: john_copied_with(staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: "/srv/pxe/live/live.iso", record_path: "/srv/pxe/live/live.iso.built", receipt_path: "/srv/pxe/live/live-image.receipt", size: std.measure.byte_size(count: 2000000000), leftovers: ["/srv/pxe/live/leftover"], cause: "placed" }) }
+  let refused = gunbc.machine_intake.supermicro_h11ssl_unit_identity.StagedOnEdge { run: john_run(), build: john_build_refused(), copy: john_copied_with(staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { step: "flush", reason: "the device refused the flush", leftovers: [] }) }
+  let push_failed = gunbc.machine_intake.supermicro_h11ssl_unit_identity.StagedOnEdge { run: john_run(), build: john_build_refused(), copy: john_copy_push_refused() }
+  gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_staging_holds(entry: placed)
+    && !gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_staging_holds(entry: with_leftover)
+    && !gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_staging_holds(entry: refused)
+    && !gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_staging_holds(entry: push_failed)
+    && !gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_staging_holds(entry: gunbc.machine_intake.supermicro_h11ssl_unit_identity.NothingStaged { run: john_run() })
+}
