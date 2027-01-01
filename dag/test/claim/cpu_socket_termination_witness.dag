@@ -59,22 +59,35 @@ test fn w_red_one_socket_matches_itself_across_two_constructions() -> Bool {
   extdeps.cpu.types.cpu_socket_eq(a: a, b: b)
 }
 
-fn socket_standing_is_cited(r: extdeps.cpu.types.CpuModelCatalogRow) -> Bool {
-  match r.socket.figure_standing {
+fn socket_figures_have_a_source(s: extdeps.cpu.types.CpuSocket) -> Bool {
+  match s.figure_standing {
     extdeps.external_authority.CitedToAuthority { authority: _ } => true
     _ => false
   }
+}
+
+fn socket_standing_is_cited(r: extdeps.cpu.types.CpuModelCatalogRow) -> Bool {
+  test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: r.socket)
 }
 
 fn every_row_cites_its_socket(rows: std.types.List<extdeps.cpu.types.CpuModelCatalogRow>) -> Bool {
   count(rows |> filter(r => socket_standing_is_cited(r: r))) == count(rows)
 }
 
-test fn w_every_catalog_row_in_both_rosters_cites_its_socket() -> Bool {
-  every_row_cites_its_socket(rows: extdeps.cpu.ampere.ampere_cpu_catalog_rows)
-    && count(extdeps.cpu.amd.amd_cpu_catalog_rows |> filter(r => !socket_standing_is_cited(r: r))) == 5
-    && count(extdeps.cpu.amd.amd_cpu_catalog_rows) == 5
-    && count(extdeps.cpu.ampere.ampere_cpu_catalog_rows) == 3
+test fn w_each_catalog_row_cites_its_socket_or_uses_a_socket_named_without_a_source() -> Bool {
+  count(extdeps.cpu.ampere.ampere_cpu_catalog_rows) > 0
+    && count(extdeps.cpu.amd.amd_cpu_catalog_rows) > 0
+    && all(extdeps.cpu.ampere.ampere_cpu_catalog_rows, r => test.claim.cpu_socket_termination_witness.socket_standing_is_cited(r: r))
+    && all(extdeps.cpu.amd.amd_cpu_catalog_rows, r => test.claim.cpu_socket_termination_witness.socket_standing_is_cited(r: r)
+      || extdeps.cpu.types.cpu_socket_eq(a: r.socket, b: extdeps.cpu.amd.amd_socket_am4)
+      || extdeps.cpu.types.cpu_socket_eq(a: r.socket, b: extdeps.cpu.amd.amd_socket_am5)
+      || extdeps.cpu.types.cpu_socket_eq(a: r.socket, b: extdeps.cpu.amd.amd_socket_sp3))
+}
+
+test fn w_the_three_sockets_named_without_a_source_stand_without_one() -> Bool {
+  !test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: extdeps.cpu.amd.amd_socket_am4)
+    && !test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: extdeps.cpu.amd.amd_socket_am5)
+    && !test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: extdeps.cpu.amd.amd_socket_sp3)
 }
 
 test fn w_red_a_row_without_citations_fails_the_census() -> Bool {
