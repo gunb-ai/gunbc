@@ -357,7 +357,7 @@ fn edge_cmp_command(cmd: String) -> Bool {
   string_contains(s: text, pattern: "cmp") && string_contains(s: text, pattern: "-s")
 }
 
-fn edge_last_word(command: String) -> String {
+fn edge_cmp_target(command: String) -> String {
   let parts = filter(split(s: edge_normalize(command: command), delimiter: " "), p => p != "")
   match get(xs: parts, index: length(parts) - 1) {
     std.optional.Present { value: w } => w
@@ -385,7 +385,7 @@ fn edge_script_answer(legs: std.types.List<EdgeLeg>, listings: std.types.List<st
   if edge_tree_listing_command(cmd: cmd) {
     edge_answered_leg(state: edge_read_state(state: state), observation: edge_shell_ok(stdout: edge_listing_text(paths: edge_listing_at(listings: listings, i: state.tree_reads))))
   } else if edge_cmp_command(cmd: cmd) {
-    let path = edge_last_word(command: cmd)
+    let path = edge_cmp_target(command: cmd)
     if edge_cmp_seen(state: state, path: path) {
       edge_answered_leg(state: state, observation: edge_shell_ok(stdout: ""))
     } else {
@@ -402,7 +402,7 @@ fn edge_script_answer(legs: std.types.List<EdgeLeg>, listings: std.types.List<st
 fn edge_realization(legs: std.types.List<EdgeLeg>, listings: std.types.List<std.types.List<String>>) -> v2.std.operation_realization.OperationRealization<EdgeState> {
   v2.std.operation_realization.OperationRealization {
     identity: "site-pxe-edge-run-route" as String,
-    initial: EdgeState { unanswered: [], tree_reads: 0 },
+    initial: EdgeState { unanswered: [], tree_reads: 0, cmp_written: [] },
     epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: [
       v2.std.operation_realization.OperationBinding {
