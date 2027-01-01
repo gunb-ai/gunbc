@@ -13,13 +13,14 @@ fn device_path_for(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr =
 fn disk_answer_head(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr =
   (join(["DEVPATH=", device_path_for(device: device) as String, "\nDEVNAME=/dev/", device as String, "\nDEVTYPE=disk\n"], "") as std.types.NonEmptyStr)
 
-fn answer_of(
+fn answer_stating(
   device: std.types.NonEmptyStr,
   devpath: std.types.NonEmptyStr,
   device_type: std.optional.Optional<String>,
   id_serial: std.optional.Optional<String>,
   id_serial_short: std.optional.Optional<String>,
   id_model: std.optional.Optional<String>,
+  id_nsid: std.optional.Optional<String>,
   udev_version: std.types.NonEmptyStr,
 ) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
   extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
@@ -29,11 +30,32 @@ fn answer_of(
       property_line(key: "DEVTYPE", stated: device_type),
       property_line(key: "ID_SERIAL", stated: id_serial),
       property_line(key: "ID_SERIAL_SHORT", stated: id_serial_short),
+      property_line(key: "ID_NSID", stated: id_nsid),
       property_line(key: "ID_MODEL", stated: id_model),
       udev_version as String,
     ], "") as std.types.NonEmptyStr),
   }
 }
+
+fn answer_of(
+  device: std.types.NonEmptyStr,
+  devpath: std.types.NonEmptyStr,
+  device_type: std.optional.Optional<String>,
+  id_serial: std.optional.Optional<String>,
+  id_serial_short: std.optional.Optional<String>,
+  id_model: std.optional.Optional<String>,
+  udev_version: std.types.NonEmptyStr,
+) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture =
+  answer_stating(
+    device: device,
+    devpath: devpath,
+    device_type: device_type,
+    id_serial: id_serial,
+    id_serial_short: id_serial_short,
+    id_model: id_model,
+    id_nsid: std.optional.Absent,
+    udev_version: udev_version,
+  )
 
 fn recorded_answer(
   device: std.types.NonEmptyStr,
@@ -74,6 +96,10 @@ fn answer_of_two_disks(
     ], "") as std.types.NonEmptyStr),
   }
 }
+
+data foreign_namespace_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n2\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123\nID_NSID=2\nID_SERIAL=MODEL_ABC123_2\n255.4-1ubuntu8.10"
+
+data its_own_namespace_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123\nID_NSID=2\nID_SERIAL=MODEL_ABC123_2\n255.4-1ubuntu8.10"
 
 fn written_answer(text: std.types.NonEmptyStr) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
   extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {

@@ -31,6 +31,10 @@ data john_recorded_id_serial_short: String = "20152C807439"
 
 data john_recorded_id_model: String = "WDC PC SN730 SDBQNTY-512G-1001"
 
+data foreign_disk_short: String = "other-serial"
+
+fn view_id_serial_of(sn: String) -> String = join(["nvme-view", sn, "ns1"], "_")
+
 fn answer_captured_in() -> std.types.NonEmptyStr =
   "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr
 
@@ -248,13 +252,13 @@ test fn a_disk_without_the_installers_view_is_refused_naming_the_read_to_do() ->
 }
 
 test fn a_view_whose_short_is_not_the_sn_is_refused_naming_both() -> Bool {
-  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: "other-serial" }, installer_device: device_name(), udev: image_udev_version, read_at: decided)) {
+  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: view_id_serial_of(sn: foreign_disk_short) }, installer_short: std.optional.Present { value: foreign_disk_short }, installer_device: device_name(), udev: image_udev_version, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.InstallerViewIsNotThisDisk { host: _, device: _, reported_sn: sn, id_serial_short: short } =>
         sn == witness_serial
           && match short {
-            std.optional.Present { value: s } => s == "other-serial"
+            std.optional.Present { value: stated } => stated == foreign_disk_short
             std.optional.Absent => false
           }
       _ => false
@@ -775,6 +779,23 @@ test fn an_answer_with_the_version_line_before_the_properties_end_is_refused() -
             && std.algebra.string_contains(s: extdeps.storage.installer_disk_serial.installer_udev_answer_refusal_text(refusal: inner), pattern: "before the properties end")
         _ => false
       }
+      _ => false
+    }
+  }
+}
+
+test fn the_answer_of_the_other_namespace_of_the_target_device_withholds_the_install() -> Bool {
+  let answer = test.fixture.installer_udev_answer.written_answer(text: (test.fixture.installer_udev_answer.foreign_namespace_answer as std.types.NonEmptyStr))
+  match withheld_cause(reading: reading_with_answer(answer: answer, sn: witness_serial, reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
+        (asked as String) == (device_name() as String)
+          && match inner {
+            extdeps.storage.installer_disk_serial.AnswerDevicePathNamesAnotherDevice { device_path: device_path } =>
+              (device_path as String) == "/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n2"
+            _ => false
+          }
       _ => false
     }
   }

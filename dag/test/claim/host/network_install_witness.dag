@@ -1967,3 +1967,26 @@ test fn an_unusable_installer_id_model_names_the_spelling_it_rejected() -> Bool 
     && std.algebra.string_contains(s: text, pattern: "cannot be used in a match")
     && std.algebra.string_contains(s: text, pattern: "character outside the device repertoire")
 }
+
+test fn a_receipt_of_a_target_without_a_reported_model_prints_that_it_was_not_reported() -> Bool {
+  let receipt = withheld_boot_receipt(readback: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override)
+  let lines = gunbc.host.network_install.network_install_receipt_lines(receipt: receipt)
+  let with_model = gunbc.host.network_install.network_install_receipt_lines(receipt: gunbc.host.network_install.NetworkInstallRunReceipt {
+    host: install_unit,
+    serial: expected_serial,
+    model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    decided_at: 1793300001000,
+    binding_path: "srv15_host_nic_mac",
+    boot_issued: false,
+    boot_readback: "no override",
+    install_read_back: false,
+    install_evidence: "none",
+    binding_withdrawn: true,
+    completion_recorded: false,
+    refused: true,
+    refusal: "boot withheld by the controller",
+  })
+  std.algebra.length(xs: filter(lines, line => line == "target_model=<not reported>")) == 1
+    && std.algebra.length(xs: filter(lines, line => std.algebra.string_contains(s: line, pattern: "serial-only pin"))) == 0
+    && std.algebra.length(xs: filter(with_model, line => line == "target_model=WD Green SN350 1TB 2G0C")) == 1
+}
