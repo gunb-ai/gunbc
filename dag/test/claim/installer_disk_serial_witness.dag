@@ -204,7 +204,7 @@ data model_with_a_backslash_answer: String = "DEVPATH=/devices/pci0000:00/0000:0
 
 data model_with_a_non_ascii_letter_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODELÖ\nID_SERIAL_SHORT=ABC123\nID_NSID=1\nID_SERIAL=MODEL_1\n255.4-1ubuntu8.10"
 
-data serial_carrying_its_short_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123\nID_SERIAL=MODEL_ABC123\n255.4-1ubuntu8.10"
+data serial_carrying_its_short_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda\nDEVNAME=/dev/sda\nDEVTYPE=disk\nID_MODEL=WDC WD10EZEX\nID_SERIAL_SHORT=ABC123\nID_SERIAL=WDC_WD10EZEX_ABC123\n255.4-1ubuntu8.10"
 
 data device_path_unrecorded_answer: String = "DEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=WDC PC SN730 SDBQNTY-512G-1001\nID_SERIAL_SHORT=20152C807439\nID_NSID=1\nID_SERIAL=WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1\n255.4-1ubuntu8.10"
 
@@ -230,11 +230,53 @@ fn scsi_written_refusal(text: String) -> std.optional.Optional<extdeps.storage.i
   }
 }
 
+fn scsi_written_reading(text: String) -> std.optional.Optional<extdeps.storage.installer_disk_serial.InstallerUdevDiskReading> {
+  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(
+    capture: test.fixture.installer_udev_answer.written_answer(text: (text as std.types.NonEmptyStr)),
+    device: scsi_device
+  ) {
+    extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: answer } => std.optional.Present { value: answer }
+    extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => std.optional.Absent
+  }
+}
+
 fn written_reading(text: String) -> std.optional.Optional<extdeps.storage.installer_disk_serial.InstallerUdevDiskReading> {
   match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(
     capture: test.fixture.installer_udev_answer.written_answer(text: (text as std.types.NonEmptyStr)),
     device: fixture_device
   ) {
+    extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: answer } => std.optional.Present { value: answer }
+    extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => std.optional.Absent
+  }
+}
+
+fn asked_answer(device: std.types.NonEmptyStr, number: std.optional.Optional<String>) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+  answer_written_on(
+    device: device,
+    device_path: test.fixture.installer_udev_answer.device_path_for(device: device),
+    id_serial: std.optional.Present { value: "MODEL_ABC123_1" },
+    id_serial_short: std.optional.Present { value: "ABC123" },
+    id_model: std.optional.Present { value: "MODEL" },
+    id_nsid: number,
+    udev_version: matching_image_udev_version,
+  )
+}
+
+fn capture_refusal(
+  device: std.types.NonEmptyStr,
+  capture: extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture
+) -> std.optional.Optional<extdeps.storage.installer_disk_serial.InstallerUdevAnswerRefusal> {
+  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: capture, device: device) {
+    extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: answer } => std.optional.Absent
+    extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => std.optional.Present { value: cause }
+  }
+}
+
+fn capture_reading(
+  device: std.types.NonEmptyStr,
+  capture: extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture
+) -> std.optional.Optional<extdeps.storage.installer_disk_serial.InstallerUdevDiskReading> {
+  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: capture, device: device) {
     extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: answer } => std.optional.Present { value: answer }
     extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => std.optional.Absent
   }
@@ -376,10 +418,10 @@ test fn an_answer_whose_id_serial_is_another_disks_is_refused() -> Bool {
 }
 
 test fn an_answer_whose_id_serial_carries_its_short_serial_is_admitted() -> Bool {
-  match written_reading(text: serial_carrying_its_short_answer) {
+  match scsi_written_reading(text: serial_carrying_its_short_answer) {
     std.optional.Absent => false
     std.optional.Present { value: answer } =>
-      extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: "MODEL_ABC123" }
+      extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: "WDC_WD10EZEX_ABC123" }
         && extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial_short(reading: answer) == std.optional.Present { value: "ABC123" }
   }
 }
@@ -401,5 +443,90 @@ test fn the_same_answer_with_its_device_path_recorded_is_admitted() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: answer } =>
       extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: fixture_id_serial }
+  }
+}
+
+test fn an_nvme_answer_whose_namespace_number_is_not_a_number_is_refused() -> Bool {
+  match written_refusal(text: test.fixture.installer_udev_answer.namespace_number_that_is_not_a_number_answer) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdNotANumber { device: device, id_nsid: id_nsid } =>
+        (device as String) == (fixture_device as String) && id_nsid == "X_2"
+      _ => false
+    }
+  }
+}
+
+test fn an_nvme_answer_of_the_disk_the_number_belonged_to_is_admitted() -> Bool {
+  match written_reading(text: test.fixture.installer_udev_answer.namespace_of_the_numbered_disk_answer) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } =>
+      extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: "MODEL_ABC123_X_2" }
+        && extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial_short(reading: answer) == std.optional.Present { value: "ABC123_X" }
+  }
+}
+
+test fn an_nvme_answer_without_a_namespace_number_is_refused() -> Bool {
+  match written_refusal(text: test.fixture.installer_udev_answer.namespace_number_unrecorded_answer) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdMissing { device: device } =>
+        (device as String) == (fixture_device as String)
+          && std.algebra.string_contains(s: extdeps.storage.installer_disk_serial.installer_udev_answer_refusal_text(refusal: cause), pattern: "no ID_NSID")
+      _ => false
+    }
+  }
+}
+
+test fn an_nvme_answer_with_namespace_number_zero_is_refused() -> Bool {
+  match capture_refusal(device: fixture_device, capture: asked_answer(device: fixture_device, number: std.optional.Present { value: "0" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdNotANumber { device: device, id_nsid: id_nsid } =>
+        (device as String) == (fixture_device as String) && id_nsid == "0"
+      _ => false
+    }
+  }
+}
+
+test fn an_nvme_answer_with_a_leading_zero_namespace_number_is_refused() -> Bool {
+  match capture_refusal(device: fixture_device, capture: asked_answer(device: fixture_device, number: std.optional.Present { value: "02" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdNotANumber { device: device, id_nsid: id_nsid } =>
+        (device as String) == (fixture_device as String) && id_nsid == "02"
+      _ => false
+    }
+  }
+}
+
+test fn an_nvme_answer_with_an_empty_namespace_number_is_refused() -> Bool {
+  match capture_refusal(device: fixture_device, capture: asked_answer(device: fixture_device, number: std.optional.Present { value: "" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdMissing { device: device } =>
+        (device as String) == (fixture_device as String)
+      _ => false
+    }
+  }
+}
+
+test fn an_nvme_answer_with_its_namespace_number_recorded_is_admitted_by_the_same_builder() -> Bool {
+  match capture_reading(device: fixture_device, capture: asked_answer(device: fixture_device, number: std.optional.Present { value: "1" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: answer } =>
+      extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: "MODEL_ABC123_1" }
+  }
+}
+
+test fn an_answer_asked_for_a_device_that_is_no_namespace_is_refused() -> Bool {
+  let controller = "nvme0c0n1" as std.types.NonEmptyStr
+  match capture_refusal(device: controller, capture: asked_answer(device: controller, number: std.optional.Present { value: "1" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerDeviceNameIsNotANamespace { device: device } =>
+        (device as String) == (controller as String)
+      _ => false
+    }
   }
 }
