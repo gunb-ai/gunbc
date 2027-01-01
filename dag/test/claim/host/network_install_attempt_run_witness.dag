@@ -1,0 +1,175 @@
+module test.claim.host.network_install_attempt_run_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data realization_identity: std.types.NonEmptyStr = "network-install-attempt-run-witness" as std.types.NonEmptyStr
+
+data attempt_root: std.types.NonEmptyStr = "/install-attempt-run" as std.types.NonEmptyStr
+
+fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: test.claim.host.network_install_attempt_run_witness.realization_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn slot_file_prefix() -> String {
+  let key = gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: test.claim.host.network_install_witness.install_unit)
+  concat(concat(test.claim.host.network_install_attempt_run_witness.attempt_root as String, "/"), concat(key as String, "."))
+}
+
+fn sync_invocation_ok(prog: std.optional.Optional<String>, args: std.optional.Optional<std.types.List<String>>) -> Bool {
+  match prog {
+    std.optional.Present { value: p } => p == "sync"
+    std.optional.Absent => false
+  }
+    && match args {
+      std.optional.Present { value: a } =>
+        count(a) == 3
+          && match std.algebra.list_at_optional(xs: a, index: 0) { std.optional.Present { value: a0 } => a0 == "--" _ => false }
+          && match std.algebra.list_at_optional(xs: a, index: 2) { std.optional.Present { value: a2 } => a2 == test.claim.host.network_install_attempt_run_witness.attempt_root as String _ => false }
+          && match std.algebra.list_at_optional(xs: a, index: 1) { std.optional.Present { value: a1 } => starts_with(s: a1, prefix: test.claim.host.network_install_attempt_run_witness.slot_file_prefix()) _ => false }
+      std.optional.Absent => false
+    }
+}
+
+fn sync_binding_answer(answer: extdeps.transports.shell.ShellExchangeObservation) -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.operation_realization.OperationBinding {
+    at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation
+    handler: fn(state, call) {
+      let prog = v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "program")
+      let args = v2.std.operation_realization.operation_input_text_list(invocation: call.invocation, name: "arguments")
+      if test.claim.host.network_install_attempt_run_witness.sync_invocation_ok(prog: prog, args: args) {
+        v2.std.operation_realization.OperationObserved {
+          observation: v2.std.operation_realization.ShellObserved { observation: answer },
+          state: state,
+          elapsed: std.measure.second(count: 0),
+        }
+      } else {
+        v2.std.operation_realization.OperationHarnessFault {
+          reason: concat("sync was called with program ", match prog { std.optional.Present { value: p } => p std.optional.Absent => "<none>" }, " and arguments ", match args { std.optional.Present { value: a } => join(a, " ") std.optional.Absent => "<none>" }),
+        }
+      }
+    },
+  }
+}
+
+fn run_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "network-install-attempt-run-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [
+        modeled_grant(service: "Filesystem", verb: std.effect_grant.Read),
+        modeled_grant(service: "Filesystem", verb: std.effect_grant.Write),
+        modeled_grant(service: "shell.Exec", verb: std.effect_grant.Read),
+        modeled_grant(service: "shell.Exec", verb: std.effect_grant.Write),
+      ]
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: test.claim.host.network_install_attempt_run_witness.realization_identity,
+      initial: initial,
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: concat(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }), [test.claim.host.network_install_attempt_run_witness.sync_binding_answer(answer: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" })])
+      advance: fn(fs, now) { fs },
+    } }
+  }
+}
+
+fn empty_store() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem { directories: ["/", test.claim.host.network_install_attempt_run_witness.attempt_root as String], files: [], refused_reads: [], stats: [] }
+}
+
+fn published_offer_ports() -> gunbc.host.network_install.NetworkInstallRunPorts {
+  gunbc.host.network_install.NetworkInstallRunPorts {
+    read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
+    read_hold: fn(host) { gunbc.host.network_install.HoldFree },
+    acquire_hold: fn(request) { gunbc.host.network_install.HoldAcquired { fence: test.claim.host.install_refusal_reason_witness.acquired_fence } },
+    stage_binding: fn(request, proof) {
+      gunbc.host.network_install.BindingStagedAndReadBack {
+        client: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client),
+        path: "/srv4/grub/bootx64.efi.cfg" as std.types.NonEmptyStr,
+      }
+    },
+    withdraw_binding: fn(host) { gunbc.host.network_install.BindingWithdrawnVerified },
+    observe_install: fn(query) { test.claim.host.install_refusal_reason_witness.good_readings(secure_boot: gunbc.secure_boot_observation.SecureBootEnabled) },
+    commit_completion: fn(completion) { gunbc.host.network_install.JournalCommitted },
+    release_hold: fn(host, owner, authority) { gunbc.host.network_install.HoldReleased },
+    read_attempt: fn(query) { gunbc.host.network_install_attempt.read_attempt(root: test.claim.host.network_install_attempt_run_witness.attempt_root, unit: query.unit) },
+    record_attempt: fn(new) { gunbc.host.network_install_attempt.network_install_attempt_record(root: test.claim.host.network_install_attempt_run_witness.attempt_root, new: new) },
+    close_attempt: fn(query, attempt_id, generation) { gunbc.host.network_install_attempt.network_install_attempt_close(root: test.claim.host.network_install_attempt_run_witness.attempt_root, unit: query.unit, attempt_id: attempt_id, generation: generation) },
+  }
+}
+
+fn one_observed_boot_port(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.host.network_install.BootNicReading> {
+  [
+    gunbc.host.network_install.BootNicReading {
+      host: host,
+      source: gunbc.host.network_install.NetworkBootEdgeObservation,
+      mac: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client),
+      observed_at: test.claim.host.network_install_witness.reading_instant,
+    },
+  ]
+}
+
+fn reading_after_published_offer(call: test.claim.host.network_install_witness.RunGateCall) -> gunbc.host.network_install_attempt.NetworkInstallAttemptReading {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_run_witness.run_frame(initial: test.claim.host.network_install_attempt_run_witness.empty_store()),
+    subject: fn(_scope) {
+      let outcome = gunbc.host.network_install.network_install_run(
+        ports: test.claim.host.network_install_attempt_run_witness.published_offer_ports(),
+        host: call.host,
+        install_subject: call.install_subject,
+        expected_serial: call.expected_serial,
+        dispatch_owner: call.dispatch_owner,
+        password_file_raw: call.password_file_raw,
+        request: std.optional.Present { value: test.claim.host.install_refusal_reason_witness.staging_request(mac: test.claim.host.install_refusal_reason_witness.client) },
+        population: call.population,
+        managed: call.managed,
+        intended_controller: call.intended_controller,
+        evidence: call.evidence,
+        board: call.board,
+        route: call.route,
+        capability_row: call.capability_row,
+        qualification: call.qualification,
+        reading: call.reading,
+        boot_nic_readings: test.claim.host.network_install_attempt_run_witness.one_observed_boot_port(host: call.host),
+        boot_nic_carrier: gunbc.host.network_install.CarrierNotRead,
+        decided_at: call.decided_at,
+        window: call.window,
+        contents_report: call.contents_report,
+        os_observation: call.os_observation
+      )
+      gunbc.host.network_install_attempt.read_attempt(root: test.claim.host.network_install_attempt_run_witness.attempt_root, unit: call.install_subject.attempt.unit)
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value } => value
+    _ => gunbc.host.network_install_attempt.AttemptSlotUnreadable { detail: "the frame did not return the run" }
+  }
+}
+
+test fn a_published_offer_leaves_the_attempt_record_open() -> Bool {
+  match test.claim.host.network_install_witness.run_gate_call(
+    ports: test.claim.host.network_install_attempt_run_witness.published_offer_ports(),
+    intended_override: std.optional.Absent,
+    run_host: test.claim.host.network_install_witness.install_unit,
+    attempt_override: std.optional.Absent,
+    capability_row_override: std.optional.Absent
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: call } =>
+      match test.claim.host.network_install_attempt_run_witness.reading_after_published_offer(call: call) {
+        gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } =>
+          record.attempt_id == (call.install_subject.attempt.attempt as std.types.NonEmptyStr)
+            && record.card_mac == extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client)
+            && record.dispatch_owner == (call.dispatch_owner as std.types.NonEmptyStr)
+        gunbc.host.network_install_attempt.AttemptReadingClosed { record: _ } => false
+        gunbc.host.network_install_attempt.AttemptSlotAbsent => false
+        gunbc.host.network_install_attempt.AttemptSlotUnreadable { detail: _ } => false
+        gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _ } => false
+      }
+  }
+}
