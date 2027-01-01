@@ -14,6 +14,7 @@ data sigs_path: String = "src/v1/04_sigs.dag"
 data emit_path: String = "src/v1/05_emit.dag"
 data emit_go_path: String = "src/v1/05_emit_go.dag"
 data emit_python_path: String = "src/v1/05_emit_python.dag"
+data rust_render_path: String = "src/v1/05_rust_render.dag"
 data emit_rust_path: String = "src/v1/05_emit_rust.dag"
 data compile_path: String = "src/v1/compile.dag"
 data complexity_path: String = "src/v1/complexity.dag"
@@ -41,6 +42,10 @@ fn src_has(path: String, needle: String) -> Bool {
 fn src_lacks(path: String, needle: String) -> Bool {
   let r = filesystem_read(path: path)
   !string_contains(s: r.content, pattern: needle)
+}
+
+fn rust_emitter_lacks(needle: String) -> Bool {
+  src_lacks(emit_rust_path, needle) && src_lacks(rust_render_path, needle)
 }
 
 fn str_map_has_key(m: Map<String, String>, key: String) -> Bool {
@@ -88,7 +93,7 @@ test fn parser_uses_expected_token_api_for_control_flow() -> Bool {
 }
 
 test fn emit_handles_null_coalesce() -> Bool {
-  src_has(emit_rust_path, "unwrap_or_else")
+  src_has(rust_render_path, "unwrap_or_else")
 }
 
 test fn emit_handles_for_loop() -> Bool {
@@ -97,7 +102,7 @@ test fn emit_handles_for_loop() -> Bool {
 
 test fn emit_returns_its_rust_crate_facts() -> Bool {
   src_has(emit_rust_path, "rust_crates: [rust_crate]")
-    && src_lacks(emit_rust_path, "fn emit_cargo_toml(")
+    && rust_emitter_lacks("fn emit_cargo_toml(")
 }
 
 test fn emit_has_tco_support() -> Bool {
@@ -153,21 +158,21 @@ test fn typecheck_gates_inference_on_env_errors_and_resolves_expr_types() -> Boo
 }
 
 test fn emit_preserves_field_provenance_and_named_arg_ordering() -> Bool {
-  src_has(emit_rust_path, "serde_rename_template")
+  src_has(rust_render_path, "serde_rename_template")
     && src_has(emit_path, "order_typed_call_args")
 }
 
 test fn emit_deletes_intrinsic_string_classifier_and_lambda_scope_fallback() -> Bool {
   src_lacks(emit_path, "classify_intrinsic_method")
-    && src_lacks(emit_rust_path, "extend_scope_for_lambda")
-    && src_lacks(emit_rust_path, "let needs_wrap = false")
+    && rust_emitter_lacks("extend_scope_for_lambda")
+    && rust_emitter_lacks("let needs_wrap = false")
 }
 
 test fn final_cleanup_removes_parser_and_cli_fabrication_fallbacks() -> Bool {
   src_has(parse_path, "parse_recovery_placeholder()")
     && src_lacks(parse_path, "make_expr_node(expr_data: ExprLiteral \{ value: LitNull \}, inferred: none, span: SourceSpan \{ start: 0, end: 0 \})")
-    && src_lacks(emit_rust_path, "LitNull => \"\"")
-    && src_lacks(emit_rust_path, "None => Node \{ name: \"\"")
+    && rust_emitter_lacks("LitNull => \"\"")
+    && rust_emitter_lacks("None => Node \{ name: \"\"")
 }
 
 test fn unannotated_function_reports_signature_resolution_error() -> Bool {
@@ -265,13 +270,13 @@ test fn required_regen_write_and_verify_share_compile_refusal() -> Bool {
 }
 
 test fn testgen_emits_valid_rust() -> Bool {
-  src_lacks(emit_rust_path, "todo!(\"unsupported simple expr")
+  rust_emitter_lacks("todo!(\"unsupported simple expr")
     && (src_has(emit_rust_path, "compile_error!(\"unsupported simple expr")
         || src_has(emit_rust_path, "emit_error_expr(message: \"unsupported simple expr")
         || src_has(emit_path, "emit_error_expr(message: \"unsupported simple expr"))
-    && src_lacks(emit_rust_path, "Ok(Default::default())")
+    && rust_emitter_lacks("Ok(Default::default())")
     && src_has(emit_rust_path, "has_mock_prefix")
-    && src_lacks(emit_rust_path, "starts_with_prefix")
+    && rust_emitter_lacks("starts_with_prefix")
     && src_has(emit_path, "extract_test_projections")
     && src_has(emit_path, "TestProjection")
     && src_has(languages_path, "Rc<dyn Fn(")
@@ -322,7 +327,7 @@ test fn no_self_fallback_in_consumer_files() -> Bool {
   src_lacks(infer_path, "None => texpr") && src_lacks(infer_path, "None => expr \}")
     && src_lacks(service_path, "None => texpr") && src_lacks(service_path, "None => expr \}")
     && src_lacks(emit_path, "None => texpr") && src_lacks(emit_path, "None => expr \}")
-    && src_lacks(emit_rust_path, "None => texpr") && src_lacks(emit_rust_path, "None => expr \}")
+    && rust_emitter_lacks("None => texpr") && rust_emitter_lacks("None => expr \}")
     && src_lacks(emit_go_path, "None => texpr") && src_lacks(emit_go_path, "None => expr \}")
     && src_lacks(emit_python_path, "None => texpr") && src_lacks(emit_python_path, "None => expr \}")
     && src_lacks(complexity_path, "None => texpr") && src_lacks(complexity_path, "None => expr \}")

@@ -29,27 +29,27 @@ type EmittedFilePlacement
   | PlacedNowhere { path: String }
 
 fn emitted_workspace_entry_path() -> String {
-  concat(v1.compiler.emit_rust.rust_source_root(), "main", v1.compiler.emit_rust.rust_source_ext())
+  concat(v1.compiler.rust_render.rust_source_root(), "main", v1.compiler.rust_render.rust_source_ext())
 }
 
 fn emitted_workspace_crate_root_path() -> String {
-  concat(v1.compiler.emit_rust.rust_source_root(), "lib", v1.compiler.emit_rust.rust_source_ext())
+  concat(v1.compiler.rust_render.rust_source_root(), "lib", v1.compiler.rust_render.rust_source_ext())
 }
 
 fn emitted_file_placement(file: v1.std.core.TextFile) -> EmittedFilePlacement {
   let path = file.path
   if path == emitted_workspace_entry_path() {
     PlacedEntry { content: file.content }
-  } else if path == emitted_workspace_crate_root_path() || path == v1.compiler.emit_rust.emitted_population_manifest_path() {
+  } else if path == emitted_workspace_crate_root_path() || path == v1.compiler.rust_render.emitted_population_manifest_path() {
     PlacedSuperseded
-  } else if starts_with(s: path, prefix: "tests/") && (v1.compiler.rust_wire.string_without_suffix(value: path, suffix: v1.compiler.emit_rust.rust_source_ext()) != none) {
+  } else if starts_with(s: path, prefix: "tests/") && (v1.compiler.rust_wire.string_without_suffix(value: path, suffix: v1.compiler.rust_render.rust_source_ext()) != none) {
     PlacedTest { file: file }
-  } else if starts_with(s: path, prefix: v1.compiler.emit_rust.rust_source_root()) && (v1.compiler.rust_wire.string_without_suffix(value: path, suffix: v1.compiler.emit_rust.rust_source_ext()) != none)
-    && !string_contains(s: v1.compiler.emit_rust.rust_emitted_module_basename(path: path), pattern: "/") {
-    let basename = v1.compiler.emit_rust.rust_emitted_module_basename(path: path)
+  } else if starts_with(s: path, prefix: v1.compiler.rust_render.rust_source_root()) && (v1.compiler.rust_wire.string_without_suffix(value: path, suffix: v1.compiler.rust_render.rust_source_ext()) != none)
+    && !string_contains(s: v1.compiler.rust_render.rust_emitted_module_basename(path: path), pattern: "/") {
+    let basename = v1.compiler.rust_render.rust_emitted_module_basename(path: path)
     PlacedModule {
       basename: basename,
-      file: v1.std.core.TextFile { path: concat(emitted_workspace_module_dir, "/", basename, v1.compiler.emit_rust.rust_source_ext()), content: file.content }
+      file: v1.std.core.TextFile { path: concat(emitted_workspace_module_dir, "/", basename, v1.compiler.rust_render.rust_source_ext()), content: file.content }
     }
   } else {
     PlacedNowhere { path: path }
@@ -130,7 +130,7 @@ fn emitted_workspace_realization_of(
                   )
                   EmittedWorkspaceRealizedOk {
                     workspace: EmittedWorkspaceRealized {
-                      files: concat(realized, [v1.compiler.emit_rust.emit_emitted_population_manifest(paths: realized |> map(f => f.path))]),
+                      files: concat(realized, [v1.compiler.rust_render.emit_emitted_population_manifest(paths: realized |> map(f => f.path))]),
                       build: build,
                       module_dir: emitted_workspace_module_dir,
                       registry_dependencies: registry_dependencies

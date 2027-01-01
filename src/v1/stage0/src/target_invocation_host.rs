@@ -3840,7 +3840,7 @@ fn run_anonymous_record_literal_census() -> InvocationOutcome {
         );
     }
     let mut per_entry: im::Vector<
-        Rc<im::Vector<Rc<crate::v1_compiler_emit_rust::AnonymousRecordLiteralCensusRow>>>,
+        Rc<im::Vector<Rc<crate::v1_compiler_rust_render::AnonymousRecordLiteralCensusRow>>>,
     > = im::Vector::new();
     for entry in &entries {
         eprintln!("{label}: phase=resolve entry={entry}");
@@ -3871,13 +3871,13 @@ fn run_anonymous_record_literal_census() -> InvocationOutcome {
         per_entry.push_back(found);
     }
     let merge =
-        crate::v1_compiler_emit_rust::anonymous_record_literal_census_merge(Rc::new(per_entry));
+        crate::v1_compiler_rust_render::anonymous_record_literal_census_merge(Rc::new(per_entry));
     let report =
-        crate::v1_compiler_emit_rust::anonymous_record_literal_census_report(merge.clone());
+        crate::v1_compiler_rust_render::anonymous_record_literal_census_report(merge.clone());
     for line in report.iter() {
         println!("{line}");
     }
-    if !crate::v1_compiler_emit_rust::anonymous_record_literal_census_agrees(merge.clone()) {
+    if !crate::v1_compiler_rust_render::anonymous_record_literal_census_agrees(merge.clone()) {
         return stop(
             InvocationTermination::InvocationRefused,
             format!(
