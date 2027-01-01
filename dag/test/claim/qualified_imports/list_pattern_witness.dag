@@ -68,15 +68,25 @@ test fn indexing_the_qualified_standard_list_returns_its_optional_element() -> g
 }
 
 test fn a_foreign_list_has_no_standard_index_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module foreign_list\ntype List<T> { item: T }\nfn get(xs: foreign_list.List<String>, i: Int) -> String? { xs[i] }\n")
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+        source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module foreign_list\ntype List<T> { item: T }\nfn get(xs: foreign_list.List<String>, i: Int) -> String? { xs[i] }\n")
+      ),
+      rendered_path: "src/foreign_list.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "indexing is only supported for String, keyed collection, and list values")
+      ]
     ),
-    rendered_path: "src/foreign_list.rs",
-    rows: [
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "indexing is only supported for String, keyed collection, and list values")
-    ]
-  )
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+        source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module foreign_list\ntype List<T> { item: T }\nfn get(xs: std.types.List<String>, i: Int) -> String? { xs[i] }\n")
+      ),
+      emitted_file: "src/foreign_list.rs",
+      includes: ["fn get"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn the_qualified_list_cast_has_the_same_rust_carrier_as_the_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
