@@ -15,25 +15,22 @@ type RoadmapEventCarrierLayout {
 }
 
 
+fn roadmap_event_tip_listed(listing: String) -> String? {
+  let ref = concat("\trefs/heads/", roadmap_events_branch as String)
+  match filter(split(s: listing, delimiter: "\n"), l => l.ends_with(ref)).first() {
+    Absent => none
+    Present { value: line } => Present { value: substring(s: line, start: 0, end: string_length(s: line) - string_length(s: ref)) }
+  }
+}
+
 fn roadmap_event_branch_tip(layout: RoadmapEventCarrierLayout) -> Optional<String> {
   match carrier_exec(
     layout: layout,
-    workdir: layout.worktree as String,
+    workdir: layout.repo_root as String,
     args: extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)
   ) {
     CarrierExecFailed { exit_code: _, stderr: _ } => none
-    CarrierExecOk { stdout: out } => {
-      let line = match filter(xs: split(s: std.algebra.trim(s: out), delimiter: "\n"),
-                              predicate: l => l != "").first() {
-        Absent => ""
-        Present { value: l } => l
-      }
-      let sha = std.algebra.trim(s: match split(s: line, delimiter: "\t").first() {
-        Absent => ""
-        Present { value: v } => v
-      })
-      if sha == "" { Absent } else { Present { value: sha } }
-    }
+    CarrierExecOk { stdout } => roadmap_event_tip_listed(listing: stdout)
   }
 }
 
