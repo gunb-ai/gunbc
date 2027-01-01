@@ -58,7 +58,7 @@ fn fx_production_approver_admission(claims: extdeps.auth.oidc.OidcIdTokenClaims,
   gunbc.auth.approval_google_enrolment.admit_google_approver(claims: claims, signature: test.claim.approval_google_enrolment_witness.verified_signature(), keys: test.claim.approval_google_enrolment_witness.keys_for(k: submitted), observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1500 })
 }
 
-fn fx_attestation(attested_for: extdeps.crypto.signature.VerifyingKey) -> extdeps.apple.app_attest.AttestationVerification
+fn fx_attestation2(attested_for: extdeps.crypto.signature.VerifyingKey) -> extdeps.apple.app_attest.AttestationVerification
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "enrol"),
     std.decl_ref.decl_ref(module_path: "test.claim.approval_google_enrolment_witness", decl_name: "fx_brian_enrolment"),
@@ -80,7 +80,7 @@ fn enrol(claims: extdeps.auth.oidc.OidcIdTokenClaims, submitted: extdeps.crypto.
     gunbc.auth.approval_google_enrolment.GoogleApproverAdmitted { approver: a } =>
       match gunbc.auth.approval_google_enrolment.join_subject_pin(approver: a, observed: pin) {
         gunbc.auth.approval_google_enrolment.SubjectPinRefused { cause: c } => gunbc.auth.approval_google_enrolment.GoogleEnrolmentRefused { cause: c }
-        gunbc.auth.approval_google_enrolment.SubjectPinJoined { pinned: p } => gunbc.auth.approval_google_enrolment.google_enrolment_admission(pinned: p, attestation: test.claim.approval_google_enrolment_witness.fx_attestation(attested_for: attested_for), slot: slot, observed_at: test.claim.approval_google_enrolment_witness.fx_now)
+        gunbc.auth.approval_google_enrolment.SubjectPinJoined { pinned: p } => gunbc.auth.approval_google_enrolment.google_enrolment_admission(pinned: p, attestation: test.claim.approval_google_enrolment_witness.fx_attestation2(attested_for: attested_for), slot: slot, observed_at: test.claim.approval_google_enrolment_witness.fx_now)
       }
   }
 }
@@ -138,7 +138,7 @@ fn fx_brian_enrolment() -> gunbc.auth.approval_google_enrolment.GoogleDeviceEnro
       match gunbc.auth.approval_google_enrolment.join_subject_pin(approver: a, observed: gunbc.auth.approval_google_enrolment.SubjectPinCreatedForPresented) {
         gunbc.auth.approval_google_enrolment.SubjectPinRefused { cause: _ } => none
         gunbc.auth.approval_google_enrolment.SubjectPinJoined { pinned: p } =>
-          match gunbc.auth.approval_google_enrolment.google_enrolment_admission(pinned: p, attestation: test.claim.approval_google_enrolment_witness.fx_attestation(attested_for: test.claim.approval_google_enrolment_witness.key_a), slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent, observed_at: test.claim.approval_google_enrolment_witness.fx_now) {
+          match gunbc.auth.approval_google_enrolment.google_enrolment_admission(pinned: p, attestation: test.claim.approval_google_enrolment_witness.fx_attestation2(attested_for: test.claim.approval_google_enrolment_witness.key_a), slot: gunbc.auth.approval_google_enrolment.GoogleEnrolmentAbsent, observed_at: test.claim.approval_google_enrolment_witness.fx_now) {
             gunbc.auth.approval_google_enrolment.GoogleEnrolmentWrites { enrollment: e } => Present { value: e }
             _ => none
           }
