@@ -1429,7 +1429,7 @@ fn megarac_convergence_allowance() -> std.measure.Second {
     + (std.measure.second_count(s: megarac_share_cycle_allowance()) as Int))
 }
 
-type NotEnumeratedCause = ReadListings | WindowExpired | MountContradictory
+type NotEnumeratedCause = ReadListings | CouldNotEstablish
 
 type EnumerationAfterRefresh
   = EnumeratedAfterRefresh { image_index: String }
@@ -1533,17 +1533,27 @@ fn enumeration_decision(standing: gunbc.machine_intake.mount_establishment.Remot
     gunbc.machine_intake.mount_establishment.MountEstablished { established_at: _, establishing_evidence: _ } =>
       match reading {
         ImagesListingOffers { image_index: idx } => EnumerationDecided { result: EnumeratedAfterRefresh { image_index: idx } }
-        gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } }
-        gunbc.machine_intake.megarac_media_attach.ImagesListingEmpty => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } }
-        gunbc.machine_intake.megarac_media_attach.ImagesListingLacks => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } }
+        gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
+        gunbc.machine_intake.megarac_media_attach.ImagesListingEmpty => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
+        gunbc.machine_intake.megarac_media_attach.ImagesListingLacks => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
         ImagesListingOffersAmbiguously { image_indices: ids } => EnumerationDecided { result: EnumerationAmbiguous { image_indices: ids } }
       }
     gunbc.machine_intake.mount_establishment.MountRequested { window: _ } =>
-      if remaining > 1 { gunbc.machine_intake.megarac_media_attach.EnumerationLookAgain } else { gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.WindowExpired } } }
+      if remaining > 1 { gunbc.machine_intake.megarac_media_attach.EnumerationLookAgain } else { gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } } }
     gunbc.machine_intake.mount_establishment.MountPending { window: _, last_observed_at: _, observations: _ } =>
-      if remaining > 1 { gunbc.machine_intake.megarac_media_attach.EnumerationLookAgain } else { gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.WindowExpired } } }
-    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: _ } => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.WindowExpired } }
-    gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.MountContradictory } }
+      if remaining > 1 { gunbc.machine_intake.megarac_media_attach.EnumerationLookAgain } else { gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } } }
+    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: _ } => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
+    gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish } }
+  }
+}
+
+fn listing_offer_evidence(reading: ImagesListingReading) -> NotEnumeratedCause {
+  match reading {
+    ImagesListingEmpty => ReadListings
+    ImagesListingLacks => ReadListings
+    ImagesListingUnparseable => CouldNotEstablish
+    ImagesListingOffers { image_index: _ } => CouldNotEstablish
+    ImagesListingOffersAmbiguously { image_indices: _ } => CouldNotEstablish
   }
 }
 

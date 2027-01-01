@@ -404,7 +404,7 @@ test fn a_section_exit_that_is_not_a_number_says_only_that_it_is_unreadable() ->
   let noisy = test.claim.runner.runner_host_medium_witness.sections_keyed(install_exit: "0", machine: "aarch64", tarball_digest: "ignored", account_exit: "Segmentation fault (core dumped)", key_exit: "0", pub_body: test.claim.runner.runner_host_medium_witness.pub_body, fingerprint_body: test.claim.runner.runner_host_medium_witness.fingerprint_body, fleet_keys_block: test.claim.runner.runner_host_medium_witness.fleet_keys_section(exit_code: "0"))
   match test.claim.runner.runner_host_medium_witness.readback(capture: concat(test.claim.runner.runner_host_medium_witness.begin_line, noisy, test.claim.runner.runner_host_medium_witness.end_line)) {
     std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
-      (std.algebra.count_where(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostSectionFailed { name: _, exit_code: _ } => std.algebra.string_contains(s: gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r), pattern: "runner-account exited with an unreadable code") && !std.algebra.string_contains(s: gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r), pattern: "Segmentation")  _ => false })) == 1
+      (std.algebra.count_where(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostSectionFailed { name: n, exit_code: _ } => (n as String) == "runner-account" && gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r) == "runner-account exited with an unreadable code"  _ => false })) == 1
     _ => false
   }
 }

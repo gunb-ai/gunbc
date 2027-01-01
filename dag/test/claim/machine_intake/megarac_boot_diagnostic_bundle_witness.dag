@@ -371,7 +371,7 @@ test fn an_absent_member_is_an_anomaly_only_against_a_recorded_population() -> B
 }
 
 test fn the_findings_reach_the_one_line_refusal() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "mtcollins1 boot: host qualification REFUSED"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["sensor CPU1_CPU_VCORE status ns"], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "mtcollins1 boot: host qualification REFUSED"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["sensor CPU1_CPU_VCORE status ns"], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
     std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 1 note(s) | harness: 1 finding(s) | in the bundle"
     std.process.ExitSuccess => false
   }
@@ -406,15 +406,15 @@ test fn the_failure_summary_counts_the_account_notes() -> Bool {
 }
 
 test fn the_failure_summary_counts_the_harness_and_names_the_bundle_when_written() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["note one"], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["note one"], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
     std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: 1 note(s) | harness: 1 finding(s) | in the bundle"
     std.process.ExitSuccess => false
   }
 }
 
 test fn the_failure_summary_names_no_bundle_when_the_write_failed() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["note one"], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) {
-    std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: 1 note(s) | harness: 1 finding(s)"
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["note one"], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) {
+    std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: 1 note(s) | harness: 1 finding(s) | not written"
     std.process.ExitSuccess => false
   }
 }
@@ -463,11 +463,87 @@ test fn the_receipt_coverage_line_says_no_account_read_on_its_own() -> Bool {
 }
 
 test fn the_receipt_harness_line_counts_the_findings() -> Bool {
-  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain, gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain]) == "harness=2 finding(s)"
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }, gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }]) == "harness=2 finding(s)"
 }
 
 test fn the_receipt_harness_line_says_none_without_findings() -> Bool {
   gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: []) == "harness=none"
+}
+
+test fn the_credential_sentences_name_the_netrc_finding_whole() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain]) == ["the per-attempt Redfish netrc could not be removed; credential material may remain on the runner"]
+}
+
+test fn the_credential_sentences_name_the_csrf_finding_whole_without_session_names() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCsrfHeaderFileLeft { sessions: std.algebra.non_empty_singleton(item: "boot-session-one" as std.types.NonEmptyStr) }]) == ["the MegaRAC CSRF header file was left on the runner; the session token may remain on disk"]
+}
+
+test fn the_credential_sentences_name_both_findings_in_order() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCsrfHeaderFileLeft { sessions: std.algebra.non_empty_singleton(item: "boot-session-one" as std.types.NonEmptyStr) }, gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain]) == ["the MegaRAC CSRF header file was left on the runner; the session token may remain on disk", "the per-attempt Redfish netrc could not be removed; credential material may remain on the runner"]
+}
+
+test fn the_credential_sentences_say_nothing_without_credential_findings() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }]) == []
+}
+
+test fn the_already_presented_route_says_no_listing_was_consulted() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.attach_route_text(route: gunbc.machine_intake.megarac_media_attach.RouteAlreadyPresented) == "already presented (no listing consulted, no write)"
+}
+
+test fn the_attached_route_names_the_index_when_it_is_a_number() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.attach_route_text(route: gunbc.machine_intake.megarac_media_attach.RouteAttached { image_list_index: "7", start: gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: "" } }) == "attached at image-list index 7; start-media accepted"
+}
+
+test fn the_attached_route_names_no_index_when_it_is_not_a_number() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.attach_route_text(route: gunbc.machine_intake.megarac_media_attach.RouteAttached { image_list_index: "7x", start: gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: "" } }) == "attached at image-list index not a number; start-media accepted"
+}
+
+test fn the_replaced_route_names_the_index_when_it_is_a_number() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.attach_route_text(route: gunbc.machine_intake.megarac_media_attach.RouteReplaced { image_list_index: "12", detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detached_evidence_at(stop_body: "stop-body", observed_at: std.optional.Absent), start: gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: "" } }) == "replaced (stop-media for the image that was presented before accepted; the configurations read-back after it presents nothing; cd_error_code after the stop: 0; general settings after the stop answered at clock-unreadable) then attached at image-list index 12; start-media accepted"
+}
+
+test fn the_replaced_route_names_no_index_when_it_is_not_a_number() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.attach_route_text(route: gunbc.machine_intake.megarac_media_attach.RouteReplaced { image_list_index: "12x", detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detached_evidence_at(stop_body: "stop-body", observed_at: std.optional.Absent), start: gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: "" } }) == "replaced (stop-media for the image that was presented before accepted; the configurations read-back after it presents nothing; cd_error_code after the stop: 0; general settings after the stop answered at clock-unreadable) then attached at image-list index not a number; start-media accepted"
+}
+
+test fn the_failure_reason_of_an_unwritten_bundle_says_the_netrc_may_remain() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: [], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) { std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: none | harness: 1 finding(s) | not written | the per-attempt Redfish netrc could not be removed; credential material may remain on the runner" std.process.ExitSuccess => false }
+}
+
+test fn the_failure_reason_of_an_unwritten_bundle_says_the_csrf_file_was_left() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: [], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCsrfHeaderFileLeft { sessions: std.algebra.non_empty_singleton(item: "boot-session-one" as std.types.NonEmptyStr) }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) { std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: none | harness: 1 finding(s) | not written | the MegaRAC CSRF header file was left on the runner; the session token may remain on disk" std.process.ExitSuccess => false }
+}
+
+test fn the_failure_reason_of_an_unwritten_bundle_says_both_credential_findings() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: [], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain, gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCsrfHeaderFileLeft { sessions: std.algebra.non_empty_singleton(item: "boot-session-one" as std.types.NonEmptyStr) }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) { std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: none | harness: 2 finding(s) | not written | the per-attempt Redfish netrc could not be removed; credential material may remain on the runner; the MegaRAC CSRF header file was left on the runner; the session token may remain on disk" std.process.ExitSuccess => false }
+}
+
+test fn the_failure_reason_of_an_unwritten_bundle_without_credential_findings_names_no_sentence() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: [], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) { std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: none | harness: 1 finding(s) | not written" std.process.ExitSuccess => false }
+}
+
+test fn the_left_behind_sentences_name_the_held_media_session() -> Bool {
+  join(gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachSessionHeld { record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "witness-fixture" as std.types.NonEmptyStr } }]), "; ") == "the media session on the controller was not confirmed closed; it may still be open"
+}
+
+test fn the_failure_reason_of_an_unwritten_bundle_says_the_media_session_may_still_be_open() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: [], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachSessionHeld { record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "witness-fixture" as std.types.NonEmptyStr } }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) { std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: none | harness: 1 finding(s) | not written | the media session on the controller was not confirmed closed; it may still be open" std.process.ExitSuccess => false }
+}
+
+test fn the_receipt_harness_line_says_the_media_session_may_still_be_open() -> Bool {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachSessionHeld { record: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotAttempted { reason: "witness-fixture" as std.types.NonEmptyStr } }]) == "harness=1 finding(s); the media session on the controller was not confirmed closed; it may still be open"
+}
+
+test fn the_receipt_harness_line_says_the_netrc_may_remain() -> Bool {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain]) == "harness=1 finding(s); the per-attempt Redfish netrc could not be removed; credential material may remain on the runner"
+}
+
+test fn the_receipt_harness_line_says_the_csrf_file_was_left() -> Bool {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCsrfHeaderFileLeft { sessions: std.algebra.non_empty_singleton(item: "boot-session-one" as std.types.NonEmptyStr) }]) == "harness=1 finding(s); the MegaRAC CSRF header file was left on the runner; the session token may remain on disk"
+}
+
+test fn the_receipt_harness_line_says_both_and_counts_the_third() -> Bool {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain, gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCsrfHeaderFileLeft { sessions: std.algebra.non_empty_singleton(item: "boot-session-one" as std.types.NonEmptyStr) }, gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain]) == "harness=3 finding(s); the per-attempt Redfish netrc could not be removed; credential material may remain on the runner; the MegaRAC CSRF header file was left on the runner; the session token may remain on disk; the per-attempt Redfish netrc could not be removed; credential material may remain on the runner"
 }
 
 test fn findings_never_turn_a_success_into_a_failure() -> Bool {
