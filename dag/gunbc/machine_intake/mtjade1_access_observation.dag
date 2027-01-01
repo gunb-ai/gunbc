@@ -286,6 +286,25 @@ fn nth_part(parts: std.types.List<String>, n: Int) -> String? {
   if n <= 0 { first(parts) } else { nth_part(parts: parts.skip(n: 1), n: n - 1) }
 }
 
+fn version_char_is_digit(text: String, i: Int) -> Bool {
+  let ch = char_at(s: text, pos: i)
+  ch >= "0" && ch <= "9"
+}
+
+fn version_group_scans(text: String, i: Int, in_digits: Bool, underscores: Int) -> Bool {
+  if i >= string_length(s: text) {
+    in_digits && underscores == 2
+  } else if char_at(s: text, pos: i) == "_" {
+    in_digits && underscores < 2 && version_group_scans(text: text, i: i + 1, in_digits: false, underscores: underscores + 1)
+  } else {
+    version_char_is_digit(text: text, i: i) && version_group_scans(text: text, i: i + 1, in_digits: true, underscores: underscores)
+  }
+}
+
+fn manager_version_is_three_numbers(version: String) -> Bool {
+  char_at(s: version, pos: 0) == "v" && version_group_scans(text: version, i: 1, in_digits: false, underscores: 0)
+}
+
 fn answer_type_is_manager(text: String) -> Bool {
   let parts = std.host_text.string_split_on(s: text, delimiter: ".")
   if std.algebra.length(parts) != 3 {
@@ -293,7 +312,7 @@ fn answer_type_is_manager(text: String) -> Bool {
   } else {
     match nth_part(parts: parts, n: 0) {
       std.optional.Present { value: kind } => kind == "#Manager" && match nth_part(parts: parts, n: 1) {
-        std.optional.Present { value: version } => version != "" && match nth_part(parts: parts, n: 2) {
+        std.optional.Present { value: version } => manager_version_is_three_numbers(version: version) && match nth_part(parts: parts, n: 2) {
           std.optional.Present { value: last } => last == "Manager"
           std.optional.Absent => false
         }
@@ -313,21 +332,18 @@ fn decode_fresh_manager_answer(
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
     extdeps.languages.json.parse.JsonDocumentParsed { value: root } => {
       let odata_type = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.type")
-      match extdeps.languages.json.parse.json_field_value(r: odata_type) {
-        std.optional.Absent =>
-          if read_cause(r: odata_type) == "absent" {
-            RecordedManagerRefused { gap: ManagerTypeAbsent { resource: resource } }
-          } else {
-            field_unread(field: "@odata.type", cause: read_cause(r: odata_type))
-          }
-        std.optional.Present { value: observed_type } =>
+      match odata_type {
+        extdeps.languages.json.parse.FieldAbsent => RecordedManagerRefused { gap: ManagerTypeAbsent { resource: resource } }
+        extdeps.languages.json.parse.FieldMalformed { cause: cause } => field_unread(field: "@odata.type", cause: cause)
+        extdeps.languages.json.parse.FieldRead { value: observed_type } =>
           if !answer_type_is_manager(text: observed_type as String) {
             RecordedManagerRefused { gap: ManagerTypeIsAnotherResource { observed: observed_type } }
           } else {
             let odata = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.id")
-            match extdeps.languages.json.parse.json_field_value(r: odata) {
-              std.optional.Absent => field_unread(field: "@odata.id", cause: read_cause(r: odata))
-              std.optional.Present { value: observed } =>
+            match odata {
+              extdeps.languages.json.parse.FieldAbsent => field_unread(field: "@odata.id", cause: "absent")
+              extdeps.languages.json.parse.FieldMalformed { cause: cause } => field_unread(field: "@odata.id", cause: cause)
+              extdeps.languages.json.parse.FieldRead { value: observed } =>
                 if observed == (resource as String) {
                   check_manager_id_names_the_resource(root: root, resource: resource, binding: binding)
                 } else {

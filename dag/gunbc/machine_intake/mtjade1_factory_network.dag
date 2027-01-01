@@ -225,13 +225,13 @@ fn this_run_controller_address_and_prefix(lan_print: String, asked: extdeps.bmc.
     extdeps.bmc.ipmitool_print_read.LabelledFieldStandingTwice { label: label, count: count } =>
       ThisRunControllerAddressGap { gap: ThisRunControllerNetworkFieldStandingTwice { label: label, count: count } }
     extdeps.bmc.ipmitool_print_read.LabelledFieldValueRead { text: address_text } =>
+      match extdeps.network.ipv4.parse_ipv4_address(text: address_text as String) {
+        extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
+          ThisRunControllerAddressGap { gap: ThisRunControllerNetworkFieldMalformed { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.IpAddress), reported: address_text } }
+        extdeps.network.ipv4.Ipv4Parsed { address: address } =>
       if (address_text as String) != (asked.host as String) {
         ThisRunControllerAddressGap { gap: ThisRunControllerNetworkNamesAnotherAddress { asked: asked.host, observed: address_text } }
       } else {
-        match extdeps.network.ipv4.parse_ipv4_address(text: address_text as String) {
-          extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
-            ThisRunControllerAddressGap { gap: ThisRunControllerNetworkFieldMalformed { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.IpAddress), reported: address_text } }
-          extdeps.network.ipv4.Ipv4Parsed { address: address } =>
             match extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_required_field(stdout: lan_print, field: extdeps.bmc.ipmitool_print_read.SubnetMask) {
               extdeps.bmc.ipmitool_print_read.LabelledFieldAbsent =>
                 ThisRunControllerAddressGap { gap: ThisRunControllerNetworkFieldAbsent { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.SubnetMask) } }

@@ -63,6 +63,24 @@ data host_021171_manager_answer_to_clock_of_a_type_that_is_a_number: String = ",
 
 data host_021171_manager_answer_of_a_type_that_is_a_number: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_of_a_type_that_is_a_number, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
 
+data host_021171_manager_answer_of_a_type_whose_version_is_not_numbers: String = std.host_text.replace(
+  s: host_021171_manager_stand_in,
+  from: "#Manager.v1_14_0.Manager",
+  to: "#Manager.garbage.Manager",
+)
+
+data host_021171_manager_answer_of_a_type_whose_version_carries_two_numbers: String = std.host_text.replace(
+  s: host_021171_manager_stand_in,
+  from: "#Manager.v1_14_0.Manager",
+  to: "#Manager.v1_14.Manager",
+)
+
+data host_021171_manager_answer_of_a_type_whose_version_carries_other_numbers: String = std.host_text.replace(
+  s: host_021171_manager_stand_in,
+  from: "#Manager.v1_14_0.Manager",
+  to: "#Manager.v1_99_0.Manager",
+)
+
 data host_021171_manager_answer_of_another_resource_type: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_of_another_resource_type, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
 
 data host_021171_manager_answer_without_a_type: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_without_a_type, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
@@ -450,6 +468,9 @@ fn wet_record_of_manager_answer(manager_body: String, run_wire: std.types.NonEmp
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_of_another_resource_type_refuses_naming_the_type"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_without_a_type_refuses_naming_the_missing_field"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_is_a_number_refuses_naming_the_field_and_the_answer"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_version_is_not_numbers_refuses_naming_the_type"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_version_carries_two_numbers_refuses_naming_the_type"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_version_carries_other_numbers_is_accepted"),
   ]
 {
   gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(
@@ -559,6 +580,7 @@ fn wet_record_of_lan_print(lan_print: String, run_wire: std.types.NonEmptyStr) -
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_run_refuses_a_lan_print_naming_another_address_naming_both"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_run_answers_with_the_lease_of_the_lan_print_it_read"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_run_refuses_a_lan_print_whose_address_the_tool_cannot_parse_naming_the_field"),
   ]
 {
   gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(
@@ -590,12 +612,50 @@ fn witness_manager_answer_carries_this_runs_lease(read: gunbc.machine_intake.mtj
   }
 }
 
+fn witness_instance_is_access_discover(s: gunbc.fleet.convergence_fold.StepInstanceStanding<gunbc.machine_intake.arrival_converge.ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, gunbc.machine_intake.arrival_converge.ArrivalStepIncomplete>) -> Bool {
+  match s {
+    gunbc.fleet.convergence_fold.InstanceConverged { key: k, receipt: _ } => std.decl_ref.declaration_ref_eq(a: k.step_identity, b: gunbc.machine_intake.arrival_converge.access_discover_step_ref)
+    gunbc.fleet.convergence_fold.InstanceRefused { key: k, cause: _ } => std.decl_ref.declaration_ref_eq(a: k.step_identity, b: gunbc.machine_intake.arrival_converge.access_discover_step_ref)
+    gunbc.fleet.convergence_fold.InstanceIncomplete { key: k, cause: _ } => std.decl_ref.declaration_ref_eq(a: k.step_identity, b: gunbc.machine_intake.arrival_converge.access_discover_step_ref)
+    gunbc.fleet.convergence_fold.InstanceNotReached { key: k, blocked_by: _ } => std.decl_ref.declaration_ref_eq(a: k.step_identity, b: gunbc.machine_intake.arrival_converge.access_discover_step_ref)
+  }
+}
+
+fn witness_folded_access_endpoints(verdict: gunbc.machine_intake.arrival_converge.ArrivalPrefixVerdict) -> std.types.List<String> {
+  let instances = match verdict {
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: folded } => match folded {
+      gunbc.fleet.convergence_fold.RunConverged { run: run } => run.ledger.instances
+      gunbc.fleet.convergence_fold.RunStopped { ledger: ledger, at: _ } => ledger.instances
+      gunbc.fleet.convergence_fold.RunIncomplete { ledger: ledger, at: _ } => ledger.instances
+      gunbc.fleet.convergence_fold.RunOutcomesRefused { cause: _ } => []
+    }
+    gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: _ } => []
+    gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: _ } => []
+    gunbc.machine_intake.arrival_converge.ArrivalForcedRowNotAdmitted { key: _ } => []
+  }
+  match std.list.first_where(instances, s => witness_instance_is_access_discover(s: s)) {
+    std.optional.Present { value: s } =>
+      match s {
+        gunbc.fleet.convergence_fold.InstanceConverged { key: _, receipt: receipt } =>
+          match receipt {
+            gunbc.machine_intake.arrival_converge.AccessDiscoverReceipt { receipt: a } =>
+              [a.access.endpoint.host as String, a.route.endpoint.host as String]
+            gunbc.machine_intake.arrival_converge.IdentityBindReceipt { receipt: _ } => []
+            gunbc.machine_intake.arrival_converge.PriorLifeBoundaryReceipt { receipt: _ } => []
+            gunbc.machine_intake.arrival_converge.BmcSecureReceipt { receipt: _ } => []
+          }
+        _ => []
+      }
+    std.optional.Absent => []
+  }
+}
+
 test fn the_run_answers_with_the_lease_of_the_lan_print_it_read() -> Bool {
   match wet_record_of_lan_print(lan_print: witness_arrival_lan_print, run_wire: "witness-run-0301" as std.types.NonEmptyStr) {
-    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: observation, manager_read: manager_read, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } =>
-      (observation.endpoint.host as String) == "192.168.0.77"
-        && witness_census_lan_addresses(census: observation.channel_census) == ["192.168.0.77"]
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: observation, manager_read: manager_read, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, verdict: verdict, dissolution: _dissolution } =>
+      witness_census_lan_addresses(census: observation.channel_census) == ["192.168.0.77"]
         && witness_manager_answer_carries_this_runs_lease(read: manager_read)
+        && witness_folded_access_endpoints(verdict: verdict) == ["192.168.0.77", "192.168.0.77"]
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: _reason } => false
   }
 }
@@ -605,6 +665,42 @@ test fn the_run_refuses_a_lan_print_naming_another_address_naming_both() -> Bool
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
       std.algebra.string_contains(s: reason as String, pattern: "192.168.1.252")
         && std.algebra.string_contains(s: reason as String, pattern: "192.168.0.77")
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
+  }
+}
+
+test fn the_manager_answer_whose_type_version_is_not_numbers_refuses_naming_the_type() -> Bool {
+  match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_a_type_whose_version_is_not_numbers, run_wire: "witness-run-0210" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "#Manager.garbage.Manager")
+        && std.algebra.string_contains(s: reason as String, pattern: "not a Manager of any schema version")
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
+  }
+}
+
+test fn the_manager_answer_whose_type_version_carries_two_numbers_refuses_naming_the_type() -> Bool {
+  match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_a_type_whose_version_carries_two_numbers, run_wire: "witness-run-0211" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "#Manager.v1_14.Manager")
+        && std.algebra.string_contains(s: reason as String, pattern: "not a Manager of any schema version")
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
+  }
+}
+
+test fn the_manager_answer_whose_type_version_carries_other_numbers_is_accepted() -> Bool {
+  match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_a_type_whose_version_carries_other_numbers, run_wire: "witness-run-0212" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } =>
+      observation.firmware.raw_version == "3.22.00"
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: _reason } => false
+  }
+}
+
+test fn the_run_refuses_a_lan_print_whose_address_the_tool_cannot_parse_naming_the_field() -> Bool {
+  match wet_record_of_lan_print(lan_print: witness_arrival_lan_print_with_an_unparsable_address, run_wire: "witness-run-0303" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "IP Address")
+        && std.algebra.string_contains(s: reason as String, pattern: "cannot carry")
+        && !std.algebra.string_contains(s: reason as String, pattern: "not the endpoint the legs were sent to")
     gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
   }
 }
@@ -637,6 +733,12 @@ data witness_arrival_lan_print: String = witness_lan_print_line_replaced(
   text: witness_recorded_lan_print,
   field: extdeps.bmc.ipmitool_print_read.IpAddress,
   line: "IP Address              : 192.168.0.77",
+)
+
+data witness_arrival_lan_print_with_an_unparsable_address: String = witness_lan_print_line_replaced(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.IpAddress,
+  line: "IP Address              : nonsense",
 )
 
 data witness_recorded_lan_print_without_subnet_mask: String = witness_lan_print_line_removed(text: witness_arrival_lan_print, field: extdeps.bmc.ipmitool_print_read.SubnetMask)
