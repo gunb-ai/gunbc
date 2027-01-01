@@ -6,7 +6,6 @@ type RealTurns {
   read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
   turns: std.nat.Nat
   conversation: std.measure.TokenCount
-  added: std.measure.TokenCount
   written: std.measure.TokenCount
 }
 
@@ -15,8 +14,21 @@ data real_turns: RealTurns = RealTurns {
   read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 12, day: 31 },
   turns: 100151,
   conversation: std.measure.token_count(count: 102518),
-  added: std.measure.token_count(count: 783),
   written: std.measure.token_count(count: 692),
+}
+
+type RealAdditions {
+  read_from: std.types.NonEmptyStr
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  requests: std.nat.Nat
+  mean: std.measure.TokenCount
+}
+
+data real_additions: RealAdditions = RealAdditions {
+  read_from: "the engine logs of ken, john and dan from 2026-12-29, requests that ran alone" as std.types.NonEmptyStr,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2027, month: 1, day: 1 },
+  requests: 22204,
+  mean: std.measure.token_count(count: 783),
 }
 
 type RealGuesses {
@@ -169,7 +181,7 @@ fn sizings_of(m: SpeedModel, fit: std.nat.Nat, turns: RealTurns) -> std.types.Li
     together: writing_speed(m: m, requests: n),
     slowest: match first(filter(m.tested, s => s.requests == n)) { std.optional.Present { value: s } => s.slowest, std.optional.Absent => std.measure.milli_tokens_per_second(count: rate(r: writing_speed(m: m, requests: n)) / std.nat.nat_max(a: n, b: 1)) },
     watts: match first(filter(m.tested, s => s.requests == n)) { std.optional.Present { value: s } => s.watts, std.optional.Absent => std.optional.Absent },
-    reading: gunbc.serving.reading_cost.read_time(c: m.reading, added: m.prompt), tested: any(m.tested, s => s.requests == n),
+    reading: gunbc.serving.reading_cost.whole_prompt_time(c: m.reading, prompt: m.prompt), tested: any(m.tested, s => s.requests == n),
   })
 }
 
@@ -186,7 +198,7 @@ fn request_count(m: SpeedModel, fit: std.nat.Nat, turns: RealTurns, policy: gunb
 fn model_for(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>) -> SpeedModel? {
   match nearest_prompt(workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, turns: real_turns) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: p } => model_of(setup: setup, cells: cells, prompt: p, added: real_turns.added)
+    std.optional.Present { value: p } => model_of(setup: setup, cells: cells, prompt: p, added: real_additions.mean)
   }
 }
 

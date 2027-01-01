@@ -8,15 +8,20 @@ type RealRead {
 }
 
 data real_reads_20261229_to_20270101: std.types.List<RealRead> = [
+  RealRead { setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, added: 272, took_ms: 3200 },
   RealRead { setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, added: 574, took_ms: 4700 },
   RealRead { setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, added: 1908, took_ms: 10500 },
+  RealRead { setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, added: 280, took_ms: 2300 },
   RealRead { setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, added: 576, took_ms: 3200 },
   RealRead { setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, added: 1997, took_ms: 6200 },
+  RealRead { setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, added: 277, took_ms: 4000 },
   RealRead { setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, added: 574, took_ms: 5300 },
   RealRead { setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, added: 1888, took_ms: 6200 },
 ]
 
-fn gap_percent(got_ms: std.nat.Nat, want_ms: std.nat.Nat) -> std.nat.Nat { (std.nat.nat_saturating_sub(a: got_ms, b: want_ms) + std.nat.nat_saturating_sub(a: want_ms, b: got_ms)) * 100 / want_ms }
+fn gap_ms(got_ms: std.nat.Nat, want_ms: std.nat.Nat) -> std.nat.Nat { std.nat.nat_saturating_sub(a: got_ms, b: want_ms) + std.nat.nat_saturating_sub(a: want_ms, b: got_ms) }
+
+fn within(got_ms: std.nat.Nat, want_ms: std.nat.Nat, percent: std.nat.Nat) -> Bool { gap_ms(got_ms: got_ms, want_ms: want_ms) * 100 <= percent * want_ms }
 
 fn reading(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.reading_cost.ReadingCost> {
   match gunbc.serving.request_count.deployed_cell(setup: setup) { std.optional.Present { value: c } => [c.reading], std.optional.Absent => [] }
@@ -26,7 +31,7 @@ fn at(c: gunbc.serving.reading_cost.ReadingCost, added: std.nat.Nat) -> std.nat.
 
 fn example() -> gunbc.serving.reading_cost.ReadingCost {
   gunbc.serving.reading_cost.ReadingCost {
-    short: gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: 40), time: std.measure.microsecond(count: 1000000) },
+    short: std.optional.Present { value: gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: 40), time: std.measure.microsecond(count: 1000000) } },
     long: gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: 2040), time: std.measure.microsecond(count: 5000000) },
     cold: std.measure.milli_tokens_per_second(count: 1000000),
   }
@@ -37,9 +42,33 @@ test fn added_text_and_a_whole_prompt_are_priced_apart() -> Bool {
 }
 
 test fn real_requests_are_predicted_from_the_published_benchmark() -> Bool {
-  all(real_reads_20261229_to_20270101, r => count(reading(setup: r.setup)) == 1 && all(reading(setup: r.setup), c => gap_percent(got_ms: at(c: c, added: r.added), want_ms: r.took_ms) <= 45))
+  all(real_reads_20261229_to_20270101, r => count(reading(setup: r.setup)) == 1 && all(reading(setup: r.setup), c => within(got_ms: at(c: c, added: r.added), want_ms: r.took_ms, percent: 45)))
 }
 
-test fn the_cold_rate_alone_misses_every_one_of_them() -> Bool {
-  all(real_reads_20261229_to_20270101, r => all(reading(setup: r.setup), c => gap_percent(got_ms: r.added * 1000000 / std.measure.milli_tokens_per_second_count(r: c.cold), want_ms: r.took_ms) > 45))
+test fn the_cold_rate_alone_is_further_off_for_every_one_of_them() -> Bool {
+  let cold_only = fn(c, n) { n * 1000000 / std.measure.milli_tokens_per_second_count(r: c.cold) }
+  all(real_reads_20261229_to_20270101, r => all(reading(setup: r.setup), c => !within(got_ms: cold_only(c, r.added), want_ms: r.took_ms, percent: 45) && gap_ms(got_ms: at(c: c, added: r.added), want_ms: r.took_ms) < gap_ms(got_ms: cold_only(c, r.added), want_ms: r.took_ms)))
+}
+
+fn read_of(added: std.nat.Nat, ms: std.nat.Nat) -> gunbc.serving.compute_benchmark.ResumedRead {
+  gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: 2, reused_median: std.measure.token_count(count: 100000), new_median: std.measure.token_count(count: added), first_token_median: std.measure.microsecond(count: ms * 1000), first_token_p95: std.measure.microsecond(count: ms * 1000) }
+}
+
+test fn a_missing_or_disordered_short_reading_is_named_and_the_long_one_is_charged() -> Bool {
+  let long = example().long
+  let missed = gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: 2, missed: 1 }
+  let c = gunbc.serving.reading_cost.ReadingCost { short: std.optional.Absent, long: long, cold: example().cold }
+  all([missed, read_of(added: 40, ms: 5001), read_of(added: 2040, ms: 1000)], r => gunbc.serving.reading_cost.short_before(read: r, long: long) == std.optional.Absent)
+    && gunbc.serving.reading_cost.short_before(read: read_of(added: 40, ms: 1000), long: long) == example().short
+    && at(c: c, added: 10) == 5000
+}
+
+test fn a_whole_prompt_is_never_cheaper_than_its_cold_rate() -> Bool {
+  let quick = gunbc.serving.reading_cost.ReadingCost { short: std.optional.Absent, long: gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: 2000), time: std.measure.microsecond(count: 100000) }, cold: std.measure.milli_tokens_per_second(count: 100000) }
+  let whole = fn(c, n) { std.measure.microsecond_count(m: gunbc.serving.reading_cost.whole_prompt_time(c: c, prompt: std.measure.token_count(count: n))) / 1000 }
+  whole(quick, 100000) == 1000000 && at(c: quick, added: 100000) < 1000000 && whole(example(), 40) == 1000
+}
+
+test fn the_router_is_given_the_cold_rate_unrounded() -> Bool {
+  gunbc.serving.reading_cost.decimal_rate(r: std.measure.milli_tokens_per_second(count: 361823)) == "361.823" && gunbc.serving.reading_cost.decimal_rate(r: std.measure.milli_tokens_per_second(count: 1000007)) == "1000.007"
 }

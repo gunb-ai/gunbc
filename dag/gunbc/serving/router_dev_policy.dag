@@ -115,6 +115,7 @@ fn router_dev_init_lines(state_dir: String, model_alias: String, policy: gunbc.s
     "ROUTER_KEYS = \{}",
     "for line in (slurp(dir .. '/client_keys') or ''):gmatch('[^\\r\\n]+') do ROUTER_KEYS[line] = true end",
     "ROUTER_UPSTREAMS = cjson.decode(slurp(dir .. '/upstreams.json') or '[]') or \{}",
+    gunbc.serving.reading_cost.rows_without_reading_line,
   ], gunbc.serving.router_turn_rules.carry_totals_lines(), gunbc.serving.router_turn_rules.carry_names_lines(route_root: router_route_key_root()), [
     "do",
     "  local present = \{}",
@@ -1381,7 +1382,7 @@ data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = Ro
   comparison: DigestIdentifiesTheFileOnly {
     why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows." as std.types.NonEmptyStr,
   },
-  why_it_differs: "It adds each row's key, and lionel's rows carry an older text about the machine. Every other field is the rendered one.",
+  why_it_differs: "It adds each row's key, lionel's rows carry an older text about the machine, and every row's turn still has a whole-number prefill and no added figures. Every other field is the rendered one.",
 }
 
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {

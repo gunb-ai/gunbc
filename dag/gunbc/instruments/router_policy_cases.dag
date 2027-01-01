@@ -25,7 +25,7 @@ fn card(name: String, tier: Int) -> PolicyCard { PolicyCard { name: name, tier: 
 fn card_with(name: String, tier: Int, extra: String) -> PolicyCard { PolicyCard { name: name, tier: tier, cap: 1, extra: extra } }
 
 fn turn_member(prefill: Int, reply: Int, charge: Int) -> String {
-  ",\"turn\":\{\"prefill\":" + to_string(prefill) + ",\"short_tokens\":0,\"short_ms\":0,\"long_tokens\":1000,\"long_ms\":" + to_string(1000000 / prefill) + ",\"reply_s\":" + to_string(reply) + ",\"charge_percent\":" + to_string(charge) + "}"
+  ",\"turn\":\{\"prefill\":" + to_string(prefill) + ",\"added\":\{\"short_tokens\":0,\"short_us\":0,\"long_tokens\":1000,\"long_us\":" + to_string(1000000000 / prefill) + "},\"reply_s\":" + to_string(reply) + ",\"charge_percent\":" + to_string(charge) + "}"
 }
 
 fn retain_member(n: Int) -> String { ",\"retain\":" + to_string(n) }
@@ -286,7 +286,7 @@ fn legacy_state_lines() -> String {
 }
 
 fn legacy_upstreams_json() -> String {
-  "[\{\"name\":\"ca\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19109,\"key\":\"ca\",\"model\":\"m-c\",\"tier\":1,\"cap\":1,\"retiring_names\":[\"old-ca\"],\"turn\":\{\"prefill\":1000,\"short_tokens\":0,\"short_ms\":0,\"long_tokens\":1000,\"long_ms\":1000,\"reply_s\":10,\"charge_percent\":0}},\{\"name\":\"cb\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19109,\"key\":\"cb\",\"model\":\"m-c\",\"tier\":1,\"cap\":4}]"
+  "[\{\"name\":\"ca\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19109,\"key\":\"ca\",\"model\":\"m-c\",\"tier\":1,\"cap\":1,\"retiring_names\":[\"old-ca\"],\"turn\":\{\"prefill\":1000,\"reply_s\":10,\"charge_percent\":0}},\{\"name\":\"cb\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19109,\"key\":\"cb\",\"model\":\"m-c\",\"tier\":1,\"cap\":4}]"
 }
 
 fn legacy_router() -> PolicyRouter {
@@ -297,4 +297,30 @@ fn with_legacy_state(config: String) -> String { replace(config, "ROUTER_KEYS = 
 
 fn run_identity(r: PolicyRun) -> String {
   "policy_" + r.scenario.name + (if count(r.router.rules) == count(gunbc.serving.router_turn_rules.router_rules) { "" } else { "_red_without_its_rule" })
+}
+
+type ReadingExample {
+  cost: gunbc.serving.reading_cost.ReadingCost
+  tokens: std.nat.Nat
+}
+
+fn reading_examples() -> std.types.List<ReadingExample> {
+  let point = fn(n, us) { gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: n), time: std.measure.microsecond(count: us) } }
+  let curved = gunbc.serving.reading_cost.ReadingCost { short: std.optional.Present { value: point(38, 973731) }, long: point(2082, 15205333), cold: std.measure.milli_tokens_per_second(count: 361823) }
+  let long_only = gunbc.serving.reading_cost.ReadingCost { short: std.optional.Absent, long: point(2077, 5808000), cold: std.measure.milli_tokens_per_second(count: 93045) }
+  flat_map([0, 38, 39, 575, 2082, 2083, 100400, 126700], n => [ReadingExample { cost: curved, tokens: n }, ReadingExample { cost: long_only, tokens: n }])
+}
+
+fn reading_agreement_lines() -> std.types.List<String> {
+  let text = fn(n) { std.nat.nat_to_decimal_string(value: n) }
+  concat([
+    "local cjson = require('cjson.safe')",
+    gunbc.serving.reading_cost.read_seconds_line,
+    gunbc.serving.reading_cost.whole_prompt_line,
+    "local agreed, seen, off = 0, 0, \{}",
+    "local function same(t, n, added_us, whole_us) seen = seen + 1 if math.abs(read_s(t, n) * 1000000 - added_us) <= 2 and math.abs(whole_prompt_s(t, n) * 1000000 - whole_us) <= 2 then agreed = agreed + 1 else off[#off + 1] = n end end",
+  ], concat(map(reading_examples(), e => join([
+    "same(cjson.decode('", extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: gunbc.serving.reading_cost.reading_members(c: e.cost))), "'), ", text(e.tokens), ", ",
+    text(std.measure.microsecond_count(m: gunbc.serving.reading_cost.read_time(c: e.cost, added: std.measure.token_count(count: e.tokens)))), ", ",
+    text(std.measure.microsecond_count(m: gunbc.serving.reading_cost.whole_prompt_time(c: e.cost, prompt: std.measure.token_count(count: e.tokens)))), ")"], "")), ["ngx.say('agreed ' .. agreed .. ' of ' .. seen .. ' ' .. table.concat(off, ','))"]))
 }

@@ -7,7 +7,7 @@ type ReadPoint {
 }
 
 type ReadingCost {
-  short: ReadPoint
+  short: ReadPoint?
   long: ReadPoint
   cold: std.measure.MilliTokensPerSecond
 }
@@ -16,21 +16,30 @@ fn between(quick: std.nat.Nat, slow: std.nat.Nat, past: std.nat.Nat, span: std.n
 
 fn beyond(slow: std.nat.Nat, past: std.nat.Nat, cold: std.nat.Nat) -> std.nat.Nat { slow + past * 1000000000 / (std.nat.nat_saturating_sub(a: cold, b: 1) + 1) }
 
+fn shortest(c: ReadingCost) -> ReadPoint { match c.short { std.optional.Present { value: s } => s, std.optional.Absent => c.long } }
+
 fn read_time(c: ReadingCost, added: std.measure.TokenCount) -> std.measure.Microsecond {
   let n = std.measure.token_count_value(t: added)
-  let low = std.measure.token_count_value(t: c.short.added)
+  let short = shortest(c: c)
+  let low = std.measure.token_count_value(t: short.added)
   let high = std.measure.token_count_value(t: c.long.added)
-  let quick = std.measure.microsecond_count(m: c.short.time)
+  let quick = std.measure.microsecond_count(m: short.time)
   let slow = std.measure.microsecond_count(m: c.long.time)
-  if n <= low { c.short.time }
+  if n <= low { short.time }
   else if n <= high { std.measure.microsecond(count: between(quick: quick, slow: slow, past: std.nat.nat_saturating_sub(a: n, b: low), span: std.nat.nat_saturating_sub(a: high, b: low))) }
   else { std.measure.microsecond(count: beyond(slow: slow, past: std.nat.nat_saturating_sub(a: n, b: high), cold: std.measure.milli_tokens_per_second_count(r: c.cold))) }
 }
 
-fn point_or(read: gunbc.serving.compute_benchmark.ResumedRead, other: ReadPoint) -> ReadPoint {
+fn whole_prompt_time(c: ReadingCost, prompt: std.measure.TokenCount) -> std.measure.Microsecond {
+  let at_the_cold_rate = beyond(slow: 0, past: std.measure.token_count_value(t: prompt), cold: std.measure.milli_tokens_per_second_count(r: c.cold))
+  std.measure.microsecond(count: std.nat.nat_max(a: at_the_cold_rate, b: std.measure.microsecond_count(m: read_time(c: c, added: prompt))))
+}
+
+fn short_before(read: gunbc.serving.compute_benchmark.ResumedRead, long: ReadPoint) -> ReadPoint? {
   match read {
-    gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: n, first_token_median: t, first_token_p95: _ } => ReadPoint { added: n, time: t }
-    gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: _, missed: _ } => other
+    gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: n, first_token_median: t, first_token_p95: _ } =>
+      if std.measure.token_count_value(t: n) < std.measure.token_count_value(t: long.added) && std.measure.microsecond_count(m: t) <= std.measure.microsecond_count(m: long.time) { std.optional.Present { value: ReadPoint { added: n, time: t } } } else { std.optional.Absent }
+    gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: _, missed: _ } => std.optional.Absent
   }
 }
 
@@ -42,12 +51,37 @@ fn reading_of(standing: gunbc.serving.compute_benchmark_coverage.CellStanding) -
       cached: cached,
       resumed: gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: many, first_token_median: slow, first_token_p95: _ },
       decode: _, returned: _, card: _
-    } => {
+    } => if std.measure.milli_tokens_per_second_count(r: r) == 0 { std.optional.Absent } else {
       let long = ReadPoint { added: many, time: slow }
-      std.optional.Present { value: ReadingCost { short: point_or(read: cached, other: long), long: long, cold: r } }
+      std.optional.Present { value: ReadingCost { short: short_before(read: cached, long: long), long: long, cold: r } }
     }
     _ => std.optional.Absent
   }
 }
 
-data read_seconds_line: String = "local function read_s(t, n) if n <= t.short_tokens then return t.short_ms / 1000 elseif n <= t.long_tokens then return (t.short_ms + (t.long_ms - t.short_ms) * (n - t.short_tokens) / (t.long_tokens - t.short_tokens)) / 1000 end return t.long_ms / 1000 + (n - t.long_tokens) / t.prefill end"
+fn decimal_rate(r: std.measure.MilliTokensPerSecond) -> String {
+  let n = std.measure.milli_tokens_per_second_count(r: r)
+  let digits = std.nat.nat_to_decimal_string(value: 1000 + n % 1000)
+  join([std.nat.nat_to_decimal_string(value: n / 1000), ".", substring(digits, 1, 4)], "")
+}
+
+fn nat_member(key: String, n: std.nat.Nat) -> extdeps.languages.json.emit.JsonKeyValue { extdeps.languages.json.emit.json_kv(key: key, value: extdeps.languages.json.emit.json_int(n: n as Int)) }
+
+fn reading_members(c: ReadingCost) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  let short = shortest(c: c)
+  concat(match extdeps.languages.json.emit.json_number_from_lexeme_string(s: decimal_rate(r: c.cold)) {
+    std.optional.Present { value: v } => [extdeps.languages.json.emit.json_kv(key: "prefill", value: v)]
+    std.optional.Absent => []
+  }, [extdeps.languages.json.emit.json_kv(key: "added", value: extdeps.languages.json.emit.json_object(members: [
+    nat_member(key: "short_tokens", n: std.measure.token_count_value(t: short.added)),
+    nat_member(key: "short_us", n: std.measure.microsecond_count(m: short.time)),
+    nat_member(key: "long_tokens", n: std.measure.token_count_value(t: c.long.added)),
+    nat_member(key: "long_us", n: std.measure.microsecond_count(m: c.long.time)),
+  ]))])
+}
+
+data read_seconds_line: String = "local function read_s(t, n) local a = t.added if n <= a.short_tokens then return a.short_us / 1000000 elseif n <= a.long_tokens then return (a.short_us + (a.long_us - a.short_us) * (n - a.short_tokens) / (a.long_tokens - a.short_tokens)) / 1000000 end return a.long_us / 1000000 + (n - a.long_tokens) / t.prefill end"
+
+data whole_prompt_line: String = "local function whole_prompt_s(t, n) return math.max(n / t.prefill, read_s(t, n)) end"
+
+data rows_without_reading_line: String = "for _, u in ipairs(ROUTER_UPSTREAMS) do if u.turn and not (u.turn.prefill and u.turn.added) then u.turn = nil end end"

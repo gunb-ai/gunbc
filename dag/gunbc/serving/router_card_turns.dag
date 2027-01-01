@@ -100,14 +100,9 @@ fn card_turn(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Ca
 fn nat_member(key: String, n: std.nat.Nat) -> extdeps.languages.json.emit.JsonKeyValue { extdeps.languages.json.emit.json_kv(key: key, value: extdeps.languages.json.emit.json_int(n: n as Int)) }
 
 fn card_turn_value(turn: CardTurn) -> extdeps.languages.json.emit.JsonValue {
-  extdeps.languages.json.emit.json_object(members: [
-    nat_member(key: "prefill", n: std.measure.milli_tokens_per_second_count(r: turn.reading.cold) / 1000),
-    nat_member(key: "short_tokens", n: std.measure.token_count_value(t: turn.reading.short.added)),
-    nat_member(key: "short_ms", n: std.measure.microsecond_count(m: turn.reading.short.time) / 1000),
-    nat_member(key: "long_tokens", n: std.measure.token_count_value(t: turn.reading.long.added)),
-    nat_member(key: "long_ms", n: std.measure.microsecond_count(m: turn.reading.long.time) / 1000),
+  extdeps.languages.json.emit.json_object(members: concat(gunbc.serving.reading_cost.reading_members(c: turn.reading), [
     nat_member(key: "reply_s", n: std.measure.second_count(s: turn.reply)),
     nat_member(key: "charge_percent", n: std.measure.percent_count(p: quality_charge(charge: turn.quality))),
     extdeps.languages.json.emit.json_kv(key: "rests_on", value: extdeps.languages.json.emit.json_array(elements: map(concat([turn.measured], quality_charge_basis(charge: turn.quality)), s => extdeps.languages.json.emit.json_string(s: s)))),
-  ])
+  ]))
 }
