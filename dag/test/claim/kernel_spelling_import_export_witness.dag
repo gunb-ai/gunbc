@@ -51,3 +51,29 @@ test fn the_same_program_without_the_foreign_clause_compiles_clean() -> gunbc.in
 test fn a_kernel_spelling_claimed_from_std_types_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(kernel_home_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
+
+test fn declared_kernel_homes_answer_true() -> Bool {
+  std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.types", decl_name: "Bool")
+    && std.kernel_spelling.kernel_spelling_holds_home(module_path: "v2.std.integer", decl_name: "Int")
+    && std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.integer", decl_name: "Int")
+    && std.kernel_spelling.kernel_spelling_holds_home(module_path: "v2.std.node", decl_name: "String")
+    && std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.host_text", decl_name: "HostText")
+    && std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.float", decl_name: "Float")
+    && std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.types", decl_name: "Unit")
+}
+
+test fn kernel_spelled_lookalikes_are_not_kernel_homes() -> Bool {
+  !std.kernel_spelling.kernel_spelling_holds_home(module_path: "fx.shadow", decl_name: "Bool")
+    && !std.kernel_spelling.kernel_spelling_holds_home(module_path: "v2.std.cardinality", decl_name: "Unit")
+    && !std.kernel_spelling.kernel_spelling_holds_home(module_path: "v2.std.text", decl_name: "String")
+    && !std.kernel_spelling.kernel_spelling_holds_home(module_path: "some.user.mod", decl_name: "Int")
+    && !std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.types", decl_name: "Int")
+    && !std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.types", decl_name: "String")
+    && !std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.host_text", decl_name: "String")
+}
+
+test fn host_text_carrier_decision_follows_identity() -> Bool {
+  std.kernel_spelling.kernel_spelling_holds_home(module_path: "v2.std.node", decl_name: "String")
+    && std.kernel_spelling.kernel_spelling_holds_home(module_path: "std.host_text", decl_name: "HostText")
+    && !std.kernel_spelling.kernel_spelling_holds_home(module_path: "v2.std.text", decl_name: "String")
+}

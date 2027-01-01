@@ -6801,7 +6801,7 @@ pub fn bind_run_args_for_entry(
 /// VISIBILITY WIDENED by the cli-run cut for the same gunbc.design_argument::single_authority reason as `witness_layer_roots`:
 /// this is the SINGLE AUTHORITY for reading a `.dag` `ProcessExit` value, and the driver
 /// seam in `main.rs` must map that value to a process exit code. Reimplementing the match
-/// in the driver would fork the one place that knows the variant shape. Body untouched.
+/// in the driver would fork the one place that knows the variant shape.
 pub enum ExitClass {
     Success,
     Failure { code: i32, reason: Option<String> },
@@ -6925,7 +6925,9 @@ pub fn load_entry_for_functions(
 > {
     // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
     // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
-    // only `gunbc run` passes its roots through `bind_process_workspace_root` first.
+    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. A named entry
+    // is admitted by the rule in `load_program`; only a source a selection already read still needs
+    // the check here, where its path was not chosen by the reader.
     let workspace = process_workspace_root();
     let source_roots = session.source_roots;
     let entry_check = matches!(entry, ProgramEntry::Read { .. })
@@ -6959,9 +6961,12 @@ pub fn load_entry_for_functions(
         }
         Err(refusal) => return Err(refusal),
     };
-    let subject = loaded.subject.clone();
-    let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, fixture_store);
-    Ok((graph, ctx, subject))
+    Ok(enter_loaded_program(
+        loaded,
+        source_roots,
+        execution_mode,
+        fixture_store,
+    ))
 }
 
 #[cfg(test)]
@@ -7383,7 +7388,7 @@ fn main() -> String {{ pc.{owner}.read_value() }}
                 )
                 .unwrap_or_else(|e| panic!("pc.{owner} stored={stored} {e}"));
                 assert_eq!(matches!(loaded.route, LoadRoute::Stored { .. }), stored);
-                let (graph, ctx) = enter_loaded_program(
+                let (graph, ctx, _) = enter_loaded_program(
                     loaded,
                     &roots,
                     v1_interpreter::ExecutionMode::Hermetic,
@@ -7410,6 +7415,19 @@ fn main() -> String {{ pc.{owner}.read_value() }}
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
+/// Bind names for host calls. Each caller interprets failures in its own context.
+fn evaluate_named(
+    ctx: &v1_interpreter::InterpContext,
+    name: &str,
+    args: Vec<(&str, Value)>,
+) -> v1_interpreter::InterpResult<Value> {
+    let named: Vec<_> = args
+        .into_iter()
+        .map(|(k, v)| (Some(k.to_owned()), v))
+        .collect();
+    v1_interpreter::evaluate_entry(ctx, name, &named)
+}
+
 /// Hand a loaded program to the evaluator and print its pre-entry receipt: the reuse phases for a
 /// stored program, the resolve phases for a resolved one. Shared by [`load_entry_for_functions`] and
 /// [`load_entry_from_binary_slice`], so both origins report one receipt shape.
@@ -7421,6 +7439,7 @@ fn enter_loaded_program(
 ) -> (
     Rc<v1_compiler_compile::ResolvedGraph>,
     v1_interpreter::InterpContext,
+    crate::v1_rt::Hash,
 ) {
     let started = std::time::Instant::now();
     let mut ctx = make_eval_context_with_fixture_store(
@@ -7441,7 +7460,7 @@ fn enter_loaded_program(
             report_pre_entry_phases(resolve, source_roots, Some(loaded.source_indices.len()))
         }
     }
-    (loaded.graph, ctx)
+    (loaded.graph, ctx, loaded.subject)
 }
 
 /// The demand-acquisition session a load resolves through: one a caller holds across several
@@ -7485,14 +7504,14 @@ impl<'a> EntrySession<'a> {
         entry: &str,
         functions: &[String],
     ) -> Result<resolved_program_store::ProgramScope, LoadEntryRefusal> {
-        let entry = entry_identity(entry, workspace);
+        let identity = entry_identity(entry, workspace);
         resolved_program_store::program_scope(
             crate::closure_identity::carried_compiler_identity(),
             root,
             workspace,
             self.source_roots,
             &self.admission_identity(),
-            &entry,
+            &identity,
             functions,
         )
         .map_err(LoadEntryRefusal::Store)
@@ -7517,7 +7536,6 @@ impl<'a> EntrySession<'a> {
 /// The entry a load resolves: a path the caller names, or a source a selection already read.
 pub enum ProgramEntry<'a> {
     Path(&'a str),
-    Admitted(&'a AdmittedEntry),
     Read {
         module: &'a str,
         source: &'a Rc<v1_compiler_compile::SourceFile>,
@@ -7528,7 +7546,6 @@ impl ProgramEntry<'_> {
     fn spelling(&self) -> &str {
         match self {
             ProgramEntry::Path(path) => path,
-            ProgramEntry::Admitted(admitted) => &admitted.identity,
             ProgramEntry::Read { source, .. } => &source.path,
         }
     }
@@ -7552,6 +7569,102 @@ pub(crate) struct LoadedProgram {
     pub route: LoadRoute,
 }
 
+/// One load, from either a workspace or an exported binary source slice. Both
+/// origins verify before resolving, then collect the reads of a miss and publish
+/// the same prepared record. Only workspace loads replay facts and reuse checks.
+struct ProgramLoad<'a> {
+    started: std::time::Instant,
+    store: Option<(&'a Path, resolved_program_store::ProgramScope)>,
+    slice: Option<&'a resolved_program_store::BinarySourceSlice>,
+    reuse: provider_acquire::CheckReuse,
+}
+
+fn loaded_program_from_record(
+    record: resolved_program_store::ResolvedProgramRecord,
+    route: LoadRoute,
+) -> LoadedProgram {
+    LoadedProgram {
+        graph: record.graph,
+        source_indices: record.source_indices,
+        subject: record.subject,
+        omitted: record.omitted,
+        route,
+    }
+}
+
+/// A corrupt or denied entry refuses the run. Only a miss or an absent store resolves.
+#[allow(clippy::disallowed_macros)]
+fn lookup_program(
+    load: &mut ProgramLoad<'_>,
+    workspace: &Path,
+) -> Result<Option<LoadedProgram>, LoadEntryRefusal> {
+    use resolved_program_store::Lookup;
+    let Some((root, scope)) = &load.store else {
+        return Ok(None);
+    };
+    let result = match load.slice {
+        Some(slice) => resolved_program_store::lookup_addressed(root, scope, &slice.closure),
+        None => resolved_program_store::lookup_for_check(
+            root,
+            workspace,
+            scope,
+            Some(&mut load.reuse.previous),
+        ),
+    };
+    match result {
+        Lookup::Hit {
+            record,
+            key,
+            closure,
+            facts,
+        } => {
+            let detail = if load.slice.is_some() {
+                "origin=binary-slice".to_owned()
+            } else {
+                format!("read_set_facts={}", facts.len())
+            };
+            eprintln!(
+                "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
+                 {detail} path={}",
+                scope.compiler,
+                scope.scope,
+                resolved_program_store::program_path(root, &key).display()
+            );
+            if load.slice.is_none() {
+                demand_acquire::read_set_replay(&resolved_program_store::acquired_reads(facts));
+            }
+            eprintln!(
+                "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
+            );
+            #[cfg(feature = "interp_test_witness")]
+            if load.slice.is_none() {
+                demand_acquire::observe_graph("reuse", &record.graph);
+            }
+            Ok(Some(loaded_program_from_record(
+                record,
+                LoadRoute::Stored {
+                    lookup: load.started.elapsed(),
+                    key,
+                },
+            )))
+        }
+        Lookup::Corrupt { entry, cause } => Err(stored_entry_refusal(&entry, &cause)),
+        Lookup::Denied(mismatch) => Err(LoadEntryRefusal::WrongAccount(mismatch)),
+        Lookup::Miss => {
+            let detail = load.slice.map_or_else(String::new, |s| {
+                format!(" closure={} origin=binary-slice", s.closure)
+            });
+            eprintln!(
+                "[resolved-program] miss compiler={} scope={}{detail} store={}",
+                scope.compiler,
+                scope.scope,
+                root.display()
+            );
+            Ok(None)
+        }
+    }
+}
+
 fn entry_refusal(refusal: EntryRefusal) -> LoadEntryRefusal {
     let message = refusal.text;
     let kind = if refusal.missing {
@@ -7562,173 +7675,109 @@ fn entry_refusal(refusal: EntryRefusal) -> LoadEntryRefusal {
     LoadEntryRefusal::Resolve(kind)
 }
 
-/// THE ONE LOAD OF A NAMED ENTRY, for `gunbc run`, every bootstrap operation row and every entry a
-/// `gunbc test` selection holds: the resolved-program store first, then the demand-acquired resolve
-/// SCOPED to the requested functions, which the store then holds.
-///
-/// Discovered claims arrive fully qualified. A bare command name is relative to the
-/// entry file in the store key. Acquisition qualifies it when it reads that module,
-/// so a store hit needs no separate source read to discover the module name.
-///
-/// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
-/// refuses with the resolve's own located cause. The resolve already refuses every
-/// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
-#[allow(clippy::disallowed_macros)]
-pub(crate) fn load_program(
+fn resolve_program(
+    mut load: ProgramLoad<'_>,
     session: &EntrySession<'_>,
     entry: ProgramEntry<'_>,
+    read: &str,
     functions: &[String],
-    resolved_program_store_root: Option<&std::path::Path>,
-    workspace_root: &std::path::Path,
+    workspace: &Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
-    if functions.is_empty() || functions.iter().any(|name| name.is_empty()) {
-        return Err(LoadEntryRefusal::Resolve(
-            EntryResolveRefusal::ResolveInfrastructure {
-                message: "a run requires at least one named declaration".to_owned(),
-            },
-        ));
-    }
-    let resolve_started = std::time::Instant::now();
-    // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling.resolved_program_reuse_operator_ruled_2026_12_05;
-    // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
-    // below is this store's MISS PATH. A run with a store starts the
-    // stored program when a manifest stored under its scope still holds for the tree -- no resolve and
-    // no typing, which the pre-entry receipt shows by recording neither phase. A store that cannot be
-    // read REFUSES the run: it never resolves past it. With no store every run resolves, as before.
-    // THE ROOT IS THE CALLER'S, NOT ONE THIS FUNCTION DERIVES: `load_entry_for_functions` resolves
-    // it once (`process_workspace_root`) and hands it to admission, to the entry spelling and to
-    // the store scope below, so the three cannot disagree. It used to call `workspace_root()` here,
-    // which initialised a second OnceLock from the process cwd -- a third proxy for the same
-    // directory, and the reason a control had to arrange the cwd before loading.
-    let workspace_root = workspace_root.to_path_buf();
-    let anchored = match &entry {
-        ProgramEntry::Path(path) => {
-            Some(admit_entry(path, &workspace_root).map_err(entry_refusal)?)
-        }
-        ProgramEntry::Admitted(admitted) => Some((*admitted).clone()),
-        ProgramEntry::Read { .. } => None,
-    };
-    let entry_read = anchored.as_ref().map(|a| a.read.clone());
-    // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
-    // the fold of the build slice this image was compiled from and the toolchain that compiled it,
-    // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
-    // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
-    // load each other's programs.
-    let store_slot = match resolved_program_store_root {
-        Some(root) => Some((
-            root,
-            session.program_scope(root, &workspace_root, entry.spelling(), functions)?,
-        )),
-        None => None,
-    };
-    let mut reuse = provider_acquire::CheckReuse::default();
-    if let Some((root, scope)) = store_slot.as_ref() {
-        match resolved_program_store::lookup_for_check(
-            root,
-            &workspace_root,
-            scope,
-            (!functions.is_empty()).then_some(&mut reuse.previous),
-        ) {
-            resolved_program_store::Lookup::Hit {
-                record,
-                key,
-                closure,
-                facts,
-            } => {
-                eprintln!(
-                    "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
-                     read_set_facts={} path={}",
-                    scope.compiler,
-                    scope.scope,
-                    facts.len(),
-                    resolved_program_store::program_path(root, &key).display()
-                );
-                let held = resolved_program_store::acquired_reads(facts);
-                demand_acquire::read_set_replay(&held);
-                eprintln!(
-                    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
-                );
-                #[cfg(feature = "interp_test_witness")]
-                demand_acquire::observe_graph("reuse", &record.graph);
-                return Ok(LoadedProgram {
-                    graph: record.graph,
-                    source_indices: record.source_indices,
-                    subject: record.subject,
-                    omitted: record.omitted,
-                    route: LoadRoute::Stored {
-                        lookup: resolve_started.elapsed(),
-                        key,
-                    },
-                });
-            }
-            resolved_program_store::Lookup::Corrupt { entry, cause } => {
-                return Err(stored_entry_refusal(&entry, &cause));
-            }
-            resolved_program_store::Lookup::Denied(mismatch) => {
-                return Err(LoadEntryRefusal::WrongAccount(mismatch));
-            }
-            resolved_program_store::Lookup::Miss => {
-                eprintln!(
-                    "[resolved-program] miss compiler={} scope={} store={}",
-                    scope.compiler,
-                    scope.scope,
-                    root.display()
-                );
-                demand_acquire::read_set_collect_begin();
-            }
-        }
+    // Start only after any admission and export have succeeded. Take the
+    // collector even on a failed acquisition, before propagating its refusal.
+    if load.store.is_some() {
+        demand_acquire::read_set_collect_begin();
     }
     let resolved = session.acquisition().and_then(|acquisition| {
         acquisition.replay_admission_facts();
-        let checking = (store_slot.is_some() && !functions.is_empty()).then_some(&mut reuse);
+        let checking = (load.store.is_some() && load.slice.is_none()).then_some(&mut load.reuse);
         match entry {
-            ProgramEntry::Path(_) | ProgramEntry::Admitted(_) => acquisition.resolve_path_checking(
-                entry_read.as_deref().unwrap_or(entry.spelling()),
-                functions,
-                checking,
-            ),
+            ProgramEntry::Path(_) => acquisition.resolve_path(read, functions, checking),
             ProgramEntry::Read { module, source } => {
-                demand_acquire::read_set_record(
-                    "file",
-                    &entry_identity(&source.path, &workspace_root),
-                );
+                demand_acquire::read_set_record("file", &entry_identity(&source.path, workspace));
                 acquisition.resolve_checking(module, source, functions, checking)
             }
         }
     });
-    let recorded = if store_slot.is_some() {
-        demand_acquire::read_set_collect_take()
-    } else {
-        None
-    };
+    let recorded = load
+        .store
+        .as_ref()
+        .and_then(|_| demand_acquire::read_set_collect_take());
     let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
     let record = resolved_program_store::ResolvedProgramRecord {
-        checks: reuse.inputs,
+        checks: load.reuse.inputs,
         subject: subject_digest_for_closure(&resolved.sources),
         omitted: resolved.omitted,
         graph: prepared_graph_without_typecheck_caches(&resolved.graph),
         source_indices: resolved.source_indices,
     };
     #[cfg(feature = "interp_test_witness")]
-    demand_acquire::observe_graph("retain", &record.graph);
-    let resolve = resolve_started.elapsed();
-    // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
-    // published create-new, then its manifest, then the family budget is held. A commit that cannot
-    // complete is named and the run proceeds -- the run resolved correctly.
-    if let Some((root, scope)) = store_slot.as_ref() {
+    if load.slice.is_none() {
+        demand_acquire::observe_graph("retain", &record.graph);
+    }
+    let resolve = load.started.elapsed();
+    if let Some((root, scope)) = load.store {
         report_store_commit(
             root,
-            resolved_program_store::commit(root, &workspace_root, scope, None, recorded, &record),
-            "",
+            resolved_program_store::commit(root, workspace, &scope, load.slice, recorded, &record),
+            if load.slice.is_some() {
+                " origin=binary-slice"
+            } else {
+                ""
+            },
         );
     }
-    Ok(LoadedProgram {
-        graph: record.graph,
-        source_indices: record.source_indices,
-        subject: record.subject,
-        omitted: record.omitted,
-        route: LoadRoute::Resolved { resolve },
-    })
+    Ok(loaded_program_from_record(
+        record,
+        LoadRoute::Resolved { resolve },
+    ))
+}
+
+/// Discovered claims arrive fully qualified. A bare command name is relative to
+/// the entry file in the store key. Acquisition qualifies it on a miss. A hit
+/// needs no separate source read. The caller supplies the root used for admission.
+pub(crate) fn load_program(
+    session: &EntrySession<'_>,
+    entry: ProgramEntry<'_>,
+    functions: &[String],
+    resolved_program_store_root: Option<&Path>,
+    workspace_root: &Path,
+) -> Result<LoadedProgram, LoadEntryRefusal> {
+    if functions.is_empty() || functions.iter().any(String::is_empty) {
+        return Err(LoadEntryRefusal::Resolve(
+            EntryResolveRefusal::ResolveInfrastructure {
+                message: "a run requires at least one named declaration".to_owned(),
+            },
+        ));
+    }
+    // Admission happens once per entry, here where the scope is made: the workspace route admits
+    // the spelling the caller named, and the key and the read fact come from that one admission.
+    let admitted = match &entry {
+        ProgramEntry::Path(spelled) => {
+            admit_entry(spelled, workspace_root).map_err(entry_refusal)?
+        }
+        ProgramEntry::Read { source, .. } => AdmittedEntry {
+            read: source.path.clone(),
+            identity: source.path.clone(),
+        },
+    };
+    let read = admitted.read.clone();
+    let mut load = ProgramLoad {
+        started: std::time::Instant::now(),
+        store: match resolved_program_store_root {
+            Some(root) => Some((
+                root,
+                session.program_scope(root, workspace_root, &admitted.identity, functions)?,
+            )),
+            None => None,
+        },
+        slice: None,
+        reuse: provider_acquire::CheckReuse::default(),
+    };
+    if let Some(loaded) = lookup_program(&mut load, workspace_root)? {
+        return Ok(loaded);
+    }
+    resolve_program(load, session, entry, &read, functions, workspace_root)
 }
 
 /// The running binary's source slice, read from the object store of the checkout the process runs in
@@ -7819,7 +7868,7 @@ fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, orig
 /// export, so a caller that admitted a stored load can charge the resolve it is about to pay at the
 /// point it becomes certain (an entry can be evicted between a caller's probe and this lookup). Its
 /// refusal stops the load before anything is exported or resolved.
-#[allow(clippy::disallowed_macros, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn load_entry_from_binary_slice(
     repo: &Path,
     slice: &resolved_program_store::BinarySourceSlice,
@@ -7844,57 +7893,24 @@ fn load_entry_from_binary_slice(
             message: entry_anchor::not_plain(entry_file, &reason).text,
         })
     })?;
-    let scope = binary_slice_program_scope(&session, source_roots, &plain, functions);
-    if let Some(root) = resolved_program_store_root {
-        match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {
-            resolved_program_store::Lookup::Hit {
-                record,
-                key,
-                closure,
-                ..
-            } => {
-                eprintln!(
-                    "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
-                     origin=binary-slice path={}",
-                    scope.compiler,
-                    scope.scope,
-                    resolved_program_store::program_path(root, &key).display()
-                );
-                eprintln!(
-                    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
-                );
-                let loaded = LoadedProgram {
-                    graph: record.graph,
-                    source_indices: record.source_indices,
-                    subject: record.subject,
-                    omitted: record.omitted,
-                    route: LoadRoute::Stored {
-                        lookup: resolve_started.elapsed(),
-                        key,
-                    },
-                };
-                let subject = loaded.subject.clone();
-                let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
-                return Ok((graph, ctx, subject));
-            }
-            resolved_program_store::Lookup::Corrupt { entry, cause } => {
-                return Err(stored_entry_refusal(&entry, &cause));
-            }
-            resolved_program_store::Lookup::Denied(mismatch) => {
-                return Err(LoadEntryRefusal::WrongAccount(mismatch));
-            }
-            resolved_program_store::Lookup::Miss => {
-                eprintln!(
-                    "[resolved-program] miss compiler={} scope={} closure={} origin=binary-slice \
-                     store={}",
-                    scope.compiler,
-                    scope.scope,
-                    slice.closure,
-                    root.display()
-                );
-                demand_acquire::read_set_collect_begin();
-            }
-        }
+    let mut load = ProgramLoad {
+        started: resolve_started,
+        store: resolved_program_store_root.map(|root| {
+            (
+                root,
+                binary_slice_program_scope(&session, source_roots, &plain, functions),
+            )
+        }),
+        slice: Some(slice),
+        reuse: provider_acquire::CheckReuse::default(),
+    };
+    if let Some(loaded) = lookup_program(&mut load, repo)? {
+        return Ok(enter_loaded_program(
+            loaded,
+            source_roots,
+            execution_mode,
+            None,
+        ));
     }
     before_resolve().map_err(|cause| {
         LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
@@ -7909,24 +7925,34 @@ fn load_entry_from_binary_slice(
                 ),
             })
         })?;
-    let resolved = resolve_and_commit_binary_slice(
-        &exported,
-        &session,
-        slice,
-        &scope,
-        source_roots,
-        &plain,
-        functions,
-        resolve_started,
-        resolved_program_store_root,
-    );
+    // Resolve both the entry and its imports inside this export. A relative
+    // entry here would silently read the caller's working tree.
+    let resolved = (|| {
+        bind_process_workspace_root_to_binary_slice(&exported, source_roots).map_err(
+            |message| {
+                LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure { message })
+            },
+        )?;
+        let entry = exported_entry_path(&exported, entry_file).map_err(|message| {
+            LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing { message })
+        })?;
+        resolve_program(
+            load,
+            &session,
+            ProgramEntry::Path(&entry),
+            &entry,
+            functions,
+            &exported,
+        )
+    })();
     resolved_program_store::remove_exported_slice(&exported);
     match resolved {
-        Ok(loaded) => {
-            let subject = loaded.subject.clone();
-            let (graph, ctx) = enter_loaded_program(loaded, source_roots, execution_mode, None);
-            Ok((graph, ctx, subject))
-        }
+        Ok(loaded) => Ok(enter_loaded_program(
+            loaded,
+            source_roots,
+            execution_mode,
+            None,
+        )),
         Err(refusal @ LoadEntryRefusal::Resolve(_)) => {
             report_pre_entry_phases(resolve_started.elapsed(), source_roots, None);
             Err(refusal)
@@ -7940,14 +7966,14 @@ fn load_entry_from_binary_slice(
 fn binary_slice_program_scope(
     session: &EntrySession<'_>,
     source_roots: &[String],
-    plain: &str,
+    entry_file: &str,
     functions: &[String],
 ) -> resolved_program_store::ProgramScope {
     resolved_program_store::binary_slice_scope(
         crate::closure_identity::carried_compiler_identity(),
         source_roots,
         &session.admission_identity(),
-        plain,
+        entry_file,
         functions,
     )
 }
@@ -8004,66 +8030,6 @@ fn binary_slice_program_is_stored(
         &resolved_program_store::program_key(&scope, &slice.closure),
     )
     .is_file()
-}
-
-/// The miss arm of [`load_entry_from_binary_slice`] over an exported slice: bind the workspace root
-/// to it, resolve through the same per-entry session [`load_program`] builds, and commit the program
-/// under the slice's address. Split out so the export is removed on every path out of it.
-#[allow(clippy::too_many_arguments)]
-fn resolve_and_commit_binary_slice(
-    exported: &Path,
-    session: &EntrySession<'_>,
-    slice: &resolved_program_store::BinarySourceSlice,
-    scope: &resolved_program_store::ProgramScope,
-    source_roots: &[String],
-    entry_file: &str,
-    functions: &[String],
-    resolve_started: std::time::Instant,
-    resolved_program_store_root: Option<&Path>,
-) -> Result<LoadedProgram, LoadEntryRefusal> {
-    bind_process_workspace_root_to_binary_slice(exported, source_roots).map_err(|message| {
-        LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure { message })
-    })?;
-    // THE ENTRY IS READ FROM THE SLICE, NOT FROM THE WORKING DIRECTORY. `resolve_path` reads a
-    // relative entry against the process's working directory, which is the caller's worktree; the
-    // imports are read under the bound root. A relative entry here would resolve the worktree's
-    // entry against the slice's imports, so the entry is named by its path inside the export, and
-    // an entry spelled as anything but a plain relative path refuses rather than escaping it.
-    let entry_in_slice = exported_entry_path(exported, entry_file).map_err(|message| {
-        LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing { message })
-    })?;
-    let resolved = session.acquisition().and_then(|acquisition| {
-        acquisition.replay_admission_facts();
-        acquisition.resolve_path(&entry_in_slice, functions)
-    });
-    let recorded = if resolved_program_store_root.is_some() {
-        demand_acquire::read_set_collect_take()
-    } else {
-        None
-    };
-    let resolved = resolved.map_err(LoadEntryRefusal::Resolve)?;
-    let record = resolved_program_store::ResolvedProgramRecord {
-        checks: None,
-        subject: subject_digest_for_closure(&resolved.sources),
-        omitted: resolved.omitted,
-        graph: prepared_graph_without_typecheck_caches(&resolved.graph),
-        source_indices: resolved.source_indices,
-    };
-    let resolve = resolve_started.elapsed();
-    if let Some(root) = resolved_program_store_root {
-        report_store_commit(
-            root,
-            resolved_program_store::commit(root, exported, scope, Some(slice), recorded, &record),
-            " origin=binary-slice",
-        );
-    }
-    Ok(LoadedProgram {
-        graph: record.graph,
-        source_indices: record.source_indices,
-        subject: record.subject,
-        omitted: record.omitted,
-        route: LoadRoute::Resolved { resolve },
-    })
 }
 
 /// The entry's path inside an exported slice. The row names its entry relative to the checkout; any
@@ -8552,14 +8518,6 @@ pub fn run_verb(
         Err(cause) => return RunVerdict::error(2, cause),
     }
 
-    let Some(entry) = entry else {
-        return RunVerdict::error(2, "--entry <file.dag> is required");
-    };
-    let admitted = match admit_entry(entry, &process_workspace_root()) {
-        Ok(admitted) => admitted,
-        Err(refusal) => return RunVerdict::error(2, refusal.text),
-    };
-
     use crate::gunbc_cli_dispatch_surface::{cli_run_route, CliRunRoute};
     let functions: Vec<String> = match cli_run_route(
         native,
@@ -8570,7 +8528,10 @@ pub fn run_verb(
     {
         CliRunRoute::CliRunRefused { reason } => return RunVerdict::error(2, reason),
         CliRunRoute::CliRunNative => {
-            return match native_lane_runner::run_native_cli_entry(source_roots, &admitted, args) {
+            let Some(entry) = entry else {
+                return RunVerdict::error(2, "--entry <file.dag> is required");
+            };
+            return match native_lane_runner::run_native_cli_entry(source_roots, entry, args) {
                 Ok(status) => RunVerdict {
                     status,
                     message: None,
@@ -8584,13 +8545,16 @@ pub fn run_verb(
         Ok(parsed) => parsed,
         Err(cause) => return RunVerdict::error(2, cause),
     };
+    let Some(entry) = entry else {
+        return RunVerdict::error(2, "--entry <file.dag> is required.");
+    };
     let store = match resolved_program_store_beside_running_binary() {
         Ok(store) => store,
         Err(cause) => return RunVerdict::error(cause.exit_status(), cause),
     };
     let (graph, ctx, _) = match load_entry_for_functions(
         &EntrySession::per_entry(source_roots),
-        ProgramEntry::Admitted(&admitted),
+        ProgramEntry::Path(entry),
         &functions,
         execution_mode_for(None, false, dry_run),
         store.as_deref(),
@@ -8783,22 +8747,18 @@ mod run_route_mode_tests {
     }
 }
 
-#[allow(clippy::disallowed_macros)]
 fn report_pre_entry_phases(
     resolve_inclusive: std::time::Duration,
     source_roots: &[String],
     closure_files: Option<usize>,
 ) {
-    use pre_entry_phase::{record, take_lines, PhaseScale};
+    use pre_entry_phase::{record, PhaseScale};
     record(
         "resolve_entry_graph_inclusive",
         PhaseScale::Closure,
         resolve_inclusive,
     );
-    for line in take_lines() {
-        eprintln!("{line}");
-    }
-    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+    emit_pre_entry_receipt(source_roots, closure_files);
 }
 
 /// THE REUSE ARM'S PRE-ENTRY RECEIPT: the same shape as the resolve arm's -- its phase lines, its
@@ -8810,32 +8770,28 @@ fn report_pre_entry_phases(
 /// load`: handing that graph to the evaluator. Nothing else is recorded, because nothing else
 /// happened: no closure stage ran and no typecheck computed. The names a restart must NOT carry
 /// (`resolve_entry_graph_inclusive`, `closure_typecheck`) are absent by construction, not by erasure.
-#[allow(clippy::disallowed_macros)]
 fn report_reuse_pre_entry_phases(
     lookup_inclusive: std::time::Duration,
     load_inclusive: std::time::Duration,
     source_roots: &[String],
     closure_files: Option<usize>,
 ) {
-    use pre_entry_phase::{record, take_lines, PhaseScale};
+    use pre_entry_phase::{record, PhaseScale};
     record(
         "stored_program_lookup",
         PhaseScale::Closure,
         lookup_inclusive,
     );
     record("stored_program_load", PhaseScale::Closure, load_inclusive);
-    for line in take_lines() {
-        eprintln!("{line}");
-    }
-    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+    emit_pre_entry_receipt(source_roots, closure_files);
 }
 
-/// THE TAIL EVERY PRE-ENTRY RECEIPT CARRIES, shared by the resolve arm and the reuse arm so the two
-/// arms of one comparison differ only in the phases they record: the populations (the indexed pool,
-/// the demand-acquired set, the resolved graph's source-index size) and the process's own CPU and
-/// peak RSS at this sampling point (getrusage RUSAGE_SELF -- a peak, not a resting size).
+/// Both routes drain their distinct phases before sampling population, CPU and peak RSS.
 #[allow(clippy::disallowed_macros)]
-fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: Option<usize>) {
+fn emit_pre_entry_receipt(source_roots: &[String], closure_files: Option<usize>) {
+    for line in pre_entry_phase::take_lines() {
+        eprintln!("{line}");
+    }
     // POPULATIONS beside the times: `pool_modules` is the whole-tree indexed pool
     // (or `refused` when that index was never built — demand-acquired `gunbc run`
     // does not walk it). `demand_acquired_modules` is the layout-closure set.
@@ -8876,38 +8832,40 @@ pub fn compiler_identity_for_subject(
     native_product_cache::derive_producer_identity_for_subject(subject_root, toolchain)
 }
 
-pub fn classify_exit(val: &v1_interpreter::Value) -> ExitClass {
+type CliVariant<'a> = (&'a str, &'a str, &'a [(v1_interpreter::Symbol, Value)]);
+
+/// Match the declared type together with the arm so an unrelated homonym
+/// cannot be mistaken for a process exit, a wire response or a discovery result.
+fn cli_variant(val: &Value) -> Option<CliVariant<'_>> {
     match val {
-        v1_interpreter::Value::Variant {
+        Value::Variant {
             type_name,
             variant_name,
             fields,
-        } => {
-            if symbol_text(type_name) != "ProcessExit" {
-                return ExitClass::NotProcessExit {
-                    type_name: symbol_text(type_name).to_owned(),
-                };
-            }
-            if symbol_text(variant_name) == "ExitSuccess" {
-                ExitClass::Success
-            } else if symbol_text(variant_name) == "ExitFailure" {
-                let code = match fields_get(fields, "code") {
-                    Some(v1_interpreter::Value::Int(n)) => *n as i32,
-                    _ => 1,
-                };
-                let reason = match fields_get(fields, "reason") {
-                    Some(Value::Str(s)) if !s.is_empty() => Some(s.to_string()),
-                    _ => None,
-                };
-                ExitClass::Failure { code, reason }
-            } else {
-                ExitClass::NotProcessExit {
-                    type_name: format!("ProcessExit::{}", symbol_text(variant_name)),
-                }
-            }
+        } => Some((symbol_text(type_name), symbol_text(variant_name), fields)),
+        _ => None,
+    }
+}
+
+pub fn classify_exit(val: &v1_interpreter::Value) -> ExitClass {
+    match cli_variant(val) {
+        Some(("ProcessExit", "ExitSuccess", _)) => ExitClass::Success,
+        Some(("ProcessExit", "ExitFailure", fields)) => {
+            let code = match fields_get(fields, "code") {
+                Some(Value::Int(n)) => *n as i32,
+                _ => 1,
+            };
+            let reason = match fields_get(fields, "reason") {
+                Some(Value::Str(s)) if !s.is_empty() => Some(s.to_string()),
+                _ => None,
+            };
+            ExitClass::Failure { code, reason }
         }
+        Some(("ProcessExit", name, _)) => ExitClass::NotProcessExit {
+            type_name: format!("ProcessExit::{name}"),
+        },
         other => ExitClass::NotProcessExit {
-            type_name: other.to_string(),
+            type_name: other.map_or_else(|| val.to_string(), |(ty, ..)| ty.to_owned()),
         },
     }
 }
@@ -8949,78 +8907,44 @@ pub enum CliWireClass {
 }
 
 pub fn classify_cli_wire(val: &v1_interpreter::Value) -> CliWireClass {
-    match val {
-        v1_interpreter::Value::Variant {
-            type_name,
-            variant_name,
-            fields,
-        } => {
-            if symbol_text(type_name) != "CliWireResponse" {
-                return CliWireClass::NotCliWire {
-                    type_name: symbol_text(type_name).to_owned(),
+    use CliWireClass::*;
+    match cli_variant(val) {
+        Some(("CliWireResponse", "CliWirePrintable", fields)) => {
+            // Check both fields before publishing any bytes. An absent string is
+            // malformed, while an explicitly empty string is printable.
+            let Some(Value::Str(bytes)) = fields_get(fields, "bytes") else {
+                return MalformedCliWire {
+                    detail: "CliWirePrintable{bytes: <absent or not a String>}".to_string(),
                 };
-            }
-            if symbol_text(variant_name) == "CliWirePrintable" {
-                // A MISSING FIELD IS NOT AN EMPTY ANSWER. Defaulting `bytes` to "" here would
-                // print nothing and exit 0 — a fabricated plausible output (gunbc.design_argument::fail_closed) — so both
-                // fields must be present and of the declared shape or this is not a printable
-                // response at all.
-                let bytes = match fields_get(fields, "bytes") {
-                    Some(Value::Str(s)) => s.to_string(),
-                    _ => {
-                        return CliWireClass::MalformedCliWire {
-                            detail: "CliWirePrintable{bytes: <absent or not a String>}".to_string(),
-                        }
-                    }
-                };
-                // PRESENT IS NOT THE SAME AS VALID, and accepting the field merely because it
-                // exists was the remaining hole. `classify_exit` answers `NotProcessExit` for a
-                // value that is not an exit at all, and routing that into `Printable` meant
-                // `cli_wire_outcome` set `stdout: Some(bytes)` and then exited 2 -- so the host
-                // PRINTED bytes carried by a value that does not inhabit the declared wire shape,
-                // and a consumer reading stdout got partial output from a refused response. That is
-                // the fabricated plausible output gunbc.design_argument::fail_closed forbids, reached by a value
-                // claiming a type it does not inhabit. Found by review 58518 on gunbc#9864.
-                //
-                // Only a real exit keeps the response printable; anything else is a malformed
-                // payload and refuses with nothing on stdout.
-                let exit = match fields_get(fields, "exit") {
-                    Some(v) => match classify_exit(v) {
-                        ExitClass::NotProcessExit { type_name } => {
-                            return CliWireClass::MalformedCliWire {
-                                detail: format!(
-                                    "CliWirePrintable{{exit: `{type_name}` is not a ProcessExit}}"
-                                ),
-                            }
-                        }
-                        valid => valid,
-                    },
-                    None => {
-                        return CliWireClass::MalformedCliWire {
-                            detail: "CliWirePrintable{exit: <absent>}".to_string(),
-                        }
-                    }
-                };
-                CliWireClass::Printable { bytes, exit }
-            } else if symbol_text(variant_name) == "CliWireUnprintable" {
-                match fields_get(fields, "cause") {
-                    Some(Value::Str(s)) if !s.is_empty() => CliWireClass::Unprintable {
-                        cause: s.to_string(),
-                    },
-                    // `cause` is declared NonEmptyStr, so an empty or absent one means the
-                    // value did not come from the modeled constructor.
-                    _ => CliWireClass::MalformedCliWire {
-                        detail: "CliWireUnprintable{cause: <empty or absent>}".to_string(),
-                    },
-                }
-            } else {
-                CliWireClass::MalformedCliWire {
-                    detail: format!("unknown variant {}", symbol_text(variant_name)),
-                }
+            };
+            match fields_get(fields, "exit").map(classify_exit) {
+                None => MalformedCliWire {
+                    detail: "CliWirePrintable{exit: <absent>}".to_string(),
+                },
+                Some(ExitClass::NotProcessExit { type_name }) => MalformedCliWire {
+                    detail: format!("CliWirePrintable{{exit: `{type_name}` is not a ProcessExit}}"),
+                },
+                Some(exit) => Printable {
+                    bytes: bytes.to_string(),
+                    exit,
+                },
             }
         }
-        other => CliWireClass::NotCliWire {
-            type_name: other.to_string(),
+        Some(("CliWireResponse", "CliWireUnprintable", fields)) => {
+            match fields_get(fields, "cause") {
+                Some(Value::Str(s)) if !s.is_empty() => Unprintable {
+                    cause: s.to_string(),
+                },
+                _ => MalformedCliWire {
+                    detail: "CliWireUnprintable{cause: <empty or absent>}".to_string(),
+                },
+            }
+        }
+        Some(("CliWireResponse", name, _)) => MalformedCliWire {
+            detail: format!("unknown variant {name}"),
+        },
+        other => NotCliWire {
+            type_name: other.map_or_else(|| val.to_string(), |(ty, ..)| ty.to_owned()),
         },
     }
 }
@@ -9135,35 +9059,10 @@ pub fn exit_status_for_class(class: ExitClass, function: &str) -> (i32, Option<S
 // ------------------------------------------------------------------------------------------------
 #[cfg(test)]
 mod cli_wire_classify_tests {
-    use crate::cli_run::CliInterpreterContext;
-    use std::rc::Rc;
-
-    use im::{vector as im_vec, HashMap};
-
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-    use crate::v1_interpreter::{str_value, ExecutionMode, InterpContext, Value};
-
     use super::{classify_cli_wire, CliWireClass};
-
-    fn ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
-    }
-
-    fn variant(ctx: &InterpContext, ty: &str, va: &str, fields: Vec<(&str, Value)>) -> Value {
-        let mut fs: Vec<_> = fields.into_iter().map(|(k, v)| (ctx.sym(k), v)).collect();
-        fs.sort_by_key(|(k, _)| *k);
-        Value::Variant {
-            type_name: ctx.sym(ty),
-            variant_name: ctx.sym(va),
-            fields: Rc::new(fs),
-        }
-    }
+    use crate::v1_interpreter::{
+        fresh_ctx as ctx, str_value, variant_value as variant, InterpContext, Value,
+    };
 
     fn exit_success(ctx: &InterpContext) -> Value {
         variant(ctx, "ProcessExit", "ExitSuccess", vec![])
@@ -9610,109 +9509,58 @@ impl WorkspaceRootRelativeEntry {
     }
 }
 
-fn parse_reads_live_tree_disposition(val: &v1_interpreter::Value) -> Result<bool, String> {
-    use v1_interpreter::Value;
-    match val {
-        Value::Variant {
-            type_name,
-            variant_name,
-            ..
-        } if symbol_text(type_name) == "LiveTreeDisposition" => {
-            if symbol_text(variant_name) == "ReadsLiveTree" {
-                Ok(true)
-            } else if symbol_text(variant_name) == "SubstrateInputsOnly" {
-                Ok(false)
-            } else {
-                Err(format!(
-                    "unknown LiveTreeDisposition variant `{}`",
-                    symbol_text(variant_name)
-                ))
-            }
+fn parse_reads_live_tree_disposition(val: &Value) -> Result<bool, String> {
+    match cli_variant(val) {
+        Some(("LiveTreeDisposition", "ReadsLiveTree", _)) => Ok(true),
+        Some(("LiveTreeDisposition", "SubstrateInputsOnly", _)) => Ok(false),
+        Some(("LiveTreeDisposition", name, _)) => {
+            Err(format!("unknown LiveTreeDisposition variant `{name}`"))
         }
-        other => Err(format!("expected LiveTreeDisposition, got `{other}`")),
+        _ => Err(format!("expected LiveTreeDisposition, got `{val}`")),
     }
 }
 
-fn discovery_row_from_floor_discovery_row_value(
-    val: &v1_interpreter::Value,
-) -> Result<DiscoveryRow, String> {
-    use v1_interpreter::Value;
+fn discovery_row_from_floor_discovery_row_value(val: &Value) -> Result<DiscoveryRow, String> {
     let Value::Record { fields, .. } = val else {
         return Err(format!("expected FloorDiscoveryRow record, got `{val}`"));
     };
-    let label = match fields_get(fields, "label") {
-        Some(Value::Str(s)) => s.to_string(),
-        _ => return Err("FloorDiscoveryRow missing `label`".to_string()),
-    };
-    let entry = match fields_get(fields, "entry") {
-        Some(Value::Str(s)) => s.to_string(),
-        _ => return Err("FloorDiscoveryRow missing `entry`".to_string()),
-    };
-    let function = match fields_get(fields, "function") {
-        Some(Value::Str(s)) => s.to_string(),
-        _ => return Err("FloorDiscoveryRow missing `function`".to_string()),
-    };
-    let reads_live_tree = match fields_get(fields, "reads_live_tree") {
-        Some(v) => parse_reads_live_tree_disposition(v)?,
-        None => return Err("FloorDiscoveryRow missing `reads_live_tree`".to_string()),
+    let text = |name| match fields_get(fields, name) {
+        Some(Value::Str(s)) => Ok(s.to_string()),
+        _ => Err(format!("FloorDiscoveryRow missing `{name}`")),
     };
     Ok(DiscoveryRow {
-        label,
-        entry,
-        function,
-        reads_live_tree,
+        label: text("label")?,
+        entry: text("entry")?,
+        function: text("function")?,
+        reads_live_tree: parse_reads_live_tree_disposition(
+            fields_get(fields, "reads_live_tree")
+                .ok_or_else(|| "FloorDiscoveryRow missing `reads_live_tree`".to_string())?,
+        )?,
     })
 }
 
-fn parse_floor_discovery_producer_result(
-    val: &v1_interpreter::Value,
-) -> Result<Vec<DiscoveryRow>, String> {
-    use v1_interpreter::Value;
-    match val {
-        Value::Variant {
-            type_name,
-            variant_name,
-            fields,
-            ..
-        } if symbol_text(type_name) == "FloorDiscoveryProducerResult"
-            && symbol_text(variant_name) == "FloorDiscoveryAccepted" =>
-        {
-            let rows_val = fields_get(fields, "rows")
+fn parse_floor_discovery_producer_result(val: &Value) -> Result<Vec<DiscoveryRow>, String> {
+    match cli_variant(val) {
+        Some(("FloorDiscoveryProducerResult", "FloorDiscoveryAccepted", fields)) => {
+            let rows = fields_get(fields, "rows")
                 .ok_or_else(|| "FloorDiscoveryAccepted missing `rows`".to_string())?;
-            match rows_val {
-                Value::List(items) => {
-                    let mut out = Vec::with_capacity(items.len());
-                    for item in items.iter() {
-                        out.push(discovery_row_from_floor_discovery_row_value(item)?);
-                    }
-                    out.sort_by(|a, b| {
-                        a.entry
-                            .cmp(&b.entry)
-                            .then_with(|| a.function.cmp(&b.function))
-                    });
-                    Ok(out)
-                }
-                other => Err(format!(
-                    "FloorDiscoveryAccepted.rows not a List: `{other}`"
-                )),
-            }
+            let Value::List(items) = rows else {
+                return Err(format!("FloorDiscoveryAccepted.rows not a List: `{rows}`"));
+            };
+            let mut out = items.iter()
+                .map(discovery_row_from_floor_discovery_row_value)
+                .collect::<Result<Vec<_>, _>>()?;
+            out.sort_by(|a, b| (&a.entry, &a.function).cmp(&(&b.entry, &b.function)));
+            Ok(out)
         }
-        Value::Variant {
-            type_name,
-            variant_name,
-            fields,
-            ..
-        } if symbol_text(type_name) == "FloorDiscoveryProducerResult"
-            && symbol_text(variant_name) == "FloorDiscoveryRefused" =>
-        {
-            let reason = match fields_get(fields, "reason") {
+        Some(("FloorDiscoveryProducerResult", "FloorDiscoveryRefused", fields)) => {
+            Err(match fields_get(fields, "reason") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => "floor discovery refused (no reason)".to_string(),
-            };
-            Err(reason)
+            })
         }
-        other => Err(format!(
-            "floor_discovery_finalize_source_outcomes returned `{other}`, expected FloorDiscoveryProducerResult"
+        _ => Err(format!(
+            "floor_discovery_finalize_source_outcomes returned `{val}`, expected FloorDiscoveryProducerResult"
         )),
     }
 }
@@ -10111,7 +9959,7 @@ mod module_graph_read_refusal_tests {
         // The importer walk reports the unreadable file and the good edge
         // together. Neither a silent skip nor an early stop can satisfy both.
         assert_eq!(observation.read_refusals.len(), 1);
-        let (path, cause) = &observation.read_refusals[0];
+        let super::ReferenceAccountingRefusal { path, cause } = &observation.read_refusals[0];
         assert!(path.ends_with("lens/bad_lens.dag"), "{path}");
         assert!(!cause.is_empty());
         assert_eq!(observation.facts.len(), 1);
@@ -10274,13 +10122,17 @@ fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
     exclude_substrings.iter().any(|s| rel.contains(s.as_str()))
 }
 
-/// Keep read failures beside the facts so dependency acquisition can refuse a
-/// partial answer.
-pub(crate) struct ImportResolutionObservation {
-    pub(crate) facts: Vec<ImportResolutionFactRaw>,
-    /// (path, error) for every observed file whose content read refused — sorted by
-    /// walk order (deterministic: the walk sorts per root).
-    pub(crate) read_refusals: Vec<(String, String)>,
+/// Keep the located causes with the facts. A file with no outgoing edges and
+/// one we could not read must stay distinguishable, including on a cache hit.
+#[derive(Default)]
+struct ImportResolutionObservation {
+    facts: Vec<ImportResolutionFactRaw>,
+    read_refusals: Vec<ReferenceAccountingRefusal>,
+}
+
+struct ReferenceAccountingRefusal {
+    path: String,
+    cause: String,
 }
 
 #[cfg(test)]
@@ -10311,16 +10163,9 @@ pub fn dependency_resolution_facts_accounted(
         location,
         cause,
     };
-    // v2.lens.module_graph's reference-derived dependencies ride the SAME acquisition, and the
-    // reference half is observed FIRST: it is total (it never exits), so a file whose edges it
-    // cannot account for is reported at its OWN stage even when the module index would refuse
-    // the same file moments later. A reference-accounting refusal is carried, never parked
-    // beside the facts.
-    let reference_edges =
-        reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
-    if let Some(r) =
-        reference_accounting_refusals(pool_roots, importer_roots, exclude_substrings).first()
-    {
+    // Reference accounting has precedence even if indexing would refuse the same file.
+    let reference = reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
+    if let Some(r) = reference.read_refusals.first() {
         return refused("reference_accounting", r.path.clone(), r.cause.clone());
     }
     // The module index, asked the non-fatal way: a refusal is a located outcome, never a process
@@ -10349,12 +10194,12 @@ pub fn dependency_resolution_facts_accounted(
     let declared: HashSet<String> = index.into_iter().map(|(module, _path)| module).collect();
     let imports =
         entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
-    if let Some((path, cause)) = imports.read_refusals.first() {
-        return refused("import_walk", path.clone(), cause.clone());
+    if let Some(r) = imports.read_refusals.into_iter().next() {
+        return refused("import_walk", r.path, r.cause);
     }
     DependencyAcquisition::Complete(union_dedup_import_facts_reference_first(
-        reference_edges_as_import_facts(&reference_edges, /* strict */ true),
-        imports.facts,
+        &reference.facts,
+        &imports.facts,
     ))
 }
 
@@ -10422,73 +10267,19 @@ mod dependency_acquisition_tests {
 /// EXACTNESS IS THE CONTRACT, not a nicety: the partition-closure census judges unresolved targets,
 /// so `target_declared: false` rows must survive, and equality is the same three-field identity the
 /// `.dag` `import_resolution_fact_eq` decides. Nothing here may collapse to a coarser adjacency.
-pub(crate) fn union_dedup_import_facts_reference_first(
-    reference_edges: Vec<ImportResolutionFactRaw>,
-    import_edges: Vec<ImportResolutionFactRaw>,
+fn union_dedup_import_facts_reference_first(
+    reference_edges: &[ImportResolutionFactRaw],
+    import_edges: &[ImportResolutionFactRaw],
 ) -> Vec<ImportResolutionFactRaw> {
-    let mut seen: HashSet<(String, String, bool)> =
-        HashSet::with_capacity(reference_edges.len() + import_edges.len());
-    let mut out: Vec<ImportResolutionFactRaw> =
-        Vec::with_capacity(reference_edges.len() + import_edges.len());
-    for fact in reference_edges.into_iter().chain(import_edges.into_iter()) {
-        let key = (
-            fact.path.clone(),
-            fact.import_module.clone(),
-            fact.target_declared,
-        );
-        if seen.insert(key) {
-            out.push(fact);
+    let capacity = reference_edges.len() + import_edges.len();
+    let mut seen = HashSet::with_capacity(capacity);
+    let mut out = Vec::with_capacity(capacity);
+    for fact in reference_edges.iter().chain(import_edges) {
+        if seen.insert((&fact.path, &fact.import_module, fact.target_declared)) {
+            out.push(fact.clone());
         }
     }
     out
-}
-
-// ── Reference-derived module edges (namespace terminal step, DESIGN "deps via container.member") ──
-//
-// SCAFFOLD (gunbc.design_argument::self_hosting). Replaces the import-parse module graph (`extract_import_paths` /
-// `import_resolution_facts`) with edges derived from where a module's body/type REFERENCES resolve,
-// so the module graph survives corpus-wide `import` deletion (namespace-only resolution, operator-
-// signed 2026-07-06; the reference is the sole representation of usage, Rule 1). One O(corpus) parse
-// pass over the pool (reusing the real front-end `tokenize` + `parse` — no substring scan), cached.
-// Consumers (`build_module_graph_facts_live`, affected-set selection) union these edges onto the import
-// edges during the transition; when the import grammar is deleted (parent's terminal step) the import
-// term is empty and the module graph is reference-only, the `src/v2/lens/module_graph.dag`
-// single-swap-point end state. Every closure/loader/lens consumer is edge-source-agnostic (reads edge
-// rows as data, never import syntax).
-//
-// Confidence tag (parent ruling, 2026-07-14; gunbc.design_argument::fail_closed): the LOADER closure and affected-set read
-// ALL edges (over-load is safe — a superset only compiles extra modules). SELECTION reads
-// Qualified + UniqueBare only (dropping AmbiguousBare), so an over-connected graph cannot silently
-// widen the selection tier. (The inert-lens reach was the other reader of that tier until gunbc#8141
-// deleted it.) AmbiguousBare is a bare identifier declared in >1
-// module; under namespace-only that is a Rule-2 ambiguity the source should qualify.
-//
-// Dissolve-on: `symbol_index_fill` (SymbolIndex lane) projects exact, scope-aware reference edges from
-// the filled containment tree; when that lands, this parse-and-index approximation (which is liberal
-// on bare-name reference collection — a local binder that shadows a globally-unique declared name
-// yields a spurious UniqueBare edge, safe for the loader, tolerated at the selection grain) deletes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RefEdgeResolution {
-    Qualified,
-    UniqueBare,
-    AmbiguousBare,
-}
-
-impl RefEdgeResolution {
-    fn rank(self) -> u8 {
-        match self {
-            RefEdgeResolution::Qualified => 2,
-            RefEdgeResolution::UniqueBare => 1,
-            RefEdgeResolution::AmbiguousBare => 0,
-        }
-    }
-}
-
-#[derive(Clone)]
-pub struct ReferenceEdgeRaw {
-    pub path: String,
-    pub target_module: String,
-    pub resolution: RefEdgeResolution,
 }
 
 /// The names a module EXPORTS (what an `import M { X }` could once have listed): every top-level
@@ -11153,49 +10944,8 @@ fn longest_declared_module_prefix(
 }
 
 thread_local! {
-    static REFERENCE_EDGE_CACHE: RefCell<HashMap<String, Vec<ReferenceEdgeRaw>>> =
+    static REFERENCE_EDGE_CACHE: RefCell<HashMap<String, Rc<ImportResolutionObservation>>> =
         RefCell::new(HashMap::new());
-    /// Import-less files the reference producer could NOT account for. Keyed identically to
-    /// `REFERENCE_EDGE_CACHE` and populated in the same pass.
-    ///
-    /// This set is what separates the two states an empty adjacency used to conflate
-    /// (gunbc.design_argument::fail_closed, ⊤-as-answer vs ⊤-as-ignorance). An import-less file the producer PARSED and
-    /// found no outgoing references in genuinely has no dependencies — its closure is `{self}`
-    /// and "affected iff my own file is touched" is a precise answer, not a gap. An import-less
-    /// file that failed to read/parse is a gap: the producer never got to ask. Only the second
-    /// may refuse, and because it is a list rather than a boolean it is typed, located, and
-    /// countable.
-    static REFERENCE_UNACCOUNTED_CACHE: RefCell<HashMap<String, Vec<ReferenceAccountingRefusal>>> =
-        RefCell::new(HashMap::new());
-}
-
-/// An import-less file the reference-edge producer could not answer for, with the located cause.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReferenceAccountingRefusal {
-    pub path: String,
-    pub cause: String,
-}
-
-/// Import-less files `reference_resolution_facts` could not account for, with located causes.
-/// Shares the producer's cache key, so calling this after the producer is free.
-pub fn reference_accounting_refusals(
-    pool_roots: &[String],
-    importer_roots: &[String],
-    exclude_substrings: &[String],
-) -> Vec<ReferenceAccountingRefusal> {
-    let cache_key = format!(
-        "{}\u{1f}{}\u{1f}{}",
-        pool_roots_abs(pool_roots).join("\u{1e}"),
-        pool_roots_abs(importer_roots).join("\u{1e}"),
-        exclude_substrings.join("\u{1e}")
-    );
-    if let Some(cached) = REFERENCE_UNACCOUNTED_CACHE.with(|c| c.borrow().get(&cache_key).cloned())
-    {
-        return cached;
-    }
-    // Cold: run the producer, which populates both caches in one pass.
-    let _ = reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
-    REFERENCE_UNACCOUNTED_CACHE.with(|c| c.borrow().get(&cache_key).cloned().unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -11224,17 +10974,19 @@ mod reference_edge_producer_tests {
             ("imported.dag", "module test.imported\n\nimport test.decl { shared_fn }\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n"),
         ]);
         let roots = vec![root.to_string_lossy().into_owned()];
-        let edges = reference_resolution_facts(&roots, &roots, &[]);
+        let observation = reference_resolution_facts(&roots, &roots, &[]);
+        assert!(observation.read_refusals.is_empty());
+        let edges = &observation.facts;
         let has_edge = |from_sub: &str, to_mod: &str| {
             edges
                 .iter()
-                .any(|e| e.path.contains(from_sub) && e.target_module == to_mod)
+                .any(|e| e.path.contains(from_sub) && e.import_module == to_mod)
         };
         let emits_any = |from_sub: &str| edges.iter().any(|e| e.path.contains(from_sub));
 
         assert!(
             !has_edge("refless.dag", "test.decl"),
-            "test.decl and test.reflocal both declare shared_fn; neither is on test.refless's chain, so UniqueBare/AmbiguousBare must not pick a neighbor"
+            "test.decl and test.reflocal both declare shared_fn; neither is on test.refless's chain, so neither can supply the name"
         );
         assert!(
             !emits_any("reflocal.dag"),
@@ -12542,12 +12294,11 @@ mod annotation_erased_scan_projection {
                 .collect(),
         };
         let src = "module m\nfn g() -> Int { std.decl_ref.child.k }\n";
-        let entry_resolve::FileReferenceEdges::Edges(edges) =
-            entry_resolve::reference_edges_for_file("fixture/m.dag", Some(src), &names)
+        let Ok(edges) = entry_resolve::reference_edges_for_file("fixture/m.dag", Some(src), &names)
         else {
             panic!("an import-less parsed file has edges");
         };
-        let targets: Vec<&str> = edges.iter().map(|e| e.target_module.as_str()).collect();
+        let targets: Vec<&str> = edges.iter().map(|e| e.import_module.as_str()).collect();
         assert_eq!(targets, vec!["std.decl_ref.child"]);
     }
 
@@ -12763,7 +12514,7 @@ mod import_bearing_reference_edges {
             return Vec::new();
         }
         let n = names();
-        let entry_resolve::FileReferenceEdges::Edges(edges) =
+        let Ok(edges) =
             entry_resolve::reference_edges_for_file("v2/std/artifact.dag", Some(src), &n)
         else {
             panic!("a parsed file has edges");
@@ -12771,13 +12522,10 @@ mod import_bearing_reference_edges {
         let import_edges = entry_resolve::import_facts_for_file("v2/std/artifact.dag", src, |m| {
             n.module_names.contains(m)
         });
-        union_dedup_import_facts_reference_first(
-            entry_resolve::reference_edges_as_import_facts(&edges, true),
-            import_edges,
-        )
-        .into_iter()
-        .map(|f| f.import_module)
-        .collect()
+        union_dedup_import_facts_reference_first(&edges, &import_edges)
+            .into_iter()
+            .map(|f| f.import_module)
+            .collect()
     }
 
     /// RED: the qualified reference to a module the file does not import is an edge.
@@ -12827,16 +12575,14 @@ mod import_bearing_reference_edges {
     }
 
     fn homonym_edges(src: &str) -> Vec<String> {
-        let entry_resolve::FileReferenceEdges::Edges(edges) =
-            entry_resolve::reference_edges_for_file(
-                "test/claim/a.dag",
-                Some(src),
-                &homonym_names(),
-            )
-        else {
+        let Ok(edges) = entry_resolve::reference_edges_for_file(
+            "test/claim/a.dag",
+            Some(src),
+            &homonym_names(),
+        ) else {
             panic!("a parsed file has edges");
         };
-        edges.into_iter().map(|e| e.target_module).collect()
+        edges.into_iter().map(|e| e.import_module).collect()
     }
 
     /// RED (reader defect): `Present` is bound by the file's own `import std.optional { Present }`.
@@ -12885,8 +12631,8 @@ mod union_dedup_import_facts_law {
     #[test]
     fn reference_copy_survives_when_both_sides_carry_the_same_fact() {
         let out = union_dedup_import_facts_reference_first(
-            vec![fact("a.dag", "m.one", true)],
-            vec![fact("a.dag", "m.one", true)],
+            &[fact("a.dag", "m.one", true)],
+            &[fact("a.dag", "m.one", true)],
         );
         assert_eq!(out.len(), 1, "the duplicate must collapse: {out:?}");
         assert_eq!(out[0].path, "a.dag");
@@ -12897,8 +12643,8 @@ mod union_dedup_import_facts_law {
     #[test]
     fn order_is_reference_rows_then_import_rows_each_in_input_order() {
         let out = union_dedup_import_facts_reference_first(
-            vec![fact("r1.dag", "m.r1", true), fact("r2.dag", "m.r2", true)],
-            vec![fact("i1.dag", "m.i1", true), fact("i2.dag", "m.i2", true)],
+            &[fact("r1.dag", "m.r1", true), fact("r2.dag", "m.r2", true)],
+            &[fact("i1.dag", "m.i1", true), fact("i2.dag", "m.i2", true)],
         );
         let seen: Vec<&str> = out.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(seen, vec!["r1.dag", "r2.dag", "i1.dag", "i2.dag"]);
@@ -12911,8 +12657,8 @@ mod union_dedup_import_facts_law {
     #[test]
     fn declaredness_variants_of_one_pair_are_distinct_facts() {
         let out = union_dedup_import_facts_reference_first(
-            vec![fact("a.dag", "m.one", true)],
-            vec![fact("a.dag", "m.one", false)],
+            &[fact("a.dag", "m.one", true)],
+            &[fact("a.dag", "m.one", false)],
         );
         assert_eq!(out.len(), 2, "declaredness is part of identity: {out:?}");
         assert!(out[0].target_declared, "reference copy first");
@@ -12923,12 +12669,12 @@ mod union_dedup_import_facts_law {
     #[test]
     fn first_occurrence_is_kept_and_later_duplicates_do_not_reorder() {
         let out = union_dedup_import_facts_reference_first(
-            vec![
+            &[
                 fact("a.dag", "m.one", true),
                 fact("b.dag", "m.two", true),
                 fact("a.dag", "m.one", true),
             ],
-            vec![fact("b.dag", "m.two", true), fact("c.dag", "m.three", true)],
+            &[fact("b.dag", "m.two", true), fact("c.dag", "m.three", true)],
         );
         let seen: Vec<&str> = out.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(seen, vec!["a.dag", "b.dag", "c.dag"]);
@@ -12936,7 +12682,7 @@ mod union_dedup_import_facts_law {
 
     #[test]
     fn empty_inputs_produce_an_empty_population() {
-        assert!(union_dedup_import_facts_reference_first(vec![], vec![]).is_empty());
+        assert!(union_dedup_import_facts_reference_first(&[], &[]).is_empty());
     }
 }
 

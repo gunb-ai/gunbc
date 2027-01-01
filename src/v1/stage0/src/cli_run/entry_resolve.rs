@@ -1196,7 +1196,7 @@ pub(crate) fn pool_roots_abs(pool_roots: &[String]) -> Vec<String> {
     pool_roots.iter().map(|r| anchor_source_root(r)).collect()
 }
 
-pub(crate) fn import_resolution_facts_with_observation(
+pub(super) fn import_resolution_facts_with_observation(
     pool_roots: &[String],
     importer_roots: &[String],
     exclude_substrings: &[String],
@@ -1208,51 +1208,66 @@ pub(crate) fn import_resolution_facts_with_observation(
     import_resolution_facts_walk(&declared, importer_roots, exclude_substrings)
 }
 
-/// THE ONE IMPORTER WALK, over a declared-module set the caller already established. The fatal
-/// wrapper above builds that set through the cached index; the accounted acquisition builds it
-/// through `try_build_module_path_index` and refuses before this walk would even start, so a
-/// refusal never reaches `refuse_module_index`. Both routes walk the same files, in the same
-/// order, with the same refusal accounting -- one authority, two outcomes.
-pub(crate) fn import_resolution_facts_walk(
+/// Import reads follow the module index. Keep their refusals in root and file order.
+pub(super) fn import_resolution_facts_walk(
     declared: &HashSet<String>,
     importer_roots: &[String],
     exclude_substrings: &[String],
 ) -> ImportResolutionObservation {
-    let abs_importer_roots = pool_roots_abs(importer_roots);
-    let mut out = Vec::new();
-    let mut read_refusals: Vec<(String, String)> = Vec::new();
-    for root in &abs_importer_roots {
+    observe_importers(
+        &pool_roots_abs(importer_roots),
+        exclude_substrings,
+        |root, cause| ReferenceAccountingRefusal {
+            path: workspace_relative_entry_path(root),
+            cause,
+        },
+        |rel, file| {
+            let content = file.read().map_err(|e| ReferenceAccountingRefusal {
+                path: workspace_relative_entry_path(rel),
+                cause: e.to_string(),
+            })?;
+            Ok(import_facts_for_file(rel, &content, |m| {
+                declared.contains(m)
+            }))
+        },
+    )
+}
+
+/// Both passes visit the same sorted files, excluding paths before reading.
+/// Each pass owns its diagnostics and the order in which it reports them.
+fn observe_importers(
+    roots: &[String],
+    exclude_substrings: &[String],
+    root_refusal: impl Fn(&str, String) -> ReferenceAccountingRefusal,
+    read: impl Fn(
+        &str,
+        &derived_row_roster::AcquiredDag,
+    ) -> Result<Vec<ImportResolutionFactRaw>, ReferenceAccountingRefusal>,
+) -> ImportResolutionObservation {
+    let mut observation = ImportResolutionObservation::default();
+    for root in roots {
         let root_path = Path::new(root);
         if !root_path.is_dir() {
             continue;
         }
-        let mut dag_files = Vec::new();
-        if let Err(cause) = collect_dag_files_tolerant(root_path, &mut dag_files) {
-            read_refusals.push((workspace_relative_entry_path(root), cause));
+        let mut files = Vec::new();
+        if let Err(cause) = collect_dag_files_tolerant(root_path, &mut files) {
+            observation.read_refusals.push(root_refusal(root, cause));
             continue;
         }
-        dag_files.sort();
-        for file in dag_files {
+        files.sort();
+        for file in files {
             let rel = rel_path_for_layer_import(file.path());
             if is_excluded_import_path(&rel, exclude_substrings) {
                 continue;
             }
-            let content = match file.read() {
-                Ok(c) => c,
-                Err(e) => {
-                    read_refusals.push((workspace_relative_entry_path(&rel), e.to_string()));
-                    continue;
-                }
-            };
-            out.extend(import_facts_for_file(&rel, &content, |m| {
-                declared.contains(m)
-            }));
+            match read(&rel, &file) {
+                Ok(facts) => observation.facts.extend(facts),
+                Err(refusal) => observation.read_refusals.push(refusal),
+            }
         }
     }
-    ImportResolutionObservation {
-        facts: out,
-        read_refusals,
-    }
+    observation
 }
 
 pub(crate) fn import_facts_for_file(
@@ -1278,34 +1293,6 @@ pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationF
         .collect();
     out.sort_by(|a, b| a.module.cmp(&b.module));
     out
-}
-
-/// Project reference edges into the `ImportResolutionFactRaw` channel the module-graph adjacency and
-/// closure consumers already read (the `module_graph.dag` single-swap-point contract — downstream is
-/// edge-source-agnostic). `strict` drops `AmbiguousBare` edges.
-///
-/// The tier is per-CONSUMER and the two are not interchangeable:
-///   - `false` (keep AmbiguousBare) for the LOADER — over-connection is harmless there, since a
-///     superset only compiles extra modules.
-///   - `true` for SELECTION — over-connection is not a safety problem
-///     here, it is what destroys the answer. Measured: at `false` an entry's median closure is
-///     1136 of 2240 modules (homonyms fan every referrer across the pool); at `true` it is 96,
-///     the same order as the import-only baseline's 54.
-///     Grouping these two under one tier is what made the 2026-07-14 selection repoint look
-///     impossible — see `build_module_graph_facts_live_uncached`.
-pub fn reference_edges_as_import_facts(
-    edges: &[ReferenceEdgeRaw],
-    strict: bool,
-) -> Vec<ImportResolutionFactRaw> {
-    edges
-        .iter()
-        .filter(|e| !strict || e.resolution != RefEdgeResolution::AmbiguousBare)
-        .map(|e| ImportResolutionFactRaw {
-            path: e.path.clone(),
-            import_module: e.target_module.clone(),
-            target_declared: true,
-        })
-        .collect()
 }
 
 /// Preserve the parser's file, line and column through closure-load diagnostics.
@@ -1448,14 +1435,6 @@ fn parse_module_heads_tolerant(rel: &str, content: &str) -> Option<Rc<crate::v1_
         return None;
     }
     reading.module.clone()
-}
-
-/// One file's answer from the reference-edge producer.
-pub(crate) enum FileReferenceEdges {
-    /// The file's reference edges, every tier (`reference_edges_as_import_facts` filters).
-    Edges(Vec<ReferenceEdgeRaw>),
-    /// An import-less file the producer could not answer for, with the located cause.
-    Unaccounted(String),
 }
 
 pub(crate) struct ParsedFileReferences {
@@ -1720,17 +1699,10 @@ pub(crate) fn reference_edges_for_file(
     rel: &str,
     content: Option<&str>,
     names: &ReferencePoolNames,
-) -> FileReferenceEdges {
-    let Some(content) = content else {
-        return FileReferenceEdges::Unaccounted("unreadable".to_string());
-    };
-    let Some(self_module) = extract_module_path(content) else {
-        return FileReferenceEdges::Unaccounted("no-module-line".to_string());
-    };
-    let refs = match parsed_file_references(rel, content, &self_module, &names.module_names) {
-        Ok(refs) => refs,
-        Err(cause) => return FileReferenceEdges::Unaccounted(cause),
-    };
+) -> Result<Vec<ImportResolutionFactRaw>, String> {
+    let content = content.ok_or_else(|| "unreadable".to_string())?;
+    let self_module = extract_module_path(content).ok_or_else(|| "no-module-line".to_string())?;
+    let refs = parsed_file_references(rel, content, &self_module, &names.module_names)?;
     let ParsedFileReferences {
         bare,
         chains,
@@ -1759,15 +1731,9 @@ pub(crate) fn reference_edges_for_file(
             bare_type_names.push(ty.clone());
         }
     }
-    // Resolve to per-file (target_module → strongest confidence).
-    let mut file_edges: std::collections::BTreeMap<String, RefEdgeResolution> =
-        std::collections::BTreeMap::new();
-    let mut upgrade = |m: String, res: RefEdgeResolution| {
-        let entry = file_edges.entry(m).or_insert(res);
-        if res.rank() > entry.rank() {
-            *entry = res;
-        }
-    };
+    // Selection uses qualified references and unambiguous bare bindings.
+    // A homonym must neither add an owner nor erase an independently resolved edge.
+    let mut file_edges = BTreeSet::new();
     for chain in chains
         .iter()
         .chain(type_chain_paths.iter())
@@ -1777,7 +1743,7 @@ pub(crate) fn reference_edges_for_file(
             longest_declared_module_prefix(chain, |name| names.module_names.contains(name))
         {
             if m != self_module {
-                upgrade(m, RefEdgeResolution::Qualified);
+                file_edges.insert(m);
             }
         }
     }
@@ -1810,7 +1776,7 @@ pub(crate) fn reference_edges_for_file(
             match pick_importless_bare(&self_module, mods.iter().map(String::as_str)).as_ref() {
                 ModulePathBindingMiss => {}
                 ModulePathBindingHit { owner } => {
-                    upgrade(owner.clone(), RefEdgeResolution::UniqueBare)
+                    file_edges.insert(owner.clone());
                 }
                 ModulePathBindingAmbiguous { owners } => {
                     if std::env::var("REFAMBIG_DUMP").is_ok() {
@@ -1824,34 +1790,26 @@ pub(crate) fn reference_edges_for_file(
                             cands.join(",")
                         );
                     }
-                    for t in owners.iter() {
-                        upgrade(t.clone(), RefEdgeResolution::AmbiguousBare);
-                    }
                 }
             }
         }
     }
-    FileReferenceEdges::Edges(
-        file_edges
-            .into_iter()
-            .map(|(m, res)| ReferenceEdgeRaw {
-                path: rel.to_string(),
-                target_module: m,
-                resolution: res,
-            })
-            .collect(),
-    )
+    Ok(file_edges
+        .into_iter()
+        .map(|import_module| ImportResolutionFactRaw {
+            path: rel.to_string(),
+            import_module,
+            target_declared: true,
+        })
+        .collect())
 }
 
-/// Reference-derived analogue of `import_resolution_facts`: emit one edge per (file, referenced
-/// module). Same row shape channel as import facts, plus a `resolution` confidence tag. Cached by
-/// (pool_roots, importer_roots, excludes). The whole-pool map of `reference_edges_for_file`; its
-/// demand is the affected-set consumers', which ask about every file.
-pub fn reference_resolution_facts(
+/// Cache the whole observation, including refusals when the name index itself failed.
+pub(super) fn reference_resolution_facts(
     pool_roots: &[String],
     importer_roots: &[String],
     exclude_substrings: &[String],
-) -> Vec<ReferenceEdgeRaw> {
+) -> Rc<ImportResolutionObservation> {
     let abs_pool_roots = pool_roots_abs(pool_roots);
     let abs_importer_roots = pool_roots_abs(importer_roots);
     let cache_key = format!(
@@ -1863,62 +1821,37 @@ pub fn reference_resolution_facts(
     if let Some(cached) = REFERENCE_EDGE_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) {
         return cached;
     }
-    // THE POOL'S OWN NAME INDEX IS ACCOUNTED TOO. A ledger row directory whose roster cannot be
-    // derived (a physical roster.dag, an unreadable sibling) refuses HERE, in the same ledger as
-    // every other accounting refusal, so the review census — the consumer that must contain
-    // refusals as values — sees a located outcome instead of a process death. Before this, this
-    // one walk panicked on the very failure every other walk in this function reports.
-    let names = match reference_pool_names_accounted(pool_roots) {
-        Ok(names) => names,
-        Err(cause) => {
-            let unaccounted = vec![ReferenceAccountingRefusal {
-                path: abs_pool_roots.join("\u{1e}"),
-                cause: format!("the pool's name index could not be derived: {cause}"),
-            }];
-            REFERENCE_UNACCOUNTED_CACHE
-                .with(|c| c.borrow_mut().insert(cache_key.clone(), unaccounted));
-            REFERENCE_EDGE_CACHE.with(|c| c.borrow_mut().insert(cache_key, Vec::new()));
-            return Vec::new();
-        }
-    };
-    let mut unaccounted: Vec<ReferenceAccountingRefusal> = Vec::new();
-    let mut edges: Vec<ReferenceEdgeRaw> = Vec::new();
-    for root in &abs_importer_roots {
-        let root_path = Path::new(root);
-        if !root_path.is_dir() {
-            continue;
-        }
-        let mut files = Vec::new();
-        if let Err(cause) = collect_dag_files_tolerant(root_path, &mut files) {
-            unaccounted.push(ReferenceAccountingRefusal {
+    let mut observation = match reference_pool_names_accounted(pool_roots) {
+        Ok(names) => observe_importers(
+            &abs_importer_roots,
+            exclude_substrings,
+            |_, cause| ReferenceAccountingRefusal {
                 path: cause,
                 cause: "the pool root's ledger roster could not be derived".to_string(),
-            });
-            continue;
-        }
-        files.sort();
-        for file in files {
-            let rel = rel_path_for_layer_import(file.path());
-            if is_excluded_import_path(&rel, exclude_substrings) {
-                continue;
-            }
-            let content = file.read().ok();
-            match reference_edges_for_file(&rel, content.as_deref(), &names) {
-                FileReferenceEdges::Edges(file_edges) => edges.extend(file_edges),
-                FileReferenceEdges::Unaccounted(cause) => {
-                    unaccounted.push(ReferenceAccountingRefusal {
-                        path: rel.clone(),
+            },
+            |rel, file| {
+                reference_edges_for_file(rel, file.read().ok().as_deref(), &names).map_err(
+                    |cause| ReferenceAccountingRefusal {
+                        path: rel.to_string(),
                         cause,
-                    })
-                }
-            }
-        }
-    }
-
-    unaccounted.sort_by(|a, b| a.path.cmp(&b.path));
-    REFERENCE_UNACCOUNTED_CACHE.with(|c| c.borrow_mut().insert(cache_key.clone(), unaccounted));
-    REFERENCE_EDGE_CACHE.with(|c| c.borrow_mut().insert(cache_key, edges.clone()));
-    edges
+                    },
+                )
+            },
+        ),
+        Err(cause) => ImportResolutionObservation {
+            facts: Vec::new(),
+            read_refusals: vec![ReferenceAccountingRefusal {
+                path: abs_pool_roots.join("\u{1e}"),
+                cause: format!("the pool's name index could not be derived: {cause}"),
+            }],
+        },
+    };
+    observation
+        .read_refusals
+        .sort_by(|a, b| a.path.cmp(&b.path));
+    let observation = Rc::new(observation);
+    REFERENCE_EDGE_CACHE.with(|c| c.borrow_mut().insert(cache_key, Rc::clone(&observation)));
+    observation
 }
 
 #[cfg(test)]
