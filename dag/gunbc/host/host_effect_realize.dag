@@ -3216,7 +3216,7 @@ fn install_media_remaster_reconciliation(intent: gunbc.host.host_effect.HostEffe
         )
       } else {
         std.realization_reconcile.NotConverged {
-          reason: join(["install-media-remaster: ", p as String, " is published but does not hold: ", gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size)], ""),
+          reason: join(["install-media-remaster: ", p as String, " is published but does not hold: ", gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size, path: p)], ""),
           applied: intent,
         }
       }
@@ -3236,20 +3236,21 @@ fn install_media_remaster_reconciliation(intent: gunbc.host.host_effect.HostEffe
         std.realization_reconcile.NotConverged {
           reason: join([
             "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String, " but it does not hold: ",
-            gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size), "; ",
+            gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size, path: p), "; ",
             gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
             match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
           ], ""),
           applied: intent,
         }
       }
-    gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: b, path: p, work: w, staging_residue: residue, record: rec, size: _ } =>
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: b, path: p, work: w, staging_residue: residue, record: rec, size: size } =>
       std.realization_reconcile.NotConverged {
-        reason: concat(
+        reason: join([
           "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String,
-          " but its derivation record ", gunbc.host_command_binding.host_file_write_text(w: rec), "; ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
+          " but its derivation record ", gunbc.host_command_binding.host_file_write_text(w: rec), "; ",
+          gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size, path: p), "; ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
           match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
-        ),
+        ], ""),
         applied: intent,
       }
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: why, work: w } =>

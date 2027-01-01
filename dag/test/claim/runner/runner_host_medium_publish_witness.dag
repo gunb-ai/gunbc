@@ -450,25 +450,39 @@ test fn an_unmeasured_byte_count_never_holds_a_publication() -> Bool {
     && gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publish_size_unreadable_publication(variant_already_published: false)) == false
 }
 
-fn publish_attempt_with_size(size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize) -> gunbc.runner.runner_host_medium_publish.RunnerImagePublishAttempt {
+fn publish_attempt_with_size(size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, already_published: Bool) -> gunbc.runner.runner_host_medium_publish.RunnerImagePublishAttempt {
+  let built = built_of(p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }]))
   gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan {
-    publication: gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: size },
+    publication: if already_published {
+      gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: size }
+    } else {
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/p2" as std.types.NonEmptyStr }, staging_residue: std.optional.Absent, size: size }
+    },
     link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: "/srv/bmc/latest.iso", target: "gunbc-p2.iso" },
     receipt: std.optional.Absent,
   }
 }
 
-test fn the_runner_publishing_command_succeeds_only_with_a_measured_byte_count() -> Bool {
-  let measured = gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr)))
-  let unreadable = gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/x.iso answered no byte count: <x>" }))
-  match measured {
-    std.process.ExitSuccess =>
-      match unreadable {
-        std.process.ExitFailure { code: _, reason: reason } => std.algebra.string_contains(s: reason, pattern: "wc of /srv/bmc/x.iso answered no byte count: <x>")
-        std.process.ExitSuccess => false
-      }
-    std.process.ExitFailure { code: _, reason: _ } => false
+fn runner_publish_exit_reason(exit: std.process.ProcessExit) -> String {
+  match exit {
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: reason } => reason
   }
+}
+
+test fn the_runner_publishing_command_succeeds_only_with_a_measured_byte_count() -> Bool {
+  let measured_size = seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr)
+  let unread_size = gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/x.iso answered no byte count: <x>" }
+  gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: measured_size, already_published: true)) == std.process.ExitSuccess
+    && std.algebra.string_contains(s: runner_publish_exit_reason(gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: unread_size, already_published: true))), pattern: "wc of /srv/bmc/x.iso answered no byte count: <x>")
+    && gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: measured_size, already_published: false)) == std.process.ExitSuccess
+    && std.algebra.string_contains(s: runner_publish_exit_reason(gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: unread_size, already_published: false))), pattern: "wc of /srv/bmc/x.iso answered no byte count: <x>")
+}
+
+test fn a_byte_count_measured_at_another_file_fails_the_publishing_command_naming_both_paths() -> Bool {
+  let borrowed = seeded_publication_size_at(path: "/srv/bmc/other.iso" as std.types.NonEmptyStr)
+  std.algebra.string_contains(s: runner_publish_exit_reason(gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: borrowed, already_published: true))), pattern: "measured at /srv/bmc/other.iso where /srv/bmc/x.iso was asked")
+    && std.algebra.string_contains(s: runner_publish_exit_reason(gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: borrowed, already_published: false))), pattern: "measured at /srv/bmc/other.iso where /srv/bmc/x.iso was asked")
 }
 
 test fn an_unanswered_byte_count_is_unreadable_and_the_publication_does_not_hold() -> Bool {

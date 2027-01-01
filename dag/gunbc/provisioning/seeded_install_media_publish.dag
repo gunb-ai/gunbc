@@ -28,9 +28,14 @@ type SeededImageSize
   = SizeMeasured { measured: SeededImageByteCount }
   | SizeUnreadable { reason: String }
 
-fn seeded_image_size_text(s: SeededImageSize) -> String {
+fn seeded_image_size_text(s: SeededImageSize, path: std.types.NonEmptyStr) -> String {
   match s {
-    SizeMeasured { measured: m } => concat("bytes=", to_string(std.measure.byte_size_count(b: m.size)))
+    SizeMeasured { measured: m } =>
+      if m.path == path {
+        concat("bytes=", to_string(std.measure.byte_size_count(b: m.size)))
+      } else {
+        join(["bytes=", to_string(std.measure.byte_size_count(b: m.size)), " measured at ", m.path as String, " where ", path as String, " was asked"], "")
+      }
     SizeUnreadable { reason: r } => concat("size_unreadable=", r)
   }
 }
@@ -74,7 +79,24 @@ fn seeded_image_wc_number(count_field: String, path: std.types.NonEmptyStr) -> S
   }
 }
 
-fn seeded_image_size_of_wc_answer(answer: String, path: std.types.NonEmptyStr) -> SeededImageSize {
+fn seeded_image_size_of_wc_answer(answer: String, path: std.types.NonEmptyStr) -> SeededImageSize
+  admit_callers: [
+    decl_ref(module_path: "gunbc.provisioning.seeded_install_media_publish", decl_name: "seeded_image_size_of"),
+    decl_ref(module_path: "test.claim.fleet.host_image_admission_witness", decl_name: "seeded_publication_size"),
+    decl_ref(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", decl_name: "seeded_publication_size"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "a_publication_and_size_at_another_file_give_no_receipt"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "publication_size_at_count"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "publication_with_size_measured_elsewhere"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.machine_intake.mtcollins1_census_image_publish_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.runner.runner_host_medium_publish_witness", decl_name: "a_byte_count_measured_at_another_file_does_not_hold_a_publication"),
+    decl_ref(module_path: "test.claim.runner.runner_host_medium_publish_witness", decl_name: "byte_count_answer_verdict"),
+    decl_ref(module_path: "test.claim.runner.runner_host_medium_publish_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.srv3.srv3_host_effect_realize_witness", decl_name: "remaster_already_published"),
+    decl_ref(module_path: "test.claim.srv3.srv3_host_effect_realize_witness", decl_name: "remaster_published"),
+    decl_ref(module_path: "test.claim.srv3.srv3_host_effect_realize_witness", decl_name: "remaster_record_not_written"),
+  ]
+{
   let body = seeded_image_wc_answer_body(answer: answer)
   let fields = split(s: body, delimiter: " ")
   if count(fields) < 2 {
@@ -315,7 +337,7 @@ fn render_seeded_image_built(built: extdeps.provisioning.ubuntu_seeded_install_m
     "output_digest=", built.output_digest.hex as String, "\n",
     "build_key=", built.build_key as String, "\n",
     "published_path=", path as String, "\n",
-    seeded_image_size_text(s: size), "\n",
+    seeded_image_size_text(s: size, path: path), "\n",
   )
 }
 

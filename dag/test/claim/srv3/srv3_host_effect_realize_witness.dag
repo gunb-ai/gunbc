@@ -120,6 +120,53 @@ fn remaster_published(answer: String, measured_at: std.types.NonEmptyStr) -> gun
   }
 }
 
+fn remaster_record_not_written(answer: String, measured_at: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  match remaster_built() {
+    std.optional.Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "the srv3 image has no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } =>
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten {
+        built: b,
+        path: remaster_published_path,
+        work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/srv3" as std.types.NonEmptyStr },
+        staging_residue: std.optional.Absent,
+        record: gunbc.host_command_binding.HostFileWriteNotConverged { reason: "no answer to the write" },
+        size: gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: answer, path: measured_at),
+      }
+  }
+}
+
+test fn a_byte_count_measured_at_another_file_does_not_converge_the_remaster() -> Bool {
+  let elsewhere = "/srv/bmc/other.iso" as std.types.NonEmptyStr
+  let answer = "2000000000 /srv/bmc/other.iso\n"
+  let already = remaster_already_published(answer: answer, measured_at: elsewhere)
+  let fresh = remaster_published(answer: answer, measured_at: elsewhere)
+  match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: already) {
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "measured at /srv/bmc/other.iso where /srv/bmc/gunbc-srv3-seeded.iso was asked")
+        && match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: fresh) {
+             std.realization_reconcile.NotConverged { reason: r2, applied: _ } =>
+               std.algebra.string_contains(s: r2, pattern: "measured at /srv/bmc/other.iso where /srv/bmc/gunbc-srv3-seeded.iso was asked")
+             std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+           }
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+  }
+}
+
+test fn an_unwritten_derivation_record_names_the_byte_count_as_well() -> Bool {
+  let unread = remaster_record_not_written(answer: "", measured_at: remaster_published_path)
+  let measured = remaster_record_not_written(answer: "2000000000 /srv/bmc/gunbc-srv3-seeded.iso\n", measured_at: remaster_published_path)
+  match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: unread) {
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "size_unreadable=")
+        && std.algebra.string_contains(s: r, pattern: "derivation record")
+        && match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: measured) {
+             std.realization_reconcile.NotConverged { reason: r2, applied: _ } => std.algebra.string_contains(s: r2, pattern: "bytes=2000000000")
+             std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+           }
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+  }
+}
+
 test fn an_already_published_image_with_an_unread_byte_count_does_not_converge_the_remaster() -> Bool {
   let unread = remaster_already_published(answer: "", measured_at: remaster_published_path)
   let measured = remaster_already_published(answer: "2000000000 /srv/bmc/gunbc-srv3-seeded.iso\n", measured_at: remaster_published_path)

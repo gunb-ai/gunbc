@@ -29,11 +29,15 @@ fn census_built() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeed
   }
 }
 
-fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+fn seeded_publication_size_at(path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
   gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
-    answer: "2000000000 /srv/bmc/x.iso\n",
-    path: "/srv/bmc/x.iso" as std.types.NonEmptyStr,
+    answer: join(["2000000000 ", path as String, "\n"], ""),
+    path: path,
   )
+}
+
+fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr)
 }
 
 fn published_clean(ok: Bool) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
@@ -143,6 +147,38 @@ fn published_unmeasured() -> gunbc.provisioning.seeded_install_media_publish.See
     Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
     std.optional.Present { value: b } => gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: none, size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/x.iso did not answer one byte count and its path: <>" } }
   }
+}
+
+fn census_published(size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, already_published: Bool) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  match census_built() {
+    Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } =>
+      if already_published {
+        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: "/srv/bmc/x.iso", size: size }
+      } else {
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: "/srv/bmc/x.iso", work: gunbc.host_command_binding.Removed { dir: work_removed as std.types.NonEmptyStr }, staging_residue: none, size: size }
+      }
+  }
+}
+
+fn census_publish_reason(size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, already_published: Bool) -> String {
+  let a = gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_attempt_of(regression: reproduced(), publish: ok => census_published(size: size, already_published: already_published))
+  match gunbc.machine_intake.mtcollins1_census_image_publish.census_publish_exit_of(a: a, rendered: gunbc.machine_intake.mtcollins1_census_image_publish.render_census_publish_attempt(a: a), receipt_written: true, write_error: "") {
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: reason } => reason
+  }
+}
+
+test fn an_unmeasured_byte_count_fails_the_census_publishing_command_for_both_publication_variants() -> Bool {
+  let unread = gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/x.iso did not answer one byte count and its path: <>" }
+  std.algebra.string_contains(s: census_publish_reason(size: unread, already_published: true), pattern: "did not answer one byte count")
+    && std.algebra.string_contains(s: census_publish_reason(size: unread, already_published: false), pattern: "did not answer one byte count")
+}
+
+test fn a_byte_count_measured_at_another_file_fails_the_census_publishing_command_naming_both_paths() -> Bool {
+  let borrowed = seeded_publication_size_at(path: "/srv/bmc/other.iso" as std.types.NonEmptyStr)
+  std.algebra.string_contains(s: census_publish_reason(size: borrowed, already_published: true), pattern: "measured at /srv/bmc/other.iso where /srv/bmc/x.iso was asked")
+    && std.algebra.string_contains(s: census_publish_reason(size: borrowed, already_published: false), pattern: "measured at /srv/bmc/other.iso where /srv/bmc/x.iso was asked")
 }
 
 test fn an_unmeasured_byte_count_fails_the_census_publishing_command_naming_the_reason() -> Bool {
