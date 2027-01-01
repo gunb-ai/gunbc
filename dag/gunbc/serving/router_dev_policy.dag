@@ -898,7 +898,6 @@ fn router_dev_upstream_value(u: RouterDevUpstream) -> extdeps.languages.json.emi
     extdeps.languages.json.emit.json_kv(key: "retiring_names", value: extdeps.languages.json.emit.json_array(elements: map(u.retiring_names, n => extdeps.languages.json.emit.json_string(s: n)))),
     extdeps.languages.json.emit.json_kv(key: "effort_effects", value: extdeps.languages.json.emit.json_array(elements: map(u.effort_effects, r => router_dev_effort_rule_value(r: r)))),
     extdeps.languages.json.emit.json_kv(key: "in_service", value: extdeps.languages.json.emit.json_bool(b: u.in_service)),
-    extdeps.languages.json.emit.json_kv(key: "held", value: extdeps.languages.json.emit.json_bool(b: !u.in_service)),
     extdeps.languages.json.emit.json_kv(key: "layers", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.serving.served_layers.served_layer_names(variant: u.variant), n => extdeps.languages.json.emit.json_string(s: n)))),
     extdeps.languages.json.emit.json_kv(key: "tier", value: extdeps.languages.json.emit.json_int(n: gunbc.serving.router_placement_preference.placement_tier_number(tier: gunbc.serving.router_placement_preference.placement_tier(variant: u.variant)) as Int)),
   ]), concat(concat(concat(router_dev_variant_members(variant: u.variant), router_dev_turn_members(turn: u.turn)), router_dev_preference_members(preference: u.preference)), concat(concat(router_dev_capacity_members(c: u.capacity), router_dev_retention_members(r: u.retention)),
@@ -1247,7 +1246,7 @@ fn router_dev_first_party_of(roster: std.types.List<gunbc.serving.serving_deploy
   }
 }
 
-fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.card_heat.admitted(roster: gunbc.serving.serving_deployment.serving_deployments, draws: gunbc.serving.card_heat.recorded_draws(), cards: gunbc.serving.card_heat.installed_cards()), facts: gunbc.serving.serving_layout.fleet_facts) }
+fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.card_admission.admitted(roster: gunbc.serving.serving_deployment.serving_deployments), facts: gunbc.serving.serving_layout.fleet_facts) }
 
 fn starting_turn_seconds(u: RouterDevUpstream) -> std.types.List<Int> {
   match u.turn {

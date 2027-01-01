@@ -1,0 +1,14 @@
+module test.claim.serving.card_admission_witness
+
+
+fn refused(settled: std.nat.Nat, hottest: std.nat.Nat?, allowed: std.nat.Nat?) -> std.nat.Nat {
+  count(gunbc.serving.card_admission.objections(r: gunbc.serving.card_admission.CardReading { settled: settled, hottest: hottest, allowed: allowed }))
+}
+
+fn at(degrees: std.nat.Nat) -> std.nat.Nat? { std.optional.Present { value: degrees } }
+
+test fn a_card_serves_up_to_the_temperature_its_maker_allows() -> Bool { refused(settled: 1, hottest: at(degrees: 87), allowed: at(degrees: 87)) == 0 && refused(settled: 1, hottest: at(degrees: 88), allowed: at(degrees: 87)) == 1 }
+
+test fn a_card_without_a_settled_number_does_not_serve() -> Bool { refused(settled: 0, hottest: at(degrees: 60), allowed: at(degrees: 87)) == 1 }
+
+test fn an_unread_temperature_does_not_pass() -> Bool { refused(settled: 1, hottest: std.optional.Absent, allowed: at(degrees: 87)) == 1 && refused(settled: 1, hottest: at(degrees: 60), allowed: std.optional.Absent) == 1 }

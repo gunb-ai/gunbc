@@ -123,12 +123,6 @@ fn has_router_row(d: ServingDeployment) -> Bool { d.traffic != NoRouterRow }
 
 fn takes_traffic(d: ServingDeployment) -> Bool { d.traffic == TakesTraffic }
 
-fn owns_launch(d: ServingDeployment) -> Bool { starts_with(s: engine_access(d: d).launch, prefix: "/") }
-
-fn running_setup(d: ServingDeployment) -> gunbc.serving.compute_benchmark_coverage.ServingSetup {
-  if owns_launch(d: d) { gunbc.serving.compute_benchmark_coverage.with_seats(s: d.setup, seats: requests_routed(d: d)) } else { d.setup }
-}
-
 fn engine_runs(d: ServingDeployment) -> Bool { match d.traffic { TrafficHeld { since: _ } => false, _ => true } }
 
 fn stands_for(d: ServingDeployment) -> std.types.List<std.types.NonEmptyStr> {
@@ -214,7 +208,7 @@ fn r9700_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetId
   }
 }
 
-data held_for_heat: std.types.NonEmptyStr = "out of service since 2026-12-31T21:27Z: under steady work it reaches 83 C and falls to its lowest clocks for minutes, so a long reply can be cut off; back only after gunbc.serving.card_heat finds that its cooling carries its work" as std.types.NonEmptyStr
+data held_for_heat: std.types.NonEmptyStr = "out of service since 2026-12-31T21:27Z: under steady work it reaches 83 C and falls to its lowest clocks for minutes, so its longest reply takes about 72 minutes and would be cut off; back only after gunbc.serving.card_admission admits what is measured on it" as std.types.NonEmptyStr
 
 fn lionel_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, port: std.nat.Nat, traffic: Traffic) -> ServingDeployment {
   let c = to_string(card)

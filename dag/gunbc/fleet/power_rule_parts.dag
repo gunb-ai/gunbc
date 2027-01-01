@@ -33,34 +33,6 @@ data card_models: std.types.List<CardModel> = [
 
 data memory_module_limit: std.measure.Celsius = std.measure.celsius(count: 85)
 
-type WorkingMemoryClock { model: std.types.NonEmptyStr, megahertz: std.nat.Nat }
-
-data working_memory_clocks_read_from: std.types.NonEmptyStr = "the highest memory clock of each card in the benchmark runs of 2026-12-30 and 2026-12-31; NVIDIA lists 6301 MHz as the T10's working clock and 405 MHz as its lower one" as std.types.NonEmptyStr
-
-data working_memory_clocks: std.types.List<WorkingMemoryClock> = [
-  WorkingMemoryClock { model: "Tesla T10" as std.types.NonEmptyStr, megahertz: 6300 },
-  WorkingMemoryClock { model: "Tesla V100" as std.types.NonEmptyStr, megahertz: 877 },
-  WorkingMemoryClock { model: "Tesla P100" as std.types.NonEmptyStr, megahertz: 715 },
-  WorkingMemoryClock { model: "Tesla PG500-216" as std.types.NonEmptyStr, megahertz: 1107 },
-]
-
-fn ran_at_working_clocks(model: std.types.NonEmptyStr, highest_seen: std.nat.Nat) -> Bool {
-  any(working_memory_clocks, c => c.model == model && highest_seen * 10 >= c.megahertz * 9)
-}
-
-type ClockDrop { host: product.host_identity.HostIdentity, model: std.types.NonEmptyStr, at: std.measure.Celsius, read_from: std.types.NonEmptyStr }
-
-data clock_drops: std.types.List<ClockDrop> = [
-  ClockDrop { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, model: "Tesla T10" as std.types.NonEmptyStr, at: std.measure.celsius(count: 83), read_from: "lionel's temperature log of 2026-12-31: of 505 falls from working clocks to 645 MHz under load, 461 came at 83 C and all but one between 80 and 85 C" as std.types.NonEmptyStr },
-]
-
-fn hottest_at_work(model: CardModel, host: product.host_identity.HostIdentity) -> std.measure.Celsius {
-  match filter(clock_drops, d => d.model == model.model && product.host_identity.host_identity_eq(a: d.host, b: host)).first() {
-    std.optional.Present { value: d } => if std.measure.celsius_count(c: d.at) < std.measure.celsius_count(c: model.hottest) { d.at } else { model.hottest }
-    std.optional.Absent => model.hottest
-  }
-}
-
 type SwitchedOffCard { board: product.placement_supply.PhysicalAssetIdentity, because: std.types.NonEmptyStr }
 
 data switched_off_cards: std.types.List<SwitchedOffCard> = [
@@ -153,7 +125,7 @@ fn card_part(host: product.host_identity.HostIdentity, board: product.placement_
             cooled_as: cooled_as(model: m, machine: machine_name(host: host)),
             curve: product.part_power_rule.PartCurve { rated: mw_of(w: rated), flat_share: gunbc.fleet.power_rule_figures.card_flat_share.figure },
             clock: m.clock,
-            hottest: hottest_at_work(model: m, host: host),
+            hottest: m.hottest,
             reading: gunbc.fleet.part_heat_recordings.reading_at_most_work(recorded: read, part: board as String),
             cooler: product.part_power_rule.NoCoolerFigure,
             at_rest: gunbc.fleet.part_heat_recordings.read_at_rest(recorded: read, part: board as String),

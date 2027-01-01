@@ -183,22 +183,3 @@ test fn a_fan_below_full_speed_counts_for_nothing_under_the_law_that_says_so() -
     std.optional.Absent => false
   }
 }
-
-fn standing(needs: std.nat.Nat, part: product.part_power_rule.Part) -> product.part_power_rule.HeatStanding {
-  product.part_power_rule.heat_standing(part: part, needs: watts(n: needs), recorded: read_cards(), figures: figures)
-}
-
-test fn work_is_held_to_what_the_cooling_sheds_below_and_at_the_limit() -> Bool {
-  let read = a_part(name: "hotter", reading: read_at(draw: 100, degrees: 80), maker_sheds: std.optional.Absent)
-  standing(needs: 100, part: read) == product.part_power_rule.HoldsItsMargin && standing(needs: 105, part: read) == product.part_power_rule.UsesItsMargin
-    && standing(needs: 111, part: read) == product.part_power_rule.Overheats { needs: watts(n: 111), sheds: watts(n: 110) }
-}
-
-test fn work_past_a_borrowed_figure_asks_for_a_reading() -> Bool {
-  let unread = a_part(name: "nobody read this one", reading: std.optional.Absent, maker_sheds: std.optional.Absent)
-  standing(needs: 70, part: unread) == product.part_power_rule.HoldsItsMargin && standing(needs: 90, part: unread) == product.part_power_rule.CoolingNotRead
-}
-
-test fn the_draw_needed_counts_work_and_rest_by_their_time() -> Bool {
-  product.part_power_rule.needed(draw: product.part_power_rule.WorkingDraw { work: watts(n: 90), busy: std.measure.permille(count: 500), rest: watts(n: 10) }) == watts(n: 50)
-}

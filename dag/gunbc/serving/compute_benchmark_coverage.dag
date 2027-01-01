@@ -50,7 +50,6 @@ type SpeedWorkload {
   long_output: std.measure.TokenCount
   together_floor: std.nat.Nat
   rounds_per_width: std.nat.Nat
-  bare_rounds: std.nat.Nat
 }
 
 type ConfigurationEvidence
@@ -134,20 +133,8 @@ data speed_workload_v1: SpeedWorkload = SpeedWorkload {
   output: std.measure.token_count(count: 512),
   long_output: std.measure.token_count(count: 2048),
   together_floor: 50,
-  rounds_per_width: 2, bare_rounds: 2,
+  rounds_per_width: 2,
 }
-
-data sustained_workload_v1: SpeedWorkload = SpeedWorkload {
-  prompts: [std.measure.token_count(count: 100400)], middle: std.measure.token_count(count: 100400), prompt_band: std.measure.permille(count: 20), widths: [1],
-  new_text: std.measure.token_count(count: 2000), output: std.measure.token_count(count: 1024), long_output: std.measure.token_count(count: 1024), together_floor: 50, rounds_per_width: 36, bare_rounds: 0,
-}
-
-data sustained_workload_v2: SpeedWorkload = SpeedWorkload {
-  prompts: [std.measure.token_count(count: 47000)], middle: std.measure.token_count(count: 47000), prompt_band: std.measure.permille(count: 20), widths: [1],
-  new_text: std.measure.token_count(count: 2000), output: std.measure.token_count(count: 512), long_output: std.measure.token_count(count: 512), together_floor: 50, rounds_per_width: 70, bare_rounds: 0,
-}
-
-data sustained_workloads: std.types.List<SpeedWorkload> = [sustained_workload_v1, sustained_workload_v2]
 
 fn named(name: String) -> Precision { PrecisionNamed { name: name as std.types.NonEmptyStr } }
 
@@ -191,14 +178,6 @@ fn q4_lite_drafting(seats: std.nat.Nat) -> DraftUse { if seats > 1 { NeverDrafts
 
 fn drafting_at(setup: ServingSetup, seats: std.nat.Nat) -> DraftUse {
   match setup.engine { gunbc.serving.benchmark_engine.StrataQ4LiteEngine => q4_lite_drafting(seats: seats), _ => setup.drafting }
-}
-
-fn with_seats(s: ServingSetup, seats: std.nat.Nat) -> ServingSetup {
-  let c = s.configuration
-  ServingSetup {
-    key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: drafting_at(setup: s, seats: seats), engine: s.engine, power_limits: s.power_limits, memory: s.memory, access: s.access,
-    configuration: gunbc.serving.benchmark_engine.EngineConfiguration { model: c.model, version: c.version, context: c.context, seats: seats, kv_cache: c.kv_cache },
-  }
 }
 
 fn qwen4_setup(named: SetupName, memory: gunbc.serving.setup_memory.SetupMemory, seats: std.nat.Nat, power_limit: std.nat.Nat, access: SetupAccess) -> ServingSetup {
