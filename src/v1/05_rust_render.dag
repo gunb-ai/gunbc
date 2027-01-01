@@ -1582,8 +1582,8 @@ fn stage0_package_name_to_crate_ident(package_name: String) -> String {
   replace(package_name, "-", "_")
 }
 
-fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
-  gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
+fn stage0_host_shell_partition_reexport_block(item_attr: String, host_dependencies: List<String>) -> String {
+  host_dependencies
     |> map(pkg => concat(item_attr, "pub use ", stage0_package_name_to_crate_ident(package_name: pkg), "::*;"))
     |> join(separator: "\n")
 }
@@ -10591,11 +10591,10 @@ type EmitLibRsAdmission
   = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
   | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
 
-fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, standalone: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
+fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, standalone: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> EmitLibRsAdmission {
   let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
   let written_names = written_module_paths |> map(lib_rs_mod_name_from_path)
-  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
-  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owner_inputs: owner_inputs) {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owner_inputs: partition_rows) {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
       EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } => EmitLibRsAdmissionAdmitted {

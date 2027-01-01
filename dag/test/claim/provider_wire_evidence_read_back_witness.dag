@@ -1,0 +1,45 @@
+module test.claim.provider_wire_evidence_read_back_witness
+
+
+data manager_object_bytes: String = "{\n  \"@odata.id\": \"/redfish/v1/Managers/bmc\",\n  \"Id\": \"bmc\",\n  \"DateTime\": \"2026-10-29T12:16:52+00:00\",\n  \"FirmwareVersion\": \"3.22.00\"\n}"
+
+
+data manager_object_bytes_with_later_clock: String = "{\n  \"@odata.id\": \"/redfish/v1/Managers/bmc\",\n  \"Id\": \"bmc\",\n  \"DateTime\": \"2026-10-29T12:17:09+00:00\",\n  \"FirmwareVersion\": \"3.22.00\"\n}"
+
+
+data census_object_bytes: String = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n 1  root                        true    ADMINISTRATOR\n"
+
+
+data census_object_bytes_with_a_second_user: String = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n 1  root                        true    ADMINISTRATOR\n 2  operator                    true    OPERATOR\n"
+
+
+test fn the_object_that_reads_back_as_it_was_committed_answers_with_its_own_bytes() -> Bool {
+  match gunbc.provider_wire_evidence.private_evidence_read_back_of(read: gunbc.provider_wire_evidence.PrivateEvidenceObjectRead { bytes: manager_object_bytes }, committed: manager_object_bytes) {
+    gunbc.provider_wire_evidence.PrivateEvidenceReadBackOk { bytes: text } => text == manager_object_bytes
+    _ => false
+  }
+}
+
+
+test fn a_manager_object_holding_another_answer_is_refused_on_read_back() -> Bool {
+  match gunbc.provider_wire_evidence.private_evidence_read_back_of(read: gunbc.provider_wire_evidence.PrivateEvidenceObjectRead { bytes: manager_object_bytes_with_later_clock }, committed: manager_object_bytes) {
+    gunbc.provider_wire_evidence.PrivateEvidenceReadBackSubstituted { detail: d } => d == ("the retained object read back with bytes other than those committed" as std.types.NonEmptyStr)
+    _ => false
+  }
+}
+
+
+test fn a_census_object_holding_another_census_is_refused_on_read_back() -> Bool {
+  match gunbc.provider_wire_evidence.private_evidence_read_back_of(read: gunbc.provider_wire_evidence.PrivateEvidenceObjectRead { bytes: census_object_bytes_with_a_second_user }, committed: census_object_bytes) {
+    gunbc.provider_wire_evidence.PrivateEvidenceReadBackSubstituted { detail: d } => d == ("the retained object read back with bytes other than those committed" as std.types.NonEmptyStr)
+    _ => false
+  }
+}
+
+
+test fn an_object_that_cannot_be_read_is_refused_by_its_own_cause() -> Bool {
+  match gunbc.provider_wire_evidence.private_evidence_read_back_of(read: gunbc.provider_wire_evidence.PrivateEvidenceObjectUnreadable { error: "the store denied the read" as std.types.NonEmptyStr }, committed: manager_object_bytes) {
+    gunbc.provider_wire_evidence.PrivateEvidenceReadBackUnreadable { detail: d } => d == ("the store denied the read" as std.types.NonEmptyStr)
+    _ => false
+  }
+}

@@ -42,7 +42,7 @@ fn project_carries_required_content(v: extdeps.languages.yaml.types.YamlValue) -
       extdeps.languages.yaml.types.YamlString { value: "UIInterfaceOrientationLandscapeLeft" }, extdeps.languages.yaml.types.YamlString { value: "UIInterfaceOrientationLandscapeRight" }
     ] } })
     && carries_a_literal_server_host(v: v)
-    && is_string(v: v, path: concat(props, ["ApproveApnsEnvironment"]), expected: "$(APNS_ENVIRONMENT)")
+    && is_string(v: v, path: concat(props, ["ApproveApnsEnvironment"]), expected: "development")
     && is_string(v: v, path: ["targets", "Approve", "settings", "base", "PRODUCT_BUNDLE_IDENTIFIER"], expected: "ai.gunb.approve")
     && is_string(v: v, path: ["settings", "base", "SWIFT_VERSION"], expected: "5.10")
     && is_string(v: v, path: ["targets", "Approve", "info", "path"], expected: "Approve/Info.plist")
@@ -117,7 +117,7 @@ data orientations: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages
   extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationPortrait"), extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationPortraitUpsideDown"),
   extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationLandscapeLeft"), extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationLandscapeRight")
 ]))
-data apns: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "ApproveApnsEnvironment", value: extdeps.languages.yaml.types.yaml_string(s: "$(APNS_ENVIRONMENT)"))
+data apns: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "ApproveApnsEnvironment", value: extdeps.languages.yaml.types.yaml_string(s: "development"))
 data swift_version: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "SWIFT_VERSION", value: extdeps.languages.yaml.types.yaml_string(s: "5.10"))
 data host: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "ApproveServerHost", value: extdeps.languages.yaml.types.yaml_string(s: "srv1.supplied.example"))
 data bundle_id: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "PRODUCT_BUNDLE_IDENTIFIER", value: extdeps.languages.yaml.types.yaml_string(s: "ai.gunb.approve"))
@@ -157,6 +157,59 @@ test fn red_a_test_target_without_an_info_plist_is_refused() -> Bool {
 
 test fn red_a_document_without_supported_orientations_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [launch, face_id, display, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
+}
+
+data development: extdeps.apple.code_signing.ProvisioningKind = extdeps.apple.code_signing.DevelopmentProvisioning
+
+data distribution: extdeps.apple.code_signing.ProvisioningKind = extdeps.apple.code_signing.DistributionProvisioning
+
+fn verifier(team: String, environment: extdeps.apple.app_attest.AppAttestEnvironment) -> gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig {
+  gunbc.auth.approval_app_attest_config.AppAttestVerifierConfigured {
+    app_id_prefix: team as extdeps.apple.app_attest.AppIdPrefix,
+    bundle_id: gunbc.auth.approval_app_attest_config.approval_app_bundle_id,
+    environment: environment,
+    admitted_validation_categories: [2],
+    expected_bundle_version: "1" as std.types.NonEmptyStr,
+  }
+}
+
+fn project_of(c: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, provisioning: extdeps.apple.code_signing.ProvisioningKind) -> extdeps.languages.yaml.types.YamlValue {
+  match gunbc.approve_ios_project.approve_signing_of(c: c, provisioning: provisioning) {
+    gunbc.approve_ios_project.ApproveSigned { signing } => extdeps.xcodegen.project_spec.project_spec_yaml(p: gunbc.approve_ios_project.approve_ios_project_spec(server_host: "approve.example" as std.types.NonEmptyStr, google_redirect_scheme: "com.example", signing: signing))
+    gunbc.approve_ios_project.ApproveSigningRefused { reason: _ } => extdeps.languages.yaml.types.yaml_string(s: "refused")
+  }
+}
+
+fn signed_as(v: extdeps.languages.yaml.types.YamlValue, team: String, push: String, app_attest: String) -> Bool {
+  let entitlements = ["targets", "Approve", "entitlements", "properties"]
+  is_string(v: v, path: ["settings", "base", "DEVELOPMENT_TEAM"], expected: team)
+    && is_string(v: v, path: concat(entitlements, ["aps-environment"]), expected: push)
+    && is_string(v: v, path: concat(entitlements, ["com.apple.developer.devicecheck.appattest-environment"]), expected: app_attest)
+    && is_string(v: v, path: ["targets", "Approve", "info", "properties", "ApproveApnsEnvironment"], expected: push)
+}
+
+test fn the_team_and_app_attest_follow_the_verifier_and_push_follows_the_provisioning() -> Bool {
+  signed_as(v: project_of(c: verifier(team: "TEAMDEV001", environment: extdeps.apple.app_attest.AppAttestDevelopment), provisioning: development), team: "TEAMDEV001", push: "development", app_attest: "development")
+    && signed_as(v: project_of(c: verifier(team: "TEAMPROD01", environment: extdeps.apple.app_attest.AppAttestProduction), provisioning: development), team: "TEAMPROD01", push: "development", app_attest: "production")
+    && signed_as(v: project_of(c: verifier(team: "TEAMPROD01", environment: extdeps.apple.app_attest.AppAttestProduction), provisioning: distribution), team: "TEAMPROD01", push: "production", app_attest: "production")
+}
+
+fn signing_refused(c: gunbc.auth.approval_app_attest_config.AppAttestVerifierConfig, provisioning: extdeps.apple.code_signing.ProvisioningKind) -> Bool {
+  match gunbc.approve_ios_project.approve_signing_of(c: c, provisioning: provisioning) {
+    gunbc.approve_ios_project.ApproveSigned { signing: _ } => false
+    gunbc.approve_ios_project.ApproveSigningRefused { reason: _ } => true
+  }
+}
+
+test fn red_signing_the_server_would_refuse_is_refused() -> Bool {
+  signing_refused(c: verifier(team: "TEAMDEV001", environment: extdeps.apple.app_attest.AppAttestDevelopment), provisioning: distribution)
+    && signing_refused(c: gunbc.auth.approval_app_attest_config.AppAttestVerifierAwaitingOperator { missing: "team" as std.types.NonEmptyStr }, provisioning: development)
+}
+
+test fn the_app_scheme_runs_the_test_target() -> Bool {
+  let v = project_of(c: verifier(team: "TEAMDEV001", environment: extdeps.apple.app_attest.AppAttestDevelopment), provisioning: development)
+  at(v: v, path: ["targets", "Approve", "scheme", "testTargets"]) == extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlSequence { elements: [extdeps.languages.yaml.types.YamlString { value: "ApproveTests" }] } }
+    && at(v: v, path: ["targets", "ApproveTests", "scheme"]) == extdeps.languages.yaml.types.YamlKeyAbsent
 }
 
 test fn the_ios_build_standing_names_its_missing_lane() -> Bool {

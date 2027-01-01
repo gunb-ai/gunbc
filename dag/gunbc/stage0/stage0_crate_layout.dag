@@ -1,4 +1,4 @@
-module v2.compiler.self_host.stage0_crate_layout
+module gunbc.stage0.stage0_crate_layout
 
 
 type SeedRetainedIntrinsicRegistration {
@@ -237,6 +237,19 @@ fn wet_actuator_plain_pub_mod_basenames() -> std.types.List<String> {
   )
 }
 
+fn stage0_macro_use_pub_mod_basenames() -> std.types.List<String> {
+  fold(
+    wet_actuator_generated_registrations,
+    init: [],
+    f: fn(acc, row) {
+      match row.declaration_route {
+        MacroUsePubModSpliced => concat(acc, [row.basename])
+        PlainPubMod => acc
+      }
+    }
+  )
+}
+
 fn wet_actuator_lib_module_basenames() -> std.types.List<String> {
   fold(wet_actuator_generated_registrations, init: [], f: fn(acc, row) { concat(acc, [row.basename]) })
 }
@@ -250,8 +263,4 @@ fn wet_actuator_generated_stage0_files() -> std.types.List<String> {
       concat(acc, [concat(row.basename, ".rs")])
     }
   )
-}
-
-data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
-  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.RealizationDispatch }
 }
