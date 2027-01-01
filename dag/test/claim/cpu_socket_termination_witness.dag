@@ -74,20 +74,39 @@ fn every_row_cites_its_socket(rows: std.types.List<extdeps.cpu.types.CpuModelCat
   count(rows |> filter(r => socket_standing_is_cited(r: r))) == count(rows)
 }
 
+data sockets_named_without_a_source: std.types.List<extdeps.cpu.types.CpuSocket> = [
+  extdeps.cpu.amd.amd_socket_am4,
+  extdeps.cpu.amd.amd_socket_am5,
+  extdeps.cpu.amd.amd_socket_sp3,
+]
+
+fn socket_is_named_without_a_source(s: extdeps.cpu.types.CpuSocket) -> Bool {
+  any(test.claim.cpu_socket_termination_witness.sockets_named_without_a_source, named => named == s)
+}
+
 test fn w_each_catalog_row_cites_its_socket_or_uses_a_socket_named_without_a_source() -> Bool {
   count(extdeps.cpu.ampere.ampere_cpu_catalog_rows) > 0
     && count(extdeps.cpu.amd.amd_cpu_catalog_rows) > 0
     && all(extdeps.cpu.ampere.ampere_cpu_catalog_rows, r => test.claim.cpu_socket_termination_witness.socket_standing_is_cited(r: r))
-    && all(extdeps.cpu.amd.amd_cpu_catalog_rows, r => test.claim.cpu_socket_termination_witness.socket_standing_is_cited(r: r)
-      || extdeps.cpu.types.cpu_socket_eq(a: r.socket, b: extdeps.cpu.amd.amd_socket_am4)
-      || extdeps.cpu.types.cpu_socket_eq(a: r.socket, b: extdeps.cpu.amd.amd_socket_am5)
-      || extdeps.cpu.types.cpu_socket_eq(a: r.socket, b: extdeps.cpu.amd.amd_socket_sp3))
+    && all(extdeps.cpu.amd.amd_cpu_catalog_rows, r => test.claim.cpu_socket_termination_witness.socket_standing_is_cited(r: r) || test.claim.cpu_socket_termination_witness.socket_is_named_without_a_source(s: r.socket))
 }
 
-test fn w_the_three_sockets_named_without_a_source_stand_without_one() -> Bool {
-  !test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: extdeps.cpu.amd.amd_socket_am4)
-    && !test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: extdeps.cpu.amd.amd_socket_am5)
-    && !test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: extdeps.cpu.amd.amd_socket_sp3)
+test fn w_no_socket_named_without_a_source_has_one() -> Bool {
+  all(test.claim.cpu_socket_termination_witness.sockets_named_without_a_source, s => !test.claim.cpu_socket_termination_witness.socket_figures_have_a_source(s: s))
+}
+
+test fn w_red_another_mount_with_equal_contacts_is_not_a_socket_named_without_a_source() -> Bool {
+  let sp3 = extdeps.cpu.amd.amd_socket_sp3
+  let other = extdeps.cpu.types.CpuSocket {
+    platform_owner: sp3.platform_owner,
+    termination: sp3.termination,
+    contact_count: sp3.contact_count,
+    cooling_mount: extdeps.cpu.types.ProcessorCoolingMount { platform_owner: sp3.platform_owner, designation: "another mount" },
+    figure_standing: sp3.figure_standing,
+  }
+  extdeps.cpu.types.cpu_socket_eq(a: sp3, b: other)
+    && test.claim.cpu_socket_termination_witness.socket_is_named_without_a_source(s: sp3)
+    && !test.claim.cpu_socket_termination_witness.socket_is_named_without_a_source(s: other)
 }
 
 test fn w_red_a_row_without_citations_fails_the_census() -> Bool {
