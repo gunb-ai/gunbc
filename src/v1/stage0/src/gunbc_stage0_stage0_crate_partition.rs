@@ -118,6 +118,7 @@ pub fn stage0_std_nodes_modules() -> Rc<Vec<String>> {
 pub fn stage0_std_surface_modules() -> Rc<Vec<String>> {
     Rc::new(vec![
         "std_effects".to_string(),
+        "std_execution_mode".to_string(),
         "extdeps_uri_path".to_string(),
         "std_interface_summary".to_string(),
         "std_trait_derive_shape".to_string(),
@@ -265,6 +266,7 @@ pub fn stage0_v1_host_support_modules() -> Rc<Vec<String>> {
         "gunbc_native_hit_evidence".to_string(),
         "gunbc_rust_crate_package_ident".to_string(),
         "gunbc_stage0_stage0_cargo_manifest".to_string(),
+        "gunbc_test_admission".to_string(),
         "gunbc_test_operands".to_string(),
         "std_process".to_string(),
         "std_serialization".to_string(),
@@ -273,6 +275,7 @@ pub fn stage0_v1_host_support_modules() -> Rc<Vec<String>> {
         "v1_compiler_emit_go".to_string(),
         "v1_compiler_emit_python".to_string(),
         "v1_compiler_emitted_workspace".to_string(),
+        "v1_compiler_expected_red_roster_join".to_string(),
         "v1_compiler_runtime_go".to_string(),
         "v1_compiler_seed_host_policy".to_string(),
         "v1_compiler_stage0_crates".to_string(),
@@ -287,7 +290,6 @@ pub fn stage0_v1_execution_modules() -> Rc<Vec<String>> {
     v1_rt::concat(
         Rc::new(vec![
             "gunbc_namespace_cut_namespace_reference_derived_closure_admission".to_string(),
-            "std_execution_mode".to_string(),
             "std_occurrence_binding".to_string(),
             "std_occurrence_binding_candidates".to_string(),
             "std_occurrence_binding_resolve".to_string(),
