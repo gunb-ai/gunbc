@@ -44,6 +44,7 @@ type RoadmapServeHandler
   | ObservationJsonHandler
   | StandingsJsonHandler
   | PiecesJsonHandler
+  | LivePiecesJsonHandler
   | ProjectionJsonHandler
   | ClaimBalanceJsonHandler
   | BeltStopHandler
@@ -96,6 +97,7 @@ fn roadmap_serve_own_route_specs() -> std.types.List<extdeps.http.server.ServedR
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/observation.json", handler: ObservationJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/standings.json", handler: StandingsJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/pieces.json", handler: PiecesJsonHandler },
+    extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/pieces/live.json", handler: LivePiecesJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/projection.json", handler: ProjectionJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/claim-balance.json", handler: ClaimBalanceJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path, handler: DispatchAssetHandler },
@@ -1085,10 +1087,6 @@ fn serve_fabric_node_event_response_over(
   }
 }
 
-fn serve_piece_reply(reply: gunbc.roadmap.piece_transaction.Response) -> extdeps.http.server.ServeHttpResponse {
-  serve_text_response(status: reply.status, content_type: extdeps.http.server.application_json_utf8, body: reply.body)
-}
-
 fn serve_fabric_acceptance_response_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
@@ -1565,7 +1563,12 @@ fn roadmap_serve_invoke_over(
     AttemptsJsonHandler => serve_attempts_response_for_instance(instance: instance)
     WorkflowJsonHandler => serve_workflow_response_for_instance(instance: instance)
     ObservationJsonHandler => gunbc.roadmap.roadmap_served_observation.served_observation_standing_response_for_instance(instance: instance)
-    PiecesJsonHandler => serve_piece_reply(reply: gunbc.roadmap.piece_transaction.execute(instance: instance, revision: release_revision))
+    LivePiecesJsonHandler => {
+      let reply = gunbc.roadmap.piece_transaction.display(instance: instance, revision: release_revision,
+        source: gunbc.roadmap.piece_transaction.LiveDisplay)
+      serve_text_response(status: reply.status, content_type: extdeps.http.server.application_json_utf8, body: reply.body)
+    }
+    PiecesJsonHandler => gunbc.roadmap.roadmap_served_observation.served_observation_surface_response_for_instance(instance: instance, kind: gunbc.roadmap.roadmap_served_observation.PiecesJson)
     StandingsJsonHandler => serve_standings_response_for_instance(instance: instance)
     ProjectionJsonHandler => serve_projection_response_for_instance(instance: instance)
     ClaimBalanceJsonHandler => serve_claim_balance_response_for_instance(instance: instance)
@@ -1663,6 +1666,25 @@ fn serve_sessions_response_for_instance(
   gunbc.roadmap.roadmap_served_observation.served_observation_surface_response_for_instance(instance: instance, kind: gunbc.roadmap.roadmap_served_observation.SessionsJson)
 }
 
+fn timed_read_response(response: extdeps.http.server.ServeHttpResponse, started: extdeps.clock.ClockUnixMillisRead, finished: extdeps.clock.ClockUnixMillisRead) -> extdeps.http.server.ServeHttpResponse {
+  match started {
+    extdeps.clock.ClockUnixMillisRefused { detail: _ } => response
+    extdeps.clock.ClockUnixMillisObserved { millis: before } => match finished {
+      extdeps.clock.ClockUnixMillisRefused { detail: _ } => response
+      extdeps.clock.ClockUnixMillisObserved { millis: after } =>
+        if after < before { response } else {
+          match extdeps.http.server.http_extension_field_name(label: "Server-Timing") {
+            extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => response
+            extdeps.http.server.HttpExtensionFieldNameAdmitted { name } => extdeps.http.server.ServeHttpResponse {
+              status: response.status, body: response.body, content_type: response.content_type,
+              headers: concat(response.headers, [extdeps.http.server.ServeResponseHeaderField { name: name, value: concat("roadmap;dur=", to_string((after as Int) - (before as Int))) }]),
+            }
+          }
+        }
+    }
+  }
+}
+
 fn roadmap_serve_selection_response_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   source: ServedPlanSource,
@@ -1674,7 +1696,21 @@ fn roadmap_serve_selection_response_over(
 ) -> extdeps.http.server.ServeHttpResponse {
   match sel {
     extdeps.http.server.SelectedDynamic { handler: h, params: ps } =>
-      roadmap_serve_invoke_over(
+    {
+      let measure = match source {
+        SuppliedPlan { projection: _ } => false
+        InstancePlan => match h {
+          IssueDetailPageHandler => true
+          IssueAssignmentContextHandler => true
+          WorkflowJsonHandler => true
+          PiecesJsonHandler => true
+          LivePiecesJsonHandler => true
+          RoadmapDailyPageHandler => true
+          _ => false
+        }
+      }
+      let started = if measure { Present { value: extdeps.clock.clock_unix_millis_read() } } else { none }
+      let response = roadmap_serve_invoke_over(
         instance: instance,
         source: source,
         daily_body: daily_body,
@@ -1684,6 +1720,11 @@ fn roadmap_serve_selection_response_over(
         release_revision: release_revision,
         cookie_header: cookie_header,
       )
+      match started {
+        Absent => response
+        Present { value } => timed_read_response(response: response, started: value, finished: extdeps.clock.clock_unix_millis_read())
+      }
+    }
     extdeps.http.server.SelectedStatic { route: r } =>
       extdeps.http.server.ServeHttpResponse { status: r.status_on_hit, content_type: r.content_type, body: r.body, headers: [] }
     extdeps.http.server.MethodNotAllowed { allowed: ms } =>

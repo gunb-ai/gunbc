@@ -100,3 +100,27 @@ test fn the_log_head_is_the_one_of_exactly_that_branch() -> Bool {
   map(["a1\trefs/heads/archive/roadmap-events\nb2\trefs/heads/roadmap-events\n", "a1\trefs/heads/archive/roadmap-events\n", ""], l => gunbc.roadmap.roadmap_event_carrier.roadmap_event_tip_listed(listing: l))
     == [Present { value: "b2" }, Absent, Absent]
 }
+
+test fn pieces_are_age_bounded_even_when_the_event_branch_has_not_moved() -> Bool {
+  let kind = gunbc.roadmap.roadmap_served_observation.PiecesJson
+  let read = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_read()
+  let now = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_clock_at(secs: 1900000000)
+  match gunbc.roadmap.roadmap_served_observation.served_observation_verdict(read: read, freshness: gunbc.roadmap.roadmap_served_observation.ObservationCurrent, kind: kind, now: now) {
+    gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => true
+    _ => false
+  }
+}
+
+test fn refused_event_history_publishes_a_pieces_error_without_inventory_io() -> Bool {
+  let surface = gunbc.roadmap.roadmap_served_observation.served_pieces_surface(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    source: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source(),
+    events: gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "decode", reason: "bad history" })
+  let entry = gunbc.roadmap.roadmap_served_observation.served_observation_entry_of_surface(s: surface)
+  surface.status == 503 && std.algebra.string_contains(s: surface.body, pattern: "bad history")
+    && gunbc.roadmap.roadmap_served_observation.served_observation_kind_url_path(kind: entry.kind) == "/pieces.json"
+    && match gunbc.roadmap.roadmap_served_observation.served_observation_entry_of_json(doc: gunbc.roadmap.roadmap_served_observation.served_observation_entry_json_value(e: entry)) {
+      gunbc.roadmap.roadmap_served_observation.ServedObservationEntryDecoded { entry: decoded } => decoded == entry
+      _ => false
+    }
+}
