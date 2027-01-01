@@ -24,13 +24,16 @@ fn roadmap_event_tip_listed(listing: String) -> String? {
 }
 
 fn roadmap_event_branch_tip(layout: RoadmapEventCarrierLayout) -> Optional<String> {
-  match carrier_exec(
-    layout: layout,
-    workdir: layout.repo_root as String,
-    args: extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)
-  ) {
-    CarrierExecFailed { exit_code: _, stderr: _ } => none
-    CarrierExecOk { stdout } => roadmap_event_tip_listed(listing: stdout)
+  match roadmap_event_snapshot_common_dir(layout: layout) {
+    SnapshotCommonDirRefused { reason: _ } => none
+    SnapshotCommonDirRead { path: common_dir } => match carrier_exec(
+      layout: layout,
+      workdir: "/",
+      args: concat(["-c", join(["include.path=", common_dir, "/config"], "")], extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch))
+    ) {
+      CarrierExecFailed { exit_code: _, stderr: _ } => none
+      CarrierExecOk { stdout } => roadmap_event_tip_listed(listing: stdout)
+    }
   }
 }
 
