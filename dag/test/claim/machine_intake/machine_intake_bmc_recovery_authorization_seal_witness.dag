@@ -3,63 +3,107 @@ module test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn exactly_one(source: String, wanted_class: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: wanted_class,
-      subject_name: subject,
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    ),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
+data forged_password_ticket_source: String = "module probe_recovery_forged_password_ticket\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, PasswordWriteAuthorization, PasswordWriteAdmitted, RecoveryActuationKind, recovery_in_band_password_actuation,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn forged() -> PasswordWriteAuthorization {\n  PasswordWriteAdmitted {\n    ticket: PasswordWriteAdmissionTicket {\n      subject: MachineIntakeSubject {\n        subject: QualificationSubject {\n          unit_key: UnitKey { kind: BoardUnitKey, value: \"somebody-elses-chassis\" as std.types.NonEmptyStr },\n          assembly_manifest_digest: content_hash_of_value(value: \"forged-assembly-digest\" as std.types.NonEmptyStr),\n          firmware_manifest_digest: content_hash_of_value(value: \"forged-firmware-digest\" as std.types.NonEmptyStr),\n        },\n        attempt_id: \"forged-attempt\" as gunbc.machine_intake.subject.IntakeAttemptId,\n      },\n      operation: recovery_in_band_password_actuation(),\n      authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n    },\n  }\n}\n"
 
-fn none_at(source: String, wanted_class: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: wanted_class,
-      subject_name: subject,
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    ),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
+data carried_password_ticket_source: String = "module probe_recovery_forged_password_ticket\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, PasswordWriteAuthorization, PasswordWriteAdmitted, RecoveryActuationKind, recovery_in_band_password_actuation,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn forged(authorization: PasswordWriteAuthorization) -> PasswordWriteAuthorization {\n  authorization\n}\n"
 
-data forged_password_ticket_source: String = "module probe_recovery_forged_password_ticket\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, PasswordWriteAuthorization, PasswordWriteAdmitted, RecoveryActuationKind, recovery_in_band_password_actuation,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn forged() -> PasswordWriteAuthorization {\n  PasswordWriteAdmitted {\n    ticket: PasswordWriteAdmissionTicket {\n      subject: QualificationSubject {\n        unit_key: \"somebody-elses-chassis\",\n        assembly_manifest_digest: content_hash_of_value(value: \"forged-assembly-digest\"),\n        firmware_manifest_digest: content_hash_of_value(value: \"forged-firmware-digest\"),\n      },\n      attempt_id: \"forged-attempt\",\n      operation: recovery_in_band_password_actuation(),\n      authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n    },\n  }\n}\n"
+data forged_reset_ticket_source: String = "module probe_recovery_forged_reset_ticket\nimport gunbc.machine_intake.bmc_recovery_route {\n  ResetWriteAdmissionTicket, ResetWriteAuthorization, ResetWriteAdmitted, RecoveryActuationKind, recovery_reset_actuation, recovery_reset_operator_ruling,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nimport extdeps.bmc.redfish { RedfishResetToDefaultsType, ResetAll }\nfn forged() -> ResetWriteAuthorization {\n  ResetWriteAdmitted {\n    ticket: ResetWriteAdmissionTicket {\n      subject: MachineIntakeSubject {\n        subject: QualificationSubject {\n          unit_key: UnitKey { kind: BoardUnitKey, value: \"somebody-elses-chassis\" as std.types.NonEmptyStr },\n          assembly_manifest_digest: content_hash_of_value(value: \"forged-assembly-digest\" as std.types.NonEmptyStr),\n          firmware_manifest_digest: content_hash_of_value(value: \"forged-firmware-digest\" as std.types.NonEmptyStr),\n        },\n        attempt_id: \"forged-attempt\" as gunbc.machine_intake.subject.IntakeAttemptId,\n      },\n      operation: recovery_reset_actuation(),\n      reset_type: ResetAll,\n      authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_manager_reset_to_defaults\"),\n      operator_ruling: recovery_reset_operator_ruling,\n    },\n  }\n}\n"
 
-test data a_forged_password_admission_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  exactly_one(source: forged_password_ticket_source, wanted_class: "SoleConstructorViolation", subject: "PasswordWriteAdmissionTicket")
+data carried_reset_ticket_source: String = "module probe_recovery_forged_reset_ticket\nimport gunbc.machine_intake.bmc_recovery_route {\n  ResetWriteAdmissionTicket, ResetWriteAuthorization, ResetWriteAdmitted, RecoveryActuationKind, recovery_reset_actuation, recovery_reset_operator_ruling,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nimport extdeps.bmc.redfish { RedfishResetToDefaultsType, ResetAll }\nfn forged(authorization: ResetWriteAuthorization) -> ResetWriteAuthorization {\n  authorization\n}\n"
 
-data forged_reset_ticket_source: String = "module probe_recovery_forged_reset_ticket\nimport gunbc.machine_intake.bmc_recovery_route {\n  ResetWriteAdmissionTicket, ResetWriteAuthorization, ResetWriteAdmitted, RecoveryActuationKind, recovery_reset_actuation, recovery_reset_operator_ruling,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nimport extdeps.bmc.redfish { RedfishResetToDefaultsType, ResetAll }\nfn forged() -> ResetWriteAuthorization {\n  ResetWriteAdmitted {\n    ticket: ResetWriteAdmissionTicket {\n      subject: QualificationSubject {\n        unit_key: \"somebody-elses-chassis\",\n        assembly_manifest_digest: content_hash_of_value(value: \"forged-assembly-digest\"),\n        firmware_manifest_digest: content_hash_of_value(value: \"forged-firmware-digest\"),\n      },\n      attempt_id: \"forged-attempt\",\n      operation: recovery_reset_actuation(),\n      reset_type: ResetAll,\n      authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_manager_reset_to_defaults\"),\n      operator_ruling: recovery_reset_operator_ruling,\n    },\n  }\n}\n"
+data forged_behind_wrapper_source: String = "module probe_recovery_forged_behind_wrapper\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, PasswordWriteAuthorization, PasswordWriteAdmitted, RecoveryActuationKind, recovery_in_band_password_actuation,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn build_ticket(unit: String) -> PasswordWriteAdmissionTicket {\n  PasswordWriteAdmissionTicket {\n    subject: MachineIntakeSubject {\n      subject: QualificationSubject {\n        unit_key: UnitKey { kind: BoardUnitKey, value: unit as std.types.NonEmptyStr },\n        assembly_manifest_digest: content_hash_of_value(value: \"wrapper-assembly-digest\" as std.types.NonEmptyStr),\n        firmware_manifest_digest: content_hash_of_value(value: \"wrapper-firmware-digest\" as std.types.NonEmptyStr),\n      },\n      attempt_id: \"wrapper-attempt\" as gunbc.machine_intake.subject.IntakeAttemptId,\n    },\n    operation: recovery_in_band_password_actuation(),\n    authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n  }\n}\nfn forged(unit: String) -> PasswordWriteAuthorization {\n  PasswordWriteAdmitted { ticket: build_ticket(unit: unit) }\n}\n"
 
-test data a_forged_reset_admission_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  exactly_one(source: forged_reset_ticket_source, wanted_class: "SoleConstructorViolation", subject: "ResetWriteAdmissionTicket")
+data carried_behind_wrapper_source: String = "module probe_recovery_forged_behind_wrapper\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, PasswordWriteAuthorization, PasswordWriteAdmitted, RecoveryActuationKind, recovery_in_band_password_actuation,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn build_ticket(unit: String, ticket: PasswordWriteAdmissionTicket) -> PasswordWriteAdmissionTicket {\n  ticket\n}\nfn forged(unit: String) -> PasswordWriteAuthorization {\n  PasswordWriteAdmitted { ticket: build_ticket(unit: unit) }\n}\n"
 
-data forged_behind_wrapper_source: String = "module probe_recovery_forged_behind_wrapper\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, PasswordWriteAuthorization, PasswordWriteAdmitted, RecoveryActuationKind, recovery_in_band_password_actuation,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn build_ticket(unit: String) -> PasswordWriteAdmissionTicket {\n  PasswordWriteAdmissionTicket {\n    subject: QualificationSubject {\n      unit_key: unit,\n      assembly_manifest_digest: content_hash_of_value(value: \"wrapper-assembly-digest\"),\n      firmware_manifest_digest: content_hash_of_value(value: \"wrapper-firmware-digest\"),\n    },\n    attempt_id: \"wrapper-attempt\",\n    operation: recovery_in_band_password_actuation(),\n    authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n  }\n}\nfn forged(unit: String) -> PasswordWriteAuthorization {\n  PasswordWriteAdmitted { ticket: build_ticket(unit: unit) }\n}\n"
+data unrostered_mint_call_source: String = "module probe_recovery_unrostered_mint\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, RecoveryActuationKind, recovery_in_band_password_actuation, recovery_mint_password_admission_ticket,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn forged() -> PasswordWriteAdmissionTicket {\n  recovery_mint_password_admission_ticket(\n    subject: MachineIntakeSubject {\n      subject: QualificationSubject {\n        unit_key: UnitKey { kind: BoardUnitKey, value: \"somebody-elses-chassis\" as std.types.NonEmptyStr },\n        assembly_manifest_digest: content_hash_of_value(value: \"forged-assembly-digest\" as std.types.NonEmptyStr),\n        firmware_manifest_digest: content_hash_of_value(value: \"forged-firmware-digest\" as std.types.NonEmptyStr),\n      },\n      attempt_id: \"forged-attempt\" as gunbc.machine_intake.subject.IntakeAttemptId,\n    },\n    operation: recovery_in_band_password_actuation(),\n    authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n  )\n}\n"
 
-test data a_forged_admission_behind_a_wrapper_is_still_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  exactly_one(source: forged_behind_wrapper_source, wanted_class: "SoleConstructorViolation", subject: "PasswordWriteAdmissionTicket")
+data carried_unrostered_mint_source: String = "module probe_recovery_unrostered_mint\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, RecoveryActuationKind, recovery_in_band_password_actuation, recovery_mint_password_admission_ticket,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn forged(ticket: PasswordWriteAdmissionTicket) -> PasswordWriteAdmissionTicket {\n  ticket\n}\n"
 
-data unrostered_mint_call_source: String = "module probe_recovery_unrostered_mint\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, RecoveryActuationKind, recovery_in_band_password_actuation, recovery_mint_password_admission_ticket,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn forged() -> PasswordWriteAdmissionTicket {\n  recovery_mint_password_admission_ticket(\n    subject: MachineIntakeSubject {\n      subject: QualificationSubject {\n        unit_key: \"somebody-elses-chassis\",\n        assembly_manifest_digest: content_hash_of_value(value: \"forged-assembly-digest\"),\n        firmware_manifest_digest: content_hash_of_value(value: \"forged-firmware-digest\"),\n      },\n      attempt_id: \"forged-attempt\",\n    },\n    operation: recovery_in_band_password_actuation(),\n    authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n  )\n}\n"
+data unrostered_mint_behind_wrapper_source: String = "module probe_recovery_unrostered_mint_wrapper\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, RecoveryActuationKind, recovery_in_band_password_actuation, recovery_mint_password_admission_ticket,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn obtain_ticket(unit: String) -> PasswordWriteAdmissionTicket {\n  recovery_mint_password_admission_ticket(\n    subject: MachineIntakeSubject {\n      subject: QualificationSubject {\n        unit_key: UnitKey { kind: BoardUnitKey, value: unit as std.types.NonEmptyStr },\n        assembly_manifest_digest: content_hash_of_value(value: \"wrapper-assembly-digest\" as std.types.NonEmptyStr),\n        firmware_manifest_digest: content_hash_of_value(value: \"wrapper-firmware-digest\" as std.types.NonEmptyStr),\n      },\n      attempt_id: \"wrapper-attempt\" as gunbc.machine_intake.subject.IntakeAttemptId,\n    },\n    operation: recovery_in_band_password_actuation(),\n    authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n  )\n}\nfn forged() -> PasswordWriteAdmissionTicket {\n  obtain_ticket(unit: \"via-wrapper\")\n}\n"
 
-test data calling_the_ticket_mint_from_outside_the_roster_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  exactly_one(source: unrostered_mint_call_source, wanted_class: "ConstructorCallAdmissionRefused", subject: "recovery_mint_password_admission_ticket")
-
-data unrostered_mint_behind_wrapper_source: String = "module probe_recovery_unrostered_mint_wrapper\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, RecoveryActuationKind, recovery_in_band_password_actuation, recovery_mint_password_admission_ticket,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn obtain_ticket(unit: String) -> PasswordWriteAdmissionTicket {\n  recovery_mint_password_admission_ticket(\n    subject: MachineIntakeSubject {\n      subject: QualificationSubject {\n        unit_key: unit,\n        assembly_manifest_digest: content_hash_of_value(value: \"wrapper-assembly-digest\"),\n        firmware_manifest_digest: content_hash_of_value(value: \"wrapper-firmware-digest\"),\n      },\n      attempt_id: \"wrapper-attempt\",\n    },\n    operation: recovery_in_band_password_actuation(),\n    authorized_by: decl_ref(module_path: \"gunbc.machine_intake.bmc_recovery_route\", decl_name: \"admit_recovery_in_band_password_write\"),\n  )\n}\nfn forged() -> PasswordWriteAdmissionTicket {\n  obtain_ticket(unit: \"via-wrapper\")\n}\n"
-
-test data calling_the_ticket_mint_from_outside_through_a_wrapper_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  exactly_one(source: unrostered_mint_behind_wrapper_source, wanted_class: "ConstructorCallAdmissionRefused", subject: "recovery_mint_password_admission_ticket")
+data carried_unrostered_mint_wrapper_source: String = "module probe_recovery_unrostered_mint_wrapper\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAdmissionTicket, RecoveryActuationKind, recovery_in_band_password_actuation, recovery_mint_password_admission_ticket,\n}\nimport gunbc.machine_intake.subject { MachineIntakeSubject, QualificationSubject, UnitKey, BoardUnitKey, IntakeAttemptId }\nimport std.content_hash { content_hash_of_value }\nimport std.decl_ref { decl_ref }\nfn obtain_ticket(ticket: PasswordWriteAdmissionTicket) -> PasswordWriteAdmissionTicket {\n  ticket\n}\nfn forged(ticket: PasswordWriteAdmissionTicket) -> PasswordWriteAdmissionTicket {\n  obtain_ticket(ticket: ticket)\n}\n"
 
 data sanctioned_ticket_source: String = "module probe_recovery_sanctioned_ticket\nimport gunbc.machine_intake.bmc_recovery_route {\n  PasswordWriteAuthorization, recovery_admitted_in_band_write,\n}\nfn sanctioned() -> PasswordWriteAuthorization {\n  recovery_admitted_in_band_write()\n}\n"
 
-test data the_admitted_fixture_route_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data a_forged_password_admission_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    none_at(source: sanctioned_ticket_source, wanted_class: "SoleConstructorViolation", subject: "PasswordWriteAdmissionTicket"),
-    none_at(source: sanctioned_ticket_source, wanted_class: "ConstructorCallAdmissionRefused", subject: "recovery_mint_password_admission_ticket"),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.forged_password_ticket_source)),
+      rendered_path: "src/probe_recovery_forged_password_ticket.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "PasswordWriteAdmissionTicket")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.carried_password_ticket_source)),
+      emitted_file: "src/probe_recovery_forged_password_ticket.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
   ])
+
+test data a_forged_reset_admission_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.forged_reset_ticket_source)),
+      rendered_path: "src/probe_recovery_forged_reset_ticket.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "ResetWriteAdmissionTicket")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.carried_reset_ticket_source)),
+      emitted_file: "src/probe_recovery_forged_reset_ticket.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
+  ])
+
+test data a_forged_admission_behind_a_wrapper_is_still_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.forged_behind_wrapper_source)),
+      rendered_path: "src/probe_recovery_forged_behind_wrapper.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "PasswordWriteAdmissionTicket")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.carried_behind_wrapper_source)),
+      emitted_file: "src/probe_recovery_forged_behind_wrapper.rs",
+      includes: ["fn build_ticket("],
+      excludes: ["compile_error!"],
+    ),
+  ])
+
+test data calling_the_ticket_mint_from_outside_the_roster_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.unrostered_mint_call_source)),
+      rendered_path: "src/probe_recovery_unrostered_mint.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "recovery_mint_password_admission_ticket")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.carried_unrostered_mint_source)),
+      emitted_file: "src/probe_recovery_unrostered_mint.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
+  ])
+
+test data calling_the_ticket_mint_from_outside_through_a_wrapper_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.unrostered_mint_behind_wrapper_source)),
+      rendered_path: "src/probe_recovery_unrostered_mint_wrapper.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "recovery_mint_password_admission_ticket")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.carried_unrostered_mint_wrapper_source)),
+      emitted_file: "src/probe_recovery_unrostered_mint_wrapper.rs",
+      includes: ["fn obtain_ticket("],
+      excludes: ["compile_error!"],
+    ),
+  ])
+
+test data the_admitted_fixture_route_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_recovery_authorization_seal_witness.sanctioned_ticket_source)),
+    emitted_file: "src/probe_recovery_sanctioned_ticket.rs",
+    includes: ["fn sanctioned("],
+    excludes: ["compile_error!"],
+  )
