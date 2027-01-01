@@ -918,6 +918,40 @@ test fn the_removals_and_the_second_reading_come_after_the_gate_reads() -> Bool 
     && first_write > second_reading
 }
 
+fn edge_order_run() -> EdgeRun {
+  let stray = edge_stale_unowned_path()
+  let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
+  edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
+}
+
+test fn diagnostic_order_remove_after_digest() -> Bool {
+  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_last_index(run: edge_order_run(), category: "member-digest")
+}
+
+test fn diagnostic_order_remove_after_exec() -> Bool {
+  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_last_index(run: edge_order_run(), category: "dnsmasq-executable")
+}
+
+test fn diagnostic_order_remove_after_package() -> Bool {
+  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_last_index(run: edge_order_run(), category: "package-status")
+}
+
+test fn diagnostic_order_remove_after_first_reading() -> Bool {
+  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_first_index(run: edge_order_run(), category: "tree-list")
+}
+
+test fn diagnostic_order_second_after_remove() -> Bool {
+  edge_nth_index(run: edge_order_run(), category: "tree-list", n: 1) > edge_first_index(run: edge_order_run(), category: "file-remove")
+}
+
+test fn diagnostic_order_write_after_second() -> Bool {
+  edge_first_index(run: edge_order_run(), category: "file-stage") > edge_nth_index(run: edge_order_run(), category: "tree-list", n: 1)
+}
+
+test fn diagnostic_order_tree_list_count() -> Bool {
+  length(edge_indexes_from(categories: edge_route_categories(run: edge_order_run()), category: "tree-list", i: 0)) == 2
+}
+
 test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool {
   let stray = edge_stale_unowned_path()
   let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: false)
