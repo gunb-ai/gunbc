@@ -19,7 +19,6 @@ type ModuleContext {
   func_env: v1.compiler.infer_sigs.ResolvedFuncEnv
   svc_registry: Map<String, List<v1.compiler.infer_service.OpEntry>>
   locals: Map<String, v1.compiler.infer_env.TypeBinding>
-  variant_locals: Map<String, v1.compiler.infer_env.TypeBinding>
   item_registry: Map<String, v1.compiler.infer_items.ItemInfo>
   diagnostics: List<v1.std.core.ErrorNode>
 }
@@ -403,7 +402,7 @@ fn internal_expr_error_node(message: String, span: std.types.SourceSpan) -> v1.s
 }
 
 fn local_coproduct_owner_from_locals(scope: v1.compiler.infer_queries.InferScope, name: String) -> v1.std.core.Node? {
-  match map_get(scope.locals, name) {
+  match value_name_binding(locals: scope.locals, env: scope.type_env, name: name) {
     Present { value: binding } =>
       if binding.resolved.connective == v1.std.core.Disj
         && v1.std.core.has_child_named(n: binding.resolved, name: name, source_indices: scope.type_env.source_indices) {
@@ -421,7 +420,7 @@ fn lookup_variant_parent_enum(scope: v1.compiler.infer_queries.InferScope, name:
 }
 
 fn lookup_variant_parent_enum_by_owner_name(scope: v1.compiler.infer_queries.InferScope, name: String) -> String? {
-  match map_get(scope.locals, name) {
+  match value_name_binding(locals: scope.locals, env: scope.type_env, name: name) {
     Present { value: binding } =>
       match v1.compiler.infer_env.lookup_type_for(env: scope.type_env, node: binding.resolved) {
         Present { value: parent } =>
@@ -540,7 +539,7 @@ fn optional_nullary_arm_of(owner: v1.std.core.Node, name: String, scope: v1.comp
 }
 
 fn kernel_spelling_ambiguous_and_unbound(name: String, scope: v1.compiler.infer_queries.InferScope) -> Bool {
-  (map_get(scope.locals, name) == none) && ((kernel_variant_owner_candidates(env: scope.type_env, name: name) |> count) > 1)
+  (value_name_binding(locals: scope.locals, env: scope.type_env, name: name) == none) && ((kernel_variant_owner_candidates(env: scope.type_env, name: name) |> count) > 1)
 }
 
 fn binding_names_a_coproduct_arm(binding: v1.compiler.infer_env.TypeBinding, name: String, scope: v1.compiler.infer_queries.InferScope) -> Bool {
@@ -563,7 +562,7 @@ fn variant_outside_declared_scope_refusal(name: String, span: std.types.SourceSp
 }
 
 fn name_binds_a_lexical_value(name: String, scope: v1.compiler.infer_queries.InferScope) -> Bool {
-  match map_get(scope.locals, name) {
+  match value_name_binding(locals: scope.locals, env: scope.type_env, name: name) {
     Present { value: _ } => lookup_variant_parent_enum(scope: scope, name: name) == none
     Absent => false
   }
@@ -591,7 +590,7 @@ fn variant_owner_node(scope: v1.compiler.infer_queries.InferScope, name: String)
   match v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: name) {
     Present { value: resolved } => indexed_variant_owner(resolved: resolved, name: name, scope: scope)
     Absent =>
-  match map_get(scope.locals, name) {
+  match value_name_binding(locals: scope.locals, env: scope.type_env, name: name) {
     Present { value: binding } =>
       match v1.compiler.infer_env.lookup_type_for(env: scope.type_env, node: binding.resolved) {
         Present { value: owner } =>
@@ -740,7 +739,7 @@ fn infer_var_binding_kind(scope: v1.compiler.infer_queries.InferScope, name: Str
   match lookup_variant_parent_enum(scope: scope, name: name) {
     Present { value: parent_enum } => v1.std.core.VariantValueBinding { parent_enum: parent_enum, parent_identity: variant_parent_identity_of(owner: variant_owner_node(scope: scope, name: name), scope: scope) }
     Absent =>
-      match map_get(scope.locals, name) {
+      match value_name_binding(locals: scope.locals, env: scope.type_env, name: name) {
         Present { value: binding } =>
           if map_has(scope.match_bound_names, name) { v1.std.core.MatchBoundBinding }
           else if local_is_service_root_binding(scope: scope, name: name, binding: binding) { ServiceValueBinding }
@@ -8008,7 +8007,7 @@ fn binding_is_namespace_root_nominal(binding: v1.compiler.infer_env.TypeBinding)
 }
 
 fn spine_root_is_shadowed(scope: v1.compiler.infer_queries.InferScope, root: String) -> Bool {
-  match map_get(scope.locals, root) {
+  match value_name_binding(locals: scope.locals, env: scope.type_env, name: root) {
     Present { value: root_binding } => !binding_is_namespace_root_nominal(binding: root_binding)
     Absent => false
   }
@@ -8084,14 +8083,17 @@ fn service_spine_projection(spine: v1.std.core.FieldAccessSpine, scope: v1.compi
 fn qualified_method_candidate(recv: v1.std.core.Node, method_name: String, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
   match unshadowed_field_spine(texpr: recv, scope: scope) {
     Absent => none
-    Present { value: spine } =>
-      match service_spine_projection(spine: spine, scope: scope) {
-        Present { value: _ } => none
-        Absent => Present { value: v1.std.core.FieldAccessSpine {
-          root: spine.root,
-          dotted: concat(spine.dotted, ".", method_name)
-        } }
-      }
+    Present { value: spine } => qualified_spine_method(spine: spine, method_name: method_name, scope: scope)
+  }
+}
+
+fn qualified_spine_method(spine: v1.std.core.FieldAccessSpine, method_name: String, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
+  match service_spine_projection(spine: spine, scope: scope) {
+    Present { value: _ } => none
+    Absent => Present { value: v1.std.core.FieldAccessSpine {
+      root: spine.root,
+      dotted: concat(spine.dotted, ".", method_name)
+    } }
   }
 }
 
@@ -8635,7 +8637,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
       if kernel_spelling_ambiguous_and_unbound(name: name, scope: scope) {
         ambiguous_reference_refusal(name: name, candidates: kernel_variant_owner_candidates(env: scope.type_env, name: name), span: span, scope: scope)
       } else {
-      match map_get(scope.locals, name) {
+      match value_name_binding(locals: scope.locals, env: scope.type_env, name: name) {
         Present { value: binding } =>
           let scope_parent = lookup_variant_parent_enum(scope: scope, name: name)
           match scope_parent {
@@ -8961,7 +8963,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
       let local_call_view = if match sig {
         Present { value: _ } => true
         Absent => false
-      } { none } else { match map_get(scope.locals, func_name) {
+      } { none } else { match value_name_binding(locals: scope.locals, env: scope.type_env, name: func_name) {
         Present { value: binding } => Present { value: if v1.compiler.infer_types.type_node_is_callable(n: binding.resolved) || !map_has(scope.body_locals, func_name) {
             v1.compiler.infer_resolve.NodeResolveResult { resolved: binding.resolved, diagnostics: [] }
           } else {
@@ -9371,7 +9373,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
               if v1.compiler.infer_types.type_node_is_callable(n: carried.resolved) { Present { value: carried.resolved } }
               else { none }
             Absent =>
-              match map_get(scope.locals, func_name) {
+              match value_name_binding(locals: scope.locals, env: scope.type_env, name: func_name) {
                 Present { value: binding } =>
                   if v1.compiler.infer_types.type_node_is_callable(n: binding.resolved) { Present { value: binding.resolved } }
                   else { none }
@@ -11577,10 +11579,9 @@ fn infer_record_lit_structural(occurrence_identity: std.occurrence_identity.Node
     match type_lookup {
       Present { value: _ } => type_lookup
       Absent =>
-        let local_lookup = v1.compiler.infer_lookup.lookup_in_scope(locals: scope.locals, name: type_name.value)
-        match local_lookup {
-          Present { value: local_node } =>
-            v1.compiler.infer_env.lookup_type_for(env: scope.type_env, node: local_node)
+        match value_name_binding(locals: scope.locals, env: scope.type_env, name: type_name.value) {
+          Present { value: local } =>
+            v1.compiler.infer_env.lookup_type_for(env: scope.type_env, node: local.resolved)
           Absent =>
             match record_lit_variant_from_expected(type_name: type_name, expected: expected, scope: scope) {
               Present { value: _ } => record_lit_expected_coproduct(expected: expected, scope: scope)
@@ -12035,7 +12036,7 @@ fn classify_binding_provenance(val: v1.std.core.Node, scope: v1.compiler.infer_q
   match val.expr_data {
     v1.std.core.ExprVar { binding_kind: _ } =>
       let vname = v1.std.core.expr_var_name_at(texpr: val, source_indices: scope.type_env.source_indices)
-      match map_get(scope.locals, vname) {
+      match value_name_binding(locals: scope.locals, env: scope.type_env, name: vname) {
         Present { value: binding } => binding.provenance
         Absent => std.induction.SubValueUnknown
       }
@@ -12045,7 +12046,7 @@ fn classify_binding_provenance(val: v1.std.core.Node, scope: v1.compiler.infer_q
       match base.expr_data {
         v1.std.core.ExprVar { binding_kind: _ } =>
           let bname = v1.std.core.expr_var_name_at(texpr: base, source_indices: scope.type_env.source_indices)
-          match map_get(scope.locals, bname) {
+          match value_name_binding(locals: scope.locals, env: scope.type_env, name: bname) {
             Present { value: binding } =>
               let fields = v1.compiler.infer_env.inductive_fields_for(env: scope.type_env, type_name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: binding.resolved))
               let matching = inductive_field_named(fields: fields, name: field)
@@ -12066,7 +12067,7 @@ fn classify_let_value(val: v1.std.core.Node, ctx: DescentContext) -> std.inducti
     v1.std.core.ExprVar { binding_kind: _ } =>
       let vname = v1.std.core.expr_var_name_at(texpr: val, source_indices: ctx.type_env.source_indices)
 
-      match map_get(ctx.scope_locals, vname) {
+      match value_name_binding(locals: ctx.scope_locals, env: ctx.type_env, name: vname) {
         Present { value: binding } =>
           match binding.provenance {
             std.induction.SubValueUnknown => none
@@ -12088,7 +12089,7 @@ fn classify_let_value(val: v1.std.core.Node, ctx: DescentContext) -> std.inducti
             Present { value: rel } => Present { value: rel }
             Absent =>
 
-              let type_name = match map_get(ctx.scope_locals, bname) {
+              let type_name = match value_name_binding(locals: ctx.scope_locals, env: ctx.type_env, name: bname) {
                 Present { value: binding } => v1.std.core.authored_name_at(source_indices: ctx.type_env.source_indices, node: binding.resolved)
                 Absent =>
                   match map_get(ctx.param_names, bname) {
@@ -12497,7 +12498,7 @@ fn read_arg_provenance(arg_expr: v1.std.core.Node, param_name: String, ctx: Desc
   match arg_expr.expr_data {
     v1.std.core.ExprVar { binding_kind: _ } =>
       let vname = v1.std.core.expr_var_name_at(texpr: arg_expr, source_indices: ctx.type_env.source_indices)
-      match map_get(ctx.scope_locals, vname) {
+      match value_name_binding(locals: ctx.scope_locals, env: ctx.type_env, name: vname) {
         Present { value: binding } =>
           match binding.provenance {
             std.induction.SubValueUnknown =>
@@ -12513,7 +12514,7 @@ fn read_arg_provenance(arg_expr: v1.std.core.Node, param_name: String, ctx: Desc
       match base.expr_data {
         v1.std.core.ExprVar { binding_kind: _ } =>
           let bname = v1.std.core.expr_var_name_at(texpr: base, source_indices: ctx.type_env.source_indices)
-          match map_get(ctx.scope_locals, bname) {
+          match value_name_binding(locals: ctx.scope_locals, env: ctx.type_env, name: bname) {
             Present { value: binding } =>
               match binding.provenance {
                 std.induction.SubValueUnknown =>
@@ -15076,8 +15077,7 @@ fn type_env_cache_from_bindings(
   v1.compiler.infer_env.TypeEnvCache {
     deps_map: deps_map,
     str_bindings: str_bindings,
-    cycle_set_str: cycle_set_str,
-    variant_locals: empty_map()
+    cycle_set_str: cycle_set_str
   }
 }
 
@@ -15178,7 +15178,7 @@ fn merge_kernel_variant_locals_low_priority(
 ) -> Map<String, v1.compiler.infer_env.TypeBinding> {
   let kernel_locals = kernel_coproduct_variant_locals(env: env)
   fold(kernel_locals |> map_keys, init: locals, f: (acc, variant_name) =>
-    match map_get(acc, variant_name) {
+    match value_name_binding(locals: acc, env: env, name: variant_name) {
       Present { value: _ } => acc
       Absent =>
         if ((v1.compiler.infer_env.global_bare_strict_ambiguity_candidates(env: env, name: variant_name) |> count) > 0) { acc } else {
@@ -15286,8 +15286,7 @@ fn interface_cache_from_module(cache: v1.compiler.infer_env.TypeEnvCache) -> v1.
   v1.compiler.infer_env.TypeEnvCache {
     deps_map: cache.deps_map,
     str_bindings: cache.str_bindings,
-    cycle_set_str: cache.cycle_set_str,
-    variant_locals: empty_map()
+    cycle_set_str: cache.cycle_set_str
   }
 }
 
@@ -16487,8 +16486,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
   let type_env_cache = v1.compiler.infer_env.TypeEnvCache {
     deps_map: all_deps_map,
     str_bindings: cache_str_bindings,
-    cycle_set_str: cycle_set_str,
-    variant_locals: empty_map()
+    cycle_set_str: cycle_set_str
   }
   BuildTypeEnvResult {
     env: summarized_env,
@@ -16587,8 +16585,7 @@ fn build_type_env_unresolved(module: v1.compiler.resolve.ResolvedModule, parent_
   let type_env_cache = v1.compiler.infer_env.TypeEnvCache {
     deps_map: all_deps_map,
     str_bindings: visible_str_bindings,
-    cycle_set_str: cycle_set_str,
-    variant_locals: empty_map()
+    cycle_set_str: cycle_set_str
   }
   BuildTypeEnvResult { env: unresolved_env, cache: type_env_cache, diagnostics: [], binding_forks: [] }
 }
@@ -16801,21 +16798,28 @@ fn build_local_variants(items: List<v1.std.core.Node>, source_indices: Map<Strin
   )
 }
 
-fn merge_global_bare_variant_locals(
-  state: VariantFoldState,
-  global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
-  env: v1.compiler.infer_env.TypeEnv
-) -> VariantFoldState {
-  let in_scope = fold(global_variant_base |> map_keys, init: empty_map(), f: (acc, name) =>
-    match v1.compiler.infer_env.global_bare_lookup_candidates(env: env, name: name, candidates: map_get(global_variant_base, name)) {
-      Present { value: binding } =>
-        if census_binding_is_variant_alias(binding: binding, name: name, source_indices: env.source_indices) {
-          map_insert(acc, name, binding)
-        } else { acc }
+fn census_variant_binding(env: v1.compiler.infer_env.TypeEnv, name: String) -> v1.compiler.infer_env.TypeBinding? {
+  match v1.compiler.infer_env.global_bare_lookup_candidates(env: env, name: name, candidates: map_get(env.symbol_index.global_bare, name)) {
+    Present { value: binding } =>
+      if census_binding_is_variant_alias(binding: binding, name: name, source_indices: env.source_indices) { Present { value: binding } } else { none }
+    Absent => none
+  }
+}
+
+fn with_arms_the_written_items_would_hide(locals: Map<String, v1.compiler.infer_env.TypeBinding>, env: v1.compiler.infer_env.TypeEnv, written: List<v1.std.core.Node>) -> Map<String, v1.compiler.infer_env.TypeBinding> {
+  fold(written, init: locals, f: (acc, item) =>
+    match value_name_binding(locals: acc, env: env, name: item.name) {
+      Present { value: binding } => map_insert(acc, item.name, binding)
       Absent => acc
     }
   )
-  VariantFoldState { locals: map_merge(in_scope, state.locals), collision_errors: state.collision_errors }
+}
+
+fn value_name_binding(locals: Map<String, v1.compiler.infer_env.TypeBinding>, env: v1.compiler.infer_env.TypeEnv, name: String) -> v1.compiler.infer_env.TypeBinding? {
+  match map_get(locals, name) {
+    Present { value: binding } => Present { value: binding }
+    Absent => census_variant_binding(env: env, name: name)
+  }
 }
 
 fn build_global_bare_census(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, v1.compiler.infer_env.GlobalBareLookupState> {
@@ -16824,25 +16828,6 @@ fn build_global_bare_census(modules: List<v1.compiler.resolve.ResolvedModule>, s
 
 fn census_binding_is_variant_alias(binding: v1.compiler.infer_env.TypeBinding, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   binding.resolved.connective == v1.std.core.Disj && v1.std.core.has_child_named(n: binding.resolved, name: name, source_indices: source_indices)
-}
-
-fn build_global_bare_variant_locals(
-  global_bare: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Map<String, v1.compiler.infer_env.GlobalBareLookupState> {
-  fold(global_bare |> map_keys, init: empty_map(), f: (acc, name) =>
-    match map_get(global_bare, name) {
-      Present { value: row } =>
-        let has_variant = match row {
-          v1.compiler.infer_env.GlobalBareUniqueBinding { module_path: _, binding: binding } =>
-            census_binding_is_variant_alias(binding: binding, name: name, source_indices: source_indices)
-          v1.compiler.infer_env.GlobalBareAmbiguousBinding { candidates: candidates } =>
-            candidates |> any(c => census_binding_is_variant_alias(binding: c.binding, name: name, source_indices: source_indices))
-        }
-        if has_variant { map_insert(acc, name, row) } else { acc }
-      Absent => acc
-    }
-  )
 }
 
 fn empty_variant_export_surface() -> VariantExportSurface {
@@ -17046,7 +17031,6 @@ fn build_module_context(contributions: List<ItemContribution>,
     resolved_imports: List<v1.compiler.resolve.ResolvedImport>,
     env: v1.compiler.infer_env.TypeEnv,
     module_name: String,
-    global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
     service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?) -> ModuleContext {
   let local = fold_module_contributions(
     remaining: contributions,
@@ -17064,17 +17048,13 @@ fn build_module_context(contributions: List<ItemContribution>,
     module_name: module_name,
     init: VariantFoldState { locals: empty_map(), collision_errors: [] }
   )
-  let variant_fold = merge_global_bare_variant_locals(
-    state: build_imported_variants(
-      resolved_imports: resolved_imports,
-      parent_index: parent_index,
-      variant_surfaces: variant_surfaces,
-      source_indices: env.source_indices,
-      module_name: module_name,
-      init: local_variant_fold
-    ),
-    global_variant_base: global_variant_base,
-    env: env
+  let variant_fold = build_imported_variants(
+    resolved_imports: resolved_imports,
+    parent_index: parent_index,
+    variant_surfaces: variant_surfaces,
+    source_indices: env.source_indices,
+    module_name: module_name,
+    init: local_variant_fold
   )
   let variant_collision_errors = variant_fold.collision_errors
   let env_variant_locals = merge_kernel_variant_locals_low_priority(env: env, locals: variant_fold.locals)
@@ -17111,7 +17091,6 @@ fn build_module_context(contributions: List<ItemContribution>,
     func_env: bind_local_func_conformance(func_env: resolve_result.func_env, env: env, module_name: module_name),
     svc_registry: merged_scope.svc_registry,
     locals: all_locals,
-    variant_locals: env_variant_locals,
     item_registry: local.item_registry,
     diagnostics: concat(concat(flat_map(local.diag_chunks, c => c), resolve_result.diagnostics), variant_collision_errors)
   }
@@ -18221,27 +18200,44 @@ fn nullary_row_in_scope(env: v1.compiler.infer_env.TypeEnv) -> Bool {
   v1.compiler.infer_env.lookup_binding_by_name(env: env, name: nullary_callee_name()) != none
 }
 
-fn nullary_callee_spelling(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> String? {
+fn nullary_receiver_as_written(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
+  match n.expr_data {
+    v1.std.core.ExprMethodCall { method_semantics: _ } => v1.std.core.field_access_spine(texpr: v1.std.core.method_receiver(texpr: n), source_indices: scope.type_env.source_indices)
+    _ => none
+  }
+}
+
+fn nullary_receiver_in_scope(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> v1.std.core.FieldAccessSpine? {
+  match n.expr_data {
+    v1.std.core.ExprMethodCall { method_semantics: _ } => unshadowed_field_spine(texpr: v1.std.core.method_receiver(texpr: n), scope: scope)
+    _ => none
+  }
+}
+
+fn nullary_callee_spelling(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope, receiver: v1.std.core.FieldAccessSpine?) -> String? {
   let si = scope.type_env.source_indices
   match n.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => Present { value: v1.std.core.expr_call_func_at(texpr: n, source_indices: si) }
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
       let method_name = v1.std.core.expr_method_name_at(texpr: n, source_indices: si)
-      let recv = v1.std.core.method_receiver(texpr: n)
-      match qualified_method_candidate(recv: recv, method_name: method_name, scope: scope) {
+      match receiver {
         Absent => none
-        Present { value: candidate } =>
-          match v1.compiler.infer_env.declared_module_owner(index: scope.type_env.symbol_index, name: candidate.dotted) {
+        Present { value: spine } =>
+          match qualified_spine_method(spine: spine, method_name: method_name, scope: scope) {
             Absent => none
-            Present { value: _ } => Present { value: candidate.dotted }
+            Present { value: candidate } =>
+              match v1.compiler.infer_env.declared_module_owner(index: scope.type_env.symbol_index, name: candidate.dotted) {
+                Absent => none
+                Present { value: _ } => Present { value: candidate.dotted }
+              }
           }
       }
     _ => none
   }
 }
 
-fn nullary_callee_identity(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node) -> v1.std.core.DeclaredCallableIdentity? {
-  match nullary_callee_spelling(n: n, scope: scope) {
+fn nullary_callee_identity(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node, receiver: v1.std.core.FieldAccessSpine?) -> v1.std.core.DeclaredCallableIdentity? {
+  match nullary_callee_spelling(n: n, scope: scope, receiver: receiver) {
     Absent => none
     Present { value: spelling } =>
       match map_get(scope.body_locals, spelling) {
@@ -18256,8 +18252,8 @@ fn nullary_callee_identity(scope: v1.compiler.infer_queries.InferScope, n: v1.st
   }
 }
 
-fn nullary_call_admits(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node) -> Bool {
-  match nullary_callee_identity(scope: scope, n: n) {
+fn nullary_call_admits(scope: v1.compiler.infer_queries.InferScope, n: v1.std.core.Node, receiver: v1.std.core.FieldAccessSpine?) -> Bool {
+  match nullary_callee_identity(scope: scope, n: n, receiver: receiver) {
     Absent => false
     Present { value: d } => d.owner_module_path == nullary_callee_module() && d.decl_name == nullary_callee_name()
   }
@@ -18267,7 +18263,7 @@ fn nullary_call_sites(n: v1.std.core.Node, scope: v1.compiler.infer_queries.Infe
   if n.expr_data == v1.std.core.ExprBlock {
     nullary_block_sites(children: n.children, scope: scope, si: scope.type_env.source_indices)
   } else {
-    let here = if nullary_call_admits(scope: scope, n: n) { [n] } else { [] }
+    let here = if nullary_call_admits(scope: scope, n: n, receiver: nullary_receiver_as_written(n: n, scope: scope)) { [n] } else { [] }
     let descent = match n.expr_data {
       v1.std.core.ExprLet => shadow_scope(scope: scope, name: v1.std.core.let_binding_name_at(texpr: n, source_indices: scope.type_env.source_indices))
       _ => if (n.params |> count) > 0 { shadow_scope_all(scope: scope, names: n.params |> map(p => p.name)) } else { scope }
@@ -18608,7 +18604,7 @@ fn nullary_redirect_call(texpr: v1.std.core.Node, scope: v1.compiler.infer_queri
     if !nullary_row_in_scope(env: scope.type_env) {
       texpr
     } else {
-      if !nullary_call_admits(scope: scope, n: texpr) {
+      if !nullary_call_admits(scope: scope, n: texpr, receiver: nullary_receiver_in_scope(n: texpr, scope: scope)) {
         texpr
       } else {
         match nullary_site_reading(call: texpr, env: scope.type_env, module_name: scope.module_name) {
@@ -18837,15 +18833,15 @@ fn realized_declaration_items(items: List<v1.std.core.Node>, demand: Declaration
   }
 }
 
-fn typecheck_module(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>) -> TypecheckModuleResult {
-  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent, equality_key_census: true, program_source_closure: [])
+fn typecheck_module(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, equality_by_target: Map<String, Bool>) -> TypecheckModuleResult {
+  typecheck_module_demanded(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, equality_by_target: equality_by_target, demand: AllDeclarations, service_census: Absent, equality_key_census: true, program_source_closure: [])
 }
 
-fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckModuleResult {
-  typecheck_module_reusing(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: equality_by_target, demand: demand, service_census: service_census, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
+fn typecheck_module_demanded(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>) -> TypecheckModuleResult {
+  typecheck_module_reusing(resolved: resolved, parent_index: parent_index, variant_surfaces: variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, equality_by_target: equality_by_target, demand: demand, service_census: service_census, equality_key_census: equality_key_census, program_source_closure: program_source_closure, retained: empty_map())
 }
 
-fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, v1.std.core.Node>) -> TypecheckModuleResult {
+fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, variant_surfaces: Map<String, VariantExportSurface>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, symbol_index: v1.compiler.infer_env.SymbolIndex, equality_by_target: Map<String, Bool>, demand: DeclarationDemand, service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>?, equality_key_census: Bool, program_source_closure: List<String>, retained: Map<String, v1.std.core.Node>) -> TypecheckModuleResult {
   let realization = declaration_demand_realization(demand: demand)
   let realized_items = realized_declaration_items(items: v1.std.core.module_items(n: resolved.module), demand: demand, source_indices: source_indices)
   let env_result = build_type_env(module: resolved, items: realized_items, parent_index: parent_index, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, equality_by_target: equality_by_target)
@@ -18927,11 +18923,11 @@ fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent
     resolved_imports: resolved.resolved_imports,
     env: env,
     module_name: resolved_module_name,
-    global_variant_base: global_variant_base,
     service_census: service_census
   )
 
-  let data_locals = fold(ctx.resolved_items, init: ctx.locals, f: (acc, item) =>
+  let authored_locals = with_arms_the_written_items_would_hide(locals: ctx.locals, env: env, written: realized_out.newly_indexed)
+  let data_locals = fold(ctx.resolved_items, init: authored_locals, f: (acc, item) =>
     if item.body != none && item.params |> count == 0 && item.inferred == none && item.type_annotation != none {
       map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: item), v1.compiler.infer_env.TypeBinding { name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: item.type_annotation.value, provenance: std.induction.SubValueUnknown, alias_rhs: none })
     } else {
@@ -18987,8 +18983,7 @@ fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent
   let module_type_env_cache = v1.compiler.infer_env.TypeEnvCache {
     deps_map: env_cache.deps_map,
     str_bindings: env_cache.str_bindings,
-    cycle_set_str: env_cache.cycle_set_str,
-    variant_locals: ctx.variant_locals
+    cycle_set_str: env_cache.cycle_set_str
   }
   let typed_base = v1.std.core.module_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: resolved_module_name, imports: v1.std.core.module_imports(n: resolved.module), items: ctx.resolved_items, span: resolved.module.span)
   let typed_module = with(typed_base, { ident_span: resolved.module.ident_span })
@@ -19246,7 +19241,6 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
   )
   let census = build_symbol_index_census(modules: graph.modules, source_indices: source_indices)
   let symbol_index = v1.compiler.infer_env.index_qualified_projections(index: census, source_indices: source_indices)
-  let global_variant_base = build_global_bare_variant_locals(global_bare: symbol_index.global_bare, source_indices: source_indices)
   let service_census = service_census_registry(env: type_env_over_symbol_index(env: compiler_kernel_type_env(source_indices: source_indices, intern_table: intern_table), symbol_index: symbol_index))
   let state = graph.modules |> fold(init: RealizeState {
     module_index: empty_map(),
@@ -19264,7 +19258,6 @@ fn typecheck_reusing(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map
       source_indices: source_indices,
       intern_table: intern_table,
       symbol_index: symbol_index,
-      global_variant_base: global_variant_base,
       service_census: service_census,
       equality_key_census: equality_key_census,
       program_source_closure: program_source_closure
@@ -19384,7 +19377,6 @@ fn realize_module(
   source_indices: Map<String, v1.std.core.NewlineIndex>,
   intern_table: v1.std.core.InternTable,
   symbol_index: v1.compiler.infer_env.SymbolIndex,
-  global_variant_base: Map<String, v1.compiler.infer_env.GlobalBareLookupState>,
   service_census: Map<String, List<v1.compiler.infer_service.OpEntry>>,
   equality_key_census: Bool,
   program_source_closure: List<String>
@@ -19404,7 +19396,6 @@ fn realize_module(
               source_indices: source_indices,
               intern_table: intern_table,
               symbol_index: symbol_index,
-              global_variant_base: global_variant_base,
               service_census: service_census,
               equality_key_census: equality_key_census,
               program_source_closure: program_source_closure
@@ -19415,7 +19406,7 @@ fn realize_module(
             Present { value: checked } => checked
             Absent => empty_map()
           }
-          let tc_result = typecheck_module_reusing(retained: previous, resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, global_variant_base: global_variant_base, equality_by_target: dep_state.equality_by_target, demand: AllDeclarations, service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
+          let tc_result = typecheck_module_reusing(retained: previous, resolved: resolved, parent_index: dep_state.module_index, variant_surfaces: dep_state.variant_surfaces, source_indices: source_indices, intern_table: intern_table, symbol_index: symbol_index, equality_by_target: dep_state.equality_by_target, demand: AllDeclarations, service_census: Present { value: service_census }, equality_key_census: equality_key_census, program_source_closure: program_source_closure)
           let typed = tc_result.typed
           let typed_path = v1.std.core.authored_name_at(source_indices: source_indices, node: typed.module)
           RealizeState {

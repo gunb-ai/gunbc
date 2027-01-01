@@ -1,0 +1,118 @@
+module extdeps.apple.simctl
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.apple.simctl",
+      decl_name: "simctl_available_devices_command",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn xcrun_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "xcrun")
+
+fn simctl_available_devices_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: xcrun_program(), arguments: ["simctl", "list", "devices", "available", "--json"])
+}
+
+data ios_runtime_prefix: String = "com.apple.CoreSimulator.SimRuntime.iOS-"
+
+data iphone_device_type_prefix: String = "com.apple.CoreSimulator.SimDeviceType.iPhone"
+
+type IosRuntimeVersion {
+  major: Int
+  minor: Int
+}
+
+type IphoneSimulator {
+  udid: String
+  name: String
+  runtime: IosRuntimeVersion
+}
+
+type IphoneSimulatorListing
+  = IphoneSimulatorsListed { simulators: std.types.List<IphoneSimulator> }
+  | IphoneSimulatorsUnreadable { cause: String }
+
+fn ios_runtime_version(identifier: String) -> std.optional.Optional<IosRuntimeVersion> {
+  if !starts_with(s: identifier, prefix: ios_runtime_prefix) {
+    std.optional.Absent
+  } else {
+    let parts = split(s: substring(s: identifier, start: string_length(s: ios_runtime_prefix), end: string_length(s: identifier)), delimiter: "-")
+    match std.algebra.list_at_optional(xs: parts, index: 0) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: major_text } => match parse_int(s: major_text) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: major } => match std.algebra.list_at_optional(xs: parts, index: 1) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: minor_text } => match parse_int(s: minor_text) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: minor } => std.optional.Present { value: IosRuntimeVersion { major: major, minor: minor } }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn ios_runtime_at_least(version: IosRuntimeVersion, floor: IosRuntimeVersion) -> Bool {
+  version.major > floor.major || (version.major == floor.major && version.minor >= floor.minor)
+}
+
+fn device_simulator(device: extdeps.languages.json.emit.JsonValue, runtime: IosRuntimeVersion) -> std.types.List<IphoneSimulator> {
+  match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: device, key: "deviceTypeIdentifier")) {
+    std.optional.Absent => []
+    std.optional.Present { value: kind } =>
+      if !starts_with(s: kind, prefix: iphone_device_type_prefix) {
+        []
+      } else {
+        match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: device, key: "udid")) {
+          std.optional.Absent => []
+          std.optional.Present { value: udid } => match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: device, key: "name")) {
+            std.optional.Absent => []
+            std.optional.Present { value: name } => [IphoneSimulator { udid: udid, name: name, runtime: runtime }]
+          }
+        }
+      }
+  }
+}
+
+fn runtime_simulators(entry: extdeps.languages.json.emit.JsonKeyValue) -> std.types.List<IphoneSimulator> {
+  match ios_runtime_version(identifier: entry.key) {
+    std.optional.Absent => []
+    std.optional.Present { value: runtime } => match entry.value {
+      extdeps.languages.json.emit.JsonArray { elements: devices } => flat_map(devices, d => device_simulator(device: d, runtime: runtime))
+      _ => []
+    }
+  }
+}
+
+fn iphone_simulators_listed(text: String) -> IphoneSimulatorListing {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => IphoneSimulatorsUnreadable { cause: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: document } => match extdeps.languages.json.parse.json_object_unique_member(v: document, key: "devices") {
+      extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonObject { members: runtimes } } => IphoneSimulatorsListed { simulators: flat_map(runtimes, r => runtime_simulators(entry: r)) }
+      _ => IphoneSimulatorsUnreadable { cause: "the listing has no single devices object" }
+    }
+  }
+}
+
+fn newest_iphone_simulator(simulators: std.types.List<IphoneSimulator>, floor: IosRuntimeVersion) -> std.optional.Optional<IphoneSimulator> {
+  fold(filter(simulators, s => ios_runtime_at_least(version: s.runtime, floor: floor)), init: std.optional.Absent, f: fn(best, s) {
+    match best {
+      std.optional.Absent => std.optional.Present { value: s }
+      std.optional.Present { value: b } => if ios_runtime_at_least(version: b.runtime, floor: s.runtime) { best } else { std.optional.Present { value: s } }
+    }
+  })
+}
