@@ -104,6 +104,8 @@ Authors and reviewers ask three questions:
 
 The second question finds the circuit defect in a signature: at revision `30b896ba1a5` `gunbc.fleet.circuit_power_plan::goal_of` receives only a rating, so an equally rated breaker and strip cannot get different answers. The model also keeps apart three conclusions that are easy to merge: a rule does not apply, whether it applies is unknown, and no applicable rule exists. It goes as deep as the answers in use depend on, and no deeper.
 
+**"Underived" is the operator's word for a change that breaks this claim, and it is complete as said** (ruling `gunbc.design_ruling.underived_names_a_missing_derivation_2026_12_31::underived_names_a_missing_derivation_2026_12_31`). "Derive it", or saying that there is not enough derivation or generalization, means the same. The operator owes no example and no reason, and the author does not ask for one. The author stops, starts from the premise that the approach is wrong rather than its wording or its values, lists every answer the change writes down and every case it gives code of its own, and traces each to what determines it. Wherever the trace finds a missing derivation, the author redoes the design so that the answer follows, and an ordinary new case is data (*Root generalization*). The reply names what was written by hand and is now gone, what determines it instead, and a change to a cause that moves the answer. An answer that survives the trace is shown, not asserted: a derivation by the change to a cause that moves it, a genuine choice by whose it is and over what scope. Citing the values, moving them to one place or adding the missing row does not answer it.
+
 *Cite as* `gunbc.design_argument::explicit_composition`.
 
 ### Grounding

@@ -1,202 +1,105 @@
-//! A USER TYPE NAMED A KERNEL SPELLING MUST NOT BE EMITTED AS THE KERNEL PRIMITIVE.
-//!
-//! SILENT MISCOMPILE (executed, exit 0). A full-path type reference `fx.shadow.Bool` in
-//! annotation position binds the correct declaration at the read (see the (a) measurement:
-//! lookup_type_for returns the user's `Bool` in `fx.shadow`), yet the EMITTER's `is_kernel_type(name)`
-//! consumers read the LAST SEGMENT "Bool" and collapse it to the kernel primitive `bool`. So
-//! `fn use_shadow(b: fx.shadow.Bool) -> fx.shadow.Bool` emitted `pub fn use_shadow(b: bool) -> bool`
-//! on the pre-fix binary (sha256 recorded in the PR body / ledger row
-//! gunbc.recurring_failure_mode::alias_resolution_collides_with_kernel_spelling).
-//!
-//! THIS IS LAYER (b) of that failure mode, not layer (a): the read is correct, the reader collapses.
-//! The fix is one rule -- kernel-ness is the IDENTITY of the resolved declaration, never the leaf
-//! spelling -- applied at the two readers that decide emission:
-//!   (1) the realization mint (`v1.compiler.coercion::type_reference_realization`): a reference
-//!       realizes as a checkpoint primitive only when its resolved declaration is that row's kernel
-//!       home in `std.kernel_spelling`; any other (e.g. corpus) declaration renders as its named type;
-//!   (2) the import-side and candidate readers in `v1.compiler.emit_rust` that used to skip a name
-//!       whenever it (or its LAST SEGMENT) spelled a kernel type (`is_kernel_type(name: ...)`) now ask
-//!       that OLD population by identity: the name must still be one of `is_kernel_type`'s kernel
-//!       scalars AND its resolved declaring module must be that name's `std.kernel_spelling` home --
-//!       reached through the re-export chain when the module only re-exports it. So a user type named
-//!       `Bool` is imported rather than silently dropped as if it were the kernel, a re-export of the
-//!       kernel's own `Bool` (v2.std.logic re-exports std.types Bool) still counts as the builtin, and
-//!       the fifteen-row question `resolved_reference_is_kernel_name` answers is kept out of emission
-//!       decisions that were never asking about Witness, the containers, or the optionals.
-//!
-//! THE DISCRIMINATOR. Three references sit in ONE emitted file so the fix cannot be satisfied by a
-//! blanket "never emit bool": the accepted twins keep emitting `bool`.
-//!   - `use_kernel` (bare `Bool`) and `use_home` (`std.types.Bool`, the kernel's own home) are
-//!     ACCEPTED: their ident_span IS the kernel mint, so the identity read keeps `bool`.
-//!   - `use_shadow` (`fx.shadow.Bool`) is the RED: the identity read says NOT kernel, so it must
-//!     emit the named user type, not `bool`.
-//!   - `use_pair` (`fx.shadow.BoolRec`, a non-kernel-spelling alias) is the control that already
-//!     emits the named type; it guards against a fix that only handles the spelling path.
+//! A user type such as fx_shadow.Bool used to resolve correctly and still
+//! emit as bool. Check the named type beside the bare and qualified kernel
+//! spellings in one emission. The text and key probes also exercise the
+//! structural carrier and its derives after following a user alias.
 
 use crate::helpers::{emit_fixture, emitted_file};
+use std::sync::OnceLock;
 
-const PROBE_ENTRY: &str = "fixtures/kernel_spelling_alias/fx_client.dag";
-
-fn emit_client() -> String {
-    emitted_file(
-        &emit_fixture(PROBE_ENTRY),
-        "fixtures_kernel_spelling_alias_fx_client.rs",
-    )
-    .to_owned()
+// Each immutable fixture has one standalone emission per test process.
+// Keep only the generated text so every assertion sees the same bytes.
+fn emit_client() -> &'static str {
+    static CLIENT: OnceLock<String> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        let result = emit_fixture("fixtures/kernel_spelling_alias/fx_client.dag");
+        emitted_file(&result, "fixtures_kernel_spelling_alias_fx_client.rs").to_owned()
+    })
 }
 
-/// The emitted signature line of a `pub fn <name>(...) ... {` (everything before the body brace).
-fn signature(text: &str, name: &str) -> String {
+fn emit_text_pair() -> &'static (String, String) {
+    static PAIR: OnceLock<(String, String)> = OnceLock::new();
+    PAIR.get_or_init(|| {
+        let result = emit_fixture("fixtures/kernel_spelling_alias/fx_text_client.dag");
+        (
+            emitted_file(&result, "fixtures_kernel_spelling_alias_fx_text_client.rs").to_owned(),
+            emitted_file(&result, "v2_std_text.rs").to_owned(),
+        )
+    })
+}
+
+fn signature<'a>(text: &'a str, name: &str) -> &'a str {
     let marker = format!("pub fn {name}(");
     let start = text
         .find(&marker)
-        .unwrap_or_else(|| panic!("emitted file missing `{marker}`; text:\n{text}"));
-    let rest = &text[start..];
-    let brace = rest
-        .find('{')
-        .unwrap_or_else(|| panic!("no body brace after `{marker}`"));
-    rest[..brace].trim().to_string()
+        .unwrap_or_else(|| panic!("missing {marker} in {text}"));
+    let (head, _) = text[start..]
+        .split_once('{')
+        .unwrap_or_else(|| panic!("missing body for {name}"));
+    head.trim()
 }
 
 #[test]
 fn accepted_twin_bare_bool_still_emits_kernel_primitive() {
-    let text = emit_client();
-    let sig = signature(&text, "use_kernel");
-    assert!(
-        sig.contains(": bool)") && sig.contains("-> bool"),
-        "accepted twin `use_kernel` (bare kernel Bool) must still emit the primitive bool; got: {sig}"
-    );
+    let sig = signature(emit_client(), "use_kernel");
+    assert!(sig.contains(": bool)") && sig.contains("-> bool"), "{sig}");
 }
 
 #[test]
 fn accepted_twin_kernel_home_path_still_emits_kernel_primitive() {
-    let text = emit_client();
-    let sig = signature(&text, "use_home");
-    assert!(
-        sig.contains(": bool)") && sig.contains("-> bool"),
-        "accepted twin `use_home` (std.types.Bool home) must still emit the primitive bool; got: {sig}"
-    );
+    let sig = signature(emit_client(), "use_home");
+    assert!(sig.contains(": bool)") && sig.contains("-> bool"), "{sig}");
 }
 
 #[test]
 fn control_non_kernel_alias_emits_named_type() {
-    let text = emit_client();
-    let sig = signature(&text, "use_pair");
-    assert!(
-        sig.contains("BoolRec") && !sig.contains("bool"),
-        "control `use_pair` (non-kernel alias) must emit the named type; got: {sig}"
-    );
+    let sig = signature(emit_client(), "use_pair");
+    assert!(sig.contains("BoolRec") && !sig.contains("bool"), "{sig}");
 }
 
 #[test]
 fn red_user_bool_by_full_path_must_not_collapse_to_kernel_primitive() {
-    let text = emit_client();
-    let sig = signature(&text, "use_shadow");
-    // The collapse to `bool` is the miscompile: it must not appear on this signature, and the
-    // named user type must appear instead (the fix routes through the identity read).
-    assert!(
-        !sig.contains("bool"),
-        "RED: `use_shadow` (fx.shadow.Bool) must NOT be emitted as the kernel primitive bool; got: {sig}"
-    );
-    assert!(
-        sig.contains("Bool"),
-        "RED: `use_shadow` must emit the named user Bool type; got: {sig}"
-    );
-}
-
-// THE v2.std.text String CONTROL (side-chat P2 on 4ce92866998, CONFIRMED). The identity gate was
-// missing at the declaration-side entrance (v1.compiler.coercion declaration_realization), so with
-// the structural guard deleted, `v2.std.text type String = FreeMonoid<Char>` -- not a String home --
-// emitted `pub type String = std::string::String;` (RED at 4ce92866998 only: main's binary and the
-// fixed binary both emit `pub type String = Rc<Vec<i64>>;`, receipts in the PR run comment). The
-// full-path REFERENCE (take_text) is a NON-REGRESSION CONTROL, not a RED: aliases render
-// structurally, so it emits the named declaration's structural carrier on ALL THREE binaries
-// (main, 4ce92866998, fixed). Accepted twin: the bare `String` (the kernel's own) still emits the
-// host carrier.
-
-fn emit_text_pair() -> (String, String) {
-    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_text_client.dag");
-    (
-        emitted_file(&result, "fixtures_kernel_spelling_alias_fx_text_client.rs").to_owned(),
-        emitted_file(&result, "v2_std_text.rs").to_owned(),
-    )
+    let sig = signature(emit_client(), "use_shadow");
+    assert!(sig.contains("Bool") && !sig.contains("bool"), "{sig}");
 }
 
 #[test]
 fn red_v2_std_text_string_declaration_must_not_collapse_to_host_string() {
-    let (_client, text_file) = emit_text_pair();
+    let text = &emit_text_pair().1;
     assert!(
-        !text_file.contains("pub type String = std::string::String;"),
-        "RED: v2.std.text String (FreeMonoid<Char>, not a kernel_spelling String home) must NOT \
-         emit the host carrier; emitted text file:\n{text_file}"
+        !text.contains("pub type String = std::string::String;"),
+        "{text}"
     );
-    assert!(
-        text_file.contains("FreeMonoid"),
-        "RED: v2.std.text String must emit as its named declaration (FreeMonoid); got:\n{text_file}"
-    );
+    assert!(text.contains("FreeMonoid"), "{text}");
 }
 
 #[test]
 fn non_regression_full_path_text_reference_keeps_structural_carrier() {
-    let (client, _text_file) = emit_text_pair();
-    let sig = signature(&client, "take_text");
-    // NON-REGRESSION CONTROL (not a RED): aliases render structurally, so this signature is the
-    // named declaration's structural carrier (FreeMonoid<Char> expands to Rc<Vec<i64>>) on ALL
-    // THREE binaries -- main, the ungated head 4ce92866998, and the fixed head (receipts in the PR
-    // run comment). It guards the reference route against the host collapse that the DECLARATION
-    // side showed at 4ce92866998. Requiring the literal text `FreeMonoid` here would assert a
-    // rendering that gunbc does not do (aliases render structurally).
-    assert!(
-        !sig.contains("std::string::String") && !sig.contains(": String)") && !sig.contains("-> String"),
-        "control: a full-path reference to v2.std.text.String must NOT render the host String carrier; got: {sig}"
-    );
-    assert!(
-        sig.contains("Rc<") || sig.contains("Vec<"),
-        "control twin-check: the full-path reference must render the named declaration's structural carrier; got: {sig}"
-    );
+    let sig = signature(&emit_text_pair().0, "take_text");
+    for host in ["std::string::String", ": String)", "-> String"] {
+        assert!(!sig.contains(host), "{sig}");
+    }
+    assert!(sig.contains("Rc<") || sig.contains("Vec<"), "{sig}");
 }
 
 #[test]
 fn accepted_twin_bare_string_still_emits_host_carrier() {
-    let (client, _text_file) = emit_text_pair();
-    let sig = signature(&client, "use_kernel");
+    let sig = signature(&emit_text_pair().0, "use_kernel");
     assert!(
         sig.contains("String") && !sig.contains("FreeMonoid"),
-        "accepted twin `use_kernel` (bare kernel String) must still emit the host carrier; got: {sig}"
+        "{sig}"
     );
-}
-
-// THE ALIAS-HOP ENTRANCE (side chat P1a on 89cdfa2e26a). v1_item_alias_hop_type_exprs asks
-// v1.compiler.coercion declaration_realization whether a bare-leaf TYPE ALIAS has a native Rust
-// realization -- and its map-key caller fetched the alias item FROM TypeDeclIndex BY its
-// owner-qualified identity, then DROPPED it. A parsed alias carries declaration: none, so the
-// entrance read the alias as identity-ABSENT and the bare-name checkpoint row answered Realized:
-// the right-hand-side hop was skipped and the keyed-map key derives never reached the struct.
-// The control below pins the population: a STRUCTURAL alias with a KERNEL-SPELLED name
-// (`type String = StringKeyPair`, foreign home -- not a std.kernel_spelling String row) in keyed-map
-// KEY position. It keeps its RHS traversal and the Eq/Hash the keyed map imposes.
-
-fn emit_alias() -> String {
-    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_alias.dag");
-    emitted_file(&result, "fixtures_kernel_spelling_alias_fx_alias.rs").to_owned()
 }
 
 #[test]
 fn red_kernel_spelled_structural_alias_keeps_rhs_traversal_and_key_derives() {
-    let text = emit_alias();
-    let marker = "struct StringKeyPair";
-    let start = text.find(marker).unwrap_or_else(|| {
-        panic!("the alias right-hand side must emit as a named struct; file:\n{text}")
-    });
-    let head_start = text[..start]
-        .rfind("#[derive")
-        .unwrap_or_else(|| panic!("no derive attribute precedes `{marker}`; file:\n{text}"));
-    let derives = &text[head_start..start];
-    // RED pre-fix: the alias hop was skipped (identity dropped at the entrance), so these derives
-    // never propagated from the keyed-map key position onto the right-hand side.
+    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_alias.dag");
+    let text = emitted_file(&result, "fixtures_kernel_spelling_alias_fx_alias.rs");
+    let (head, _) = text
+        .split_once("struct StringKeyPair")
+        .expect("missing key struct");
+    let (_, derives) = head.rsplit_once("#[derive").expect("missing key derives");
     assert!(
         derives.contains("Eq") && derives.contains("Hash"),
-        "RED: a structural alias with a kernel-spelled name in keyed-map key position must carry \
-         the Eq/Hash key derives onto its right-hand side; derives before `{marker}`: {derives}"
+        "{derives}"
     );
 }
