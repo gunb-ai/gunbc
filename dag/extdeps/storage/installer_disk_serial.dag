@@ -1,12 +1,5 @@
 module extdeps.storage.installer_disk_serial
 
-data installer_disk_udev_property_man_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
-  uri: extdeps.uri.Uri {
-    scheme: extdeps.uri.Https
-    locator: "man7.org/linux/man-pages/man7/udev.7.html"
-  }
-}
-
 type InstallerUdevDiskReading {
   device: std.types.NonEmptyStr
   id_serial: std.optional.Optional<String>
@@ -78,3 +71,21 @@ fn installer_disk_serial_admit(reading: InstallerUdevDiskReading, image_udev_ver
 
 fn installer_disk_serial_text(serial: InstallerDiskSerial) -> String =
   extdeps.storage.device_identification.device_identification_token_text(token: serial.token) as String
+
+fn installer_disk_serial_token(serial: InstallerDiskSerial) -> extdeps.storage.device_identification.DeviceIdentificationToken =
+  serial.token
+
+fn installer_disk_serial_refusal_text(refusal: InstallerDiskSerialRefusal) -> String {
+  match refusal {
+    ReadingIdSerialMissing { device: device } =>
+      join(["ID_SERIAL was missing from the udev answer for ", device as String], "")
+    ReadingIdSerialEmpty { device: device } =>
+      join(["ID_SERIAL was empty in the udev answer for ", device as String], "")
+    ReadingIdSerialOutsideTheRepertoire { device: device, spelling: spelling } =>
+      join(["ID_SERIAL ", spelling, " for ", device as String, " carries characters outside the match repertoire"], "")
+    ReadingIdSerialEdgeWhitespace { device: device, spelling: spelling } =>
+      join(["ID_SERIAL ", spelling, " for ", device as String, " carries leading or trailing whitespace"], "")
+    ReadingUdevVersionDiffersFromImage { device: device, host_udev_version: host_udev_version, image_udev_version: image_udev_version } =>
+      join(["the udev version that answered for ", device as String, " was ", host_udev_version, " but the served image carries ", image_udev_version], "")
+  }
+}

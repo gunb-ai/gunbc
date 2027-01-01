@@ -18,16 +18,13 @@ data host_021171_reader_fixture_disk: gunbc.provisioning.install_target_disk.Tar
 }
 
 fn target_reported_serial_text(target: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> String {
-  match extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: target)) {
-    std.optional.Present { value: token } => extdeps.storage.device_identification.device_identification_token_text(token: token)
-    std.optional.Absent => ""
-  }
+  extdeps.storage.device_identification.device_identification_token_text(token: gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: target))
 }
 
 fn with_host_021171_target(apply: fn(gunbc.provisioning.install_target_disk.InstallTargetDisk) -> Bool) -> Bool {
   match gunbc.provisioning.install_target_disk.admit_install_target_disk(
     reading: host_021171_reader_fixture_disk,
-    image_udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
+    architecture: extdeps.toolchain.types.X86_64,
     decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
     window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
   ) {

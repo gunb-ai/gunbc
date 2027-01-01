@@ -114,14 +114,28 @@ fn reported_model(text: String) -> std.optional.Optional<String> {
 }
 
 fn admitted_target(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> std.optional.Optional<gunbc.provisioning.install_target_disk.InstallTargetDisk> {
-  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, image_udev_version: image_udev_version, decided_at: decided, window: window) {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, architecture: extdeps.toolchain.types.X86_64, decided_at: decided, window: window) {
     gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } => std.optional.Present { value: target }
     gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => std.optional.Absent
   }
 }
 
+fn admitted_target_arch(reading: gunbc.provisioning.install_target_disk.TargetDiskReading, architecture: extdeps.toolchain.types.Architecture) -> std.optional.Optional<gunbc.provisioning.install_target_disk.InstallTargetDisk> {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, architecture: architecture, decided_at: decided, window: window) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } => std.optional.Present { value: target }
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => std.optional.Absent
+  }
+}
+
+fn withheld_cause_arch(reading: gunbc.provisioning.install_target_disk.TargetDiskReading, architecture: extdeps.toolchain.types.Architecture) -> std.optional.Optional<gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause> {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, architecture: architecture, decided_at: decided, window: window) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: _ } => std.optional.Absent
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } => std.optional.Present { value: cause }
+  }
+}
+
 fn withheld_cause(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> std.optional.Optional<gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause> {
-  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, image_udev_version: image_udev_version, decided_at: decided, window: window) {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, architecture: extdeps.toolchain.types.X86_64, decided_at: decided, window: window) {
     gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: _ } => std.optional.Absent
     gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } => std.optional.Present { value: cause }
   }
@@ -141,10 +155,7 @@ fn pin_model_text(target: gunbc.provisioning.install_target_disk.InstallTargetDi
 }
 
 fn admitted_serial_text(target: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> String {
-  match extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: target)) {
-    std.optional.Absent => ""
-    std.optional.Present { value: token } => extdeps.storage.device_identification.device_identification_token_text(token: token) as String
-  }
+  extdeps.storage.device_identification.device_identification_token_text(token: gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: target)) as String
 }
 
 fn yaml_string_value(v: extdeps.languages.yaml.types.YamlValue) -> std.optional.Optional<String> {
@@ -378,5 +389,87 @@ test fn a_reading_that_reported_neither_field_is_refused_as_nothing_reported() -
         }
       _ => false
     }
+  }
+}
+
+fn aarch64_view(sn: String, udev: std.types.NonEmptyStr) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
+  extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
+    device: device_name(),
+    id_serial: std.optional.Present { value: composed_view_of(sn: sn) },
+    id_serial_short: std.optional.Present { value: sn },
+    udev_version: udev,
+  }
+}
+
+fn reading_with_aarch64_view(sn: String, udev: std.types.NonEmptyStr) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: device_name(),
+    reported_serial: std.optional.Present { value: sn as std.types.NonEmptyStr },
+    reported_model: std.optional.Absent,
+    installer_view: std.optional.Present { value: aarch64_view(sn: sn, udev: udev) },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+    read_at: decided,
+  }
+}
+
+test fn the_aarch64_image_admits_a_reading_under_its_recorded_udev_version() -> Bool {
+  match admitted_target_arch(reading: reading_with_aarch64_view(sn: witness_serial, udev: "255.4-1ubuntu8.10" as std.types.NonEmptyStr), architecture: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+test fn a_reading_under_an_architecture_with_no_row_is_refused_naming_it() -> Bool {
+  match withheld_cause_arch(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided), architecture: extdeps.toolchain.types.Riscv64) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerImageUdevVersionUnknown { host: h, architecture: a } =>
+        h == gunbc.fleet.fleet_host_identity.operator_host_021171 && a == extdeps.toolchain.types.Riscv64
+      _ => false
+    }
+  }
+}
+
+fn john_hand_view() -> extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
+  extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
+    device: device_name(),
+    id_serial: std.optional.Present { value: "WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1" },
+    id_serial_short: std.optional.Present { value: "20152C807439" },
+    udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
+  }
+}
+
+fn reading_john_hand_install() -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: device_name(),
+    reported_serial: std.optional.Present { value: "20152C807439" as std.types.NonEmptyStr },
+    reported_model: std.optional.Present { value: "WDC PC SN730 SDBQNTY-512G-1001" as std.types.NonEmptyStr },
+    installer_view: std.optional.Present { value: john_hand_view() },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/host-observations/john-hand-install-2026-11-26/john-hand-steps.log" as std.types.NonEmptyStr,
+    read_at: decided,
+  }
+}
+
+test fn the_recorded_installer_view_of_a_real_hand_install_admits_the_disk() -> Bool {
+  match admitted_target(reading: reading_john_hand_install()) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+test fn the_admitted_match_is_the_recorded_id_serial_not_the_serial_number() -> Bool {
+  match admitted_target(reading: reading_john_hand_install()) {
+    std.optional.Absent => false
+    std.optional.Present { value: target } =>
+      match gunbc.provisioning.install_target_disk.install_target_disk_direct_layout_target(disk: target) {
+        extdeps.os.ubuntu_autoinstall.MatchedDisk { pin: pin } =>
+          rendered_match_serial(pin: pin) == std.optional.Present { value: "WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1" }
+            && rendered_match_serial(pin: pin) != std.optional.Present { value: "20152C807439" }
+        extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk => false
+      }
   }
 }

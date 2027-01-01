@@ -334,7 +334,6 @@ type NetworkInstallDispatchRefusalCause
   | HoldAcquireAnsweredFree { host: product.host_identity.HostIdentity }
   | BootSubjectRefused { cause: gunbc.host.install_boot_subject.InstallBootSubjectRefusalCause }
   | DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause }
-  | TargetNamesNoSingleDisk { host: product.host_identity.HostIdentity }
   | TargetDiskIsNotTheDispatchedOne { host: product.host_identity.HostIdentity, expected: std.types.NonEmptyStr, reported: std.types.NonEmptyStr }
   | TargetDiskReadingCarriesNoArtifact { host: product.host_identity.HostIdentity }
   | ContentsNotAdmitted { contents: TargetDiskContents }
@@ -377,6 +376,7 @@ fn network_install_dispatch_admission(
   journal: NetworkInstallJournalReading,
   hold: NetworkInstallHoldReading,
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  architecture: extdeps.toolchain.types.Architecture,
   decided_at: std.types.EpochMs,
   window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
@@ -393,7 +393,7 @@ fn network_install_dispatch_admission(
       population: population, managed: managed, host: host, expected_serial: expected_serial,
       intended_controller: intended_controller, evidence: evidence, board: board,
       route: route, capability_row: capability_row, qualification: qualification,
-      reading: reading, decided_at: decided_at,
+      reading: reading, architecture: architecture, decided_at: decided_at,
       window: window, contents_report: contents_report, binding: binding, os_observation: os_observation
     )
     std.optional.Present { value: cause } => NetworkInstallDispatchRefused { cause: cause }
@@ -441,6 +441,7 @@ fn network_install_admit_subject(
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  architecture: extdeps.toolchain.types.Architecture,
   decided_at: std.types.EpochMs,
   window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
@@ -473,7 +474,7 @@ fn network_install_admit_subject(
       gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
         NetworkInstallDispatchRefused { cause: BootSubjectRefused { cause: cause } }
       gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(
-        reading: reading, image_udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, decided_at: decided_at, window: window
+        reading: reading, architecture: architecture, decided_at: decided_at, window: window
       ) {
         gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } =>
           NetworkInstallDispatchRefused { cause: DiskAdmissionWithheld { cause: cause } }
@@ -499,13 +500,8 @@ fn network_install_check_pin(
   decided_at: std.types.EpochMs
 ) -> NetworkInstallDispatch {
   let pin = gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: disk)
-  let reported_serial = match extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: disk)) {
-    std.optional.Present { value: sn } => extdeps.storage.device_identification.device_identification_token_text(token: sn)
-    std.optional.Absent => ""
-  }
-  if (reported_serial as String) == "" {
-    NetworkInstallDispatchRefused { cause: TargetNamesNoSingleDisk { host: host } }
-  } else if (reported_serial as String) != (expected_serial as String) {
+  let reported_serial = extdeps.storage.device_identification.device_identification_token_text(token: gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: disk))
+  if (reported_serial as String) != (expected_serial as String) {
     NetworkInstallDispatchRefused {
       cause: TargetDiskIsNotTheDispatchedOne {
         host: host, expected: expected_serial, reported: reported_serial
@@ -544,11 +540,7 @@ fn network_install_admitted_dispatch(
   decided_at: std.types.EpochMs,
   binding: NetworkInstallBindingEvidence
 ) -> NetworkInstallDispatch {
-  let identity_serial = extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: disk))
-  let serial_text = match identity_serial {
-    std.optional.Present { value: sn } => extdeps.storage.device_identification.device_identification_token_text(token: sn)
-    std.optional.Absent => "disk-identity-unread" as std.types.NonEmptyStr
-  }
+  let serial_text = extdeps.storage.device_identification.device_identification_token_text(token: gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: disk))
   NetworkInstallDispatchAdmitted {
     host: host,
     subject: subject,
@@ -1509,7 +1501,7 @@ fn network_install_run_staged(
               dispatch_owner: dispatch_owner, intended_controller: intended_controller, evidence: evidence, board: board, route: route, capability_row: capability_row,
               qualification: qualification, journal: journal,
               hold: HoldHeldBy { owner: dispatch_owner },
-              reading: reading, decided_at: decided_at, window: window, contents_report: contents_report,
+              reading: reading, architecture: one_request.architecture, decided_at: decided_at, window: window, contents_report: contents_report,
               binding: binding, os_observation: os_observation
             ),
             ports: ports,
@@ -1801,8 +1793,6 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       concat("acquiring the exclusive hold on ", host as String, " answered that the unit is free; nothing was staged")
     BootSubjectRefused { cause: cause } => network_install_boot_subject_cause_text(cause: cause)
     DiskAdmissionWithheld { cause: cause } => network_install_disk_cause_text(cause: cause)
-    TargetNamesNoSingleDisk { host: host } =>
-      concat("the admitted reading cannot name one disk to erase for ", host as String)
     TargetDiskIsNotTheDispatchedOne { host: host, expected: expected, reported: reported } =>
       concat("the disk this run named (", expected, ") is not the disk the reading reported (", reported, ")")
     TargetDiskReadingCarriesNoArtifact { host: host } =>
@@ -1999,10 +1989,30 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
       )
     InstallerReadingNotTaken { host: host, device: device, read_to_do: read_to_do } =>
       join(["the installer's udev view of the target disk was never read (", host as String, " ", device as String, "); read it with: ", read_to_do as String], "")
-    InstallerViewIsNotThisDisk { host: host, device: device, reported_sn: reported_sn, id_serial_short: _ } =>
-      join(["the installer's udev view is not this disk (", host as String, " ", device as String, ": ID_SERIAL_SHORT does not equal the recorded SN ", reported_sn, ")"], "")
-    InstallerViewRefused { host: host, cause: _ } =>
-      join(["the installer's udev view of the target disk was refused (", host as String, ")"], "")
+    InstallerViewIsNotThisDisk { host: host, device: device, view_device: view_device, reported_sn: reported_sn, id_serial_short: id_serial_short } =>
+      join(
+        [
+          "the installer's udev view is not this disk (",
+          host as String,
+          ": the reading is for device ",
+          device as String,
+          " but the installer saw device ",
+          view_device as String,
+          "; the recorded SN is ",
+          reported_sn,
+          " but the installer's ID_SERIAL_SHORT is ",
+          match id_serial_short {
+            std.optional.Absent => "nothing"
+            std.optional.Present { value: short } => short
+          },
+          ")",
+        ],
+        ""
+      )
+    InstallerViewRefused { host: host, cause: cause } =>
+      join(["the installer's udev view of the target disk was refused (", host as String, ": ", extdeps.storage.installer_disk_serial.installer_disk_serial_refusal_text(refusal: cause), ")"], "")
+    InstallerImageUdevVersionUnknown { host: host, architecture: architecture } =>
+      join(["no Noble 24.04.3 live-server udev version is on record for architecture ", extdeps.toolchain.types.architecture_diagnostic_name(arch: architecture) as String, " (host ", host as String, ")"], "")
   }
 }
 

@@ -49,7 +49,7 @@ fn target_disk_reading_host(reading: TargetDiskReading) -> product.host_identity
 type InstallTargetDisk sole_constructor {
   host: product.host_identity.HostIdentity
   device: std.types.NonEmptyStr
-  identity: extdeps.storage.device_identification.ReportedDeviceIdentity
+  serial: extdeps.storage.device_identification.DeviceIdentificationToken
   pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin
   source: DiskIdentitySource
   read_at: std.types.EpochMs
@@ -64,8 +64,12 @@ fn install_target_disk_read_at(disk: InstallTargetDisk) -> std.types.EpochMs {
   disk.read_at
 }
 
-fn install_target_disk_identity(disk: InstallTargetDisk) -> extdeps.storage.device_identification.ReportedDeviceIdentity {
-  disk.identity
+fn install_target_disk_serial(disk: InstallTargetDisk) -> extdeps.storage.device_identification.DeviceIdentificationToken {
+  disk.serial
+}
+
+fn installer_view_udev_read_to_do(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["udevadm info --query=property --name=/dev/", device as String, "; dpkg-query -W -f='", "$", "{", "Version", "}' udev"], "") as std.types.NonEmptyStr
 }
 
 fn installer_view_is_this_disk(
@@ -104,8 +108,9 @@ type InstallTargetDiskWithheldCause
       deadline: std.types.EpochMs,
     }
   | InstallerReadingNotTaken { host: product.host_identity.HostIdentity, device: std.types.NonEmptyStr, read_to_do: std.types.NonEmptyStr }
-  | InstallerViewIsNotThisDisk { host: product.host_identity.HostIdentity, device: std.types.NonEmptyStr, reported_sn: String, id_serial_short: std.optional.Optional<String> }
+  | InstallerViewIsNotThisDisk { host: product.host_identity.HostIdentity, device: std.types.NonEmptyStr, view_device: std.types.NonEmptyStr, reported_sn: String, id_serial_short: std.optional.Optional<String> }
   | InstallerViewRefused { host: product.host_identity.HostIdentity, cause: extdeps.storage.installer_disk_serial.InstallerDiskSerialRefusal }
+  | InstallerImageUdevVersionUnknown { host: product.host_identity.HostIdentity, architecture: extdeps.toolchain.types.Architecture }
 
 type InstallTargetDiskAdmission
   = InstallTargetDiskAdmitted { target: InstallTargetDisk }
@@ -113,7 +118,7 @@ type InstallTargetDiskAdmission
 
 fn admit_install_target_disk(
   reading: TargetDiskReading,
-  image_udev_version: std.types.NonEmptyStr,
+  architecture: extdeps.toolchain.types.Architecture,
   decided_at: std.types.EpochMs,
   window: std.types.Milliseconds,
 ) -> InstallTargetDiskAdmission {
@@ -165,7 +170,7 @@ fn admit_install_target_disk(
               cause: InstallerReadingNotTaken {
                 host: host,
                 device: device,
-                read_to_do: join(["udevadm info --query=property --name=/dev/", device as String, "; dpkg-query -W -f=", "$", "{", "Version", "} udev"], "") as std.types.NonEmptyStr,
+                read_to_do: installer_view_udev_read_to_do(device: device),
               },
             }
             std.optional.Present { value: view } =>
@@ -175,29 +180,36 @@ fn admit_install_target_disk(
                   cause: InstallerViewIsNotThisDisk {
                     host: host,
                     device: device,
+                    view_device: view.device,
                     reported_sn: extdeps.storage.device_identification.device_identification_token_text(token: sn_token) as String,
                     id_serial_short: view.id_serial_short,
                   },
                 }
               } else {
-                match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(reading: view, image_udev_version: image_udev_version) {
-                  extdeps.storage.installer_disk_serial.Refused { cause: refusal } => InstallTargetDiskWithheld {
+                match extdeps.os.ubuntu.noble_24_04_3_live_server_udev_package_version_for_architecture(architecture: architecture) {
+                  std.optional.Absent => InstallTargetDiskWithheld {
                     host: host,
-                    cause: InstallerViewRefused { host: host, cause: refusal },
+                    cause: InstallerImageUdevVersionUnknown { host: host, architecture: architecture },
                   }
-                  extdeps.storage.installer_disk_serial.Admitted { serial: serial } => install_target_disk_admit_time(
-                    host: host,
-                    device: device,
-                    identity: admitted_identity,
-                    pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(
-                      serial: serial,
-                      model: extdeps.storage.device_identification.reported_device_identity_model(identity: admitted_identity),
-                    ),
-                    source: source,
-                    read_at: read_at,
-                    decided_at: decided_at,
-                    window: window,
-                  )
+                  std.optional.Present { value: image_udev_version } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(reading: view, image_udev_version: image_udev_version) {
+                    extdeps.storage.installer_disk_serial.Refused { cause: refusal } => InstallTargetDiskWithheld {
+                      host: host,
+                      cause: InstallerViewRefused { host: host, cause: refusal },
+                    }
+                    extdeps.storage.installer_disk_serial.Admitted { serial: serial } => install_target_disk_admit_time(
+                      host: host,
+                      device: device,
+                      serial: sn_token,
+                      pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(
+                        serial: serial,
+                        model: extdeps.storage.device_identification.reported_device_identity_model(identity: admitted_identity),
+                      ),
+                      source: source,
+                      read_at: read_at,
+                      decided_at: decided_at,
+                      window: window,
+                    )
+                  }
                 }
               }
           }
@@ -209,7 +221,7 @@ fn admit_install_target_disk(
 fn install_target_disk_admit_time(
   host: product.host_identity.HostIdentity,
   device: std.types.NonEmptyStr,
-  identity: extdeps.storage.device_identification.ReportedDeviceIdentity,
+  serial: extdeps.storage.device_identification.DeviceIdentificationToken,
   pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin,
   source: DiskIdentitySource,
   read_at: std.types.EpochMs,
@@ -233,7 +245,7 @@ fn install_target_disk_admit_time(
       target: InstallTargetDisk {
         host: host,
         device: device,
-        identity: identity,
+        serial: serial,
         pin: pin,
         source: source,
         read_at: read_at,

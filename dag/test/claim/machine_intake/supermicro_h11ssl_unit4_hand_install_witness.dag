@@ -121,7 +121,7 @@ fn yaml_string_value(v: extdeps.languages.yaml.types.YamlValue) -> std.optional.
 }
 
 fn rendered_serial_match(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> std.optional.Optional<String> {
-  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, image_udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, decided_at: unit4_udev_read_instant, window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window) {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, architecture: extdeps.toolchain.types.X86_64, decided_at: unit4_udev_read_instant, window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window) {
     gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => std.optional.Absent
     gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } =>
       match filter(gunbc.os_install_emit.autoinstall_match_entries(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)), e => e.key == (extdeps.os.ubuntu_autoinstall.autoinstall_match_field_serial() as String)).first() {

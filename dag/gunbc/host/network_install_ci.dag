@@ -25,6 +25,7 @@ type NetworkInstallCiPlan {
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading
+  architecture: extdeps.toolchain.types.Architecture
   decided_at: std.types.EpochMs
   window: std.types.Milliseconds
   contents_report: gunbc.host.network_install.DiskContentsReport
@@ -1325,6 +1326,7 @@ fn network_install_ci_build(
                                                                       capability_row: capability_row,
                                                                       qualification: std.optional.Absent,
                                                                       reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
+                                                                      architecture: client_row.architecture,
                                                                       decided_at: decided_at,
                                                                       window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
                                                                       contents_report: contents_report.report,
@@ -1468,7 +1470,7 @@ fn network_install_ci_observe(plan: NetworkInstallCiPlan, query: gunbc.host.netw
       why: join(["the administrator ssh target was refused: ", reason], "") as std.types.NonEmptyStr,
       unasked: gunbc.host.network_install_host_reader.UnaskedForWantOfTheHost
     )
-    ReaderSubjectPresent { subject: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: plan.reading, image_udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, decided_at: plan.decided_at, window: plan.window) {
+    ReaderSubjectPresent { subject: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: plan.reading, architecture: plan.architecture, decided_at: plan.decided_at, window: plan.window) {
     gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } =>
       gunbc.host.network_install_host_reader.network_install_host_readings(
         target: target,

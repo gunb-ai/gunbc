@@ -393,6 +393,7 @@ fn dispatch(
         journal: journal,
         hold: hold,
         reading: reading,
+        architecture: extdeps.toolchain.types.X86_64,
         decided_at: decided_at,
         window: window,
         contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -426,6 +427,7 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
         journal: gunbc.host.network_install.JournalSlotAbsent,
         hold: gunbc.host.network_install.HoldFree,
         reading: reported_disk(host: install_unit, read_at: reading_instant),
+        architecture: extdeps.toolchain.types.X86_64,
         decided_at: 1793300001000,
         window: window,
         contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -1697,6 +1699,70 @@ test fn two_unusable_disk_identities_are_reported_apart() -> Bool {
   std.algebra.string_contains(s: empty, pattern: "the spelling is empty")
     && std.algebra.string_contains(s: whitespace, pattern: "whitespace at either edge")
     && empty != whitespace
+}
+
+test fn a_refused_installer_view_reports_the_refusal_reason() -> Bool {
+  let empty = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewRefused {
+      host: install_unit,
+      cause: extdeps.storage.installer_disk_serial.ReadingIdSerialEmpty { device: "nvme0n1" as std.types.NonEmptyStr },
+    }
+  )
+  let differs = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewRefused {
+      host: install_unit,
+      cause: extdeps.storage.installer_disk_serial.ReadingUdevVersionDiffersFromImage {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        host_udev_version: "255.4-1ubuntu8.6",
+        image_udev_version: "255.4-1ubuntu8.10",
+      },
+    }
+  )
+  std.algebra.string_contains(s: empty, pattern: "was refused")
+    && std.algebra.string_contains(s: empty, pattern: "ID_SERIAL was empty in the udev answer for nvme0n1")
+    && std.algebra.string_contains(s: differs, pattern: "was refused")
+    && std.algebra.string_contains(s: differs, pattern: "255.4-1ubuntu8.6")
+    && std.algebra.string_contains(s: differs, pattern: "255.4-1ubuntu8.10")
+    && empty != differs
+}
+
+test fn a_view_of_another_disk_names_both_devices_and_both_numbers() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewIsNotThisDisk {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      view_device: "sda" as std.types.NonEmptyStr,
+      reported_sn: "20152C807439",
+      id_serial_short: std.optional.Present { value: "999999999999" },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "the reading is for device nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "the installer saw device sda")
+    && std.algebra.string_contains(s: text, pattern: "the recorded SN is 20152C807439")
+    && std.algebra.string_contains(s: text, pattern: "ID_SERIAL_SHORT is 999999999999")
+}
+
+test fn an_unread_installer_view_names_the_quoted_version_command() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerReadingNotTaken {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      read_to_do: gunbc.provisioning.install_target_disk.installer_view_udev_read_to_do(device: "nvme0n1" as std.types.NonEmptyStr),
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "udevadm info --query=property --name=/dev/nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: join(["dpkg-query -W -f='", "$", "{", "Version", "}' udev"], ""))
+}
+
+test fn an_unknown_architecture_names_the_architecture() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerImageUdevVersionUnknown {
+      host: install_unit,
+      architecture: extdeps.toolchain.types.Riscv64,
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "no Noble 24.04.3 live-server udev version is on record for architecture")
+    && std.algebra.string_contains(s: text, pattern: "Riscv64")
 }
 
 test fn an_unadmitted_arrival_subject_names_why_the_door_refused() -> Bool {

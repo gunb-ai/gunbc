@@ -503,18 +503,14 @@ fn installed_host_agrees_with_authorized(
   model: extdeps.storage.device_identification.DeviceIdentificationToken
 ) -> Bool {
   let pin = gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)
-  let authorized_serial = extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: target))
-  match authorized_serial {
-    std.optional.Present { value: authorized_token } =>
-      if installed_host_tokens_agree(left: serial, right: authorized_token) {
-        match pin.model {
-          std.optional.Absent => true
-          std.optional.Present { value: authorized_model } => installed_host_tokens_agree(left: model, right: authorized_model)
-        }
-      } else {
-        false
-      }
-    std.optional.Absent => false
+  let authorized_serial = gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: target)
+  if installed_host_tokens_agree(left: serial, right: authorized_serial) {
+    match pin.model {
+      std.optional.Absent => true
+      std.optional.Present { value: authorized_model } => installed_host_tokens_agree(left: model, right: authorized_model)
+    }
+  } else {
+    false
   }
 }
 
