@@ -82,8 +82,6 @@ use crate::v1_compiler_compile::ResolvedGraph;
 use crate::v1_std_core::NewlineIndex;
 use im::HashMap;
 use sha2::{Digest, Sha256};
-#[cfg(test)]
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -609,8 +607,8 @@ pub(super) fn observe_read_set(
     recorded: &super::demand_acquire::AcquiredReads,
     source_indices: &HashMap<String, Rc<NewlineIndex>>,
 ) -> Result<Vec<ObservedFact>, String> {
-    let mut facts = Vec::with_capacity(recorded.facts.len());
-    for (kind, path) in &recorded.facts {
+    let mut facts = Vec::with_capacity(recorded.len());
+    for ((kind, path), held) in recorded {
         if path.contains('\n') {
             return Err(format!("the read-set path {path:?} cannot be recorded"));
         }
@@ -630,7 +628,7 @@ pub(super) fn observe_read_set(
                 }
             }
         }
-        let held = recorded.observed(kind, path);
+        let held = held.as_deref();
         if (kind == "dir" && held != Some(observation.as_str()))
             || (kind == "file" && held.is_some_and(|held| held != observation))
         {
@@ -656,15 +654,14 @@ pub(super) fn observe_read_set(
 }
 
 pub(super) fn acquired_reads(facts: Vec<ObservedFact>) -> super::demand_acquire::AcquiredReads {
-    let mut held = super::demand_acquire::AcquiredReads::default();
-    for fact in facts {
-        if fact.kind == "dir" || fact.kind == "file" {
-            held.observed
-                .insert((fact.kind.clone(), fact.path.clone()), fact.observation);
-        }
-        held.facts.insert((fact.kind, fact.path));
-    }
-    held
+    facts
+        .into_iter()
+        .map(|fact| {
+            let observation =
+                matches!(fact.kind.as_str(), "dir" | "file").then_some(fact.observation);
+            ((fact.kind, fact.path), observation)
+        })
+        .collect()
 }
 
 /// Whether every fact of a manifest still holds. `Ok(false)` when one does not -- the tree moved, a
@@ -903,15 +900,14 @@ pub(super) fn commit(
             cause: "the resolve's read set was not collected".to_string(),
         };
     };
-    if recorded.facts.is_empty() {
+    if recorded.is_empty() {
         return Commit::Refused {
             cause: "the resolve recorded no read set".to_string(),
         };
     }
     if let Some(slice) = slice {
         if let Some((kind, path)) = recorded
-            .facts
-            .iter()
+            .keys()
             .find(|(_, path)| !inside_a_source_root(path, slice))
         {
             return Commit::Refused {
@@ -1546,6 +1542,17 @@ fn unpack_binary_source_slice(
 }
 
 #[cfg(test)]
+fn read_set(ws: &Path, entries: &[(&str, &str)]) -> super::demand_acquire::AcquiredReads {
+    entries
+        .iter()
+        .map(|&(kind, path)| {
+            let held = (kind == "dir").then(|| observe_directory(ws, path));
+            ((kind.to_owned(), path.to_owned()), held)
+        })
+        .collect()
+}
+
+#[cfg(test)]
 mod key_algebra_tests {
     use super::*;
 
@@ -1577,23 +1584,8 @@ mod key_algebra_tests {
         .expect("scope")
     }
 
-    fn read_set(entries: &[(&str, &str)]) -> BTreeSet<(String, String)> {
-        entries
-            .iter()
-            .map(|(k, p)| (k.to_string(), p.to_string()))
-            .collect()
-    }
-
-    fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
-        let acquired = super::super::demand_acquire::AcquiredReads {
-            facts: recorded.clone(),
-            observed: recorded
-                .iter()
-                .filter(|(kind, _)| kind == "dir")
-                .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
-                .collect(),
-        };
-        observe_read_set(ws, &acquired, &HashMap::new()).expect("observed")
+    fn facts(ws: &Path, entries: &[(&str, &str)]) -> Vec<ObservedFact> {
+        observe_read_set(ws, &read_set(ws, entries), &HashMap::new()).expect("observed")
     }
 
     /// THE COMPILER AXIS IS THE CAUSAL FOLD: a build slice differing anywhere, or the same slice under
@@ -1636,8 +1628,7 @@ mod key_algebra_tests {
     fn a_different_compiler_moves_only_the_compiler_axis() {
         let s = Scratch::new();
         s.write("dag/probe/serve.dag", "module probe.serve\n");
-        let recorded = read_set(&[("file", "dag/probe/serve.dag")]);
-        let closure = closure_digest(&facts(&s.0, &recorded));
+        let closure = closure_digest(&facts(&s.0, &[("file", "dag/probe/serve.dag")]));
         let a = scope(&s.0, "sha256:aaaa", &["serve"]);
         let b = scope(&s.0, "sha256:bbbb", &["serve"]);
         assert_eq!(a.scope, b.scope, "the scope axis is build-independent");
@@ -1658,10 +1649,10 @@ mod key_algebra_tests {
             "module probe.serve\nfn serve() -> Int { 1 }\n",
         );
         s.write("dag/probe/unread.dag", "module probe.unread\n");
-        let recorded = read_set(&[
+        let recorded = [
             ("file", "dag/probe/serve.dag"),
             ("probe", "dag/probe/absent.dag"),
-        ]);
+        ];
         let before = closure_digest(&facts(&s.0, &recorded));
         s.write(
             "dag/probe/unread.dag",
@@ -1688,8 +1679,7 @@ mod key_algebra_tests {
     fn a_probed_path_that_appears_invalidates_the_manifest() {
         let s = Scratch::new();
         s.write("dag/probe/serve.dag", "module probe.serve\n");
-        let recorded = read_set(&[("probe", "dag/probe/shadow")]);
-        let held = facts(&s.0, &recorded);
+        let held = facts(&s.0, &[("probe", "dag/probe/shadow")]);
         assert!(manifest_holds(&s.0, &held).expect("observable"));
         s.write("dag/probe/shadow/x.dag", "module probe.shadow.x\n");
         assert!(
@@ -1717,7 +1707,7 @@ mod key_algebra_tests {
         let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
         let f = facts(
             &s.0,
-            &read_set(&[("file", "dag/probe/serve.dag"), ("dir", "dag/probe")]),
+            &[("file", "dag/probe/serve.dag"), ("dir", "dag/probe")],
         );
         let text = manifest_text(&sc, &f);
         assert_eq!(parse_manifest(&text, &sc).expect("parses"), f);
@@ -1896,24 +1886,6 @@ mod binary_slice_tests {
             subject: "subject".to_string(),
             omitted: Default::default(),
         }
-    }
-
-    /// The reads an acquisition over `ws` would hand the commit: each directory fact keeps the listing
-    /// it held when it was read, as `demand_acquire` records it.
-    fn read_set(
-        ws: &Path,
-        entries: &[(&str, &str)],
-    ) -> Option<super::super::demand_acquire::AcquiredReads> {
-        let facts: BTreeSet<(String, String)> = entries
-            .iter()
-            .map(|(k, p)| (k.to_string(), p.to_string()))
-            .collect();
-        let observed = facts
-            .iter()
-            .filter(|(kind, _)| kind == "dir")
-            .map(|(kind, path)| ((kind.clone(), path.clone()), observe_directory(ws, path)))
-            .collect();
-        Some(super::super::demand_acquire::AcquiredReads { facts, observed })
     }
 
     /// A build identity names its revision in exactly the three spellings build.rs stamps; anything
@@ -2165,10 +2137,10 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
             &exported,
             &scope,
             Some(&slice),
-            read_set(
+            Some(read_set(
                 &exported,
                 &[("file", "dag/probe/entry.dag"), ("dir", "src/v2")],
-            ),
+            )),
             &empty_record(),
         );
         assert!(matches!(committed, Commit::Stored { .. }), "stored");
@@ -2221,7 +2193,7 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
                 &exported,
                 &other,
                 Some(&slice),
-                read_set(&exported, &[("file", "dag/probe/entry.dag")]),
+                Some(read_set(&exported, &[("file", "dag/probe/entry.dag")])),
                 &empty_record(),
             ),
             Commit::Stored { .. }
@@ -2266,10 +2238,10 @@ fn remote_build_operator_cli_entry(operation: String, targets: String, receipt_p
                 &exported,
                 &scope,
                 Some(&slice),
-                read_set(
+                Some(read_set(
                     &exported,
                     &[("file", "dag/probe/entry.dag"), ("probe", outside)],
-                ),
+                )),
                 &empty_record(),
             );
             assert!(

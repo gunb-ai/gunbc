@@ -1879,7 +1879,7 @@ mod tests {
         let probe = || probe_entry(&store, &workspace, &build, &roots, entry);
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
-        assert_eq!(hit.reads.facts, reads.facts);
+        assert_eq!(hit.reads, *reads);
         assert_eq!(hit.emission.files, run.emissions[0].result.files);
         assert_eq!(hit.emission.edges, run.emissions[0].result.emitted_edges);
         assert_eq!(hit.emission.crates, run.emissions[0].result.rust_crates);
