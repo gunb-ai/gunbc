@@ -5,6 +5,8 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 
 data mislabeled_call_source: String = "module census_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n"
 
+data twice_mislabeled_call_source: String = "module census_mislabel_twice\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\nfn g() -> Int { sub(a: 1, cc: 2) }\n"
+
 data clean_call_source: String = "module census_clean\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, b: 3) }\n"
 
 
@@ -18,9 +20,9 @@ test data census_names_the_class_that_fired: gunbc.instruments.multi_module_comp
 
 test data census_reports_blocking_severity_as_data: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.compile_diagnostic_census_witness.mislabeled_call_source)),
-    rendered_path: "src/census_mislabel.rs",
-    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "bb")],
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.compile_diagnostic_census_witness.twice_mislabeled_call_source)),
+    rendered_path: "src/census_mislabel_twice.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "bb"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "cc")],
   )
 
 

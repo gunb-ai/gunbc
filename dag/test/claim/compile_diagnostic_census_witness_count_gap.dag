@@ -1,7 +1,5 @@
 module test.claim.compile_diagnostic_census_witness_count_gap
 
-data twice_mislabeled_call_source: String = "module census_mislabel_twice\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\nfn g() -> Int { sub(a: 1, cc: 2) }\n"
-
 data where_refinement_source: String = "module census_advisory_probe\nimport std.types { String, NonEmptyStr }\nfn tighten(s: String) -> NonEmptyStr { s as NonEmptyStr }\n"
 
 test data census_counts_occurrences_not_merely_presence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -14,7 +12,7 @@ test data census_counts_occurrences_not_merely_presence: gunbc.instruments.multi
       measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
     ),
     gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.compile_diagnostic_census_witness_count_gap.twice_mislabeled_call_source)),
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.compile_diagnostic_census_witness.twice_mislabeled_call_source)),
       source_b: test.claim.compile_diagnostic_census_witness.mislabeled_call_source,
       relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(
         selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("CallArgumentNameUnknown"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
