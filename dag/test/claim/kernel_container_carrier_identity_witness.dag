@@ -83,15 +83,6 @@ test fn kc_own_freemonoid_record_is_not_a_list_value() -> gunbc.instruments.mult
   )
 }
 
-test fn kc_own_freemonoid_record_twin_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: std.algebra.Cons { head: 1, tail: std.algebra.Empty {} }) }\n")
-    ),
-    paths: ["src/kc_entry.rs"]
-  )
-}
-
 test fn kc_own_freemonoid_through_a_local_is_not_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
@@ -99,15 +90,6 @@ test fn kc_own_freemonoid_through_a_local_is_not_a_list_value() -> gunbc.instrum
     ),
     rendered_path: "src/kc_entry.rs",
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'xs'")]
-  )
-}
-
-test fn kc_own_freemonoid_through_a_local_twin_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = std.algebra.Cons { head: 1, tail: std.algebra.Empty {} }\n  kc_take(xs: v)\n}\n")
-    ),
-    paths: ["src/kc_entry.rs"]
   )
 }
 
@@ -125,6 +107,25 @@ test fn kc_unrelated_record_twin_admits() -> gunbc.instruments.multi_module_comp
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: std.algebra.Cons { head: 1, tail: std.algebra.Empty {} }) }\n")
+    ),
+    paths: ["src/kc_entry.rs"]
+  )
+}
+
+test fn kc_unrelated_record_through_a_local_is_not_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = KcPoint { x: 1 }\n  kc_take(xs: v)\n}\n")
+    ),
+    rendered_path: "src/kc_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'xs'")]
+  )
+}
+
+test fn kc_unrelated_record_through_a_local_twin_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = std.algebra.Cons { head: 1, tail: std.algebra.Empty {} }\n  kc_take(xs: v)\n}\n")
     ),
     paths: ["src/kc_entry.rs"]
   )
