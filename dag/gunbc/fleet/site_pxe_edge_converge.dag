@@ -4309,15 +4309,36 @@ fn site_pxe_edge_build(
   let edge = site_pxe_edge_lan_address(lan: readings.lan)
   let request_macs = site_pxe_edge_request_macs(admissions: admissions)
   let live_macs = site_pxe_edge_live_macs(admissions: readings.live_admissions)
-  let decisions = std.algebra.zip_map(a: bindings, b: readings.installer_image_observations, f: fn(b, observation) {
+  let positions = std.algebra.fold_list(
+    xs: bindings,
+    empty: [] as std.types.List<Int>,
+    cons: fn(acc, _b) { acc + [std.algebra.length(xs: acc)] },
+  )
+  let decisions = std.algebra.zip_map(a: bindings, b: positions, f: fn(b, i) {
     let install = site_pxe_edge_install_chain(architecture: b.architecture, chains: servable)
+    let expected_path = match install {
+      Absent => ""
+      Present { value: ic } => site_pxe_edge_installer_image_path(image: ic.image) as String
+    }
+    let observation = match std.algebra.list_at_optional(xs: readings.installer_image_observations, index: i) {
+      std.optional.Present { value: at_position } => match at_position {
+        std.optional.Present { value: o } =>
+          if (o.path as String) == expected_path {
+            std.optional.Present { value: o }
+          } else {
+            std.optional.Absent
+          }
+        std.optional.Absent => std.optional.Absent
+      }
+      std.optional.Absent => std.optional.Absent
+    }
     let image = match install {
       Absent => InstallerImageUnplaced { reason: "no servable install chain for the binding's architecture" }
       Present { value: ic } => site_pxe_edge_image_standing(
         image: ic.image,
         observation: match observation {
           Present { value: o } => o.standing
-          Absent => ChainloaderDigestUnobservable { reason: "installer image digest unread" }
+          Absent => ChainloaderDigestUnobservable { reason: "installer image digest unread at this request's position" }
         },
       )
     }
