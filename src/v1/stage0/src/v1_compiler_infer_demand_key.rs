@@ -434,6 +434,49 @@ pub fn rest_declaration_reads(
     }
 }
 
+pub fn spelled_kind_demand(
+    kind_node: Rc<Node>,
+    default_owner: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<SourceDemand>>> {
+    {
+        let authored = crate::v1_std_core::authored_name_at(source_indices, kind_node.clone());
+        let spelled = if (authored.clone() == "".to_string()) {
+            kind_node.name.clone()
+        } else {
+            authored.clone()
+        };
+        let prefix = crate::v1_compiler_infer_env::qualified_all_but_last(spelled.clone());
+        if (spelled.clone() == "".to_string()) {
+            Rc::new(vec![])
+        } else {
+            if (prefix.clone() != "".to_string()) {
+                Rc::new(vec![declaration_demand(
+                    prefix.clone(),
+                    crate::v1_std_core::qualified_last_segment(spelled.clone()),
+                )])
+            } else {
+                Rc::new(vec![declaration_demand(default_owner, spelled.clone())])
+            }
+        }
+    }
+}
+
+pub fn parameter_kind_demand(
+    owner: String,
+    param: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<SourceDemand>>> {
+    match crate::v1_std_core::find_property(
+        param.properties.clone(),
+        crate::v1_std_core::type_param_kind_property_name(),
+        source_indices.clone(),
+    ) {
+        std::option::Option::None => Rc::new(vec![]),
+        Some(kind_node) => spelled_kind_demand(kind_node.clone(), owner, source_indices.clone()),
+    }
+}
+
 pub fn declaration_reads(
     owner: String,
     items: Rc<Vec<Rc<Node>>>,
@@ -465,6 +508,23 @@ pub fn declaration_reads(
                 for __item in (*rest_declaration_reads(item.clone(), source_indices.clone()))
                     .iter()
                     .cloned()
+                {
+                    __result.push(__item);
+                }
+            }
+            __result
+        });
+        let kinds = Rc::new({
+            let mut __result = Vec::new();
+            for param in items
+                .iter()
+                .map(|item| item.params.clone())
+                .flat_map(v1_rt::take_owned)
+            {
+                for __item in
+                    (*parameter_kind_demand(owner.clone(), param.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned()
                 {
                     __result.push(__item);
                 }
@@ -503,8 +563,11 @@ pub fn declaration_reads(
         };
         Rc::new(DeclarationReads {
             sources: v1_rt::concat(
-                v1_rt::concat(results.clone(), kernels.clone()),
-                v1_rt::concat(rest.clone(), sidecar.clone()),
+                v1_rt::concat(
+                    v1_rt::concat(results.clone(), kernels.clone()),
+                    v1_rt::concat(rest.clone(), sidecar.clone()),
+                ),
+                kinds.clone(),
             ),
             operations: Rc::new({
                 let mut __result = Vec::new();

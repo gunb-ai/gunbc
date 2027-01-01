@@ -181,25 +181,21 @@ fn applied_arg_is_width_resolution_position(applied: v1.std.core.Node, arg: v1.s
     match v1.compiler.infer_env.width_resolution_declaration(env: env) {
       Absent => false
       Present { value: width_decl } =>
-        match map_get(env.symbol_index.file_modules, decl.span.file) {
-          Absent => false
-          Present { value: declaring_module } =>
-            decl.params |> enumerate |> any(pair =>
-              match applied.children |> skip(pair.first) |> first {
+        decl.params |> enumerate |> any(pair =>
+          match applied.children |> skip(pair.first) |> first {
+            Absent => false
+            Present { value: supplied } =>
+              supplied.span.file == arg.span.file && supplied.span.start == arg.span.start && supplied.span.end == arg.span.end
+              && match v1.std.core.find_property(props: pair.second.properties, prop_name: v1.std.core.type_param_kind_property_name(), source_indices: env.source_indices) {
                 Absent => false
-                Present { value: supplied } =>
-                  supplied.span.file == arg.span.file && supplied.span.start == arg.span.start && supplied.span.end == arg.span.end
-                  && match v1.std.core.find_property(props: pair.second.properties, prop_name: v1.std.core.type_param_kind_property_name(), source_indices: env.source_indices) {
+                Present { value: kind_node } =>
+                  match v1.compiler.infer_resolve.parameter_kind_declaration(kind_node: kind_node, env: env) {
+                    Present { value: kind_decl } => kind_decl.span.file == width_decl.span.file && kind_decl.span.start == width_decl.span.start
                     Absent => false
-                    Present { value: kind_node } =>
-                      match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: concat(declaring_module, ".", v1.compiler.infer_env.authored_name(env: env, node: kind_node))) {
-                        Present { value: kind_decl } => kind_decl.span.file == width_decl.span.file && kind_decl.span.start == width_decl.span.start
-                        Absent => false
-                      }
                   }
               }
-            )
-        }
+          }
+        )
     }
   }
 }
