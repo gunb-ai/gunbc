@@ -4,40 +4,42 @@ data forged_source: String = "module probe_ledger_forged_admitted\nimport produc
 
 data lawful_source: String = "module probe_ledger_lawful_admitted\nimport product.inventory { AdmittedInventoryLedger, ProcurementLot, StockDistribution }\nfn lawful(lot: ProcurementLot, distribution: StockDistribution, value: AdmittedInventoryLedger) -> AdmittedInventoryLedger {\n  value\n}\n"
 
-fn ledger_violation_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
-  gunbc.instruments.multi_module_compile_fixture.selector_located(
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "AdmittedInventoryLedger",
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-  )
-}
+data carried_source: String = "module probe_ledger_forged_admitted\nimport product.inventory { AdmittedInventoryLedger, ProcurementLot, StockDistribution }\nfn forged(lot: ProcurementLot, distribution: StockDistribution, value: AdmittedInventoryLedger) -> AdmittedInventoryLedger {\n  value\n}\n"
 
 test data w_a_foreign_record_literal_of_the_admitted_ledger_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
-    ledger_violation_selector(),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
+      rendered_path: "src/probe_ledger_forged_admitted.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedInventoryLedger")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carried_source)),
+      emitted_file: "src/probe_ledger_forged_admitted.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
+  ])
 
 test data w_lawful_foreign_use_of_the_admitted_ledger_is_unsealed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_source)),
-    ledger_violation_selector(),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_source)),
+    emitted_file: "src/probe_ledger_lawful_admitted.rs",
+    includes: ["fn lawful("],
+    excludes: ["compile_error!"],
   )
 
 test data w_the_ledger_seal_is_the_only_difference_between_the_sources: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
-    source_b: lawful_source,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(
-      selector: ledger_violation_selector(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(),
-      k: 1,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_source)),
+      rendered_path: "src/probe_ledger_forged_admitted.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "AdmittedInventoryLedger")],
     ),
-  )
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_source)),
+      emitted_file: "src/probe_ledger_lawful_admitted.rs",
+      includes: ["fn lawful("],
+      excludes: ["compile_error!"],
+    ),
+  ])
