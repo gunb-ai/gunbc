@@ -963,3 +963,108 @@ test fn one_admitted_request_reads_exactly_its_installer_image() -> Bool {
     && any(compared, p => p == seed_user)
     && any(compared, p => p == seed_meta)
 }
+
+fn edge_srv14_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: gunbc.fleet.site_pxe_edge_converge.srv14_install_client,
+    target_disk: test.claim.fleet.site_pxe_edge_converge_witness.disk_report(
+      host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+      serial: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_serial,
+      model: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_model,
+      read_at: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_read_at),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.X86_64,
+  }
+}
+
+fn edge_observations_with_flags(requests: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>, flags: std.types.List<Bool>) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImageObservation?> {
+  let standings = map(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, pp => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_standing(pin: pp, observations: edge_member_observations()))
+  let entries = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_images_to_read(
+    servable: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_servable_chains(standings: standings),
+    install_requests: requests,
+    decided_at: edge_witness_decision_at,
+  )
+  std.algebra.zip_map(
+    a: entries,
+    b: flags,
+    f: fn(e, ok) {
+      match e {
+        Absent => Absent
+        std.optional.Present { value: pp } => std.optional.Present {
+          value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImageObservation {
+            path: pp,
+            standing: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_digest_observation(path: pp, success: ok, line: edge_image_digest_line(p: pp as String)),
+          },
+        }
+      }
+    },
+  )
+}
+
+fn edge_build_with_observations(
+  scenario: EdgeScenario,
+  purpose: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRunPurpose,
+  requests: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>,
+  observations: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImageObservation?>,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeBuild {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_build(
+    readings: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeReadings {
+      privilege: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
+      dnsmasq_binary: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
+      member_observations: edge_member_observations(),
+      live_admissions: [],
+      lan: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_binding_of(route_stdout: scenario.lan_route_stdout, addr_stdout: scenario.lan_addr_stdout),
+      installer_image_observations: observations,
+    },
+    purpose: purpose,
+    install_requests: requests,
+    decided_at: edge_witness_decision_at,
+  )
+}
+
+fn edge_build_names_client(build: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeBuild, client: extdeps.network.mac.MacParseResult) -> Bool {
+  let rendered = match client {
+    extdeps.network.mac.MacParsed { address: a } => std.optional.Present { value: extdeps.network.mac.render_mac_address(addr: a) as String }
+    extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Absent
+  }
+  match rendered {
+    std.optional.Present { value: m } => any(build.files, f => string_contains(s: f.path as String, pattern: m))
+    std.optional.Absent => false
+  }
+}
+
+test fn two_requests_for_one_image_with_both_digests_good_are_both_served() -> Bool {
+  let requests = [test.claim.fleet.site_pxe_edge_served_content_witness.admitted_request(), edge_srv14_request()]
+  let build = edge_build_with_observations(
+    scenario: edge_scenario_daily(),
+    purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily,
+    requests: requests,
+    observations: edge_observations_with_flags(requests: requests, flags: [true, true]),
+  )
+  edge_build_names_client(build: build, client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client)
+    && edge_build_names_client(build: build, client: gunbc.fleet.site_pxe_edge_converge.srv14_install_client)
+}
+
+test fn two_requests_for_one_image_read_their_own_digests_first_good_second_bad() -> Bool {
+  let requests = [test.claim.fleet.site_pxe_edge_served_content_witness.admitted_request(), edge_srv14_request()]
+  let build = edge_build_with_observations(
+    scenario: edge_scenario_daily(),
+    purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily,
+    requests: requests,
+    observations: edge_observations_with_flags(requests: requests, flags: [true, false]),
+  )
+  edge_build_names_client(build: build, client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client)
+    && !edge_build_names_client(build: build, client: gunbc.fleet.site_pxe_edge_converge.srv14_install_client)
+}
+
+test fn two_requests_for_one_image_read_their_own_digests_first_bad_second_good() -> Bool {
+  let requests = [test.claim.fleet.site_pxe_edge_served_content_witness.admitted_request(), edge_srv14_request()]
+  let build = edge_build_with_observations(
+    scenario: edge_scenario_daily(),
+    purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily,
+    requests: requests,
+    observations: edge_observations_with_flags(requests: requests, flags: [false, true]),
+  )
+  !edge_build_names_client(build: build, client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client)
+    && edge_build_names_client(build: build, client: gunbc.fleet.site_pxe_edge_converge.srv14_install_client)
+}
