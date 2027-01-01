@@ -1,0 +1,17 @@
+module test.claim.local_binding_shadow_witness
+
+data shadow_peer_source: String = "module shadowx.peer\nfn shadow_sentinel(n: Int) -> Int { 900 }\n"
+
+data entry_local_positional: String = "module shadowx.entry\nimport shadowx.peer { shadow_sentinel }\nfn local_sentinel(n: Int) -> Int { n + 1 }\nfn f() -> Int { let shadow_sentinel = local_sentinel\n  shadow_sentinel(1) }\n"
+
+test fn the_positional_form_of_the_shadowed_call_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/peer.dag", content: shadow_peer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "shadowx/entry.dag", content: entry_local_positional),
+    ], entry: "shadowx/entry.dag"),
+    emitted_file: "src/shadowx_entry.rs",
+    includes: ["fn f"],
+    excludes: [],
+  )
+}
