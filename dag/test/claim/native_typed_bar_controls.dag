@@ -533,7 +533,7 @@ fn ntb_machine_width_call_peers() -> std.types.List<String> {
   std.algebra.Cons {
     head: "module std.constructors\n\ntype Phantom\n",
     tail: std.algebra.Cons {
-      head: "module std.machine_constraints\n\ntype MachineWidth<bits>\n\ntype Compose<Algebra, MachineConstraint> = std.constructors.Phantom\n",
+      head: "module std.machine_constraints\n\ntype WidthResolution = StaticWidthIndex | PointerWidth\n\ntype MachineWidth<bits: WidthResolution>\n\ntype Compose<Algebra, MachineConstraint> = std.constructors.Phantom\n",
       tail: std.algebra.Empty
     }
   }
@@ -729,11 +729,21 @@ test fn a_call_of_a_data_of_a_compose_with_a_named_machine_width_type_refuses_at
   test.claim.native_typed_bar_controls.ntb_named_machine_width_compose_row()
 }
 
+fn ntb_aliased_machine_width_peers_without_kind() -> std.types.List<String> {
+  std.algebra.Cons {
+    head: "module std.constructors\n\ntype Phantom\n",
+    tail: std.algebra.Cons {
+      head: "module std.machine_constraints\n\ntype MachineWidth<bits>\n\ntype Compose<Algebra, MachineConstraint> = std.constructors.Phantom\n",
+      tail: std.algebra.Empty
+    }
+  }
+}
+
 fn ntb_aliased_machine_width_compose_source() -> String { "module p\n\ntype MachineWidth<b> = std.machine_constraints.MachineWidth<b>\n\ndata n: std.machine_constraints.Compose<Int, MachineWidth<8>> = 3\n\nfn use_n() -> Int {\n  n()\n}\n" }
 
 fn ntb_aliased_machine_width_compose_row() -> Bool {
   let resolved = test.claim.native_typed_bar_controls.ntb_assemble_list(
-    peer_sources: test.claim.native_typed_bar_controls.ntb_machine_width_call_peers(),
+    peer_sources: test.claim.native_typed_bar_controls.ntb_aliased_machine_width_peers_without_kind(),
     p_src: test.claim.native_typed_bar_controls.ntb_aliased_machine_width_compose_source()
   )
   match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^n) {
