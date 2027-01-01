@@ -3,24 +3,33 @@ module test.claim.host.host_pre_power_firmware_mint_seal_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data forged_reading_source: String = "module probe_forged_pre_power_reading\nimport extdeps.bmc.ipmitool_hpm_check { hpm_check_table_of }\nimport gunbc.fleet.fleet_intent_network { operator_host_mtcollins1 }\nimport gunbc.host.host_boot_attempt_admission { PrePowerFirmware, pre_power_firmware_minted }\nfn forged() -> PrePowerFirmware {\n  pre_power_firmware_minted(host: operator_host_mtcollins1, attempt: \"any-attempt\", table: hpm_check_table_of(stdout: \"\"), source: \"forged\")\n}\n"
+data forged_reading_source: String = "module probe_forged_pre_power_reading\nimport extdeps.bmc.ipmitool_hpm_check { hpm_check_table_of }\nimport gunbc.host.host_boot_attempt_admission { PrePowerFirmware, pre_power_firmware_minted }\nfn forged(host: product.host_identity.HostIdentity) -> PrePowerFirmware {\n  pre_power_firmware_minted(host: host, attempt: \"any-attempt\" as std.types.NonEmptyStr, table: hpm_check_table_of(stdout: \"\"), source: \"forged\" as std.types.NonEmptyStr)\n}\n"
 
-data public_join_source: String = "module probe_public_pre_power_join\nimport extdeps.bmc.ipmitool_hpm_check { hpm_check_table_of }\nimport gunbc.machine_intake.mtcollins1_power_on_account { AttemptConfigurationReceipt }\nimport gunbc.host.host_boot_attempt_admission { HpmFirmwareProjection, PrePowerFirmwareUnread, hpm_firmware_projection, attempt_configuration_with_pre_power }\nfn classify() -> HpmFirmwareProjection {\n  hpm_firmware_projection(table: hpm_check_table_of(stdout: \"\"))\n}\nfn join_unread(c: AttemptConfigurationReceipt) -> AttemptConfigurationReceipt {\n  attempt_configuration_with_pre_power(c: c, firmware: PrePowerFirmwareUnread { reason: \"not read\" })\n}\n"
+data carried_reading_source: String = "module probe_carried_pre_power_reading\nimport extdeps.bmc.ipmitool_hpm_check { hpm_check_table_of }\nimport gunbc.host.host_boot_attempt_admission { PrePowerFirmware, pre_power_firmware_minted }\nfn forged(host: product.host_identity.HostIdentity, firmware: PrePowerFirmware) -> PrePowerFirmware {\n  firmware\n}\n"
+
+data public_join_source: String = "module probe_public_pre_power_join\nimport extdeps.bmc.ipmitool_hpm_check { hpm_check_table_of }\nimport gunbc.machine_intake.mtcollins1_power_on_account { AttemptConfigurationReceipt }\nimport gunbc.host.host_boot_attempt_admission { HpmFirmwareProjection, PrePowerFirmwareUnread, hpm_firmware_projection, attempt_configuration_with_pre_power }\nfn classify() -> HpmFirmwareProjection {\n  hpm_firmware_projection(table: hpm_check_table_of(stdout: \"\"))\n}\nfn join_unread(c: AttemptConfigurationReceipt) -> AttemptConfigurationReceipt {\n  attempt_configuration_with_pre_power(c: c, firmware: PrePowerFirmwareUnread { reason: \"not read\" as std.types.NonEmptyStr })\n}\n"
 
 test fn a_reading_minted_outside_its_roster_is_refused_at_compile_time() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_reading_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "pre_power_firmware_minted", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.host.host_pre_power_firmware_mint_seal_witness.forged_reading_source)),
+      rendered_path: "src/probe_forged_pre_power_reading.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "pre_power_firmware_minted")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.host.host_pre_power_firmware_mint_seal_witness.carried_reading_source)),
+      emitted_file: "src/probe_carried_pre_power_reading.rs",
+      includes: ["fn forged("],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn the_public_join_and_the_admitted_binding_resolve_under_the_seal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(public_join_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "pre_power_firmware_minted", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.host.host_pre_power_firmware_mint_seal_witness.public_join_source)),
+    emitted_file: "src/probe_public_pre_power_join.rs",
+    includes: ["fn join_unread("],
+    excludes: [],
+  )
 }
