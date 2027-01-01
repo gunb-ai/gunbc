@@ -406,7 +406,7 @@ pub fn nested_parentheses_keep_both_erased_scopes_holds() -> bool {
                                 }
                             }
                             __all
-                        }) && match (*inner.relation.clone()).clone() {
+                        }) && match *(inner.relation) {
                         crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
                             occurrence: _,
                             ..
@@ -530,7 +530,7 @@ pub fn scopes_around_an_absorbed_callee_lie_inside_its_call_holds() -> bool {
         (((callee_scopes.clone().len() as i64) == 2) && {
             let mut __all = true;
             for scope in callee_scopes.iter().cloned() {
-                if !(match (*scope.relation.clone()).clone() {
+                if !(match (*scope.relation).clone() {
                     crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
                         occurrence: _,
                         ..
@@ -573,7 +573,7 @@ pub fn scope_around_an_absorbed_descendant_lies_inside_its_container_holds() -> 
         (((ns_scopes.clone().len() as i64) == 1) && {
             let mut __all = true;
             for scope in ns_scopes.iter().cloned() {
-                if !(match (*scope.relation.clone()).clone() {
+                if !(match (*scope.relation).clone() {
                     crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
                         occurrence: _,
                         ..
@@ -626,7 +626,7 @@ pub fn scope_under_an_absorbed_inferred_type_lies_inside_its_call_holds() -> boo
         (((one_scopes.clone().len() as i64) == 1) && {
             let mut __all = true;
             for scope in one_scopes.iter().cloned() {
-                if !(match (*scope.relation.clone()).clone() {
+                if !(match (*scope.relation).clone() {
                     crate::v1_compiler_parse::ErasedScopeRelation::ErasedScopeEncloses {
                         occurrence: _,
                         ..

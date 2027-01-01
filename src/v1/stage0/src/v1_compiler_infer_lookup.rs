@@ -34,7 +34,7 @@ use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
-    match (*inferred.clone()).clone() {
+    match *(inferred.as_ref()) {
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
@@ -112,7 +112,7 @@ pub fn author_named_visibility(type_env: Rc<TypeEnv>, name: String) -> AuthorNam
 }
 
 pub fn declared_candidate_rivals_the_builtin(candidate: Rc<CallableCandidate>) -> bool {
-    match (*candidate.identity.clone()).clone() {
+    match (*candidate.identity).clone() {
         crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable {
             primitive_name: _,
             ..
@@ -126,7 +126,7 @@ pub fn declared_candidate_rivals_the_builtin(candidate: Rc<CallableCandidate>) -
                 identity.decl_name.clone(),
             ),
         ) {
-            Some(row) => match (*row.fidelity.clone()).clone() {
+            Some(row) => match *(row.fidelity) {
                 crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam => false,
                 crate::std_primitive_projection::ProjectionFidelity::ModeledProjection => false,
                 crate::std_primitive_projection::ProjectionFidelity::DivergentProjection {
@@ -161,7 +161,7 @@ pub fn resolved_declaration_call_target(
             declared.decl_name.clone(),
         ),
     ) {
-        Some(row) => match (*row.fidelity.clone()).clone() {
+        Some(row) => match *(row.fidelity) {
             crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam => {
                 Rc::new(CallTargetIdentity::RuntimePrimitiveCall {
                     primitive_name:
@@ -238,7 +238,7 @@ pub fn callable_kind_admits(node: Rc<Node>, admit_data_values: bool) -> bool {
 pub fn resolved_plain_call_target_for_outcome(
     outcome: Rc<CallTargetOutcome>,
 ) -> Rc<CallTargetIdentity> {
-    match (*outcome.clone()).clone() {
+    match (*outcome.as_ref()).clone() {
         crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved {
             declared: d,
             ..
@@ -1001,7 +1001,7 @@ pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<Func
                         borrowed_census_decl(type_env.clone(), name.clone())
                     }
                 };
-                match (*borrowed.clone()).clone() {
+                match (*borrowed.as_ref()).clone() {
     crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclFound { declaration: bd, .. } => {
                 let node = bd.node.clone();
 match (callable_kind_admits(node.clone(), false) && ((((node.params.clone().len() as i64) > 0) || (node.inferred.clone() != std::option::Option::None)) || (node.type_annotation.clone() != std::option::Option::None))) {
@@ -1744,7 +1744,7 @@ pub fn declared_arg_types_for_method(
             Some(mfr) => match mfr.algebra_template.clone() {
                 Some(t) => {
                     let first_is_self = match t.param_types.clone().first().cloned() {
-                        Some(tp) => match (*tp.clone()).clone() {
+                        Some(tp) => match *(tp.as_ref()) {
                             crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
                             _ => false,
                         },

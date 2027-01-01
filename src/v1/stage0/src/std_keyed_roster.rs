@@ -77,7 +77,7 @@ pub fn keyed_roster_locate_second_row<K: Clone, V: Clone>(
     wanted_key: K,
     key_eq: impl Fn(K, K) -> bool + Clone,
 ) -> Option<Rc<crate::std_keyed_row::KeyedRow<K, V>>> {
-    match (*rows.iter().cloned().fold(Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent), |acc: Rc<KeyedRosterSecondRowScan<K, V>>, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| match (*acc.clone()).clone() {
+    match (*rows.iter().cloned().fold(Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAbsent), |acc: Rc<KeyedRosterSecondRowScan<K, V>>, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| match *(acc.as_ref()) {
     crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound { row: _, .. } => acc.clone(),
     crate::std_keyed_roster::KeyedRosterSecondRowScan::KeyedRosterSecondRowScanAwaitingSecond => if key_eq(row.row_key.clone(), wanted_key.clone()) {
         Rc::new(KeyedRosterSecondRowScan::KeyedRosterSecondRowScanFound {
@@ -242,7 +242,7 @@ pub fn keyed_roster_build<K: Clone, V: Clone>(
             rows: Rc::new(vec![]),
         }),
         |acc: Rc<KeyedRosterBuild<K, V>>, row: Rc<crate::std_keyed_row::KeyedRow<K, V>>| {
-            match (*acc).clone() {
+            match (*acc.as_ref()).clone() {
                 crate::std_keyed_roster::KeyedRosterBuild::KeyedRosterBuilt {
                     rows: rows, ..
                 } => match (*keyed_roster_insert_into_unique(

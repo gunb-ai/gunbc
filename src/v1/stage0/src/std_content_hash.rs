@@ -73,7 +73,7 @@ pub enum ContentHash {
 }
 
 pub fn content_hash_family(hash: Rc<ContentHash>) -> HashFamily {
-    match (*hash.clone()).clone() {
+    match *(hash.as_ref()) {
         crate::std_content_hash::ContentHash::Fnv1a64(_) => HashFamily::Fnv1a64StructuralFamily,
         crate::std_content_hash::ContentHash::Sha256Hash(_) => HashFamily::Sha256Family,
         crate::std_content_hash::ContentHash::Sha1Hash(_) => HashFamily::Sha1Family,
@@ -291,8 +291,8 @@ pub fn compare_content_hash(
     left: Rc<ContentHash>,
     right: Rc<ContentHash>,
 ) -> ContentHashComparison {
-    match (*left.clone()).clone() {
-        crate::std_content_hash::ContentHash::Fnv1a64(left_structural) => match (*right.clone())
+    match (*left.as_ref()).clone() {
+        crate::std_content_hash::ContentHash::Fnv1a64(left_structural) => match (*right.as_ref())
             .clone()
         {
             crate::std_content_hash::ContentHash::Fnv1a64(right_structural) => {
@@ -313,7 +313,7 @@ pub fn compare_content_hash(
             }
         },
         crate::std_content_hash::ContentHash::Sha256Hash(left_digest) => {
-            match (*right.clone()).clone() {
+            match (*right.as_ref()).clone() {
                 crate::std_content_hash::ContentHash::Sha256Hash(right_digest) => {
                     if content_hash_eq_cryptographic(left_digest.clone(), right_digest.clone()) {
                         ContentHashComparison::ContentHashEqual
@@ -333,7 +333,7 @@ pub fn compare_content_hash(
             }
         }
         crate::std_content_hash::ContentHash::Sha1Hash(left_digest) => {
-            match (*right.clone()).clone() {
+            match (*right.as_ref()).clone() {
                 crate::std_content_hash::ContentHash::Sha1Hash(right_digest) => {
                     if content_hash_eq_sha1(left_digest.clone(), right_digest.clone()) {
                         ContentHashComparison::ContentHashEqual
@@ -353,7 +353,7 @@ pub fn compare_content_hash(
             }
         }
         crate::std_content_hash::ContentHash::Sha512Hash(left_digest) => {
-            match (*right.clone()).clone() {
+            match (*right.as_ref()).clone() {
                 crate::std_content_hash::ContentHash::Sha512Hash(right_digest) => {
                     if content_hash_eq_sha512(left_digest.clone(), right_digest.clone()) {
                         ContentHashComparison::ContentHashEqual
@@ -376,7 +376,7 @@ pub fn compare_content_hash(
 }
 
 pub fn serialize_content_hash(hash: Rc<ContentHash>) -> String {
-    match (*hash.clone()).clone() {
+    match (*hash.as_ref()).clone() {
         crate::std_content_hash::ContentHash::Fnv1a64(s) => s.digest.clone(),
         crate::std_content_hash::ContentHash::Sha256Hash(d) => sha256_digest_wire_form(d.clone()),
         crate::std_content_hash::ContentHash::Sha1Hash(d) => d.hex.clone(),

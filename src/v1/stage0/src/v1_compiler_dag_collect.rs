@@ -127,11 +127,11 @@ pub fn dag_collect_call_formals(
     expr_data: Rc<ExprData>,
     slots: Rc<DagCollectTable>,
 ) -> Rc<DagCollectTable> {
-    match (*expr_data.clone()).clone() {
+    match (*expr_data.as_ref()).clone() {
         crate::v1_std_core::ExprData::ExprCall { call_semantics, .. } => match call_semantics
             .clone()
         {
-            Some(semantics) => match (*semantics.clone()).clone() {
+            Some(semantics) => match (*semantics.as_ref()).clone() {
                 crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
                     application_plan: plan,
                     ..

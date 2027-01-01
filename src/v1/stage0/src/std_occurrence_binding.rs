@@ -95,7 +95,7 @@ pub fn occurrence_binding_from_candidates<N: Clone>(
     candidates: Rc<crate::std_algebra::FreeMonoid<Rc<BindingCandidate<N>>>>,
 ) -> Rc<OccurrenceBindingResult<N>> {
     {
-        let state = candidates.iter().cloned().fold(Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldZero), |state: Rc<OccurrenceBindingFoldState<N>>, candidate: Rc<BindingCandidate<N>>| match (*state).clone() {
+        let state = candidates.iter().cloned().fold(Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldZero), |state: Rc<OccurrenceBindingFoldState<N>>, candidate: Rc<BindingCandidate<N>>| match (*state.as_ref()).clone() {
     crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldZero => Rc::new(OccurrenceBindingFoldState::OccurrenceBindingFoldOne {
     first: candidate.clone(),
 }),
@@ -110,7 +110,7 @@ pub fn occurrence_binding_from_candidates<N: Clone>(
     rest_reversed: Rc::new({ let mut __cons_v = (*rest_reversed.clone()).clone(); __cons_v.insert(0, candidate.clone()); __cons_v }),
 }),
 });
-        match (*state.clone()).clone() {
+        match (*state.as_ref()).clone() {
     crate::std_occurrence_binding::OccurrenceBindingFoldState::OccurrenceBindingFoldZero => Rc::new(OccurrenceBindingResult::OccurrenceUnbound {
     occurrence: occurrence.clone(),
 }),

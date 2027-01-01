@@ -465,7 +465,7 @@ pub fn is_host_text_carrier_type(
                 {
                     false
                 } else {
-                    match (*crate::v1_std_core::type_reference_provenance(n.clone())).clone() {
+                    match *(crate::v1_std_core::type_reference_provenance(n.clone())) {
     crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: _, .. } => false,
     crate::std_coercion::TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => true,
     crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => true,
@@ -655,7 +655,7 @@ pub fn closed_alias_declared_binding(
     name: String,
 ) -> Option<Rc<Node>> {
     match n.declaration.clone() {
-        Some(d) => match (*d.field.clone()).clone() {
+        Some(d) => match *(d.field) {
             crate::std_decl_ref::DeclField::WholeDeclaration => {
                 if (d.decl_name.clone() == name.clone()) {
                     crate::v1_compiler_infer_env::symbol_index_lookup(
@@ -773,7 +773,7 @@ pub fn type_leaf_variant_ownership(
     if crate::v1_compiler_infer_env::overlay_skips_kernel_name(name.clone()) {
         Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant)
     } else {
-        match (*crate::v1_compiler_infer_env::bare_occurrence_binding(env.symbol_index.clone(), name.clone(), n)).clone() {
+        match *(crate::v1_compiler_infer_env::bare_occurrence_binding(env.symbol_index.clone(), name.clone(), n)) {
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceDeclaredInItsFile { declaration: _, .. } => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceImportedByName { .. } => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
     crate::v1_compiler_infer_env::BareOccurrenceBinding::BareOccurrenceIsKernelName => Rc::new(TypeLeafVariantOwnership::TypeLeafIsNotValueVariant),
@@ -962,7 +962,7 @@ pub fn rust_type_arg_identity_spelling(
         } {
             std::option::Option::None
         } else {
-            match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env.clone(), name.clone())).clone() {
+            match *(crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env.clone(), name.clone())) {
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => Some(name.clone()),
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => {
                 let width_nat_literal = crate::v1_compiler_infer_resolve::is_width_nat_type_literal(n.clone());
@@ -1105,7 +1105,7 @@ pub fn type_node_unit_variant_ownership(
         if {
             let mut __found = false;
             for a in child_answers.iter().cloned() {
-                if match (*a.clone()).clone() {
+                if match *(a.as_ref()) {
     crate::v1_compiler_rust_render::TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => true,
     crate::v1_compiler_rust_render::TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => false,
     crate::v1_compiler_rust_render::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: _, .. } => false,
@@ -1115,7 +1115,7 @@ pub fn type_node_unit_variant_ownership(
         } {
             Rc::new(TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument)
         } else {
-            match { let mut __result = std::option::Option::None; for a in child_answers.iter().cloned() { if match (*a.clone()).clone() {
+            match { let mut __result = std::option::Option::None; for a in child_answers.iter().cloned() { if match *(a.as_ref()) {
     crate::v1_compiler_rust_render::TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => false,
     crate::v1_compiler_rust_render::TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => false,
     crate::v1_compiler_rust_render::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: _, .. } => true,
@@ -1354,7 +1354,7 @@ pub fn alias_rhs_container_arg(
 
 pub fn external_type_owner(n: Rc<Node>, leaf: String, env: Rc<TypeEnv>) -> Option<String> {
     match n.declaration.clone() {
-        Some(d) => match (*d.field.clone()).clone() {
+        Some(d) => match *(d.field) {
             crate::std_decl_ref::DeclField::WholeDeclaration => {
                 if ((d.decl_name.clone() == leaf.clone())
                     && (d.module_path.clone() != env.module_path.clone()))
@@ -1401,7 +1401,7 @@ pub fn rust_reference_name(
             crate::gunbc_rust_emitted_edge::rust_module_emit_filename(owner_module.clone()),
             name.clone(),
         );
-        match (*spelling.clone()).clone() {
+        match (*spelling.as_ref()).clone() {
             crate::v1_compiler_rust_render::RustReferenceSpelling::PathAlways => path,
             crate::v1_compiler_rust_render::RustReferenceSpelling::PathWhenForeign {
                 this_module: this_module,
@@ -1468,7 +1468,7 @@ pub fn rust_qualified_type_reference_spelling(
 }
                 };
                 match owner.clone() {
-                    Some(d) => match (*d.field.clone()).clone() {
+                    Some(d) => match *(d.field) {
                         crate::std_decl_ref::DeclField::WholeDeclaration => {
                             if ((d.module_path.clone() == env.module_path.clone())
                                 || (d.decl_name.clone() != leaf.clone()))
@@ -1881,13 +1881,12 @@ pub fn field_value_by_name(
 }
 
 pub fn literal_string_value(n: Rc<Node>) -> Option<String> {
-    match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-            match (*lv.clone()).clone() {
-                crate::std_syntax::LiteralValue::LitStr { value: s, .. } => Some(s.clone()),
-                _ => std::option::Option::None,
-            }
-        }
+    match (*n.expr_data).clone() {
+        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => match (*lv.as_ref()).clone()
+        {
+            crate::std_syntax::LiteralValue::LitStr { value: s, .. } => Some(s.clone()),
+            _ => std::option::Option::None,
+        },
         _ => std::option::Option::None,
     }
 }
@@ -1993,20 +1992,20 @@ pub fn data_variant_wire_spelling_eq(
     a: Rc<DataVariantWireSpelling>,
     b: Rc<DataVariantWireSpelling>,
 ) -> bool {
-    match (*a.clone()).clone() {
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantInternalTagged { tag_field: a_tf, tag: a_t, .. } => match (*b.clone()).clone() {
+    match (*a.as_ref()).clone() {
+    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantInternalTagged { tag_field: a_tf, tag: a_t, .. } => match (*b.as_ref()).clone() {
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantInternalTagged { tag_field: b_tf, tag: b_t, .. } => ((a_tf.clone() == b_tf.clone()) && (a_t.clone() == b_t.clone())),
     _ => false,
 },
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: a_t, .. } => match (*b.clone()).clone() {
+    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: a_t, .. } => match (*b.as_ref()).clone() {
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantBareString { tag: b_t, .. } => (a_t.clone() == b_t.clone()),
     _ => false,
 },
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => match (*b.clone()).clone() {
+    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => match *(b.as_ref()) {
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantUntagged => true,
     _ => false,
 },
-    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: a_r, .. } => match (*b.clone()).clone() {
+    crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: a_r, .. } => match (*b.as_ref()).clone() {
     crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::DataVariantSpellingRefused { reason: b_r, .. } => (a_r.clone() == b_r.clone()),
     _ => false,
 },
@@ -2083,7 +2082,7 @@ pub fn lookup_item_by_leaf(
     refs: Rc<ValueRefIndex>,
 ) -> Rc<ItemLookup> {
     match v1_rt::map_get(&refs.item_leaf_owner_modules.clone(), leaf.clone()) {
-        Some(owner) => match (*owner.clone()).clone() {
+        Some(owner) => match (*owner.as_ref()).clone() {
             crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
                 item_lookup_of_optional(
                     crate::v1_compiler_emit_core_support::lookup_item_by_identity(
@@ -2364,7 +2363,7 @@ pub fn ambiguous_leaf_value_ref_nodes(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*node.expr_data.clone()).clone() {
+        let here = match *(node.expr_data) {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => Rc::new(vec![node.clone()]),
@@ -2403,7 +2402,7 @@ pub fn ambiguous_leaf_value_ref_refusal_for_node(
     refs: Rc<ValueRefIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    match (*node.expr_data.clone()).clone() {
+    match (*node.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: binding_kind,
             ..
@@ -2422,7 +2421,7 @@ pub fn ambiguous_leaf_value_ref_refusal_for_node(
                 name,
                 lookup,
                 ..
-            } => match (*lookup.clone()).clone() {
+            } => match (*lookup.as_ref()).clone() {
                 crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous {
                     leaf: ambiguous_leaf,
                     ..
@@ -2768,7 +2767,7 @@ impl PhantomZstMarker {
 }
 
 pub fn phantom_zst_marker_name(marker: Rc<PhantomZstMarker>) -> String {
-    match (*marker.clone()).clone() {
+    match (*marker.as_ref()).clone() {
         crate::v1_compiler_rust_render::PhantomZstMarker::PhantomZstMarkerOwed { name, .. } => {
             name.clone()
         }
@@ -2813,7 +2812,7 @@ if (vname.clone() == crate::v1_compiler_infer_env::authored_name(env.clone(), it
 }
 
 pub fn phantom_zst_marker_owed_name(marker: Rc<PhantomZstMarker>) -> Rc<Vec<String>> {
-    match (*marker.clone()).clone() {
+    match (*marker.as_ref()).clone() {
         crate::v1_compiler_rust_render::PhantomZstMarker::PhantomZstMarkerOwed { name, .. } => {
             Rc::new(vec![name.clone()])
         }
@@ -2934,7 +2933,7 @@ pub fn is_type_constant(
     {
         let is_recursive = v1_rt::set_contains(&recursive_type_set, summary.name.clone());
         let has_generics = ((summary.generic_param_names.clone().len() as i64) > 0);
-        match (*summary.repr.clone()).clone() {
+        match (*summary.repr).clone() {
             crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr {
                 unit_only: unit_only,
                 ..
@@ -3213,7 +3212,7 @@ pub fn group_unlisted_type_names(
         diags.iter().cloned().fold(
             seed.clone(),
             |acc: Rc<HashMap<String, Rc<Vec<Rc<ReferenceDerivedNameOccurrence>>>>>,
-             en: Rc<ErrorNode>| match (*en.diagnostic.clone()).clone() {
+             en: Rc<ErrorNode>| match (*en.diagnostic).clone() {
                 crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse {
                     name: nm,
                     span: sp,
@@ -3429,7 +3428,7 @@ pub fn generated_fragment_sources(
     Rc::new({
         let mut __result = Vec::new();
         for s in sources.iter().cloned() {
-            __result.push(match (*s.clone()).clone() {
+            __result.push(match (*s.as_ref()).clone() {
     crate::v1_compiler_rust_render::GeneratedFragmentCarriage::ScanFragmentSource { file: file, .. } => Rc::new(GeneratedFragmentSource::ScannedGeneratedBlob {
     file: file.clone(),
 }),
@@ -3447,7 +3446,7 @@ pub fn generated_fragment_edges(
     source: Rc<GeneratedFragmentSource>,
     module_basenames: Rc<HashMap<String, bool>>,
 ) -> Rc<Vec<Rc<EmittedEdge>>> {
-    match (*source.clone()).clone() {
+    match (*source.as_ref()).clone() {
         crate::v1_compiler_rust_render::GeneratedFragmentSource::ScannedGeneratedBlob {
             file: file,
             ..
@@ -3515,7 +3514,7 @@ pub fn rust_module_render_selection_renders(
     selection: Rc<RustModuleRenderSelection>,
     module_name: String,
 ) -> bool {
-    match (*selection.clone()).clone() {
+    match (*selection.as_ref()).clone() {
         crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule => true,
         crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
             basenames: basenames,
@@ -3831,7 +3830,7 @@ pub fn record_lit_variant_payload_struct_surfaces(
                                 .cloned()
                             {
                                 if ((ft.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), ft.clone()) {
-    Some(fts) => match (*fts.repr.clone()).clone() {
+    Some(fts) => match *(fts.repr) {
     crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
     _ => false,
 },
@@ -3870,7 +3869,7 @@ pub fn record_lit_resolved_ctor_import_names(
             type_summaries,
             inferred.clone(),
         ) {
-            Some(summary) => match (*summary.repr.clone()).clone() {
+            Some(summary) => match *(summary.repr) {
                 crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
                 _ => false,
             },
@@ -3898,7 +3897,7 @@ pub fn record_lit_ref_names(
     type_summaries: Rc<TypeSummaryIndex>,
     variant_to_enum: Rc<HashMap<String, String>>,
 ) -> Rc<Vec<String>> {
-    match (*n.expr_data.clone()).clone() {
+    match (*n.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
@@ -3991,7 +3990,7 @@ pub fn collect_items_field_import_surface_names(
 };
 match summary_lookup.clone() {
     Some(summary) => Rc::new({ let mut __result = Vec::new(); for field_type in summary.field_import_surface_names.clone().iter().cloned() { if ((field_type.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), field_type.clone()) {
-    Some(ft) => match (*ft.repr.clone()).clone() {
+    Some(ft) => match *(ft.repr) {
     crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
     _ => false,
 },
@@ -4011,7 +4010,7 @@ pub fn collect_pattern_ref_names(
     type_summaries: Rc<TypeSummaryIndex>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
@@ -4064,7 +4063,7 @@ pub fn collect_value_ref_occurrences(
     variant_to_enum: Rc<HashMap<String, String>>,
 ) -> Rc<Vec<Rc<ReferenceDerivedNameOccurrence>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let self_names = match (*n.expr_data.clone()).clone() {
+        let self_names = match (*n.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: bk, ..
             } => match bk.clone().as_deref().cloned() {
@@ -4472,7 +4471,7 @@ pub fn collect_pattern_rc_prelude_parent_enums(
     scrut_type: String,
     type_summaries: Rc<TypeSummaryIndex>,
 ) -> Rc<Vec<String>> {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::VariantPattern {
             name: n,
             parent_enum,
@@ -4499,7 +4498,7 @@ pub fn variant_record_lit_summary_key(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     variant_to_enum: Rc<HashMap<String, String>>,
 ) -> String {
-    match (*n.expr_data.clone()).clone() {
+    match (*n.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
@@ -4549,7 +4548,7 @@ pub fn collect_record_lit_field_struct_surfaces(
         } else {
             {
                 let field_value = crate::v1_std_core::field_init_node_value(field_init.clone());
-                match (*field_value.expr_data.clone()).clone() {
+                match *(field_value.expr_data) {
                     crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
                         let summary_key = variant_record_lit_summary_key(
                             parent,
@@ -4562,7 +4561,7 @@ pub fn collect_record_lit_field_struct_surfaces(
                             match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), summary_key.clone()) {
     Some(summary) => match v1_rt::map_get(&summary.field_type_map.clone(), field_name.clone()) {
     Some(ft) => if ((ft.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), ft.clone()) {
-    Some(fts) => match (*fts.repr.clone()).clone() {
+    Some(fts) => match *(fts.repr) {
     crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
     _ => false,
 },
@@ -4659,7 +4658,7 @@ pub fn expand_variant_payload_struct_imports(
     } else {
         match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), crate::v1_compiler_infer_emit_info::variant_summary_key(enum_name.clone(), n.clone())) {
     Some(summary) => Rc::new({ let mut __result = Vec::new(); for ft in Rc::new(v1_rt::map_values(&summary.field_type_map.clone())).iter().cloned() { if ((ft.clone() != "".to_string()) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), ft.clone()) {
-    Some(fts) => match (*fts.repr.clone()).clone() {
+    Some(fts) => match *(fts.repr) {
     crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
     _ => false,
 },
@@ -4897,7 +4896,7 @@ pub fn reference_derived_row_diagnostics(
     Rc::new({
         let mut __result = Vec::new();
         for r in rows.iter().cloned() {
-            for __item in (*match (*r.disposition.clone()).clone() {
+            for __item in (*match (*r.disposition).clone() {
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateExportProofFailed { provider_module: p, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ReferenceDerivedImportExportUnproven {
     name: r.name.clone(),
     referencing_module: r.module_name.clone(),
@@ -4929,7 +4928,7 @@ pub fn reference_derived_row_diagnostics(
 pub fn reference_derived_disposition_name(
     disposition: Rc<ReferenceDerivedCandidateDisposition>,
 ) -> String {
-    match (*disposition.clone()).clone() {
+    match *(disposition.as_ref()) {
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: _, .. } => "survived".to_string(),
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateOwnModule => "own-module".to_string(),
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateVariantDelegatedToParent { parent_enum: _, .. } => "variant-delegated-to-parent".to_string(),
@@ -4964,7 +4963,7 @@ pub fn reference_derived_census(
     registry_absent: 0,
     leaf_ambiguous: 0,
     export_proof_failed: 0,
-}, |acc: ReferenceDerivedCensus, r: Rc<ReferenceDerivedCandidateRow>| match (*r.disposition.clone()).clone() {
+}, |acc: ReferenceDerivedCensus, r: Rc<ReferenceDerivedCandidateRow>| match *(r.disposition) {
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: _, .. } => ReferenceDerivedCensus {
     candidates: v1_rt::int_add(acc.candidates.clone(), 1),
     survived: v1_rt::int_add(acc.survived.clone(), 1),
@@ -6399,28 +6398,26 @@ pub fn declared_field_rename_attr(
         crate::v1_std_core::field_from_key_property_name(),
         source_indices,
     ) {
-        Some(prop) => match (*crate::v1_std_core::field_init_node_value(prop.clone())
-            .expr_data
-            .clone())
-        .clone()
-        {
-            crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-                match (*lv.clone()).clone() {
-                    crate::std_syntax::LiteralValue::LitStr { value: key, .. } => [
-                        (indent).as_str(),
-                        (crate::v1_compiler_emit_core_support::apply_type_template1(
-                            rust_serde_rename_template_text(),
-                            key.clone(),
-                        ))
-                        .as_str(),
-                        "\n",
-                    ]
-                    .concat(),
-                    _ => "".to_string(),
+        Some(prop) => {
+            match (*crate::v1_std_core::field_init_node_value(prop.clone()).expr_data).clone() {
+                crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
+                    match (*lv.as_ref()).clone() {
+                        crate::std_syntax::LiteralValue::LitStr { value: key, .. } => [
+                            (indent).as_str(),
+                            (crate::v1_compiler_emit_core_support::apply_type_template1(
+                                rust_serde_rename_template_text(),
+                                key.clone(),
+                            ))
+                            .as_str(),
+                            "\n",
+                        ]
+                        .concat(),
+                        _ => "".to_string(),
+                    }
                 }
+                _ => "".to_string(),
             }
-            _ => "".to_string(),
-        },
+        }
         std::option::Option::None => "".to_string(),
     }
 }
@@ -6653,7 +6650,7 @@ pub fn v1_fn_body_equality_bound_param_names(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match (*body.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprBinOp { op, .. } => {
                 if is_equality_comparison(op.clone()) {
                     crate::v1_compiler_trait_bound_witness::v1_equality_bound_param_name(
@@ -6907,57 +6904,51 @@ pub fn v1_positional_bound_forwarded_names(
 }
 
 pub fn v1_fn_result_record_lits(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                Rc::new(vec![body.clone()])
-            }
-            crate::v1_std_core::ExprData::ExprIf => v1_rt::concat(
-                v1_fn_result_record_lits(crate::v1_std_core::if_then_branch(body.clone())),
-                match crate::v1_std_core::if_else_branch(body.clone()) {
-                    Some(e) => v1_fn_result_record_lits(e.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                },
-            ),
-            crate::v1_std_core::ExprData::ExprMatch => Rc::new({
-                let mut __result = Vec::new();
-                for arm_node in crate::v1_std_core::match_arm_nodes(body.clone())
-                    .iter()
-                    .cloned()
-                {
-                    for __item in
-                        (*v1_fn_result_record_lits(crate::v1_std_core::arm_body(arm_node.clone())))
-                            .iter()
-                            .cloned()
-                    {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
-            crate::v1_std_core::ExprData::ExprLet => {
-                match crate::v1_std_core::let_body(body.clone()) {
-                    Some(b) => v1_fn_result_record_lits(b.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                }
-            }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                match body.children.clone().last().cloned() {
-                    Some(last_expr) => v1_fn_result_record_lits(last_expr.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                }
-            }
-            crate::v1_std_core::ExprData::ExprReturn => Rc::new({
-                let mut __result = Vec::new();
-                for child in body.children.clone().iter().cloned() {
-                    for __item in (*v1_fn_result_record_lits(child.clone())).iter().cloned() {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
-            _ => Rc::new(vec![]),
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(body.expr_data) {
+        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            Rc::new(vec![body.clone()])
         }
+        crate::v1_std_core::ExprData::ExprIf => v1_rt::concat(
+            v1_fn_result_record_lits(crate::v1_std_core::if_then_branch(body.clone())),
+            match crate::v1_std_core::if_else_branch(body.clone()) {
+                Some(e) => v1_fn_result_record_lits(e.clone()),
+                std::option::Option::None => Rc::new(vec![]),
+            },
+        ),
+        crate::v1_std_core::ExprData::ExprMatch => Rc::new({
+            let mut __result = Vec::new();
+            for arm_node in crate::v1_std_core::match_arm_nodes(body.clone())
+                .iter()
+                .cloned()
+            {
+                for __item in
+                    (*v1_fn_result_record_lits(crate::v1_std_core::arm_body(arm_node.clone())))
+                        .iter()
+                        .cloned()
+                {
+                    __result.push(__item);
+                }
+            }
+            __result
+        }),
+        crate::v1_std_core::ExprData::ExprLet => match crate::v1_std_core::let_body(body.clone()) {
+            Some(b) => v1_fn_result_record_lits(b.clone()),
+            std::option::Option::None => Rc::new(vec![]),
+        },
+        crate::v1_std_core::ExprData::ExprBlock => match body.children.clone().last().cloned() {
+            Some(last_expr) => v1_fn_result_record_lits(last_expr.clone()),
+            std::option::Option::None => Rc::new(vec![]),
+        },
+        crate::v1_std_core::ExprData::ExprReturn => Rc::new({
+            let mut __result = Vec::new();
+            for child in body.children.clone().iter().cloned() {
+                for __item in (*v1_fn_result_record_lits(child.clone())).iter().cloned() {
+                    __result.push(__item);
+                }
+            }
+            __result
+        }),
+        _ => Rc::new(vec![]),
     })
 }
 
@@ -8301,7 +8292,7 @@ pub fn v1_fn_bound_fixpoint_recomputation_stats(
             fuel.clone(),
             0,
         );
-        match (*outcome.clone()).clone() {
+        match (*outcome.as_ref()).clone() {
             crate::v1_compiler_rust_render::BoundFixpointOutcome::BoundFixpointSettled {
                 table: settled_table,
                 recomputations: settled_recomputations,
@@ -8414,7 +8405,7 @@ pub fn v1_fn_bound_seed_correction_probe(
             bumped,
             0,
         );
-        match (*swept.clone()).clone() {
+        match (*swept.as_ref()).clone() {
             crate::v1_compiler_rust_render::BoundFixpointOutcome::BoundFixpointSettled {
                 table: settled_table,
                 ..
@@ -8442,7 +8433,7 @@ pub fn rust_body_is_bare_self_call(
     body: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*body.expr_data.clone()).clone() {
+    match *(body.expr_data) {
         crate::v1_std_core::ExprData::ExprCall { .. } => {
             (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::expr_call_func_at(
                 body.clone(),
@@ -8493,7 +8484,7 @@ pub fn projected_declaration_is_the_primitives_seam(
             declared.decl_name.clone(),
         ),
     ) {
-        Some(row) => match (*row.fidelity.clone()).clone() {
+        Some(row) => match *(row.fidelity) {
             crate::std_primitive_projection::ProjectionFidelity::HostRealizedSeam => {
                 (crate::std_primitive_projection::primitive_identity_runtime_name(
                     row.primitive.clone(),
@@ -8508,7 +8499,7 @@ pub fn projected_declaration_is_the_primitives_seam(
 pub fn rust_host_seam_call_target_shape(
     call_target: Rc<CallTargetIdentity>,
 ) -> Rc<RustHostSeamCallShape> {
-    match (*call_target.clone()).clone() {
+    match (*call_target.as_ref()).clone() {
         crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
             owner_module_path: seam_owner,
             decl_name: seam_decl,
@@ -8618,7 +8609,7 @@ pub fn rust_callable_return_wrap(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
-        let is_lambda_body = match (*texpr.expr_data.clone()).clone() {
+        let is_lambda_body = match *(texpr.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => true,
             _ => false,
         };
@@ -8749,9 +8740,8 @@ pub fn needs_reference_node(
 }
 
 pub fn is_string_lit_pattern(p: Rc<MatchPattern>) -> bool {
-    match (*p.clone()).clone() {
-        crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => match (*v.clone()).clone()
-        {
+    match (*p.as_ref()).clone() {
+        crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => match *(v.as_ref()) {
             crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
             _ => false,
         },
@@ -8785,7 +8775,7 @@ pub fn pattern_string_binding_name(path: Rc<Vec<String>>) -> String {
 }
 
 pub fn positional_payload_string_guard(fb_pat: Rc<MatchPattern>, bind_name: String) -> String {
-    match (*fb_pat.clone()).clone() {
+    match (*fb_pat.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::LitPattern {
             value: ref __rc_value,
             ..
@@ -8884,7 +8874,7 @@ pub fn collect_pattern_string_guards(
             let mut path_prefix = __tco_loop_path_prefix;
             #[allow(unused_mut)]
             let mut source_indices = __tco_loop_source_indices;
-            match (*pattern.clone()).clone() {
+            match (*pattern.as_ref()).clone() {
                 crate::v1_std_core::MatchPattern::VariantPattern {
                     name: n,
                     parent_enum: parent,
@@ -8899,7 +8889,7 @@ pub fn collect_pattern_string_guards(
                             Some(fb) => {
                                 let fb_pat = crate::v1_std_core::field_binding_pattern(fb.clone());
                                 if is_string_lit_pattern(fb_pat.clone()) {
-                                    match (*fb_pat.clone()).clone() {
+                                    match (*fb_pat.as_ref()).clone() {
                                         crate::v1_std_core::MatchPattern::LitPattern {
                                             value: ref __rc_value,
                                             ..
@@ -9010,7 +9000,7 @@ pub fn collect_pattern_string_guards_outside(
     if ((rc_fields.clone().len() as i64) == 0) {
         collect_pattern_string_guards(pattern.clone(), path_prefix.clone(), source_indices.clone())
     } else {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::VariantPattern {
                 name: n,
                 parent_enum: parent,
@@ -9073,7 +9063,7 @@ pub fn all_arms_are_string_lit(arms: Rc<Vec<Rc<Node>>>) -> bool {
         for arm in arms.iter().cloned() {
             if !(match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
                 crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                    match (*v.clone()).clone() {
+                    match *(v.as_ref()) {
                         crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
                         _ => false,
                     }
@@ -9096,7 +9086,7 @@ pub fn has_string_lit_with_bind(arms: Rc<Vec<Rc<Node>>>) -> bool {
             for arm in arms.iter().cloned() {
                 if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
                     crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                        match (*v.clone()).clone() {
+                        match *(v.as_ref()) {
                             crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
                             _ => false,
                         }
@@ -9112,7 +9102,7 @@ pub fn has_string_lit_with_bind(arms: Rc<Vec<Rc<Node>>>) -> bool {
         let has_bind = {
             let mut __found = false;
             for arm in arms.iter().cloned() {
-                if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
+                if match *(crate::v1_std_core::arm_pattern(arm.clone())) {
                     crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
                     _ => false,
                 } {
@@ -9263,7 +9253,7 @@ pub fn rust_variant_path(parent: String, rust_name: String) -> String {
 pub fn variant_parent_whole_declaration(
     parent_identity: Rc<VariantParentIdentity>,
 ) -> Option<Rc<DeclarationRef>> {
-    match (*parent_identity.clone()).clone() {
+    match (*parent_identity.as_ref()).clone() {
         crate::std_target_representation::VariantParentIdentity::VariantParentIdentified {
             key: ref __rc_key,
             ..
@@ -9282,7 +9272,7 @@ pub fn variant_parent_whole_declaration(
             else {
                 unreachable!()
             };
-            match (*d.field.clone()).clone() {
+            match *(d.field) {
                 crate::std_decl_ref::DeclField::WholeDeclaration => Some(d.clone()),
                 _ => std::option::Option::None,
             }
@@ -9528,7 +9518,7 @@ pub fn rc_field_binder_name(field_name: String) -> String {
 
 pub fn match_pattern_binds_erased(pattern: Rc<MatchPattern>) -> Rc<MatchPattern> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => {
                 Rc::new(MatchPattern::Wildcard)
             }
@@ -9597,7 +9587,7 @@ pub fn rust_as_ref_let_is_irrefutable(
     if crate::v1_std_core::match_pattern_is_irrefutable(pattern.clone()) {
         true
     } else {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::VariantPattern {
                 name: n,
                 parent_enum: parent,
@@ -9706,7 +9696,7 @@ pub fn rust_native_variant_spelling(
     parent: Rc<VariantParentIdentity>,
     leaf_name: String,
 ) -> Option<String> {
-    match (*parent.clone()).clone() {
+    match *(parent.as_ref()) {
     crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference => Some(emit_rust_compile_error_expr(["variant realization: `", (leaf_name).as_str(), "` reached emission without inference having read which coproduct it belongs to (VariantParentBeforeInference); an unread occurrence is refused rather than rendered as either the native value or its enum path"].concat())),
     _ => rust_native_variant_spelling_of_read(parent.clone(), leaf_name.clone()),
 }
@@ -9719,7 +9709,7 @@ pub fn rust_native_variant_spelling_of_read(
     {
         let r =
             crate::v1_compiler_coercion::rust_variant_value_realization(parent, leaf_name.clone());
-        match (*r.clone()).clone() {
+        match (*r.as_ref()).clone() {
     crate::std_target_representation::VariantValueRealization::VariantRealizesAsTargetValue { value_spelling: s, .. } => Some(s.clone()),
     crate::std_target_representation::VariantValueRealization::VariantRealizesStructurally => std::option::Option::None,
     crate::std_target_representation::VariantValueRealization::VariantParentIdentityUnavailable { cause: _, .. } => if crate::v1_compiler_coercion::rust_variant_arm_is_bound_somewhere(leaf_name.clone()) {
@@ -9948,7 +9938,7 @@ pub fn variant_ref_self_wraps(
     parent_identity: Rc<VariantParentIdentity>,
 ) -> bool {
     (freemonoid_empty_from_variant_parent(name, enum_name.clone())
-        || match (*parent_identity.clone()).clone() {
+        || match (*parent_identity.as_ref()).clone() {
             crate::std_target_representation::VariantParentIdentity::VariantParentIdentified {
                 key: ref __rc_key,
                 ..
@@ -10471,7 +10461,7 @@ pub fn call_semantics_supplied_application_plan(
 }
 
 pub fn call_target_runtime_primitive_name(target: Rc<CallTargetIdentity>) -> Option<String> {
-    match (*target.clone()).clone() {
+    match (*target.as_ref()).clone() {
         crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => {
             Some(primitive_name.clone())
         }
@@ -10520,7 +10510,7 @@ pub fn call_target_is_unrealized_primitive(target: Rc<CallTargetIdentity>) -> bo
 pub fn call_target_projected_declaration(
     target: Rc<CallTargetIdentity>,
 ) -> Option<Rc<DeclaredCallableIdentity>> {
-    match (*target.clone()).clone() {
+    match (*target.as_ref()).clone() {
         crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { projected_from, .. } => {
             projected_from.clone()
         }
@@ -10723,7 +10713,7 @@ pub fn discriminant_zero_field_variant_tag(
     scope: Rc<InferScope>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
-    match (*arg.expr_data.clone()).clone() {
+    match *(arg.expr_data) {
         crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
             if ((arg.children.clone().len() as i64) != 0) {
                 std::option::Option::None
@@ -10837,7 +10827,7 @@ pub fn rust_param_type_is_type_variable(
 }
 
 pub fn rust_call_arg_is_function_value(arg: Rc<Node>) -> bool {
-    match (*arg.expr_data.clone()).clone() {
+    match *(arg.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => true,
         _ => {
             (crate::v1_compiler_infer_types::resolved_type(arg.clone())
@@ -10849,7 +10839,7 @@ pub fn rust_call_arg_is_function_value(arg: Rc<Node>) -> bool {
 }
 
 pub fn lambda_argument_scope(arg: Rc<Node>, scope: Rc<InferScope>) -> Rc<InferScope> {
-    match (*arg.expr_data.clone()).clone() {
+    match *(arg.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => lambda_scope_from_children(
             scope.clone(),
             crate::v1_std_core::lambda_param_names_at(
@@ -10867,7 +10857,7 @@ pub fn user_call_lambda_emit_info(
     emit_info: Rc<EmitGraphInfo>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<EmitGraphInfo> {
-    match (*arg.expr_data.clone()).clone() {
+    match *(arg.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(arg.clone(), si.clone());
             let proof = crate::v1_compiler_ownership::analyze_ownership_of_names(
@@ -10909,7 +10899,7 @@ pub fn rust_call_target_is_v2_algebra_length(target: Rc<CallTargetIdentity>) -> 
 pub fn rust_call_target_declared_length(
     target: Rc<CallTargetIdentity>,
 ) -> Option<Rc<DeclaredCallableIdentity>> {
-    match (*target.clone()).clone() {
+    match (*target.as_ref()).clone() {
         crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
             owner_module_path: owner,
             decl_name: decl,
@@ -10952,7 +10942,7 @@ pub fn declared_param_position(params: Rc<Vec<Rc<Node>>>, name: String) -> i64 {
 }
 
 pub fn constructor_literal_parent(n: Rc<Node>) -> String {
-    match (*n.expr_data.clone()).clone() {
+    match (*n.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: bk, ..
         } => match variant_parent_from_binding_kind(bk.clone()) {
@@ -10967,7 +10957,7 @@ pub fn constructor_literal_leaf(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    match (*n.expr_data.clone()).clone() {
+    match (*n.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: bk, ..
         } => {
@@ -11346,7 +11336,7 @@ pub fn iter_owned_receiver_clone_disposition(
     downstream: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<IterOwnedReceiverCloneDisposition> {
-    match (*receiver.expr_data.clone()).clone() {
+    match *(receiver.expr_data) {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: _, ..
         } => {
@@ -11390,7 +11380,7 @@ pub fn rust_algebra_method_name(
     expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprMethodCall {
             method_semantics: semantics,
             ..
@@ -11457,7 +11447,7 @@ pub fn rust_expr_reaches_awaited_call(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*n.expr_data.clone()).clone() {
+        let here = match (*n.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => match (*crate::v1_std_core::call_semantics_target(cs.clone())).clone() {
@@ -11514,7 +11504,7 @@ pub fn fold_lambda_element_unused(
     lambda_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*lambda_expr.expr_data.clone()).clone() {
+    match *(lambda_expr.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(lambda_expr.clone(), source_indices);
             match ps.clone().get((1) as usize).cloned() {
@@ -11584,7 +11574,7 @@ pub fn freemonoid_catchall_arm(arms: Rc<Vec<Rc<Node>>>) -> Option<Rc<Node>> {
     {
         let mut __result = std::option::Option::None;
         for arm in arms.iter().cloned() {
-            if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
+            if match *(crate::v1_std_core::arm_pattern(arm.clone())) {
                 crate::v1_std_core::MatchPattern::Wildcard => true,
                 crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
                 _ => false,
@@ -11650,7 +11640,7 @@ pub enum FmLoweringRefusal {
 }
 
 pub fn fm_lowering_refusal_message(cause: Rc<FmLoweringRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::v1_compiler_rust_render::FmLoweringRefusal::FmArmCarriesGuard => "a guard on a FreeMonoid match arm".to_string(),
     crate::v1_compiler_rust_render::FmLoweringRefusal::FmRefutableHeadSubPattern => "a refutable `head` sub-pattern under `Cons`, which discriminates the ELEMENT rather than the list".to_string(),
     crate::v1_compiler_rust_render::FmLoweringRefusal::FmNonListVariant { variant: v, .. } => ["the variant `", (v).as_str(), "` in a FreeMonoid pattern"].concat(),
@@ -11697,7 +11687,7 @@ pub struct FmArmPlan {
 }
 
 pub fn fm_head_bind_name(p: Rc<MatchPattern>) -> Option<String> {
-    match (*p.clone()).clone() {
+    match (*p.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::Wildcard => Some("_".to_string()),
         crate::v1_std_core::MatchPattern::Bind { declaration: d, .. } => Some(d.name.clone()),
         crate::v1_std_core::MatchPattern::LitPattern { value: _, .. } => std::option::Option::None,
@@ -11736,7 +11726,7 @@ pub fn fm_analyze_pattern(
                 cause: Rc::new(FmLoweringRefusal::FmSpineDeeperThanFuel),
             })
         } else {
-            match (*pattern.clone()).clone() {
+            match (*pattern.as_ref()).clone() {
                 crate::v1_std_core::MatchPattern::Wildcard => Rc::new(FmArmAnalysis::FmSpine {
                     exact: false,
                     len: 0,
@@ -11829,7 +11819,7 @@ pub fn fm_arm_plan(arm: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> 
 }
 
 pub fn fm_plan_is_exact_at(plan: Rc<FmArmPlan>, k: i64) -> bool {
-    match (*plan.analysis.clone()).clone() {
+    match (*plan.analysis).clone() {
         crate::v1_compiler_rust_render::FmArmAnalysis::FmSpine {
             exact: e, len: l, ..
         } => (e.clone() && (l.clone() == k.clone())),
@@ -11838,7 +11828,7 @@ pub fn fm_plan_is_exact_at(plan: Rc<FmArmPlan>, k: i64) -> bool {
 }
 
 pub fn fm_plan_open_len(plan: Rc<FmArmPlan>) -> Option<i64> {
-    match (*plan.analysis.clone()).clone() {
+    match (*plan.analysis).clone() {
         crate::v1_compiler_rust_render::FmArmAnalysis::FmSpine {
             exact: e, len: l, ..
         } => {
@@ -11932,7 +11922,7 @@ pub fn fm_plans_refusal(plans: Rc<Vec<Rc<FmArmPlan>>>) -> Option<Rc<FmArmPlan>> 
     match {
         let mut __result = std::option::Option::None;
         for p in plans.iter().cloned() {
-            if match (*p.analysis.clone()).clone() {
+            if match *(p.analysis) {
                 crate::v1_compiler_rust_render::FmArmAnalysis::FmUnsupportedArm {
                     cause: _,
                     ..
@@ -11982,7 +11972,7 @@ pub fn fm_plan_refusal_text(
     plan: Rc<FmArmPlan>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    match (*plan.analysis.clone()).clone() {
+    match (*plan.analysis).clone() {
         crate::v1_compiler_rust_render::FmArmAnalysis::FmUnsupportedArm { cause: c, .. } => {
             fm_located_refusal(c.clone(), plan.arm.clone(), si)
         }
@@ -12137,7 +12127,7 @@ pub fn fm_chain_piece(
     cursor_param: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<FmChainPiece> {
-    match (*plan.analysis.clone()).clone() {
+    match (*plan.analysis).clone() {
         crate::v1_compiler_rust_render::FmArmAnalysis::FmSpine {
             exact: e,
             len: l,
@@ -12257,7 +12247,7 @@ pub fn rc_arm_plain_bindings(
     ref_field: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<RcPlainFieldBinding>>> {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
@@ -12300,7 +12290,7 @@ pub fn rc_arm_has_refutable_plain_field(
     ref_field: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
@@ -12432,7 +12422,7 @@ pub fn variant_pattern_field_binding_named(
     field_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
@@ -12452,7 +12442,7 @@ pub fn variant_pattern_field_binding_named(
 }
 
 pub fn variant_pattern_bare_name(pattern: Rc<MatchPattern>) -> String {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::VariantPattern { name: n, .. } => {
             crate::v1_std_core::qualified_last_segment(n.clone())
         }
@@ -12481,7 +12471,7 @@ pub fn rust_match_binding_restore(
     expression: String,
 ) -> String {
     if scrutinee_unwrapped.clone() {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::Bind {
                 declaration: declaration,
                 ..
@@ -12581,7 +12571,7 @@ pub fn expr_var_occurrence_names(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let self_name = match (*n.expr_data.clone()).clone() {
+        let self_name = match *(n.expr_data) {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
@@ -12667,7 +12657,7 @@ pub fn rust_callable_field_value_wrap(
 ) -> String {
     {
         let lambda = match value_node.clone() {
-            Some(vn) => match (*vn.expr_data.clone()).clone() {
+            Some(vn) => match *(vn.expr_data) {
                 crate::v1_std_core::ExprData::ExprLambda => Some(vn.clone()),
                 _ => std::option::Option::None,
             },
@@ -13154,7 +13144,7 @@ pub fn anonymous_record_literal_is_census_subject(
     n: Rc<Node>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*n.expr_data.clone()).clone() {
+    match (*n.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
@@ -13168,7 +13158,7 @@ pub fn anonymous_record_literal_is_census_subject(
 }
 
 pub fn anonymous_record_literal_site_literal(site: Rc<AnonymousRecordLiteralSite>) -> Rc<Node> {
-    match (*site.clone()).clone() {
+    match (*site.as_ref()).clone() {
     crate::v1_compiler_rust_render::AnonymousRecordLiteralSite::StandaloneRecordLiteralSite { literal: l, .. } => l.clone(),
     crate::v1_compiler_rust_render::AnonymousRecordLiteralSite::RecordUpdatePatchSite { literal: l, .. } => l.clone(),
 }
@@ -13178,7 +13168,7 @@ pub fn anonymous_record_literal_site_at_patch(
     site: Rc<AnonymousRecordLiteralSite>,
     patch: Rc<RecordUpdatePatch>,
 ) -> Rc<AnonymousRecordLiteralSite> {
-    match (*site.clone()).clone() {
+    match (*site.as_ref()).clone() {
     crate::v1_compiler_rust_render::AnonymousRecordLiteralSite::StandaloneRecordLiteralSite { literal: l, .. } => if (((l.span.file.clone() == patch.patch.span.file.clone()) && (l.span.start.clone() == patch.patch.span.start.clone())) && (l.span.end.clone() == patch.patch.span.end.clone())) {
         Rc::new(AnonymousRecordLiteralSite::RecordUpdatePatchSite {
     literal: l.clone(),
@@ -13202,7 +13192,7 @@ pub fn anonymous_record_literal_census_row(
         let si = tm.type_env.source_indices.clone();
         let lit = anonymous_record_literal_site_literal(site.clone());
         let resolved = crate::v1_compiler_infer_types::resolved_type(lit.clone());
-        let arm = match (*site.clone()).clone() {
+        let arm = match (*site.as_ref()).clone() {
     crate::v1_compiler_rust_render::AnonymousRecordLiteralSite::StandaloneRecordLiteralSite { literal: _, .. } => {
             let expanded = crate::v1_compiler_infer_queries::expand_type_for_field_access(resolved.clone(), tm.type_env.clone(), module_name.clone()).resolved.clone();
 let peeled = record_lit_peeled_type_name("".to_string(), std::option::Option::None, std::option::Option::None, expanded.clone(), emit_info.clone(), si.clone());
@@ -13351,7 +13341,7 @@ pub fn anonymous_record_literal_census_agrees(
 pub fn anonymous_record_literal_expectation_word(
     e: Rc<AnonymousRecordLiteralExpectation>,
 ) -> String {
-    match (*e.clone()).clone() {
+    match *(e.as_ref()) {
     crate::v1_compiler_rust_render::AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct => "none".to_string(),
     crate::v1_compiler_rust_render::AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct { roster: _, .. } => "anonymous".to_string(),
     crate::v1_compiler_rust_render::AnonymousRecordLiteralExpectation::ExpectedNominalType { name: _, .. } => "nominal".to_string(),
@@ -13359,8 +13349,8 @@ pub fn anonymous_record_literal_expectation_word(
 }
 
 pub fn anonymous_record_literal_arm_word(a: Rc<AnonymousRecordLiteralCensusArm>) -> String {
-    match (*a.clone()).clone() {
-    crate::v1_compiler_rust_render::AnonymousRecordLiteralCensusArm::CensusRealizedAsRecordLiteral { realization: r, .. } => match (*r.clone()).clone() {
+    match (*a.as_ref()).clone() {
+    crate::v1_compiler_rust_render::AnonymousRecordLiteralCensusArm::CensusRealizedAsRecordLiteral { realization: r, .. } => match *(r.as_ref()) {
     crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralTuple { roster: _, .. } => "tuple".to_string(),
     crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralStruct { name: _, .. } => "nominal".to_string(),
     crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralUnrealizable => "unresolvable".to_string(),
@@ -13370,7 +13360,7 @@ pub fn anonymous_record_literal_arm_word(a: Rc<AnonymousRecordLiteralCensusArm>)
 }
 
 pub fn anonymous_record_literal_order_word(row: Rc<AnonymousRecordLiteralCensusRow>) -> String {
-    match (*row.realization.clone()).clone() {
+    match (*row.realization).clone() {
     crate::v1_compiler_rust_render::AnonymousRecordLiteralCensusArm::CensusRealizedAsRecordLiteral { realization: ref __rc_realization, .. } if matches!(__rc_realization.as_ref(), crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralTuple { roster: _, .. }) => { let crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralTuple { roster: r, .. } = __rc_realization.as_ref() else { unreachable!() }; if (r.clone() == row.field_names.clone()) {
         "order=type".to_string()
     } else {
@@ -13381,8 +13371,8 @@ pub fn anonymous_record_literal_order_word(row: Rc<AnonymousRecordLiteralCensusR
 }
 
 pub fn anonymous_record_literal_arm_detail(a: Rc<AnonymousRecordLiteralCensusArm>) -> String {
-    match (*a.clone()).clone() {
-    crate::v1_compiler_rust_render::AnonymousRecordLiteralCensusArm::CensusRealizedAsRecordLiteral { realization: r, .. } => match (*r.clone()).clone() {
+    match (*a.as_ref()).clone() {
+    crate::v1_compiler_rust_render::AnonymousRecordLiteralCensusArm::CensusRealizedAsRecordLiteral { realization: r, .. } => match (*r.as_ref()).clone() {
     crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralTuple { roster: roster, .. } => ["(", (roster.clone().join(&",".to_string())).as_str(), ")"].concat(),
     crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralStruct { name: n, .. } => n.clone(),
     crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralUnrealizable => "".to_string(),
@@ -13409,7 +13399,7 @@ pub fn anonymous_record_literal_census_line(row: Rc<AnonymousRecordLiteralCensus
             ]
             .concat(),
         };
-        let expected = match (*row.expectation.clone()).clone() {
+        let expected = match (*row.expectation).clone() {
     crate::v1_compiler_rust_render::AnonymousRecordLiteralExpectation::ExpectedNominalType { name: n, .. } => n.clone(),
     crate::v1_compiler_rust_render::AnonymousRecordLiteralExpectation::ExpectedAnonymousProduct { roster: r, .. } => ["{", (r.clone().join(&",".to_string())).as_str(), "}"].concat(),
     crate::v1_compiler_rust_render::AnonymousRecordLiteralExpectation::LiteralMintedItsOwnProduct => "".to_string(),
@@ -13652,7 +13642,7 @@ pub fn plain_shared_struct_literal_name(
 ) -> Option<String> {
     {
         let si = scope.type_env.source_indices.clone();
-        match (*lit.expr_data.clone()).clone() {
+        match (*lit.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprRecordLit {
                 parent_enum: parent,
                 ..
@@ -13785,7 +13775,7 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
         let temp_lets = Rc::new({
             let mut __result = Vec::new();
             for pair in indexed.iter().cloned() {
-                for __item in (*match (*pair.1.clone().shape.clone()).clone() {
+                for __item in (*match (*pair.1.clone().shape).clone() {
                     crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
                         stored: stored,
                         ..
@@ -13834,7 +13824,7 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
             for pair in indexed.iter().cloned() {
                 __result.push({
                     let fld = pair.1.clone();
-                    let value = match (*fld.shape.clone()).clone() {
+                    let value = match (*fld.shape).clone() {
                         crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
                             stored: _,
                             ..
@@ -13882,7 +13872,7 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
                         .as_str(),
                     ]
                     .concat();
-                    match (*fld.shape.clone()).clone() {
+                    match (*fld.shape).clone() {
                         crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
                             stored: _,
                             ..
@@ -14075,7 +14065,7 @@ pub fn emit_rust_structural_comparison(
             binding.ordering.decl_name.clone(),
             Rc::new(RustReferenceSpelling::PathAlways),
         );
-        match (*test.clone()).clone() {
+        match (*test.as_ref()).clone() {
             crate::std_operator_realization::OrderingTest::OrderingIs { variant: v, .. } => [
                 "(",
                 (call).as_str(),
@@ -14116,7 +14106,7 @@ pub fn expr_realizes_as_refusing_int(e: Rc<Node>, env: Rc<TypeEnv>) -> bool {
                     match crate::v1_compiler_coercion::realized_checkpoint(crate::v1_compiler_coercion::type_reference_realization(normed.clone(), name, RenderTarget::Rust)) {
     Some(cp) => (cp.target_type.clone() == crate::extdeps_languages_rust_emit::rust_refusing_int_target_type()),
     std::option::Option::None => match normed.declaration.clone() {
-    Some(d) => match (*crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, d.clone())).clone() {
+    Some(d) => match *(crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, d.clone())) {
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match { let mut __result = std::option::Option::None; for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result = __result.or(std::option::Option::Some(cp)); } } __result } {
     Some(cp) => (cp.grounding_type.clone() == crate::extdeps_languages_rust_emit::rust_refusing_int_target_type()),
     std::option::Option::None => false,
@@ -14358,7 +14348,7 @@ pub fn cursor_scrutinee_param(
     params: Rc<Vec<String>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    match (*scrutinee.expr_data.clone()).clone() {
+    match *(scrutinee.expr_data) {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: _, ..
         } => {
@@ -14414,7 +14404,7 @@ pub fn cursor_reads_are_plain(
         if !expr_references_var(node.clone(), p.clone(), si.clone()) {
             true
         } else {
-            match (*node.expr_data.clone()).clone() {
+            match *(node.expr_data) {
                 crate::v1_std_core::ExprData::ExprLambda => false,
                 crate::v1_std_core::ExprData::ExprForEach => false,
                 crate::v1_std_core::ExprData::ExprLet => {
@@ -14555,7 +14545,7 @@ pub fn cursor_scrutinee_is(
     param: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*scrutinee.expr_data.clone()).clone() {
+    match *(scrutinee.expr_data) {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: _, ..
         } => (crate::v1_std_core::expr_var_name_at(scrutinee.clone(), si) == param.clone()),
@@ -14599,24 +14589,22 @@ pub fn expr_references_var(
     var_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
-                binding_kind: _, ..
-            } => {
-                (crate::v1_std_core::expr_var_name_at(node.clone(), source_indices.clone())
-                    == var_name.clone())
-            }
-            _ => {
-                let mut __found = false;
-                for c in node.children.clone().iter().cloned() {
-                    if expr_references_var(c.clone(), var_name.clone(), source_indices.clone()) {
-                        __found = true;
-                        break;
-                    }
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(node.expr_data) {
+        crate::v1_std_core::ExprData::ExprVar {
+            binding_kind: _, ..
+        } => {
+            (crate::v1_std_core::expr_var_name_at(node.clone(), source_indices.clone())
+                == var_name.clone())
+        }
+        _ => {
+            let mut __found = false;
+            for c in node.children.clone().iter().cloned() {
+                if expr_references_var(c.clone(), var_name.clone(), source_indices.clone()) {
+                    __found = true;
+                    break;
                 }
-                __found
             }
+            __found
         }
     })
 }
@@ -14648,11 +14636,11 @@ pub fn emit_auth_source_ctor(
     source_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    match (*source_expr.expr_data.clone()).clone() {
+    match *(source_expr.expr_data) {
     crate::v1_std_core::ExprData::ExprRecordLit { .. } => match crate::v1_std_core::record_lit_type_name_at(source_expr.clone(), source_indices) {
     Some(variant) => if (variant.clone() == "EnvVar".to_string()) {
         match source_expr.children.clone().first().cloned() {
-    Some(fi) => match (*crate::v1_std_core::field_init_node_value(fi.clone()).expr_data.clone()).clone() {
+    Some(fi) => match (*crate::v1_std_core::field_init_node_value(fi.clone()).expr_data).clone() {
     crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: env_name, .. } = __rc_value.as_ref() else { unreachable!() }; ["        auth_token: std::env::var(\"", (env_name).as_str(), "\").expect(\"missing credential: ", (env_name).as_str(), "\"),\n"].concat() },
     _ => "        auth_token: compile_error!(\"EnvVar.name must be a string literal\"),\n".to_string(),
 },
@@ -14732,7 +14720,7 @@ pub fn rest_value_is_unbound_bare_name(
         let unqualified = (crate::v1_compiler_infer_env::qualified_all_but_last(
             crate::v1_std_core::authored_name_at(source_indices, value.clone()),
         ) == "".to_string());
-        match (*value.expr_data.clone()).clone() {
+        match *(value.expr_data) {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: std::option::Option::None,
                 ..
@@ -14795,7 +14783,7 @@ pub fn rest_bare_arm_of_owner(
 }
 
 pub fn rest_type_node_unidentified_text(cause: Rc<TypeNodeUnidentifiedCause>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeAuthoredNameEmpty => "its type node carries no name".to_string(),
     crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeNameDeclaredNowhere { name: n, .. } => ["no module declares ", (n).as_str()].concat(),
     crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeSpanDeclaresNothing { name: n, .. } => ["the span of ", ([(n).as_str(), " declares nothing"].concat()).as_str()].concat(),
@@ -14903,7 +14891,7 @@ pub fn emit_rest_http_method(
 }
 
 pub fn emit_rest_url_base(endpoint_answer: Rc<ServiceEndpointSupply>) -> String {
-    match (*endpoint_answer.clone()).clone() {
+    match (*endpoint_answer.as_ref()).clone() {
         crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointOperationParameter {
             name,
             ..
@@ -15188,7 +15176,7 @@ impl RestRefusalArm {
 
 pub fn rust_rest_refused(arm: Rc<RestRefusalArm>) -> String {
     {
-        let refusal_arm = match (*arm.clone()).clone() {
+        let refusal_arm = match (*arm.as_ref()).clone() {
             crate::v1_compiler_rust_render::RestRefusalArm::RestTransportRefusedArm => {
                 "RestTransportRefused { cause: error.to_string() }".to_string()
             }
@@ -15398,7 +15386,7 @@ pub fn shell_argv_element_is_string_word(
     emit_info: Rc<EmitGraphInfo>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*arg.expr_data.clone()).clone() {
+    match *(arg.expr_data) {
         crate::v1_std_core::ExprData::ExprLiteral {
             value: ref __rc_value,
             ..
@@ -15610,39 +15598,35 @@ pub fn closure_renders_async_trait_resource(typed: Rc<ResolvedGraph>) -> bool {
 }
 
 pub fn data_value_is_json_literal_tree(value: Rc<Node>) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*value.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => true,
-            crate::v1_std_core::ExprData::ExprListLit => {
-                let mut __all = true;
-                for c in value.children.clone().iter().cloned() {
-                    if !(data_value_is_json_literal_tree(c.clone())) {
-                        __all = false;
-                        break;
-                    }
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(value.expr_data) {
+        crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => true,
+        crate::v1_std_core::ExprData::ExprListLit => {
+            let mut __all = true;
+            for c in value.children.clone().iter().cloned() {
+                if !(data_value_is_json_literal_tree(c.clone())) {
+                    __all = false;
+                    break;
                 }
-                __all
             }
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-                let mut __all = true;
-                for f in value.children.clone().iter().cloned() {
-                    if !(data_value_is_json_literal_tree(
-                        crate::v1_std_core::field_init_node_value(f.clone()),
-                    )) {
-                        __all = false;
-                        break;
-                    }
-                }
-                __all
-            }
-            crate::v1_std_core::ExprData::ExprUnaryOp {
-                op: crate::v1_std_core::UnaryOpKind::Neg,
-                ..
-            } => {
-                data_value_is_json_literal_tree(crate::v1_std_core::unaryop_operand(value.clone()))
-            }
-            _ => false,
+            __all
         }
+        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+            let mut __all = true;
+            for f in value.children.clone().iter().cloned() {
+                if !(data_value_is_json_literal_tree(crate::v1_std_core::field_init_node_value(
+                    f.clone(),
+                ))) {
+                    __all = false;
+                    break;
+                }
+            }
+            __all
+        }
+        crate::v1_std_core::ExprData::ExprUnaryOp {
+            op: crate::v1_std_core::UnaryOpKind::Neg,
+            ..
+        } => data_value_is_json_literal_tree(crate::v1_std_core::unaryop_operand(value.clone())),
+        _ => false,
     })
 }
 
@@ -16670,7 +16654,7 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
 }
 
 pub fn cli_dispatch_host_method_name(sub: Rc<CliSubcommandRow>) -> Option<String> {
-    match (*sub.realization.clone()).clone() {
+    match (*sub.realization).clone() {
         crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => {
             Some("retained_host_kernel".to_string())
         }
@@ -16715,7 +16699,7 @@ pub fn emit_generated_dispatch_match_arm(
         }).as_str(), ", _) => ", (executor_name).as_str(), ".", (method).as_str(), "(", (call_args).as_str(), "),"].concat(),
     crate_targets: Rc::new(vec![]),
 }),
-    std::option::Option::None => match (*sub.realization.clone()).clone() {
+    std::option::Option::None => match (*sub.realization).clone() {
     crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired { successor: successor, .. } => Rc::new(DispatchArmFacts {
     text: ["        (Commands::", (sub.variant.clone()).as_str(), " { .. }, _) => { eprintln!(\"REFUSED: ", (successor).as_str(), " is not wired\"); std::process::exit(2); },"].concat(),
     crate_targets: Rc::new(vec![]),
@@ -17219,15 +17203,14 @@ pub enum NativeIngressRefReading {
 }
 
 pub fn native_ingress_literal_text(n: Rc<Node>) -> Option<String> {
-    match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-            match (*lv.clone()).clone() {
-                crate::std_syntax::LiteralValue::LitStr { value: t, .. } => Some(t.clone()),
-                _ => std::option::Option::None,
-            }
-        }
+    match (*n.expr_data).clone() {
+        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => match (*lv.as_ref()).clone()
+        {
+            crate::std_syntax::LiteralValue::LitStr { value: t, .. } => Some(t.clone()),
+            _ => std::option::Option::None,
+        },
         crate::v1_std_core::ExprData::ExprElaboratedLiteral { value: lv, .. } => {
-            match (*lv.clone()).clone() {
+            match (*lv.as_ref()).clone() {
                 crate::std_syntax::LiteralValue::LitStr { value: t, .. } => Some(t.clone()),
                 _ => std::option::Option::None,
             }
@@ -17280,7 +17263,7 @@ pub fn native_ingress_record_literal_of(
     module_path: String,
     decl_name: String,
 ) -> bool {
-    match (*n.expr_data.clone()).clone() {
+    match *(n.expr_data) {
         crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
             native_ingress_value_declared_as(n.clone(), env, module_path, decl_name)
         }
@@ -18185,7 +18168,7 @@ pub fn native_ingress_startup_reading(
 }
 
 pub fn native_ingress_ref_reasons(reading: Rc<NativeIngressRefReading>) -> Rc<Vec<String>> {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
         crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread {
             reason: why,
             ..
@@ -18197,7 +18180,7 @@ pub fn native_ingress_ref_reasons(reading: Rc<NativeIngressRefReading>) -> Rc<Ve
 }
 
 pub fn native_ingress_site_reasons(reading: Rc<NativeIngressSiteReading>) -> Rc<Vec<String>> {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
         crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteRefused {
             reason: why,
             ..
@@ -18214,7 +18197,7 @@ pub fn native_ingress_function_site(
     reading: Rc<NativeIngressRefReading>,
     role: String,
 ) -> Rc<NativeIngressSiteReading> {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
         crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread {
             reason: why,
             ..
@@ -18346,7 +18329,7 @@ let handler_ref = refs.handler.clone();
 let startup_reading = refs.startup.clone();
 let binding_site = native_ingress_function_site(modules.clone(), binding_ref.clone(), "the binding constructor".to_string());
 let handler_site = native_ingress_function_site(modules.clone(), handler_ref.clone(), "the handler".to_string());
-let startup_site = match (*startup_reading.clone()).clone() {
+let startup_site = match (*startup_reading.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressStartupReading::NativeIngressNoStartup => std::option::Option::None,
     crate::v1_compiler_rust_render::NativeIngressStartupReading::NativeIngressStartupUnread { reason: why, .. } => Some(Rc::new(NativeIngressSiteReading::NativeIngressSiteRefused {
     reason: why.clone(),
@@ -18361,14 +18344,14 @@ let reading_reasons = v1_rt::concat(native_ingress_site_reasons(binding_site.clo
     Some(rd) => native_ingress_site_reasons(rd.clone()),
     std::option::Option::None => Rc::new(vec![]),
 }));
-let binding_reasons = match (*binding_site.clone()).clone() {
-    crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*binding_ref.clone()).clone() {
+let binding_reasons = match (*binding_site.as_ref()).clone() {
+    crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*binding_ref.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => native_ingress_binding_refusals(b.clone(), r.clone(), registry),
     crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread { reason: _, .. } => Rc::new(vec![]),
 },
     crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
 };
-let handler_reasons = match (*handler_site.clone()).clone() {
+let handler_reasons = match (*handler_site.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteFound { site: h, .. } => native_ingress_handler_refusals(h.clone(), found_startup.clone()),
     crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteRefused { reason: _, .. } => Rc::new(vec![]),
 };
@@ -18383,13 +18366,13 @@ if ((reasons.clone().len() as i64) > 0) {
     reasons: reasons.clone(),
 })
             } else {
-                match (*binding_ref.clone()).clone() {
+                match (*binding_ref.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
-    crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead { reference: br, .. } => match (*handler_ref.clone()).clone() {
+    crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead { reference: br, .. } => match (*handler_ref.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
-    crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead { reference: hr, .. } => match (*binding_site.clone()).clone() {
+    crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead { reference: hr, .. } => match (*binding_site.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
-    crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*handler_site.clone()).clone() {
+    crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteFound { site: b, .. } => match (*handler_site.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(label.clone(), why.clone()),
     crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteFound { site: h, .. } => Rc::new(NativeIngressResolution::NativeIngressResolvedProgram {
     resolved: Rc::new(NativeIngressProgramResolved {
@@ -18398,7 +18381,7 @@ if ((reasons.clone().len() as i64) > 0) {
     binding_parameters: native_ingress_binding_parameters(b.clone()),
     handler: hr.clone(),
     request_parameters: native_ingress_request_parameters(h.clone(), found_startup.clone()),
-    startup: match (*startup_reading.clone()).clone() {
+    startup: match (*startup_reading.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressStartupReading::NativeIngressStartupNamed { reference: sr, .. } => Some(sr.clone()),
     _ => std::option::Option::None,
 },
@@ -18501,7 +18484,7 @@ pub fn native_ingress_program_resolution(
 ) -> Option<Rc<NativeIngressResolution>> {
     match native_ingress_entry_program(modules.clone()) {
     std::option::Option::None => std::option::Option::None,
-    Some(e) => Some(match (*e.program.clone()).clone() {
+    Some(e) => Some(match (*e.program).clone() {
     crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread { reason: why, .. } => native_ingress_unresolved([(e.entry_module.clone()).as_str(), " compiler_pipeline_entry"].concat(), why.clone()),
     crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead { reference: r, .. } => match (*native_ingress_site(modules.clone(), r.clone(), "the program reference".to_string(), ParsedModuleItemKind::ModuleItemDataValue, "data declaration".to_string())).clone() {
     crate::v1_compiler_rust_render::NativeIngressSiteReading::NativeIngressSiteRefused { reason: why, .. } => native_ingress_unresolved(native_ingress_ref_text(r.clone()), why.clone()),
@@ -18515,7 +18498,7 @@ pub fn native_ingress_provider_site(n: Rc<Node>) -> Rc<GeneratedProviderSite> {
     Rc::new(crate::std_generated_provider::GeneratedProviderSite {
         cause: GeneratedProviderCause::GeneratedNativeIngressReference,
         at: n.span.clone(),
-        occurrence: match (*n.occurrence_identity.clone()).clone() {
+        occurrence: match *(n.occurrence_identity) {
             crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => {
                 std::option::Option::None
             }
@@ -18527,7 +18510,7 @@ pub fn native_ingress_provider_site(n: Rc<Node>) -> Rc<GeneratedProviderSite> {
 pub fn native_ingress_ref_demands(
     reading: Rc<NativeIngressRefReading>,
 ) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
         crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead {
             reference: r,
             node: n,
@@ -18548,7 +18531,7 @@ pub fn native_ingress_ref_demands(
 pub fn native_ingress_startup_demands(
     reading: Rc<NativeIngressStartupReading>,
 ) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
     crate::v1_compiler_rust_render::NativeIngressStartupReading::NativeIngressStartupNamed { reference: r, node: n, .. } => Rc::new(vec![crate::std_generated_provider::generated_provider_demand(crate::std_decl_ref::decl_ref(r.module_path.clone(), r.decl_name.clone()), native_ingress_provider_site(n.clone()))]),
     crate::v1_compiler_rust_render::NativeIngressStartupReading::NativeIngressNoStartup => Rc::new(vec![]),
     crate::v1_compiler_rust_render::NativeIngressStartupReading::NativeIngressStartupUnread { reason: _, .. } => Rc::new(vec![]),
@@ -18576,7 +18559,7 @@ pub fn native_ingress_program_provider_demands(
 ) -> Rc<Vec<Rc<GeneratedProviderDemand>>> {
     match native_ingress_entry_program(modules.clone()) {
         std::option::Option::None => Rc::new(vec![]),
-        Some(e) => match (*e.program.clone()).clone() {
+        Some(e) => match (*e.program).clone() {
             crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread {
                 reason: _,
                 ..
@@ -19455,7 +19438,7 @@ pub fn cli_option_arg_attribute_body(opt: Rc<CliOptionRow>) -> String {
 }
 
 pub fn cli_option_default_literal(value: Rc<CliOptionValue>) -> Option<String> {
-    match (*value.clone()).clone() {
+    match (*value.as_ref()).clone() {
         crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue {
             text_default: d, ..
         } => d.clone(),
@@ -19482,7 +19465,7 @@ pub fn cli_option_default_literal(value: Rc<CliOptionValue>) -> Option<String> {
 
 pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
     {
-        let base = match (*opt.value.clone()).clone() {
+        let base = match *(opt.value) {
             crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue { .. } => {
                 "String".to_string()
             }

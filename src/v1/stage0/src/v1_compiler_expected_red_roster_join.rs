@@ -154,7 +154,7 @@ pub fn effect_refusal_remedy(mode: EffectRefusalMode) -> String {
 }
 
 pub fn classify_verdict(verdict: Rc<WitnessEvalVerdict>) -> Rc<VerdictClassification> {
-    match (*verdict.clone()).clone() {
+    match (*verdict.as_ref()).clone() {
     crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::Passed => Rc::new(VerdictClassification {
     disposition: Rc::new(ExpectedRedJoinDisposition::NowPasses),
     detail: "witness returned Bool(true)".to_string(),
@@ -201,7 +201,7 @@ pub fn classify_verdict(verdict: Rc<WitnessEvalVerdict>) -> Rc<VerdictClassifica
 }
 
 pub fn is_not_observed(disposition: Rc<ExpectedRedJoinDisposition>) -> bool {
-    match (*disposition.clone()).clone() {
+    match (*disposition.as_ref()).clone() {
         crate::v1_compiler_expected_red_roster_join::ExpectedRedJoinDisposition::NotEvaluated {
             reason: reason,
             ..

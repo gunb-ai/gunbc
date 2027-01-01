@@ -291,7 +291,7 @@ pub fn package_ident_bound(
 }
 
 pub fn package_ident_refusal_message(cause: Rc<PackageIdentRefusalCause>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageNameNotIdentSafe { package_name: package_name, .. } => ["package name is not carriable to a rust identifier: ", (package_name).as_str(), " (admitted characters: ", (package_ident_alphabet()).as_str(), ")"].concat(),
     crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentNotLeadable { package_name: package_name, .. } => ["package name cannot begin a rust identifier (leading digit or hyphen): ", (package_name).as_str()].concat(),
     crate::gunbc_rust_crate_package_ident::PackageIdentRefusalCause::PackageIdentReserved { package_name, ident, .. } => ["package name carries to a reserved rust word ", (ident).as_str(), ": ", (package_name).as_str()].concat(),

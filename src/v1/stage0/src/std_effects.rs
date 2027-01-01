@@ -74,12 +74,12 @@ impl IdempotencyEvidence {
 }
 
 pub fn is_idempotent_effect(shape: Rc<EffectShape<Rc<KeySource>>>) -> bool {
-    match (*shape.clone()).clone() {
+    match (*shape.as_ref()).clone() {
         crate::std_effects::EffectShape::ReadEffect => true,
         crate::std_effects::EffectShape::UpsertEffect { .. } => true,
         crate::std_effects::EffectShape::DeleteEffect { .. } => true,
         crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => {
-            match (*cause.clone()).clone() {
+            match (*cause.as_ref()).clone() {
                 crate::std_effects::CreateCause::CreateIfAbsent {
                     key_source: key_source,
                     ..
@@ -94,9 +94,9 @@ pub fn is_idempotent_effect(shape: Rc<EffectShape<Rc<KeySource>>>) -> bool {
 }
 
 pub fn create_effect_is_dedupable(shape: Rc<EffectShape<Rc<KeySource>>>) -> bool {
-    match (*shape.clone()).clone() {
+    match (*shape.as_ref()).clone() {
         crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => {
-            match (*cause.clone()).clone() {
+            match (*cause.as_ref()).clone() {
                 crate::std_effects::CreateCause::CreateIfAbsent {
                     key_source: key_source,
                     ..
@@ -123,14 +123,14 @@ pub fn create_double_init_collapsible(
     a: Rc<EffectShape<Rc<KeySource>>>,
     b: Rc<EffectShape<Rc<KeySource>>>,
 ) -> bool {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::std_effects::EffectShape::CreateEffect { cause: cause_a, .. } => {
-            match (*cause_a.clone()).clone() {
+            match (*cause_a.as_ref()).clone() {
                 crate::std_effects::CreateCause::CreateIfAbsent { key_source: ka, .. } => {
-                    match (*b.clone()).clone() {
+                    match (*b.as_ref()).clone() {
                         crate::std_effects::EffectShape::CreateEffect {
                             cause: cause_b, ..
-                        } => match (*cause_b.clone()).clone() {
+                        } => match (*cause_b.as_ref()).clone() {
                             crate::std_effects::CreateCause::CreateIfAbsent {
                                 key_source: kb,
                                 ..
@@ -200,28 +200,26 @@ impl CompositionVerdict {
 pub fn compose_effects(effects: Rc<Vec<Rc<OperationEffect>>>) -> Rc<CompositionVerdict> {
     effects.iter().cloned().fold(
         Rc::new(CompositionVerdict::IdempotentComposition),
-        |acc: Rc<CompositionVerdict>, e: Rc<OperationEffect>| match (*acc.clone()).clone() {
+        |acc: Rc<CompositionVerdict>, e: Rc<OperationEffect>| match (*acc.as_ref()).clone() {
             crate::std_effects::CompositionVerdict::BrokenBy {
                 first_breaker: breaker,
                 ..
             } => acc.clone(),
-            crate::std_effects::CompositionVerdict::IdempotentComposition => {
-                match (*e.evidence.clone()).clone() {
-                    crate::std_effects::IdempotencyEvidence::NonIdempotent {
-                        shape,
-                        reason,
-                        ..
-                    } => Rc::new(CompositionVerdict::BrokenBy {
-                        first_breaker: e.clone(),
-                    }),
-                    crate::std_effects::IdempotencyEvidence::LatticeEffect {
-                        shape: shape, ..
-                    } => Rc::new(CompositionVerdict::IdempotentComposition),
-                    crate::std_effects::IdempotencyEvidence::IdentityEffect => {
-                        Rc::new(CompositionVerdict::IdempotentComposition)
-                    }
+            crate::std_effects::CompositionVerdict::IdempotentComposition => match (*e.evidence)
+                .clone()
+            {
+                crate::std_effects::IdempotencyEvidence::NonIdempotent {
+                    shape, reason, ..
+                } => Rc::new(CompositionVerdict::BrokenBy {
+                    first_breaker: e.clone(),
+                }),
+                crate::std_effects::IdempotencyEvidence::LatticeEffect { shape: shape, .. } => {
+                    Rc::new(CompositionVerdict::IdempotentComposition)
                 }
-            }
+                crate::std_effects::IdempotencyEvidence::IdentityEffect => {
+                    Rc::new(CompositionVerdict::IdempotentComposition)
+                }
+            },
         },
     )
 }
@@ -424,8 +422,8 @@ pub fn check_modifier_vs_derivation(
             Rc::new(ModifierAgreement::Agrees)
         } else {
             if (declared_idempotent.clone() && !derived_idempotent.clone()) {
-                match (*op.shape.clone()).clone() {
-    crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
+                match (*op.shape).clone() {
+    crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => match (*cause.as_ref()).clone() {
     crate::std_effects::CreateCause::PostAlways => Rc::new(ModifierAgreement::DerivationUnknown {
     reason: "POST with no path key derives CreateEffect; idempotency may be spec-declared".to_string(),
 }),
@@ -454,8 +452,8 @@ pub fn check_modifier_vs_derivation(
 }
             } else {
                 if (!declared_idempotent.clone() && derived_idempotent.clone()) {
-                    match (*op.shape.clone()).clone() {
-    crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
+                    match (*op.shape).clone() {
+    crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => match (*cause.as_ref()).clone() {
     crate::std_effects::CreateCause::CreateIfAbsent { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
     reason: "create-if-absent has proven identity but modifier declares non-idempotent".to_string(),
 }),

@@ -436,7 +436,7 @@ pub fn applied_arg_is_width_resolution_position(
 }
 
 pub fn is_width_nat_type_literal(n: Rc<Node>) -> bool {
-    match (*n.expr_data.clone()).clone() {
+    match *(n.expr_data) {
         crate::v1_std_core::ExprData::ExprLiteral {
             value: ref __rc_value,
             ..
@@ -456,7 +456,7 @@ pub fn is_width_nat_type_literal(n: Rc<Node>) -> bool {
 }
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
-    match (*inferred.clone()).clone() {
+    match *(inferred.as_ref()) {
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
@@ -2849,7 +2849,7 @@ pub fn resolve_transport_binding(
                 transport.clone(),
                 env.source_indices.clone(),
             ) {
-                Some(b) => match (*b.expr_data.clone()).clone() {
+                Some(b) => match *(b.expr_data) {
                     crate::v1_std_core::ExprData::ExprRecordLit { .. } => Rc::new(vec![]),
                     _ => Rc::new(vec![crate::v1_std_core::make_error_node(
                         Rc::new(CompilerDiagnostic::InternalError {
@@ -2887,7 +2887,7 @@ pub fn resolve_expr_types(
     binders: Rc<Vec<Rc<Node>>>,
 ) -> Rc<ExprResolveResult> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
+        match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => {
                 Rc::new(ExprResolveResult {
                     expr: texpr.clone(),
@@ -3636,7 +3636,7 @@ pub fn resolve_expr_types(
                 let part_results = Rc::new({
                     let mut __result = Vec::new();
                     for part_node in texpr.children.clone().iter().cloned() {
-                        __result.push(match (*part_node.expr_data.clone()).clone() {
+                        __result.push(match *(part_node.expr_data) {
                             crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => {
                                 Rc::new(ExprResolveResult {
                                     expr: part_node.clone(),
@@ -4329,7 +4329,7 @@ pub fn checked_cast_reference(
     env: Rc<TypeEnv>,
     caller: String,
 ) -> Rc<Node> {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: binder, .. } => if (caller.clone() == "".to_string()) {
         Rc::new(Node { declaration: std::option::Option::None, inferred: Some(Rc::new(InferredNode::TypeVariable {
     id: binder.clone(),

@@ -385,7 +385,7 @@ pub fn observe_provider_demand(
         let wanted = demand.declaration.decl_name.clone();
         Rc::new(ObservedProviderDemand {
             demand: demand.clone(),
-            observation: match (*fact.clone()).clone() {
+            observation: match (*fact.as_ref()).clone() {
                 crate::std_generated_provider::ProviderModuleFact::ModuleInClosure {
                     declarations: ds,
                     refused: rs,

@@ -202,12 +202,10 @@ pub fn v1_type_expr_keyed_map_verdict(
     type_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KeyedMapVerdict> {
-    match (*crate::v1_std_core::authored_container_spelling_verdict(
+    match *(crate::v1_std_core::authored_container_spelling_verdict(
         type_expr.clone(),
         source_indices.clone(),
-    ))
-    .clone()
-    {
+    )) {
         crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingUnknown {
             container_leaf: _,
             ..
@@ -260,8 +258,7 @@ pub fn v1_map_key_head_type_exprs(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let own = match (*v1_type_expr_keyed_map_verdict(type_expr.clone(), source_indices.clone()))
-            .clone()
+        let own = match *(v1_type_expr_keyed_map_verdict(type_expr.clone(), source_indices.clone()))
         {
             crate::v1_compiler_trait_derive_emit::KeyedMapVerdict::KeyedMap => {
                 match type_expr.children.clone().first().cloned() {
@@ -3089,7 +3086,7 @@ pub fn v1_type_expr_head_is_known(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (crate::std_types::is_container_type(name) || match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items, type_expr, source_indices)).clone() {
+    (crate::std_types::is_container_type(name) || match *(crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items, type_expr, source_indices)) {
     crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { .. } => true,
     crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => false,
     crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => false,
@@ -4036,8 +4033,7 @@ pub fn v1_map_key_nested_names_in_type_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let own = match (*v1_type_expr_keyed_map_verdict(type_expr.clone(), source_indices.clone()))
-            .clone()
+        let own = match *(v1_type_expr_keyed_map_verdict(type_expr.clone(), source_indices.clone()))
         {
             crate::v1_compiler_trait_derive_emit::KeyedMapVerdict::KeyedMap => {
                 match type_expr.children.clone().first().cloned() {
@@ -4683,13 +4679,11 @@ pub fn v1_shared_codec_is_host_carrier_declaration(module_path: String, leaf: St
             crate::std_decl_ref::decl_ref(module_path.clone(), leaf.clone()),
             crate::gunbc_rust_source_type_bindings::rust_host_option_carrier_declarations(),
         ))
-        || match (*crate::std_literal_elaboration::kernel_mint_ownership(
+        || match *(crate::std_literal_elaboration::kernel_mint_ownership(
             crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows(),
             crate::gunbc_structural_realization_bindings::kernel_optional_mint_name(),
             crate::std_decl_ref::decl_ref(module_path.clone(), leaf.clone()),
-        ))
-        .clone()
-        {
+        )) {
             crate::std_literal_elaboration::KernelMintOwnership::DeclarationOwnsTheMint => true,
             crate::std_literal_elaboration::KernelMintOwnership::DeclarationDoesNotOwnTheMint => {
                 false
@@ -4805,7 +4799,7 @@ pub fn v1_shared_codec_node_state(
                 if (leaf.clone() == "PhantomData".to_string()) {
                     Rc::new(SharedCodecLeafState::CodecCovered)
                 } else {
-                    if match (*v1_shared_codec_alias_state(leaf.clone(), members.clone(), type_decl_items.clone(), source_indices.clone())).clone() {
+                    if match *(v1_shared_codec_alias_state(leaf.clone(), members.clone(), type_decl_items.clone(), source_indices.clone())) {
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecCovered => true,
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecNeedsMember { leaf: _, .. } => true,
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecUncovered { leaf: _, .. } => false,
@@ -4929,7 +4923,7 @@ Rc::new({ let mut __result = Vec::new(); for n in { let mut __result = std::vec:
                 let next_pending = Rc::new({
                     let mut __result = Vec::new();
                     for s in states.iter().cloned() {
-                        for __item in (*match (*s.clone()).clone() {
+                        for __item in (*match (*s.as_ref()).clone() {
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecNeedsMember { leaf: leaf, .. } => Rc::new(vec![leaf.clone()]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecCovered => Rc::new(vec![]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecUncovered { leaf: _, .. } => Rc::new(vec![]),
@@ -4940,7 +4934,7 @@ Rc::new({ let mut __result = Vec::new(); for n in { let mut __result = std::vec:
                 let new_uncovered = Rc::new({
                     let mut __result = Vec::new();
                     for s in states.iter().cloned() {
-                        for __item in (*match (*s.clone()).clone() {
+                        for __item in (*match (*s.as_ref()).clone() {
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecUncovered { leaf: leaf, .. } => Rc::new(vec![leaf.clone()]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecCovered => Rc::new(vec![]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecNeedsMember { leaf: _, .. } => Rc::new(vec![]),

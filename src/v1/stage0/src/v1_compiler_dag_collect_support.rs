@@ -177,7 +177,7 @@ pub fn inferred_fingerprint(value: Option<Rc<InferredNode>>) -> String {
 }
 
 pub fn expr_data_variant(data: Rc<ExprData>) -> String {
-    match (*data.clone()).clone() {
+    match *(data.as_ref()) {
         crate::v1_std_core::ExprData::NoExprData => "NoExprData".to_string(),
         crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => "ExprLiteral".to_string(),
         crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => {
@@ -277,7 +277,7 @@ pub fn dag_node_surface_leaf_mix(node: Rc<Node>) -> String {
 }
 
 pub fn literal_value_fingerprint(value: Rc<LiteralValue>) -> String {
-    match (*value.clone()).clone() {
+    match (*value.as_ref()).clone() {
         crate::std_syntax::LiteralValue::LitStr { value: v, .. } => {
             ["LitStr:", (v).as_str()].concat()
         }

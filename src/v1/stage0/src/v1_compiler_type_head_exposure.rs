@@ -45,7 +45,7 @@ pub fn type_declaration_identity_key(decl_file: String, declared_name: String) -
 }
 
 pub fn type_head_exposure_is_kernel_scalar(exposure: Rc<TypeHeadExposure>) -> bool {
-    match (*exposure.clone()).clone() {
+    match *(exposure.as_ref()) {
         crate::v1_compiler_type_head_exposure::TypeHeadExposure::ExposedTypeHead {
             view: ref __rc_view,
             ..
@@ -71,7 +71,7 @@ pub fn type_head_exposure_is_kernel_scalar(exposure: Rc<TypeHeadExposure>) -> bo
 }
 
 pub fn type_head_exposure_is_product(exposure: Rc<TypeHeadExposure>) -> bool {
-    match (*exposure.clone()).clone() {
+    match *(exposure.as_ref()) {
         crate::v1_compiler_type_head_exposure::TypeHeadExposure::ExposedTypeHead {
             view: ref __rc_view,
             ..
@@ -97,7 +97,7 @@ pub fn type_head_exposure_is_product(exposure: Rc<TypeHeadExposure>) -> bool {
 }
 
 pub fn type_head_exposure_is_coproduct(exposure: Rc<TypeHeadExposure>) -> bool {
-    match (*exposure.clone()).clone() {
+    match *(exposure.as_ref()) {
         crate::v1_compiler_type_head_exposure::TypeHeadExposure::ExposedTypeHead {
             view: ref __rc_view,
             ..

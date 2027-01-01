@@ -76,7 +76,7 @@ pub fn frontier_rows_for_decls(
 
 pub fn frontier_row_well_formed(row: Rc<FrontierRow>) -> bool {
     ((!(row.reason.clone() == "".to_string())
-        && match (*row.dissolution.clone()).clone() {
+        && match (*row.dissolution).clone() {
             crate::std_dissolution::DissolutionCondition::BoundDissolution {
                 trigger: t, ..
             } => {
@@ -94,7 +94,7 @@ pub fn frontier_row_well_formed(row: Rc<FrontierRow>) -> bool {
                 ..
             } => !(d.clone() == "".to_string()),
         })
-        && match (*row.subject.clone()).clone() {
+        && match (*row.subject).clone() {
             crate::std_roster_frontier::FrontierSubject::PathSubject { path: p, .. } => {
                 !(p.clone() == "".to_string())
             }
@@ -118,7 +118,7 @@ pub fn frontier_subject_eq(a: Rc<FrontierSubject>, b: Rc<FrontierSubject>) -> bo
 }
 
 pub fn frontier_subject_key(subject: Rc<FrontierSubject>) -> String {
-    match (*subject.clone()).clone() {
+    match (*subject.as_ref()).clone() {
         crate::std_roster_frontier::FrontierSubject::PathSubject { path: p, .. } => p.clone(),
         crate::std_roster_frontier::FrontierSubject::DeclSubject { ref_: r, .. } => {
             crate::std_decl_ref::declaration_ref_display_key(r.clone())

@@ -48,7 +48,7 @@ pub enum LiteralSourceKind {
 }
 
 pub fn literal_source_kind_of(value: Rc<LiteralValue>) -> LiteralSourceKind {
-    match (*value.clone()).clone() {
+    match *(value.as_ref()) {
         crate::std_syntax::LiteralValue::LitInt { value: _, .. } => {
             LiteralSourceKind::KernelIntLiteral
         }
@@ -240,7 +240,7 @@ impl LiteralElaborationRefusal {
 }
 
 pub fn literal_elaboration_refusal_message(cause: Rc<LiteralElaborationRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::std_literal_elaboration::LiteralElaborationRefusal::HomomorphismDuplicated { source_kind: k, destination: d, row_count: n, .. } => ["literal elaboration: ", (literal_source_kind_label(k.clone())).as_str(), " into ", (d.module_path.clone()).as_str(), ".", (d.decl_name.clone()).as_str(), " has more than one declared homomorphism (gunbc.structural_realization_bindings authoring defect)"].concat(),
 }
 }
@@ -419,7 +419,7 @@ pub fn declaration_is_grounded_natural(
         let mut __found = false;
         for r in rows.iter().cloned() {
             if (((crate::std_decl_ref::declaration_ref_eq(r.carrier.clone(), d.clone())
-                && match (*r.view.clone()).clone() {
+                && match *(r.view) {
                     crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
                         signedness: _,
                         ..
@@ -483,7 +483,7 @@ pub fn signed_arm_agreement(
     payload: payload.clone(),
 }),
 }),
-    Some(f) => match (*f.declared_at.clone()).clone() {
+    Some(f) => match (*f.declared_at).clone() {
     crate::std_literal_elaboration::GroundedFieldDeclaration::FieldAtGroundedNatural { natural: n, .. } => Rc::new(SignedArmAgreement::SignedArmAgrees {
     natural: n.clone(),
 }),
@@ -506,7 +506,7 @@ pub fn signed_view_reading(
     negative: Rc<KernelGroundingArm>,
     declared: Rc<GroundedDeclaredForm>,
 ) -> Rc<SignedViewReading> {
-    match (*declared.clone()).clone() {
+    match (*declared.as_ref()).clone() {
         crate::std_literal_elaboration::GroundedDeclaredForm::DeclaredNotACoproduct => {
             Rc::new(SignedViewReading::SignedViewDisagrees {
                 reason: Rc::new(SignedViewDisagreement::SignedCarrierNotACoproduct),
@@ -572,7 +572,7 @@ pub fn signed_coproduct_reading(
 }
 
 pub fn signed_view_disagreement_message(reason: Rc<SignedViewDisagreement>) -> String {
-    match (*reason.clone()).clone() {
+    match (*reason.as_ref()).clone() {
     crate::std_literal_elaboration::SignedViewDisagreement::SignedCarrierNotACoproduct => "its row declares a signed view, which names two constructors, and the declaration is not a coproduct (it is opaque, an alias or a product)".to_string(),
     crate::std_literal_elaboration::SignedViewDisagreement::SignedArity { constructor_count: c, .. } => ["its row declares a signed view, which folds exactly two constructors, and the declaration has ", (crate::std_integer::int_to_decimal_string(c.clone())).as_str()].concat(),
     crate::std_literal_elaboration::SignedViewDisagreement::SignedArmsCoincide { constructor: c, .. } => ["its row names `", (c).as_str(), "` as both the non-negative and the negative constructor"].concat(),
@@ -696,7 +696,7 @@ pub fn kernel_grounding_crossing(
 }
 
 pub fn kernel_crossing_refusal_message(cause: Rc<KernelCrossingRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
         crate::std_literal_elaboration::KernelCrossingRefusal::WidthSignednessChange {
             from: f,
             to: t,
@@ -955,7 +955,7 @@ pub fn kernel_named_import_standing(
 }
 
 pub fn kernel_grounding_signedness(view: Rc<KernelGroundingView>) -> Signedness {
-    match (*view.clone()).clone() {
+    match (*view.as_ref()).clone() {
         crate::std_literal_elaboration::KernelGroundingView::PeanoGroundingView => {
             Signedness::Unsigned
         }
@@ -974,12 +974,12 @@ pub fn kernel_grounding_sign_change_allowed(
     target: Rc<KernelGrounding>,
 ) -> bool {
     {
-        let width_participates = match (*source.view.clone()).clone() {
+        let width_participates = match *(source.view) {
             crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
                 signedness: _,
                 ..
             } => true,
-            _ => match (*target.view.clone()).clone() {
+            _ => match *(target.view) {
                 crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
                     signedness: _,
                     ..
@@ -1029,7 +1029,7 @@ pub fn kernel_grounding_pair_crossing(
         ) {
             Rc::new(KernelGroundingCrossing::CrossingTotalWidening)
         } else {
-            match (*target.view.clone()).clone() {
+            match *(target.view) {
                 crate::std_literal_elaboration::KernelGroundingView::WidthGroundingView {
                     signedness: _,
                     ..

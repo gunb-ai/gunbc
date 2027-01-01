@@ -64,7 +64,7 @@ pub fn admit_test_operand(
                 ) {
                     Rc::new(TestOperandAdmission::TestOperandClaimRoute { pattern: p.clone() })
                 } else {
-                    match (*p.clone()).clone() {
+                    match (*p.as_ref()).clone() {
                         crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget {
                             label: l,
                             ..
@@ -177,13 +177,13 @@ pub fn test_operands_merge(
     acc: Rc<TestOperandSelection>,
     next: Rc<TestOperandSelection>,
 ) -> Rc<TestOperandSelection> {
-    match (*acc.clone()).clone() {
+    match (*acc.as_ref()).clone() {
     crate::gunbc_test_operands::TestOperandSelection::TestOperandsRefused { operand: o, cause: c, .. } => Rc::new(TestOperandSelection::TestOperandsRefused {
     operand: o.clone(),
     cause: c.clone(),
 }),
     crate::gunbc_test_operands::TestOperandSelection::TestOperandsEmpty => next.clone(),
-    crate::gunbc_test_operands::TestOperandSelection::TestOperandsSelected { exact: e, native: n, claim: c, seen: s, .. } => match (*next.clone()).clone() {
+    crate::gunbc_test_operands::TestOperandSelection::TestOperandsSelected { exact: e, native: n, claim: c, seen: s, .. } => match (*next.as_ref()).clone() {
     crate::gunbc_test_operands::TestOperandSelection::TestOperandsSelected { exact: e2, native: n2, claim: c2, seen: s2, .. } => Rc::new(TestOperandSelection::TestOperandsSelected {
     exact: e2.iter().cloned().fold(e.clone(), |a1: Rc<Vec<Rc<Label>>>, x: Rc<Label>| Rc::new(v1_rt::append(a1, x.clone()))),
     native: n2.iter().cloned().fold(n.clone(), |a2: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>, x: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>| Rc::new(v1_rt::append(a2, x.clone()))),
@@ -219,7 +219,7 @@ pub fn admit_test_operands(
                 claim: Rc::new(vec![]),
                 seen: Rc::new(vec![]),
             }),
-            |acc: Rc<TestOperandSelection>, operand: String| match (*acc.clone()).clone() {
+            |acc: Rc<TestOperandSelection>, operand: String| match (*acc.as_ref()).clone() {
                 crate::gunbc_test_operands::TestOperandSelection::TestOperandsRefused {
                     operand: o,
                     cause: c,

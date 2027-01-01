@@ -370,7 +370,7 @@ pub fn second_or_empty(items: Rc<Vec<String>>) -> String {
 }
 
 pub fn render_coercion_assertion_rust(a: Rc<CoercionAssertion>) -> String {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
     crate::v1_compiler_coercion::CoercionAssertion::CheckpointAssertion { target: t, dag_name: name, expected_type: expected, .. } => ["        assert_eq!(coerce_primitive_type(type_realization_decision(", (render_target_rust_enum(t.clone())).as_str(), ", \"", (name).as_str(), "\".into(), std::rc::Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent)), \"", (name).as_str(), "\".into()), \"", (expected).as_str(), "\");\n"].concat(),
     crate::v1_compiler_coercion::CoercionAssertion::ContainerAssertion { target: t, container_name: name, expected_template: expected, .. } => ["        assert_eq!(coerce_container_template(", (render_target_rust_enum(t.clone())).as_str(), ", \"", (name).as_str(), "\".into()), Some(\"", (expected).as_str(), "\".to_string()));\n"].concat(),
     crate::v1_compiler_coercion::CoercionAssertion::CopyAssertion { target: t, dag_name: name, expected_copy: expected, .. } => ["        assert_eq!(is_copy(type_realization_decision(", (render_target_rust_enum(t.clone())).as_str(), ", \"", (name).as_str(), "\".into(), std::rc::Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent))), Some(", (if expected.clone() {

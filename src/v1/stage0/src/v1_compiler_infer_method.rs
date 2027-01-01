@@ -150,7 +150,7 @@ pub fn algebra_named_return(method: String) -> Rc<Node> {
     .first()
     .cloned()
     {
-        Some(t) => match (*t.return_type.clone()).clone() {
+        Some(t) => match (*t.return_type).clone() {
             crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
                 crate::v1_compiler_infer_types::nominal_type_ref(n.clone())
             }
@@ -167,7 +167,7 @@ pub fn builtin_operands_close_over_the_result(name: String) -> bool {
             let operands_are_self = (((sig.params.clone().len() as i64) > 0) && {
                 let mut __all = true;
                 for p in sig.params.clone().iter().cloned() {
-                    if !(match (*p.ty.clone()).clone() {
+                    if !(match *(p.ty) {
                         crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
                         _ => false,
                     }) {
@@ -203,7 +203,7 @@ pub fn builtin_operands_close_over_the_result(name: String) -> bool {
             .first()
             .cloned()
             {
-                Some(t) => match (*t.return_type.clone()).clone() {
+                Some(t) => match *(t.return_type) {
                     crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
                     _ => false,
                 },
@@ -1287,7 +1287,7 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
                 for p in {
                     let mut __result = std::vec::Vec::new();
                     for p in sig.params.clone().iter().cloned() {
-                        if match (*p.ty.clone()).clone() {
+                        if match (*p.ty).clone() {
                             crate::std_algebra::AlgebraTypeTemplate::NamedTemplate {
                                 name: n,
                                 ..
@@ -1338,7 +1338,7 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
                     for p in {
                         let mut __result = std::vec::Vec::new();
                         for p in sig.params.clone().iter().cloned() {
-                            if match (*p.ty.clone()).clone() {
+                            if match *(p.ty) {
                                 crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
                                 _ => false,
                             } {

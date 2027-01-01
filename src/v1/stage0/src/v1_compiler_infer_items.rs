@@ -309,7 +309,7 @@ pub fn leaf_owner_modules_from_registry(
             key.clone(),
         ) {
             Some(info) => match v1_rt::map_get(&acc, info.name.clone()) {
-                Some(prior) => match (*prior.clone()).clone() {
+                Some(prior) => match (*prior.as_ref()).clone() {
                     crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
                         if (m.clone() == info.module_name.clone()) {
                             acc.clone()

@@ -97,7 +97,7 @@ pub fn name_realizes_as_native_alias(
 }
 
 pub fn rust_declaration_realizes_as_native_alias(module_path: String, decl_name: String) -> bool {
-    match (*crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(crate::std_decl_ref::decl_ref(module_path, decl_name)))).clone() {
+    match *(crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(crate::std_decl_ref::decl_ref(module_path, decl_name)))) {
     crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
     crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => false,
     crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: _, .. } => false,
@@ -106,13 +106,11 @@ pub fn rust_declaration_realizes_as_native_alias(module_path: String, decl_name:
 }
 
 pub fn declaration_owns_host_option(module_path: String, decl_name: String) -> bool {
-    match (*crate::std_literal_elaboration::kernel_mint_ownership(
+    match *(crate::std_literal_elaboration::kernel_mint_ownership(
         crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows(),
         crate::gunbc_structural_realization_bindings::kernel_optional_mint_name(),
         crate::std_decl_ref::decl_ref(module_path, decl_name),
-    ))
-    .clone()
-    {
+    )) {
         crate::std_literal_elaboration::KernelMintOwnership::DeclarationOwnsTheMint => true,
         crate::std_literal_elaboration::KernelMintOwnership::DeclarationDoesNotOwnTheMint => false,
         crate::std_literal_elaboration::KernelMintOwnership::KernelMintOwnershipAmbiguous {
@@ -128,7 +126,7 @@ pub fn rust_opaque_kernel_alias_type_eligible(name: String) -> bool {
 }
 
 pub fn rust_opaque_declaration_has_exact_row(module_path: String, name: String) -> bool {
-    match (*crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(crate::std_decl_ref::decl_ref(module_path, name)))).clone() {
+    match *(crate::v1_compiler_coercion::rust_lookup_exact_binding(Some(crate::std_decl_ref::decl_ref(module_path, name)))) {
     crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => false,
     crate::std_target_representation::ExactBindingResolution::ExactSourceIdentityUnavailable { cause: _, .. } => false,
     crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
@@ -151,7 +149,7 @@ pub fn reference_is_kernel_identity(n: Rc<Node>, env: Rc<TypeEnv>, name: String)
 }
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
-    match (*inferred.clone()).clone() {
+    match *(inferred.as_ref()) {
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
@@ -529,7 +527,7 @@ pub fn item_defining_module_filename(
     fallback: String,
 ) -> String {
     match v1_rt::map_get(&module_index.leaf_owner_modules.clone(), name.clone()) {
-        Some(owner) => match (*owner.clone()).clone() {
+        Some(owner) => match (*owner.as_ref()).clone() {
             crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
                 crate::gunbc_rust_emitted_edge::module_to_filename(m.clone())
             }
@@ -1515,7 +1513,7 @@ pub fn alias_rhs_base_module_filename(
         let local_mod = crate::gunbc_rust_emitted_edge::module_to_filename(alias_module.clone());
         let owner_info =
             match v1_rt::map_get(&module_index.leaf_owner_modules.clone(), name.clone()) {
-                Some(owner) => match (*owner.clone()).clone() {
+                Some(owner) => match (*owner.as_ref()).clone() {
                     crate::v1_std_core::LeafOwner::SingleOwner { module: m, .. } => {
                         crate::v1_compiler_emit_core_support::lookup_item_by_identity(
                             registry.clone(),
@@ -1813,7 +1811,7 @@ pub fn type_item_has_rust_nominal_shell_authority(
 }
 
 pub fn is_phantom_unit_variant_type_arg(env: Rc<TypeEnv>, variant_name: String) -> bool {
-    match (*crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env, variant_name)).clone() {
+    match *(crate::v1_compiler_infer_env::lookup_unit_variant_phantom_type(env, variant_name)) {
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomPresent { variant: _, .. } => true,
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomAbsent => false,
     crate::v1_compiler_infer_env::UnitVariantPhantomLookup::UnitVariantPhantomEvidenceUnavailable => false,
@@ -3584,7 +3582,7 @@ Rc::new(vec![Rc::new(RustUseLine {
 }
 
 pub fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Option<String> {
-    match (*crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, crate::std_decl_ref::decl_ref(module_name.clone(), item_text.clone()))).clone() {
+    match *(crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, crate::std_decl_ref::decl_ref(module_name.clone(), item_text.clone()))) {
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAbsent => std::option::Option::None,
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAmbiguous { row_count: _, .. } => Some(emit_rust_compile_error_item(["kernel grounding: ", (module_name).as_str(), ".", (item_text).as_str(), " has more than one gunbc.structural_realization_bindings kernel_grounding_rows row"].concat())),
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match { let mut __result = std::option::Option::None; for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result = __result.or(std::option::Option::Some(cp)); } } __result } {

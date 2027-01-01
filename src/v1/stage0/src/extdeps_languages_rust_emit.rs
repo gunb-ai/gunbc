@@ -853,7 +853,7 @@ pub fn rust_list_assembly(head: String, extensions: Rc<Vec<Rc<RustListExtension>
         let opens = Rc::new({
             let mut __result = Vec::new();
             for step in v1_rt::reverse(extensions.clone()).iter().cloned() {
-                __result.push(match (*step.clone()).clone() {
+                __result.push(match *(step.as_ref()) {
     crate::extdeps_languages_rust_emit::RustListExtension::RustSingletonElement { element: _, .. } => "v1_rt::rc_list_push(".to_string(),
     crate::extdeps_languages_rust_emit::RustListExtension::RustListOperand { operand: _, .. } => "v1_rt::concat(".to_string(),
 });
@@ -863,7 +863,7 @@ pub fn rust_list_assembly(head: String, extensions: Rc<Vec<Rc<RustListExtension>
         let closes = Rc::new({
             let mut __result = Vec::new();
             for step in extensions.iter().cloned() {
-                __result.push(match (*step.clone()).clone() {
+                __result.push(match (*step.as_ref()).clone() {
     crate::extdeps_languages_rust_emit::RustListExtension::RustSingletonElement { element: e, .. } => [", ", (e).as_str(), ")"].concat(),
     crate::extdeps_languages_rust_emit::RustListExtension::RustListOperand { operand: xs, .. } => [", ", (xs).as_str(), ")"].concat(),
 });
@@ -1338,7 +1338,7 @@ pub fn rust_host_seam_call_decision_with_rows(
     call_shape: Rc<RustHostSeamCallShape>,
     projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
 ) -> Option<Rc<RustHostSeamBridgeDecision>> {
-    match (*call_shape.clone()).clone() {
+    match (*call_shape.as_ref()).clone() {
         crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesDeclaration {
             declaration: carried,
             ..
@@ -1355,7 +1355,7 @@ pub fn rust_host_seam_call_decision_with_rows(
 pub fn rust_host_seam_call_decision(
     call_shape: Rc<RustHostSeamCallShape>,
 ) -> Option<Rc<RustHostSeamBridgeDecision>> {
-    match (*call_shape.clone()).clone() {
+    match (*call_shape.as_ref()).clone() {
         crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesDeclaration {
             declaration: carried,
             ..
@@ -1419,7 +1419,7 @@ pub fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> Stri
 pub fn rust_host_seam_selection_refusal_reason(
     selection: Rc<RustHostSeamBridgeDecision>,
 ) -> String {
-    match (*selection.clone()).clone() {
+    match (*selection.as_ref()).clone() {
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive, .. } => rust_host_seam_missing_realization_refusal_message(refused_declaration.clone(), refused_primitive.clone()),
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::NotAHostSeam { declaration: unrostered_declaration, .. } => rust_host_seam_unrostered_self_call_refusal_message(unrostered_declaration.clone()),
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { declaration: refused_declaration, row_count: seam_row_count, host_row_count: seam_host_row_count, .. } => rust_host_seam_ambiguity_refusal_message(refused_declaration.clone(), seam_row_count.clone(), seam_host_row_count.clone()),
@@ -1437,7 +1437,7 @@ pub fn rust_host_seam_definition_refusal_reason(declaration: Rc<DeclarationRef>)
 }
 
 pub fn rust_host_seam_call_refusal_reason(selection: Rc<RustHostSeamBridgeDecision>) -> String {
-    match (*selection.clone()).clone() {
+    match (*selection.as_ref()).clone() {
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { declaration: refused_declaration, row_count: seam_row_count, host_row_count: seam_host_row_count, .. } => rust_host_seam_ambiguity_refusal_message(refused_declaration.clone(), seam_row_count.clone(), seam_host_row_count.clone()),
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive, .. } => rust_host_seam_missing_realization_refusal_message(refused_declaration.clone(), refused_primitive.clone()),
     _ => "".to_string(),
@@ -1833,7 +1833,7 @@ pub fn rust_traversal_plan(
     inline: bool,
     properties: Rc<ExpressionProperties>,
 ) -> Rc<RustTraversalPlan> {
-    match (*spec.clone()).clone() {
+    match (*spec.as_ref()).clone() {
         crate::extdeps_languages_rust_emit::HigherOrderMethodSpec::RustTransform {
             yields,
             demand,
@@ -2083,7 +2083,7 @@ pub fn rust_pair_completion_no_later_sources() -> Rc<Vec<String>> {
 }
 
 pub fn rust_pair_completion_body_render(body: Rc<PairCompletionBody>) -> String {
-    match (*body.clone()).clone() {
+    match (*body.as_ref()).clone() {
         crate::std_trait_derive_shape::PairCompletionBody::PairCompletionSumOfProducts {
             pos,
             neg,

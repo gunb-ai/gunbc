@@ -308,7 +308,7 @@ pub fn emitted_target_reach(
         emitted.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<HashMap<String, bool>>>(),
             |acc: Rc<HashMap<String, Rc<HashMap<String, bool>>>>, edge: Rc<EmittedEdge>| {
-                match (*edge.to.clone()).clone() {
+                match (*edge.to).clone() {
                     crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedCrateRootTarget => {
                         acc.clone()
                     }
@@ -337,7 +337,7 @@ pub fn emitted_edge_merge_step(
 ) -> Rc<EmittedEdgeMergeFold> {
     match acc.refusal.clone() {
         Some(_) => acc.clone(),
-        std::option::Option::None => match (*edge.to.clone()).clone() {
+        std::option::Option::None => match (*edge.to).clone() {
             crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedCrateRootTarget => {
                 acc.clone()
             }
@@ -463,7 +463,7 @@ pub fn resolve_partition_over(
 ) -> Rc<ResolvePartitionOutcome> {
     {
         let components = partition_components_dependencies_first(modules.clone(), edges.clone());
-        match (*parameter.clone()).clone() {
+        match (*parameter.as_ref()).clone() {
             crate::gunbc_crate_partition::PartitionParameter::ExplicitPartitionParam {
                 partition: explicit,
                 ..
@@ -1014,7 +1014,7 @@ pub fn derived_dep_packages(
         Rc::new(DerivedDepPackages::DerivedDepPackagesOk {
             packages: Rc::new(vec![]),
         }),
-        |acc: Rc<DerivedDepPackages>, dep: NonEmptyStr| match (*acc).clone() {
+        |acc: Rc<DerivedDepPackages>, dep: NonEmptyStr| match (*acc.as_ref()).clone() {
             crate::gunbc_crate_partition::DerivedDepPackages::DerivedDepPackagesUnitHasNoRow {
                 unit_id: unit_id,
                 ..

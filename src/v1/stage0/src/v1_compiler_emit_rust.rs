@@ -292,7 +292,7 @@ pub fn render_rust_callable_type(
             }
             _ => spec.void_type.clone(),
         };
-        match (*position.clone()).clone() {
+        match (*position.as_ref()).clone() {
             crate::v1_compiler_rust_render::RustCallablePosition::RustCallableParameter {
                 needs_static: needs_static,
                 ..
@@ -677,7 +677,7 @@ pub fn is_host_optional_carrier_type(
     env: Rc<TypeEnv>,
 ) -> bool {
     match n.declaration.clone() {
-        Some(d) => match (*d.field.clone()).clone() {
+        Some(d) => match *(d.field) {
             crate::std_decl_ref::DeclField::WholeDeclaration => {
                 crate::v1_compiler_rust_imports::declaration_owns_host_option(
                     d.module_path.clone(),
@@ -1941,7 +1941,7 @@ pub fn local_names_bound_at(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     {
-        let own = match (*n.expr_data.clone()).clone() {
+        let own = match *(n.expr_data) {
             crate::v1_std_core::ExprData::ExprLet => {
                 Rc::new(vec![crate::v1_std_core::let_binding_name_at(
                     n.clone(),
@@ -2889,7 +2889,7 @@ pub fn emit_rust_init_block_stmts(
                                 emit_info.clone(),
                                 1024,
                             );
-                            let is_let = match (*stmt.expr_data.clone()).clone() {
+                            let is_let = match *(stmt.expr_data) {
                                 crate::v1_std_core::ExprData::ExprLet => true,
                                 _ => false,
                             };
@@ -2970,7 +2970,7 @@ pub fn rust_phantom_zst_marker_def(vname: String, indexed: bool) -> String {
 }
 
 pub fn rust_phantom_zst_marker_item(marker: Rc<PhantomZstMarker>) -> String {
-    match (*marker.clone()).clone() {
+    match (*marker.as_ref()).clone() {
         crate::v1_compiler_rust_render::PhantomZstMarker::PhantomZstMarkerOwed {
             name,
             indexed,
@@ -3012,7 +3012,7 @@ pub fn type_summary_is_marked_shared(
 ) -> bool {
     {
         let needs_sharing = (target_needs_sharing.clone()
-            && match (*summary.repr.clone()).clone() {
+            && match (*summary.repr).clone() {
                 crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
                 crate::v1_compiler_infer_emit_info::TypeRepr::EnumRepr {
                     unit_only: unit_only,
@@ -4233,7 +4233,7 @@ pub fn emit_rust_selected(
             },
             partition_rows,
         );
-        let lib_rs_refusals = match (*lib_rs_admission.clone()).clone() {
+        let lib_rs_refusals = match (*lib_rs_admission.as_ref()).clone() {
             crate::v1_compiler_rust_render::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
                 shell_names: _,
                 ..
@@ -4259,7 +4259,7 @@ pub fn emit_rust_selected(
                 rust_crates: Rc::new(vec![]),
             });
         }
-        let lib_rs_shell_names = match (*lib_rs_admission.clone()).clone() {
+        let lib_rs_shell_names = match (*lib_rs_admission.as_ref()).clone() {
             crate::v1_compiler_rust_render::EmitLibRsAdmission::EmitLibRsAdmissionAdmitted {
                 shell_names: names,
                 ..
@@ -4608,7 +4608,7 @@ pub fn collect_rc_pattern_prelude_parent_enums(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
@@ -4677,7 +4677,7 @@ pub fn collect_match_pattern_parent_enums(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprMatch => {
             let scrut = crate::v1_std_core::match_scrutinee(expr.clone());
             let scrut_type = crate::v1_compiler_rust_render::emit_scrutinee_type_name(
@@ -4754,7 +4754,7 @@ pub fn collect_value_emit_type_surface_names(
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let variant_to_enum = emit_info.value_refs.variant_to_enum.clone();
         let type_summaries = emit_info.value_refs.type_summaries.clone();
-        let self_names = match (*n.expr_data.clone()).clone() {
+        let self_names = match *(n.expr_data) {
             crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
                 crate::v1_compiler_rust_render::record_lit_ref_names(
                     n.clone(),
@@ -4804,7 +4804,7 @@ pub fn collect_value_emit_type_surface_names(
                 ))
             }
         };
-        let child_names = match (*n.expr_data.clone()).clone() {
+        let child_names = match *(n.expr_data) {
             crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => v1_rt::concat(
                 Rc::new({
                     let mut __result = Vec::new();
@@ -5523,7 +5523,7 @@ pub fn reference_derived_use_line_plan(
         let resolved = Rc::new({
             let mut __result = Vec::new();
             for r in rows.iter().cloned() {
-                for __item in (*match (*r.disposition.clone()).clone() {
+                for __item in (*match (*r.disposition).clone() {
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: provider, .. } => Rc::new(vec![Rc::new(crate::v1_compiler_rust_render::ReferenceDerivedProviderBinding {
     name: r.name.clone(),
     provider_module: provider.clone(),
@@ -5715,7 +5715,7 @@ pub fn bare_type_reference_bound_to_another_declaration(n: Rc<Node>, env: Rc<Typ
                 env.source_indices.clone(),
                 env.clone(),
             ) {
-                Some(d) => match (*d.field.clone()).clone() {
+                Some(d) => match *(d.field) {
                     crate::std_decl_ref::DeclField::WholeDeclaration => {
                         if ((d.module_path.clone() == env.module_path.clone())
                             || (d.decl_name.clone() != authored.clone()))
@@ -7230,7 +7230,7 @@ if (type_name.clone() == "".to_string()) {
         } else {
             match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), type_name.clone()) {
     Some(summary) => Rc::new({ let mut __result = Vec::new(); for field_type in summary.field_import_surface_names.clone().iter().cloned() { if (((field_type.clone() != "".to_string()) && crate::v1_compiler_rust_imports::name_in_transitive_export_surface(field_type.clone(), import_module.clone(), Rc::new(vec![]), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone())) && match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), field_type.clone()) {
-    Some(ft) => match (*ft.repr.clone()).clone() {
+    Some(ft) => match *(ft.repr) {
     crate::v1_compiler_infer_emit_info::TypeRepr::StructRepr => true,
     _ => false,
 },
@@ -9114,7 +9114,7 @@ pub fn v1_fn_body_rc_match_clone_bound_param_names(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprMatch => {
                 let scrutinee = crate::v1_std_core::match_scrutinee(body.clone());
                 match scrutinee.inferred.clone().as_deref().cloned() {
@@ -9375,7 +9375,7 @@ pub fn v1_call_forwarding_clone_bound_param_names(
         if ((generic_param_names.clone().len() as i64) == 0) {
             return Rc::new(vec![]);
         }
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprCall { .. } => {
                 v1_call_site_clone_forwarded_param_names(
                     body.clone(),
@@ -9490,7 +9490,7 @@ pub fn v1_fn_result_fn_value_clone_forwarded_param_names(
     crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl, .. } => {
             let forwarded = Rc::new({ let mut __result = Vec::new(); for record in { let mut __result = std::vec::Vec::new(); for record in crate::v1_compiler_rust_render::v1_fn_result_record_lits(body).iter().cloned() { if (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(si.clone(), record.clone())) == ret_head.clone()) { __result.push(record); } } __result }.into_iter() { for __item in (*Rc::new({ let mut __result = Vec::new(); for fi in record.children.clone().iter().cloned() { for __item in (*{
                 let value = crate::v1_std_core::field_init_node_value(fi.clone());
-let callee_name = match (*value.expr_data.clone()).clone() {
+let callee_name = match (*value.expr_data).clone() {
     crate::v1_std_core::ExprData::ExprVar { binding_kind: bk, .. } => match bk.clone().as_deref().cloned() {
     Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => crate::v1_std_core::authored_name_at(si.clone(), value.clone()),
     _ => "".to_string(),
@@ -9595,7 +9595,7 @@ pub fn v1_call_forwarding_static_bound_param_names(
         if ((generic_param_names.clone().len() as i64) == 0) {
             return Rc::new(vec![]);
         }
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprCall { .. } => {
                 v1_call_site_static_forwarded_param_names(
                     body.clone(),
@@ -9728,7 +9728,7 @@ pub fn v1_call_forwarding_sites_in_body(
     seed: Rc<Vec<Rc<CallForwardingSite>>>,
 ) -> Rc<Vec<Rc<CallForwardingSite>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprCall { .. } => {
                 v1_call_forwarding_site(body.clone(), fn_decl_items.clone(), source_indices.clone())
             }
@@ -9842,7 +9842,7 @@ pub fn v1_fn_map_key_bound_table(
             seed,
             (names.clone().len() as i64),
         );
-        match (*outcome.clone()).clone() {
+        match (*outcome.as_ref()).clone() {
             crate::v1_compiler_rust_render::BoundFixpointOutcome::BoundFixpointSettled {
                 table: settled_table,
                 ..
@@ -9900,7 +9900,7 @@ if ((bound.clone().len() as i64) > 0) {
             seed,
             (names.clone().len() as i64),
         );
-        match (*outcome.clone()).clone() {
+        match (*outcome.as_ref()).clone() {
             crate::v1_compiler_rust_render::BoundFixpointOutcome::BoundFixpointSettled {
                 table: settled_table,
                 ..
@@ -10114,7 +10114,7 @@ pub fn v1_ctor_tag_seed_in_body(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match (*body.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => match crate::v1_compiler_rust_render::call_target_runtime_primitive_name(
@@ -10162,7 +10162,7 @@ pub fn v1_ctor_tag_seed_in_body(
             },
             _ => Rc::new(vec![]),
         };
-        let ctx_next = match (*body.expr_data.clone()).clone() {
+        let ctx_next = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => {
                 crate::v1_compiler_rust_render::v1_ctor_tag_param_ctx(
                     Rc::new(v1_rt::list_skip(&body.children.clone(), 1)),
@@ -10200,7 +10200,7 @@ pub fn v1_ctor_tag_forward_in_body(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match (*body.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => match (*crate::v1_std_core::call_semantics_target(cs.clone())).clone() {
@@ -10246,7 +10246,7 @@ if ((t.clone() != "".to_string()) && { let mut __found = false; for g in generic
             },
             _ => Rc::new(vec![]),
         };
-        let ctx_next = match (*body.expr_data.clone()).clone() {
+        let ctx_next = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => {
                 crate::v1_compiler_rust_render::v1_ctor_tag_param_ctx(
                     Rc::new(v1_rt::list_skip(&body.children.clone(), 1)),
@@ -10351,7 +10351,7 @@ pub fn v1_ctor_tag_operand_pair_in_body(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match (*body.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => match crate::v1_compiler_rust_render::call_target_runtime_primitive_name(
@@ -10424,7 +10424,7 @@ pub fn v1_ctor_tag_operand_pair_in_body(
             },
             _ => Rc::new(vec![]),
         };
-        let ctx_next = match (*body.expr_data.clone()).clone() {
+        let ctx_next = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => {
                 crate::v1_compiler_rust_render::v1_ctor_tag_param_ctx(
                     Rc::new(v1_rt::list_skip(&body.children.clone(), 1)),
@@ -10656,7 +10656,7 @@ pub fn v1_ctor_tag_impl_in_body(
     seed: Rc<BTreeSet<String>>,
 ) -> Rc<BTreeSet<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match (*body.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => match (*crate::v1_std_core::call_semantics_target(cs.clone())).clone() {
@@ -10712,7 +10712,7 @@ if ((t.clone() == "".to_string()) || { let mut __found = false; for g in generic
             },
             _ => seed.clone(),
         };
-        let ctx_next = match (*body.expr_data.clone()).clone() {
+        let ctx_next = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => {
                 crate::v1_compiler_rust_render::v1_ctor_tag_param_ctx(
                     Rc::new(v1_rt::list_skip(&body.children.clone(), 1)),
@@ -11379,8 +11379,8 @@ pub fn emit_rust_unit_discarding_optional_typed(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*texpr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => match (*v.clone()).clone() {
+    match (*texpr.expr_data).clone() {
+        crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => match *(v.as_ref()) {
             crate::std_syntax::LiteralValue::LitNull => "()".to_string(),
             _ => crate::v1_compiler_emit_core_support::emit_error_expr(
                 "unit-discard: optional literal with unexpected value shape".to_string(),
@@ -11430,7 +11430,7 @@ pub fn emit_rust_unit_discarding_stmt(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let si = scope.type_env.source_indices.clone();
-        match (*texpr.expr_data.clone()).clone() {
+        match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLet => {
                 let v = crate::v1_std_core::let_value(texpr.clone());
                 let inner = crate::v1_std_core::let_body(texpr.clone());
@@ -11624,7 +11624,7 @@ pub fn emit_rust_unit_discarding_stmt(
                         emit_info.clone(),
                     )
                 } else {
-                    match (*v.clone()).clone() {
+                    match *(v.as_ref()) {
                         crate::std_syntax::LiteralValue::LitNull => "()".to_string(),
                         _ => [
                             (emit_typed_expr(
@@ -11970,7 +11970,7 @@ pub fn emit_func_body(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let si = scope.type_env.source_indices.clone();
-        match (*body.expr_data.clone()).clone() {
+        match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprLet => {
                 let n = crate::v1_std_core::let_binding_name_at(body.clone(), si);
                 let v = crate::v1_std_core::let_value(body.clone());
@@ -12030,7 +12030,7 @@ pub fn emit_func_body(
                         );
                         let last_stmt = ss.clone().last().cloned();
                         let last_str = match last_stmt.clone() {
-                            Some(s) => match (*s.expr_data.clone()).clone() {
+                            Some(s) => match *(s.expr_data) {
                                 crate::v1_std_core::ExprData::ExprReturn => [
                                     "return Ok(",
                                     (emit_typed_expr(
@@ -12314,7 +12314,7 @@ pub fn v1_body_forwarded_static_fn_param_names(
         if ((candidates.clone().len() as i64) == 0) {
             return Rc::new(vec![]);
         }
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprCall { .. } => {
                 v1_call_site_forwarded_static_fn_param_names(
                     body.clone(),
@@ -12401,7 +12401,7 @@ pub fn v1_call_site_forwarded_static_fn_param_names(
                                 __found
                             } {
                                 match v1_rt::map_get(&arg_by_name, cp_name.clone()) {
-                                    Some(arg) => match (*arg.expr_data.clone()).clone() {
+                                    Some(arg) => match *(arg.expr_data) {
                                         crate::v1_std_core::ExprData::ExprVar {
                                             binding_kind: _,
                                             ..
@@ -12684,7 +12684,7 @@ pub fn emit_pattern(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::Bind {
             declaration: declaration,
             ..
@@ -12774,7 +12774,7 @@ pub fn variant_pattern_disagreeing_unrecovered_parent(
         {
             false
         } else {
-            match (*parent_identity.clone()).clone() {
+            match *(parent_identity.as_ref()) {
     crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: _, .. } => false,
     crate::std_target_representation::VariantParentIdentity::VariantParentUnrecovered { cause: _, .. } => match crate::v1_compiler_rust_render::unresolved_pattern_consulted_leaf(name.clone(), parent_enum.clone(), scrut_type.clone(), emit_info.clone()) {
     Some(leaf) => crate::v1_compiler_rust_render::leaf_shared_answer_disagrees(leaf.clone(), shared_types.clone()),
@@ -12829,9 +12829,9 @@ pub fn host_option_arm_reading(
         let inferred_is_kernel_optional = (inferred_parent.clone().as_deref()
             == Some(crate::gunbc_structural_realization_bindings::kernel_optional_mint_name())
                 .as_deref());
-        match (*identity.clone()).clone() {
-    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
-    crate::std_target_representation::VariantParentKey::VariantParentDeclaration { declaration: d, .. } => match (*crate::std_literal_elaboration::kernel_mint_ownership(crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows(), crate::gunbc_structural_realization_bindings::kernel_optional_mint_name(), d.clone())).clone() {
+        match (*identity.as_ref()).clone() {
+    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.as_ref()).clone() {
+    crate::std_target_representation::VariantParentKey::VariantParentDeclaration { declaration: d, .. } => match *(crate::std_literal_elaboration::kernel_mint_ownership(crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows(), crate::gunbc_structural_realization_bindings::kernel_optional_mint_name(), d.clone())) {
     crate::std_literal_elaboration::KernelMintOwnership::KernelMintOwnershipAmbiguous { row_count: _, .. } => HostOptionArmReading::HostOptionArmBindingAmbiguous,
     crate::std_literal_elaboration::KernelMintOwnership::DeclarationOwnsTheMint => HostOptionArmReading::HostOptionArmIsHostOption,
     crate::std_literal_elaboration::KernelMintOwnership::DeclarationDoesNotOwnTheMint => if crate::std_decl_ref::declaration_ref_in_list(d.clone(), crate::gunbc_rust_source_type_bindings::rust_host_option_carrier_declarations()) {
@@ -13114,9 +13114,7 @@ pub fn emit_resolved_variant_pattern(
                         let effective_bindings = Rc::new({
                             let mut __result = Vec::new();
                             for fb in field_bindings.iter().cloned() {
-                                if match (*crate::v1_std_core::field_binding_pattern(fb.clone()))
-                                    .clone()
-                                {
+                                if match *(crate::v1_std_core::field_binding_pattern(fb.clone())) {
                                     crate::v1_std_core::MatchPattern::Wildcard => false,
                                     _ => true,
                                 } {
@@ -13156,7 +13154,7 @@ if (fb_name.clone() == "0".to_string()) {
 }
                                     } else {
                                         {
-                                            let is_shorthand = match (*fb_pat.clone()).clone() {
+                                            let is_shorthand = match (*fb_pat.as_ref()).clone() {
     crate::v1_std_core::MatchPattern::Bind { declaration: declaration, .. } => (declaration.name.clone() == fb_name.clone()),
     _ => false,
 };
@@ -13204,7 +13202,7 @@ pub fn analyze_rc_pattern(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<RcPatternAnalysis> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
@@ -13249,8 +13247,8 @@ pub fn analyze_rc_pattern(
                             scrut_type.clone(),
                             emit_info.value_refs.type_summaries.clone(),
                         );
-                        let matches_rc_variant = match (*pid.clone()).clone() {
-    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
+                        let matches_rc_variant = match (*pid.as_ref()).clone() {
+    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.as_ref()).clone() {
     crate::std_target_representation::VariantParentKey::VariantParentDeclaration { declaration: d, .. } => v1_rt::set_contains(&shared_types.identity_shared.clone(), crate::v1_compiler_infer_emit_info::type_decl_identity(d.module_path.clone(), d.decl_name.clone())),
     crate::std_target_representation::VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => false,
 },
@@ -13310,7 +13308,7 @@ pub fn box_bound_fields_for_pattern(
     emit_info: Rc<EmitGraphInfo>,
     scope: Rc<InferScope>,
 ) -> Rc<Vec<String>> {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::VariantPattern {
             name: n,
             parent_enum,
@@ -13331,7 +13329,7 @@ let fb_pat = crate::v1_std_core::field_binding_pattern(fb.clone());
 if (fb_name.clone() == "0".to_string()) {
                     Rc::new(vec![])
                 } else {
-                    match (*fb_pat.clone()).clone() {
+                    match *(fb_pat.as_ref()) {
     crate::v1_std_core::MatchPattern::Wildcard => Rc::new(vec![]),
     _ => if crate::v1_compiler_rust_render::rust_record_field_needs_box(scope.clone(), emit_info.clone(), shared_types.clone(), bare_n.clone(), fb_name.clone()) {
                         Rc::new(vec![fb_name.clone()])
@@ -13476,7 +13474,7 @@ pub fn emit_pattern_rc_aware(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::v1_std_core::MatchPattern::Bind {
             declaration: declaration,
             ..
@@ -13785,9 +13783,7 @@ pub fn emit_resolved_variant_pattern_rc_aware(
                         let effective_bindings = Rc::new({
                             let mut __result = Vec::new();
                             for fb in field_bindings.iter().cloned() {
-                                if match (*crate::v1_std_core::field_binding_pattern(fb.clone()))
-                                    .clone()
-                                {
+                                if match *(crate::v1_std_core::field_binding_pattern(fb.clone())) {
                                     crate::v1_std_core::MatchPattern::Wildcard => false,
                                     _ => true,
                                 } {
@@ -13834,7 +13830,7 @@ if (fb_name.clone() == "0".to_string()) {
                                             }
                                         } else {
                                             {
-                                                let is_shorthand = match (*fb_pat.clone()).clone() {
+                                                let is_shorthand = match (*fb_pat.as_ref()).clone() {
     crate::v1_std_core::MatchPattern::Bind { declaration: declaration, .. } => (declaration.name.clone() == fb_name.clone()),
     _ => false,
 };
@@ -13944,7 +13940,7 @@ pub fn collect_pattern_rc_variant_guards(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
@@ -14010,7 +14006,7 @@ if (inner.clone() == "".to_string()) {
 if crate::v1_std_core::match_pattern_is_irrefutable(fb_pat.clone()) {
                                         Rc::new(vec![])
                                     } else {
-                                        match (*fb_pat.clone()).clone() {
+                                        match *(fb_pat.as_ref()) {
     crate::v1_std_core::MatchPattern::VariantPattern { .. } => Rc::new(vec![rc_field_selection_test(fb_name.clone(), fb_pat.clone(), bare_n.clone(), shared_types.clone(), source_indices.clone(), emit_info.clone())]),
     _ => Rc::new(vec![]),
 }
@@ -14159,7 +14155,7 @@ pub fn rc_pattern_preludes(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::VariantPattern {
                 name: n,
                 parent_enum,
@@ -14512,7 +14508,7 @@ pub fn emit_typed_expr_base(
 ) -> String {
     {
         let si = scope.type_env.source_indices.clone();
-        match (*texpr.expr_data.clone()).clone() {
+        match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: binding_kind,
                 ..
@@ -14588,7 +14584,7 @@ pub fn emit_typed_expr_base(
                     name,
                     lookup,
                     ..
-                } => match (*lookup.clone()).clone() {
+                } => match (*lookup.as_ref()).clone() {
                     crate::v1_compiler_infer_items::ItemLookup::ItemLeafAmbiguous {
                         leaf: ambiguous_leaf,
                         ..
@@ -14687,7 +14683,7 @@ pub fn emit_typed_field_access_as(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let base_str = match (*base.expr_data.clone()).clone() {
+        let base_str = match (*base.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprFieldAccess {
                 summary: inner_summary,
                 ..
@@ -14862,7 +14858,7 @@ pub fn emit_typed_field_access_as(
                             ]
                             .concat(),
                             crate::v1_std_core::FieldAccessStyle::StoredField => {
-                                let base_is_owned = match (*base.expr_data.clone()).clone() {
+                                let base_is_owned = match *(base.expr_data) {
                                     crate::v1_std_core::ExprData::ExprVar {
                                         binding_kind: _,
                                         ..
@@ -14892,12 +14888,12 @@ pub fn emit_typed_field_access_as(
                                         emit_info.clone(),
                                         scope.type_env.source_indices.clone(),
                                     );
-                                let seal_undecided_leaf = match (*seal.clone()).clone() {
+                                let seal_undecided_leaf = match (*seal.as_ref()).clone() {
     crate::v1_compiler_rust_render::SealReading::SealUndecidedForAmbiguousLeaf { leaf: leaf, .. } => leaf.clone(),
     crate::v1_compiler_rust_render::SealReading::ReferenceSealsConstruction => "".to_string(),
     crate::v1_compiler_rust_render::SealReading::ReferenceDoesNotSealConstruction => "".to_string(),
 };
-                                let sealed = match (*seal.clone()).clone() {
+                                let sealed = match *(seal.as_ref()) {
     crate::v1_compiler_rust_render::SealReading::ReferenceSealsConstruction => true,
     crate::v1_compiler_rust_render::SealReading::ReferenceDoesNotSealConstruction => false,
     crate::v1_compiler_rust_render::SealReading::SealUndecidedForAmbiguousLeaf { leaf: _, .. } => false,
@@ -15248,7 +15244,7 @@ pub fn emit_rust_expr_var(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     module_name: String,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: binding_kind,
             ..
@@ -15315,7 +15311,7 @@ pub fn emit_rust_expr_field_access(
 ) -> String {
     {
         let si = scope.type_env.source_indices.clone();
-        match (*expr.expr_data.clone()).clone() {
+        match (*expr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprFieldAccess {
                 summary: summary, ..
             } => {
@@ -15372,7 +15368,7 @@ pub fn emit_rust_expr_call(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprCall {
             call_semantics: cs, ..
         } => {
@@ -15409,7 +15405,7 @@ pub fn emit_rust_expr_method_call(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprMethodCall {
             method_semantics: method_semantics,
             ..
@@ -15449,7 +15445,7 @@ pub fn emit_rust_expr_match(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprMatch => {
             let s = crate::v1_std_core::match_scrutinee(expr.clone());
             let arm_list = crate::v1_std_core::match_arm_nodes(expr.clone());
@@ -15470,7 +15466,7 @@ pub fn emit_rust_expr_if(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprIf => {
             let c = crate::v1_std_core::if_condition(expr.clone());
             let t = crate::v1_std_core::if_then_branch(expr.clone());
@@ -15492,7 +15488,7 @@ pub fn emit_rust_expr_let(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprLet => {
             let n = crate::v1_std_core::let_binding_name_at(
                 expr.clone(),
@@ -15526,7 +15522,7 @@ pub fn emit_rust_expr_record_lit(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprRecordLit {
             parent_enum: parent_enum,
             ..
@@ -15659,12 +15655,12 @@ pub fn emit_rust_expr_string_interp(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprStringInterp => {
             let ps = Rc::new({
                 let mut __result = Vec::new();
                 for child in expr.children.clone().iter().cloned() {
-                    __result.push(match (*child.expr_data.clone()).clone() {
+                    __result.push(match (*child.expr_data).clone() {
                         crate::v1_std_core::ExprData::ExprLiteral {
                             value: ref __rc_value,
                             ..
@@ -15706,7 +15702,7 @@ pub fn emit_rust_expr_block(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprBlock => emit_typed_block(
             expr.children.clone(),
             registry,
@@ -15730,7 +15726,7 @@ pub fn emit_rust_expr_cast(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprCast => crate::v1_compiler_emit::emit_typed_cast_shared(
             crate::v1_std_core::cast_expr(expr.clone()),
             crate::v1_std_core::cast_target(expr.clone()),
@@ -15764,7 +15760,7 @@ pub fn emit_rust_expr_for_each(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprForEach => {
             let v = crate::v1_std_core::foreach_variable_at(
                 expr.clone(),
@@ -15798,7 +15794,7 @@ pub fn emit_rust_expr_index(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprIndex => {
             let b = crate::v1_std_core::index_base(expr.clone());
             let i = crate::v1_std_core::index_expr(expr.clone());
@@ -15819,7 +15815,7 @@ pub fn emit_rust_expr_slice(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprSlice => {
             let b = crate::v1_std_core::slice_base(expr.clone());
             let s = crate::v1_std_core::slice_start(expr.clone());
@@ -15841,7 +15837,7 @@ pub fn emit_rust_expr_bin_op(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprBinOp {
             op,
             algebra_field: algebra,
@@ -15875,96 +15871,94 @@ pub fn emit_typed_expr(
     emit_info: Rc<EmitGraphInfo>,
     fuel: i64,
 ) -> String {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprUnaryOp {
-                op: crate::v1_std_core::UnaryOpKind::Neg,
-                ..
-            } => {
-                if crate::v1_compiler_rust_render::expr_realizes_as_refusing_int(
-                    texpr.clone(),
-                    scope.type_env.clone(),
-                ) {
-                    [
-                        (crate::extdeps_languages_rust_emit::rust_refusing_int_negation_helper())
-                            .as_str(),
-                        "(",
-                        (emit_typed_expr(
-                            crate::v1_std_core::unaryop_operand(texpr.clone()),
-                            registry.clone(),
-                            scope.clone(),
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                            v1_rt::int_sub(fuel.clone(), 1),
-                        ))
-                        .as_str(),
-                        ")",
-                    ]
-                    .concat()
-                } else {
-                    emit_typed_expr_shared(
-                        texpr.clone(),
-                        registry.clone(),
-                        scope.clone(),
-                        depth.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
-                        fuel.clone(),
-                    )
-                }
-            }
-            crate::v1_std_core::ExprData::ExprListLit => {
-                if crate::v1_compiler_rust_render::rust_list_lit_holds_callables(texpr.clone()) {
-                    {
-                        let element_type = rust_list_lit_callable_element_type(
-                            texpr.clone(),
-                            shared_types.clone(),
-                            scope.clone(),
-                            emit_info.clone(),
-                        );
-                        crate::v1_compiler_emit::emit_list_lit_expr(
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for el in texpr.children.clone().iter().cloned() {
-                                    __result.push(rust_callable_list_element(
-                                        el.clone(),
-                                        element_type.clone(),
-                                        registry.clone(),
-                                        scope.clone(),
-                                        depth.clone(),
-                                        shared_types.clone(),
-                                        emit_info.clone(),
-                                        v1_rt::int_sub(fuel.clone(), 1),
-                                    ));
-                                }
-                                __result
-                            }),
-                            RenderTarget::Rust,
-                        )
-                    }
-                } else {
-                    emit_typed_expr_shared(
-                        texpr.clone(),
-                        registry.clone(),
-                        scope.clone(),
-                        depth.clone(),
-                        shared_types.clone(),
-                        emit_info.clone(),
-                        fuel.clone(),
-                    )
-                }
-            }
-            _ => emit_typed_expr_shared(
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(texpr.expr_data) {
+        crate::v1_std_core::ExprData::ExprUnaryOp {
+            op: crate::v1_std_core::UnaryOpKind::Neg,
+            ..
+        } => {
+            if crate::v1_compiler_rust_render::expr_realizes_as_refusing_int(
                 texpr.clone(),
-                registry.clone(),
-                scope.clone(),
-                depth.clone(),
-                shared_types.clone(),
-                emit_info.clone(),
-                fuel.clone(),
-            ),
+                scope.type_env.clone(),
+            ) {
+                [
+                    (crate::extdeps_languages_rust_emit::rust_refusing_int_negation_helper())
+                        .as_str(),
+                    "(",
+                    (emit_typed_expr(
+                        crate::v1_std_core::unaryop_operand(texpr.clone()),
+                        registry.clone(),
+                        scope.clone(),
+                        depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                        v1_rt::int_sub(fuel.clone(), 1),
+                    ))
+                    .as_str(),
+                    ")",
+                ]
+                .concat()
+            } else {
+                emit_typed_expr_shared(
+                    texpr.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                    fuel.clone(),
+                )
+            }
         }
+        crate::v1_std_core::ExprData::ExprListLit => {
+            if crate::v1_compiler_rust_render::rust_list_lit_holds_callables(texpr.clone()) {
+                {
+                    let element_type = rust_list_lit_callable_element_type(
+                        texpr.clone(),
+                        shared_types.clone(),
+                        scope.clone(),
+                        emit_info.clone(),
+                    );
+                    crate::v1_compiler_emit::emit_list_lit_expr(
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for el in texpr.children.clone().iter().cloned() {
+                                __result.push(rust_callable_list_element(
+                                    el.clone(),
+                                    element_type.clone(),
+                                    registry.clone(),
+                                    scope.clone(),
+                                    depth.clone(),
+                                    shared_types.clone(),
+                                    emit_info.clone(),
+                                    v1_rt::int_sub(fuel.clone(), 1),
+                                ));
+                            }
+                            __result
+                        }),
+                        RenderTarget::Rust,
+                    )
+                }
+            } else {
+                emit_typed_expr_shared(
+                    texpr.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                    fuel.clone(),
+                )
+            }
+        }
+        _ => emit_typed_expr_shared(
+            texpr.clone(),
+            registry.clone(),
+            scope.clone(),
+            depth.clone(),
+            shared_types.clone(),
+            emit_info.clone(),
+            fuel.clone(),
+        ),
     })
 }
 
@@ -16007,7 +16001,7 @@ pub fn rust_callable_list_element(
     emit_info: Rc<EmitGraphInfo>,
     fuel: i64,
 ) -> String {
-    match (*el.expr_data.clone()).clone() {
+    match *(el.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => {
             let wrapped = crate::v1_compiler_rust_render::rust_callable_field_value_wrap(
                 emit_typed_collection_lambda(
@@ -16058,7 +16052,7 @@ pub fn emit_typed_expr_shared(
     fuel: i64,
 ) -> String {
     {
-        let scope_next = match (*texpr.expr_data.clone()).clone() {
+        let scope_next = match *(texpr.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => match emit_info.expected_type.clone() {
                 Some(et0) => {
                     let et = match et0.children.clone().first().cloned() {
@@ -16583,7 +16577,7 @@ pub fn rust_call_arg_function_value_adapt(
     idx: i64,
 ) -> String {
     {
-        let is_rc_carried = match (*arg.expr_data.clone()).clone() {
+        let is_rc_carried = match *(arg.expr_data) {
             crate::v1_std_core::ExprData::ExprCall { .. } => true,
             crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => true,
             _ => false,
@@ -16752,7 +16746,7 @@ pub fn declared_literal_match_result(
         std::option::Option::None => std::option::Option::None,
         Some(item) => match item.body.clone() {
             std::option::Option::None => std::option::Option::None,
-            Some(body) => match (*body.expr_data.clone()).clone() {
+            Some(body) => match *(body.expr_data) {
                 crate::v1_std_core::ExprData::ExprMatch => {
                     let value_params = function_value_params(item.params.clone());
                     let arms = crate::v1_std_core::match_arm_nodes(body.clone());
@@ -16819,7 +16813,7 @@ pub fn emit_machine_word_lowered_call(
     emit_info: Rc<EmitGraphInfo>,
 ) -> Option<String> {
     {
-        let owner = match (*call_target.clone()).clone() {
+        let owner = match (*call_target.as_ref()).clone() {
             crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
                 owner_module_path: owner_path,
                 decl_name: decl,
@@ -17027,7 +17021,7 @@ pub fn emit_record_update_spread(
             base_arg.clone(),
             scope.type_env.source_indices.clone(),
         );
-        let field_strs = match (*update_arg.expr_data.clone()).clone() {
+        let field_strs = match *(update_arg.expr_data) {
             crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new({
                 let mut __result = Vec::new();
                 for f in update_arg.children.clone().iter().cloned() {
@@ -17149,7 +17143,7 @@ pub fn emit_typed_call(
                     ),
                 }),
             };
-        let seam_bridge = match (*seam_target_selection.clone()).clone() {
+        let seam_bridge = match (*seam_target_selection.as_ref()).clone() {
             crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::SeamRealized {
                 bridge: realized_bridge,
                 ..
@@ -17354,7 +17348,7 @@ pub fn emit_typed_call(
             crate::v1_compiler_rust_render::call_semantics_supplied_application_plan(
                 call_semantics.clone(),
             );
-        let callee = match (*call_target.clone()).clone() {
+        let callee = match (*call_target.as_ref()).clone() {
             crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
                 owner_module_path: owner,
                 decl_name: decl,
@@ -17384,7 +17378,7 @@ pub fn emit_typed_call(
                 Some(primitive_name) => primitive_name.clone(),
                 std::option::Option::None => "".to_string(),
             };
-        let is_rt = (((callee_is_function_value.clone() == false) && target_is_runtime.clone()) && match (*seam_target_selection.clone()).clone() {
+        let is_rt = (((callee_is_function_value.clone() == false) && target_is_runtime.clone()) && match *(seam_target_selection.as_ref()) {
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::SeamRealized { bridge: _, .. } => true,
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::NotAHostSeam { declaration: _, .. } => crate::v1_compiler_rust_render::rust_runtime_primitive_has_bridge(runtime_primitive_name.clone()),
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { .. } => true,
@@ -17612,7 +17606,7 @@ pub fn emit_typed_call(
             ]
             .concat()
         } else {
-            match (*call_target.clone()).clone() {
+            match (*call_target.as_ref()).clone() {
     crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall { owner_module_path: owner, decl_name: decl, .. } => crate::v1_compiler_rust_render::rust_reference_name(owner.clone(), crate::v1_compiler_emit_core_support::emit_ident(decl.clone(), RenderTarget::Rust), rust_declaration_spelling(crate::v1_compiler_emit_core_support::emit_ident(decl.clone(), RenderTarget::Rust), Rc::new(RustReferenceSpelling::PathWhenForeign {
     this_module: scope.module_name.clone(),
 }), emit_info.clone())),
@@ -17719,7 +17713,7 @@ pub fn emit_rust_concat(
                 let pieces = Rc::new({
                     let mut __result = Vec::new();
                     for segment in segments.iter().cloned() {
-                        __result.push(match (*segment.clone()).clone() {
+                        __result.push(match (*segment.as_ref()).clone() {
     crate::v1_compiler_rust_render::RustTextSegment::RustTextLiteral { text: s, .. } => crate::v1_compiler_emit_core_support::emit_string_literal(s.clone(), "".to_string()),
     crate::v1_compiler_rust_render::RustTextSegment::RustTextExpression { position: idx, expr: e, .. } => ["(", (render(idx.clone(), e.clone(), true)).as_str(), ").as_str()"].concat(),
 });
@@ -17753,7 +17747,7 @@ pub fn emit_rust_concat(
             {
                 __result.push({
                     let expr = pair.1.clone();
-                    let singleton = match (*expr.expr_data.clone()).clone() {
+                    let singleton = match *(expr.expr_data) {
                         crate::v1_std_core::ExprData::ExprListLit => {
                             (((expr.children.clone().len() as i64) == 1)
                                 && !crate::v1_compiler_rust_render::rust_list_lit_holds_callables(
@@ -17811,7 +17805,7 @@ pub fn emit_typed_iter_owned_receiver(
             downstream,
             scope.type_env.source_indices.clone(),
         );
-        match (*disposition.clone()).clone() {
+        match *(disposition.as_ref()) {
     crate::v1_compiler_rust_render::IterOwnedReceiverCloneDisposition::IterOwnedReceiverCloneDropped => emit_typed_expr_base(receiver.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone()),
     _ => emit_typed_expr(receiver.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone(), 1024),
 }
@@ -17862,7 +17856,7 @@ pub fn callback_properties(
     env: Rc<TypeEnv>,
 ) -> Rc<ExpressionProperties> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*expr.expr_data.clone()).clone() {
+        match (*expr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: binding,
                 ..
@@ -17903,7 +17897,7 @@ pub fn callback_properties(
                 std::option::Option::None => crate::std_computation::unknown_expression(),
             },
             crate::v1_std_core::ExprData::ExprLiteral { value: literal, .. } => {
-                match (*literal.clone()).clone() {
+                match *(literal.as_ref()) {
                     crate::std_syntax::LiteralValue::LitInt { value: _, .. } => {
                         crate::std_computation::input_expression(InputUse::InputUnused)
                     }
@@ -18397,7 +18391,7 @@ pub fn emit_typed_collection_lambda(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*lambda_expr.expr_data.clone()).clone() {
+    match *(lambda_expr.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(
                 lambda_expr.clone(),
@@ -18455,7 +18449,7 @@ pub fn emit_typed_fold_lambda(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*lambda_expr.expr_data.clone()).clone() {
+    match *(lambda_expr.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => {
             let ps = crate::v1_std_core::lambda_param_names_at(
                 lambda_expr.clone(),
@@ -18719,7 +18713,7 @@ pub fn emit_rust_fold_method_call(
                 "fold_acc_unwrap".to_string(),
             ));
         let fold_emit_info = if (acc_unwrap.clone() || structural_move.clone()) {
-            match (*fold_lambda_node.expr_data.clone()).clone() {
+            match *(fold_lambda_node.expr_data) {
                 crate::v1_std_core::ExprData::ExprLambda => {
                     match crate::v1_std_core::lambda_param_names_at(
                         fold_lambda_node.clone(),
@@ -18847,11 +18841,7 @@ pub fn emit_rust_fold_method_call(
             __found
         });
         let init_str = match args.clone().first().cloned() {
-            Some(init_arg) => match (*crate::v1_std_core::arg_value(init_arg.clone())
-                .expr_data
-                .clone())
-            .clone()
-            {
+            Some(init_arg) => match *(crate::v1_std_core::arg_value(init_arg.clone()).expr_data) {
                 crate::v1_std_core::ExprData::ExprCall { .. } => {
                     let init_func = crate::v1_std_core::expr_call_func_at(
                         crate::v1_std_core::arg_value(init_arg.clone()),
@@ -18999,7 +18989,7 @@ pub fn emit_rust_effectful_fold_loop(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*lambda_expr.expr_data.clone()).clone() {
+    match *(lambda_expr.expr_data) {
     crate::v1_std_core::ExprData::ExprLambda => {
         let si = scope.type_env.source_indices.clone();
 let ps = crate::v1_std_core::lambda_param_names_at(lambda_expr.clone(), si);
@@ -19160,61 +19150,58 @@ pub fn emit_rust_optional_map(
             1024,
         );
         match args.clone().first().cloned() {
-            Some(a) => {
-                match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprLambda => {
-                        let bd = match crate::v1_std_core::arg_value(a.clone())
-                            .children
-                            .clone()
-                            .first()
-                            .cloned()
-                        {
-                            Some(v) => v.clone(),
-                            std::option::Option::None => crate::v1_std_core::arg_value(a.clone()),
-                        };
-                        let ps = crate::v1_std_core::lambda_param_names_at(
-                            crate::v1_std_core::arg_value(a.clone()),
-                            scope.type_env.source_indices.clone(),
-                        );
-                        let dag_name = match ps.clone().first().cloned() {
-                            Some(n) => n.clone(),
-                            std::option::Option::None => "__x".to_string(),
-                        };
-                        let p = crate::v1_compiler_emit_core_support::emit_ident(
-                            dag_name,
-                            RenderTarget::Rust,
-                        );
-                        let lambda_scope =
-                            crate::v1_compiler_rust_render::lambda_scope_from_children(
-                                scope.clone(),
-                                ps.clone(),
-                                Rc::new(v1_rt::list_skip(
-                                    &crate::v1_std_core::arg_value(a.clone()).children.clone(),
-                                    1,
-                                )),
-                            );
-                        let body_str = emit_typed_expr(
-                            bd,
-                            registry.clone(),
-                            lambda_scope,
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                            1024,
-                        );
-                        [
-                            (recv_str).as_str(),
-                            ".map(|",
-                            (p).as_str(),
-                            "| ",
-                            (body_str).as_str(),
-                            ")",
-                        ]
-                        .concat()
-                    }
-                    _ => [(recv_str).as_str(), ".map(", (first_arg_str).as_str(), ")"].concat(),
+            Some(a) => match *(crate::v1_std_core::arg_value(a.clone()).expr_data) {
+                crate::v1_std_core::ExprData::ExprLambda => {
+                    let bd = match crate::v1_std_core::arg_value(a.clone())
+                        .children
+                        .clone()
+                        .first()
+                        .cloned()
+                    {
+                        Some(v) => v.clone(),
+                        std::option::Option::None => crate::v1_std_core::arg_value(a.clone()),
+                    };
+                    let ps = crate::v1_std_core::lambda_param_names_at(
+                        crate::v1_std_core::arg_value(a.clone()),
+                        scope.type_env.source_indices.clone(),
+                    );
+                    let dag_name = match ps.clone().first().cloned() {
+                        Some(n) => n.clone(),
+                        std::option::Option::None => "__x".to_string(),
+                    };
+                    let p = crate::v1_compiler_emit_core_support::emit_ident(
+                        dag_name,
+                        RenderTarget::Rust,
+                    );
+                    let lambda_scope = crate::v1_compiler_rust_render::lambda_scope_from_children(
+                        scope.clone(),
+                        ps.clone(),
+                        Rc::new(v1_rt::list_skip(
+                            &crate::v1_std_core::arg_value(a.clone()).children.clone(),
+                            1,
+                        )),
+                    );
+                    let body_str = emit_typed_expr(
+                        bd,
+                        registry.clone(),
+                        lambda_scope,
+                        depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                        1024,
+                    );
+                    [
+                        (recv_str).as_str(),
+                        ".map(|",
+                        (p).as_str(),
+                        "| ",
+                        (body_str).as_str(),
+                        ")",
+                    ]
+                    .concat()
                 }
-            }
+                _ => [(recv_str).as_str(), ".map(", (first_arg_str).as_str(), ")"].concat(),
+            },
             std::option::Option::None => {
                 [(recv_str).as_str(), ".map(", (first_arg_str).as_str(), ")"].concat()
             }
@@ -19235,106 +19222,100 @@ pub fn emit_rust_higher_order_method(
 ) -> String {
     {
         match args.clone().first().cloned() {
-            Some(a) => {
-                match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprLambda => {
-                        let bd = match crate::v1_std_core::arg_value(a.clone())
-                            .children
-                            .clone()
-                            .first()
-                            .cloned()
-                        {
-                            Some(v) => v.clone(),
-                            std::option::Option::None => crate::v1_std_core::arg_value(a.clone()),
-                        };
-                        let ps = crate::v1_std_core::lambda_param_names_at(
-                            crate::v1_std_core::arg_value(a.clone()),
-                            scope.type_env.source_indices.clone(),
-                        );
-                        let dag_name = match ps.clone().first().cloned() {
-                            Some(n) => n.clone(),
-                            std::option::Option::None => "__x".to_string(),
-                        };
-                        let properties = if (((((ps.clone().len() as i64) == 1)
-                            && crate::v1_compiler_rust_render::is_list_typed_expr(
-                                receiver.clone(),
-                                scope.type_env.source_indices.clone(),
-                            ))
-                            && !v1_rt::set_contains(
-                                &emit_info.owned_bindings.clone(),
-                                dag_name.clone(),
-                            ))
-                            && !crate::v1_compiler_rust_render::cursor_name_in(
-                                emit_info.tco_cursor_params.clone(),
-                                dag_name.clone(),
-                            )) {
-                            callback_properties(
-                                bd.clone(),
-                                dag_name.clone(),
-                                scope.type_env.clone(),
-                            )
-                        } else {
-                            crate::std_computation::unknown_expression()
-                        };
-                        let plan = crate::extdeps_languages_rust_emit::rust_traversal_plan(
-                            ho_spec.clone(),
-                            true,
-                            properties,
-                        );
-                        let later_args = match plan.execution.clone() {
-                            Some(crate::std_computation::SequenceExecution::StreamOutputs) => {
-                                v1_rt::concat(args.clone(), downstream.clone())
-                            }
-                            _ => args.clone(),
-                        };
-                        let iter_str = emit_rust_iteration(
-                            plan.input.clone(),
+            Some(a) => match *(crate::v1_std_core::arg_value(a.clone()).expr_data) {
+                crate::v1_std_core::ExprData::ExprLambda => {
+                    let bd = match crate::v1_std_core::arg_value(a.clone())
+                        .children
+                        .clone()
+                        .first()
+                        .cloned()
+                    {
+                        Some(v) => v.clone(),
+                        std::option::Option::None => crate::v1_std_core::arg_value(a.clone()),
+                    };
+                    let ps = crate::v1_std_core::lambda_param_names_at(
+                        crate::v1_std_core::arg_value(a.clone()),
+                        scope.type_env.source_indices.clone(),
+                    );
+                    let dag_name = match ps.clone().first().cloned() {
+                        Some(n) => n.clone(),
+                        std::option::Option::None => "__x".to_string(),
+                    };
+                    let properties = if (((((ps.clone().len() as i64) == 1)
+                        && crate::v1_compiler_rust_render::is_list_typed_expr(
                             receiver.clone(),
-                            later_args,
-                            registry.clone(),
-                            scope.clone(),
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                        );
-                        let seed = crate::v1_compiler_emit::seed_bindings(
-                            "iter".to_string(),
-                            iter_str.clone(),
-                        );
-                        match plan.execution.clone() {
-                            Some(crate::std_computation::SequenceExecution::CountInputs) => {
-                                return render_rust_traversal(plan.clone(), seed.clone())
-                            }
-                            _ => {}
-                        }
-                        let p = crate::v1_compiler_emit_core_support::emit_ident(
+                            scope.type_env.source_indices.clone(),
+                        ))
+                        && !v1_rt::set_contains(
+                            &emit_info.owned_bindings.clone(),
                             dag_name.clone(),
-                            RenderTarget::Rust,
-                        );
-                        let lambda_scope =
-                            crate::v1_compiler_rust_render::lambda_scope_from_children(
-                                scope.clone(),
-                                ps.clone(),
-                                Rc::new(v1_rt::list_skip(
-                                    &crate::v1_std_core::arg_value(a.clone()).children.clone(),
-                                    1,
-                                )),
-                            );
-                        let body_str = emit_typed_expr(
-                            bd.clone(),
-                            registry.clone(),
-                            lambda_scope,
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                            1024,
-                        );
-                        let bindings = v1_rt::rc_map_insert(
-                            v1_rt::rc_map_insert(seed.clone(), "param".to_string(), p.clone()),
-                            "body".to_string(),
-                            body_str.clone(),
-                        );
-                        let complete = match (*ho_spec.clone()).clone() {
+                        ))
+                        && !crate::v1_compiler_rust_render::cursor_name_in(
+                            emit_info.tco_cursor_params.clone(),
+                            dag_name.clone(),
+                        )) {
+                        callback_properties(bd.clone(), dag_name.clone(), scope.type_env.clone())
+                    } else {
+                        crate::std_computation::unknown_expression()
+                    };
+                    let plan = crate::extdeps_languages_rust_emit::rust_traversal_plan(
+                        ho_spec.clone(),
+                        true,
+                        properties,
+                    );
+                    let later_args = match plan.execution.clone() {
+                        Some(crate::std_computation::SequenceExecution::StreamOutputs) => {
+                            v1_rt::concat(args.clone(), downstream.clone())
+                        }
+                        _ => args.clone(),
+                    };
+                    let iter_str = emit_rust_iteration(
+                        plan.input.clone(),
+                        receiver.clone(),
+                        later_args,
+                        registry.clone(),
+                        scope.clone(),
+                        depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                    );
+                    let seed = crate::v1_compiler_emit::seed_bindings(
+                        "iter".to_string(),
+                        iter_str.clone(),
+                    );
+                    match plan.execution.clone() {
+                        Some(crate::std_computation::SequenceExecution::CountInputs) => {
+                            return render_rust_traversal(plan.clone(), seed.clone())
+                        }
+                        _ => {}
+                    }
+                    let p = crate::v1_compiler_emit_core_support::emit_ident(
+                        dag_name.clone(),
+                        RenderTarget::Rust,
+                    );
+                    let lambda_scope = crate::v1_compiler_rust_render::lambda_scope_from_children(
+                        scope.clone(),
+                        ps.clone(),
+                        Rc::new(v1_rt::list_skip(
+                            &crate::v1_std_core::arg_value(a.clone()).children.clone(),
+                            1,
+                        )),
+                    );
+                    let body_str = emit_typed_expr(
+                        bd.clone(),
+                        registry.clone(),
+                        lambda_scope,
+                        depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                        1024,
+                    );
+                    let bindings = v1_rt::rc_map_insert(
+                        v1_rt::rc_map_insert(seed.clone(), "param".to_string(), p.clone()),
+                        "body".to_string(),
+                        body_str.clone(),
+                    );
+                    let complete = match *(ho_spec.as_ref()) {
     crate::extdeps_languages_rust_emit::HigherOrderMethodSpec::RustTransform { yields: crate::std_computation::SequenceYield::InnerValues, .. } => {
                 let sharing = crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust).sharing.clone();
 let inner = crate::v1_compiler_emit_core_support::apply_type_template1(sharing.iter_owned.clone(), ["(*", (body_str).as_str(), ")"].concat());
@@ -19342,11 +19323,10 @@ v1_rt::rc_map_insert(bindings.clone(), "inner_iter".to_string(), inner.clone())
 },
     _ => bindings.clone(),
 };
-                        return render_rust_traversal(plan.clone(), complete);
-                    }
-                    _ => {}
+                    return render_rust_traversal(plan.clone(), complete);
                 }
-            }
+                _ => {}
+            },
             std::option::Option::None => {}
         }
         let first_arg_str = emit_typed_first_arg(
@@ -19516,7 +19496,7 @@ pub fn emit_rust_with_method_call(
         }
         let update_arg =
             crate::v1_std_core::arg_value(args.clone().first().cloned().clone().unwrap());
-        let field_strs = match (*update_arg.expr_data.clone()).clone() {
+        let field_strs = match *(update_arg.expr_data) {
             crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new({
                 let mut __result = Vec::new();
                 for f in update_arg.children.clone().iter().cloned() {
@@ -19609,7 +19589,7 @@ pub fn emit_rust_first_method_call(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*receiver.expr_data.clone()).clone() {
+    match *(receiver.expr_data) {
         crate::v1_std_core::ExprData::ExprMethodCall {
             method_semantics: _,
             ..
@@ -20979,6 +20959,138 @@ pub fn rc_grouped_match_arm_strs(
     }
 }
 
+pub fn emit_rust_match_subject(
+    scrutinee: Rc<Node>,
+    arms: Rc<Vec<Rc<Node>>>,
+    rc_match: RcMatchAnalysis,
+    cursor: String,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    scope: Rc<InferScope>,
+    depth: i64,
+    shared_types: Rc<SharedTypes>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> String {
+    {
+        let direct = ((rc_match.needs_deref.clone() && !rc_match.needs_option_deref.clone())
+            && !rc_match.needs_rc_option_ref.clone());
+        let value = if (cursor.clone() != "".to_string()) {
+            [
+                (crate::v1_compiler_rust_render::tco_base_name(cursor.clone())).as_str(),
+                ".clone()",
+            ]
+            .concat()
+        } else {
+            if direct.clone() {
+                match (*scrutinee.expr_data).clone() {
+                    crate::v1_std_core::ExprData::ExprFieldAccess {
+                        summary: summary, ..
+                    } => emit_typed_field_access_as(
+                        crate::v1_std_core::field_access_base(scrutinee.clone()),
+                        crate::v1_std_core::field_access_field_at(
+                            scrutinee.clone(),
+                            scope.type_env.source_indices.clone(),
+                        ),
+                        summary.clone(),
+                        true,
+                        registry.clone(),
+                        scope.clone(),
+                        depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                    ),
+                    crate::v1_std_core::ExprData::ExprVar {
+                        binding_kind: _, ..
+                    } => {
+                        let handle = emit_typed_expr_base(
+                            scrutinee.clone(),
+                            registry.clone(),
+                            scope.clone(),
+                            depth.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                        );
+                        [(handle).as_str(), ".as_ref()"].concat()
+                    }
+                    _ => emit_typed_expr(
+                        scrutinee.clone(),
+                        registry.clone(),
+                        scope.clone(),
+                        depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                        1024,
+                    ),
+                }
+            } else {
+                emit_typed_expr(
+                    scrutinee.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                    1024,
+                )
+            }
+        };
+        if rc_match.needs_rc_option_ref.clone() {
+            [(value).as_str(), ".as_ref()"].concat()
+        } else {
+            if rc_match.needs_option_deref.clone() {
+                [
+                    (value).as_str(),
+                    ".as_deref()",
+                    (crate::v1_compiler_rust_render::clone_iterator_suffix()).as_str(),
+                ]
+                .concat()
+            } else {
+                if direct.clone() {
+                    {
+                        let binds = {
+                            let mut __found = false;
+                            for arm in arms.iter().cloned() {
+                                if ((crate::v1_compiler_infer_queries::descent_pattern_bound_names(
+                                    crate::v1_std_core::arm_pattern(arm.clone()),
+                                )
+                                .len() as i64)
+                                    > 0)
+                                {
+                                    __found = true;
+                                    break;
+                                }
+                            }
+                            __found
+                        };
+                        if binds.clone() {
+                            {
+                                let sharing = crate::v1_compiler_emit_core_support::language_spec(
+                                    RenderTarget::Rust,
+                                )
+                                .sharing
+                                .clone();
+                                crate::v1_compiler_emit_core_support::apply_type_template1(
+                                    sharing.deref_clone.clone(),
+                                    value.clone(),
+                                )
+                            }
+                        } else {
+                            ["*(", (value).as_str(), ")"].concat()
+                        }
+                    }
+                } else {
+                    if (crate::v1_compiler_rust_render::all_arms_are_string_lit(arms.clone())
+                        && ((arms.clone().len() as i64) > 0))
+                    {
+                        [(value).as_str(), ".as_str()"].concat()
+                    } else {
+                        value.clone()
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn emit_typed_match(
     scrutinee: Rc<Node>,
     arms: Rc<Vec<Rc<Node>>>,
@@ -20989,15 +21101,6 @@ pub fn emit_typed_match(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
-        let scrut_str = emit_typed_expr(
-            scrutinee.clone(),
-            registry.clone(),
-            scope.clone(),
-            depth.clone(),
-            shared_types.clone(),
-            emit_info.clone(),
-            1024,
-        );
         let scrut_type = match scrutinee.inferred.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
                 let is_optional = (rt.return_cardinality.clone()
@@ -21021,15 +21124,26 @@ pub fn emit_typed_match(
             scrut_type.clone(),
             emit_info.value_refs.type_summaries.clone(),
         ) {
-            return emit_native_freemonoid_match(
-                scrut_str.clone(),
-                arms.clone(),
-                registry.clone(),
-                scope.clone(),
-                depth.clone(),
-                shared_types.clone(),
-                emit_info.clone(),
-            );
+            {
+                let scrut_str = emit_typed_expr(
+                    scrutinee.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                    1024,
+                );
+                return emit_native_freemonoid_match(
+                    scrut_str.clone(),
+                    arms.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                );
+            }
         }
         let rc_match = analyze_rc_match(
             scrutinee.clone(),
@@ -21039,6 +21153,17 @@ pub fn emit_typed_match(
             emit_info.clone(),
             scope.type_env.source_indices.clone(),
         );
+        let scrut_str = emit_rust_match_subject(
+            scrutinee.clone(),
+            arms.clone(),
+            rc_match.clone(),
+            "".to_string(),
+            registry.clone(),
+            scope.clone(),
+            depth.clone(),
+            shared_types.clone(),
+            emit_info.clone(),
+        );
         let match_result_type = match arms.clone().first().cloned() {
             Some(first_arm) => crate::v1_compiler_infer_types::resolved_type(
                 crate::v1_std_core::arm_body(first_arm.clone()),
@@ -21047,111 +21172,64 @@ pub fn emit_typed_match(
                 crate::v1_compiler_rust_render::type_variable_node("match_result".to_string())
             }
         };
-        let arm_strs = emit_typed_match_arm_strs(
-            arms.clone(),
-            registry.clone(),
-            scope.clone(),
-            depth.clone(),
-            shared_types.clone(),
-            emit_info.clone(),
-            scrut_type.clone(),
-            match_result_type.clone(),
-            crate::v1_compiler_infer_types::resolved_type(scrutinee.clone()),
-            rc_match.needs_deref.clone(),
-        );
-        let arms_str = arm_strs.clone().join(&"\n".to_string());
-        let needs_as_str = (crate::v1_compiler_rust_render::all_arms_are_string_lit(arms.clone())
-            && ((arms.clone().len() as i64) > 0));
-        let needs_string_from =
-            crate::v1_compiler_rust_render::has_string_lit_with_bind(arms.clone());
-        if rc_match.needs_rc_option_ref.clone() {
-            [
-                "match ",
-                (scrut_str).as_str(),
-                ".as_ref() {\n",
-                (arms_str).as_str(),
-                "\n}",
-            ]
-            .concat()
-        } else {
-            if rc_match.needs_option_deref.clone() {
-                [
-                    "match ",
-                    (scrut_str).as_str(),
-                    ".as_deref()",
-                    (crate::v1_compiler_rust_render::clone_iterator_suffix()).as_str(),
-                    " {\n",
-                    (arms_str).as_str(),
-                    "\n}",
-                ]
-                .concat()
-            } else {
-                if rc_match.needs_deref.clone() {
-                    {
-                        let sharing =
-                            crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Rust)
-                                .sharing
-                                .clone();
-                        [
-                            "match ",
-                            (crate::v1_compiler_emit_core_support::apply_type_template1(
-                                sharing.deref_clone.clone(),
-                                scrut_str.clone(),
-                            ))
-                            .as_str(),
-                            " {\n",
-                            (arms_str).as_str(),
-                            "\n}",
-                        ]
-                        .concat()
+        let arm_strs = if ((((!rc_match.needs_rc_option_ref.clone()
+            && !rc_match.needs_option_deref.clone())
+            && !rc_match.needs_deref.clone())
+            && crate::v1_compiler_rust_render::has_string_lit_with_bind(arms.clone()))
+            && !crate::v1_compiler_rust_render::all_arms_are_string_lit(arms.clone()))
+        {
+            {
+                let sf_absent_arm_index =
+                    crate::v1_compiler_infer_queries::match_unguarded_absent_arm_index(
+                        arms.clone(),
+                    );
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for pair in arms.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
+                        __result.push(emit_typed_match_arm(
+                            pair.1.clone(),
+                            registry.clone(),
+                            scope.clone(),
+                            depth.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                            scrut_type.clone(),
+                            match_result_type.clone(),
+                            true,
+                            crate::v1_compiler_infer_queries::optional_match_arm_sees_present_value(
+                                crate::v1_compiler_infer_types::resolved_type(scrutinee.clone()),
+                                crate::v1_std_core::arm_pattern(pair.1.clone()),
+                                pair.0.clone(),
+                                sf_absent_arm_index.clone(),
+                            ),
+                            false,
+                        ));
                     }
-                } else {
-                    if needs_as_str.clone() {
-                        [
-                            "match ",
-                            (scrut_str).as_str(),
-                            ".as_str() {\n",
-                            (arms_str).as_str(),
-                            "\n}",
-                        ]
-                        .concat()
-                    } else {
-                        if needs_string_from.clone() {
-                            {
-                                let sf_absent_arm_index = crate::v1_compiler_infer_queries::match_unguarded_absent_arm_index(arms.clone());
-                                let sf_arm_strs = Rc::new({
-                                    let mut __result = Vec::new();
-                                    for pair in
-                                        arms.iter().cloned().enumerate().map(|(i, v)| (i as i64, v))
-                                    {
-                                        __result.push(emit_typed_match_arm(pair.1.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone(), scrut_type.clone(), match_result_type.clone(), true, crate::v1_compiler_infer_queries::optional_match_arm_sees_present_value(crate::v1_compiler_infer_types::resolved_type(scrutinee.clone()), crate::v1_std_core::arm_pattern(pair.1.clone()), pair.0.clone(), sf_absent_arm_index.clone()), false));
-                                    }
-                                    __result
-                                });
-                                let sf_arms_str = sf_arm_strs.clone().join(&"\n".to_string());
-                                [
-                                    "match ",
-                                    (scrut_str).as_str(),
-                                    " {\n",
-                                    (sf_arms_str).as_str(),
-                                    "\n}",
-                                ]
-                                .concat()
-                            }
-                        } else {
-                            [
-                                "match ",
-                                (scrut_str).as_str(),
-                                " {\n",
-                                (arms_str).as_str(),
-                                "\n}",
-                            ]
-                            .concat()
-                        }
-                    }
-                }
+                    __result
+                })
             }
-        }
+        } else {
+            emit_typed_match_arm_strs(
+                arms.clone(),
+                registry.clone(),
+                scope.clone(),
+                depth.clone(),
+                shared_types.clone(),
+                emit_info.clone(),
+                scrut_type.clone(),
+                match_result_type.clone(),
+                crate::v1_compiler_infer_types::resolved_type(scrutinee.clone()),
+                rc_match.needs_deref.clone(),
+            )
+        };
+        [
+            "match ",
+            (scrut_str).as_str(),
+            " {\n",
+            (arm_strs.clone().join(&"\n".to_string())).as_str(),
+            "\n}",
+        ]
+        .concat()
     }
 }
 
@@ -21167,7 +21245,7 @@ pub fn emit_typed_match_arm_body_str(
     {
         let arm_b = crate::v1_std_core::arm_body(arm);
         let si = scope.type_env.source_indices.clone();
-        match (*arm_b.expr_data.clone()).clone() {
+        match (*arm_b.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: body_binding_kind,
                 ..
@@ -21247,9 +21325,9 @@ pub fn emit_typed_match_arm(
             scope.clone(),
         );
         let pat_str = if string_from_mode.clone() {
-            match (*arm_pat.clone()).clone() {
+            match (*arm_pat.as_ref()).clone() {
                 crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                    match (*v.clone()).clone() {
+                    match (*v.as_ref()).clone() {
                         crate::std_syntax::LiteralValue::LitStr { value: s, .. } => {
                             if present_binding.clone() {
                                 ["Some(ref __s) if __s == \"", (crate::v1_compiler_emit_core_support::escape_string_literal_body(s.clone())).as_str(), "\""].concat()
@@ -21493,7 +21571,7 @@ pub fn emit_typed_let(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
-        let val_str = match (*value.expr_data.clone()).clone() {
+        let val_str = match *(value.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => emit_typed_collection_lambda(
                 value.clone(),
                 "_".to_string(),
@@ -21644,13 +21722,11 @@ pub fn is_already_optional(
         let n = crate::v1_std_core::expr_var_name_at(texpr.clone(), si.clone());
         let tn = crate::v1_std_core::record_lit_type_name_at(texpr.clone(), si.clone());
         let f = crate::v1_std_core::field_access_field_at(texpr.clone(), si.clone());
-        match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => {
-                match (*v.clone()).clone() {
-                    crate::std_syntax::LiteralValue::LitNull => true,
-                    _ => false,
-                }
-            }
+        match (*texpr.expr_data).clone() {
+            crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => match *(v.as_ref()) {
+                crate::std_syntax::LiteralValue::LitNull => true,
+                _ => false,
+            },
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: binding_kind,
                 ..
@@ -21872,7 +21948,7 @@ pub fn emit_field_value_with_context(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*field_value.expr_data.clone()).clone() {
+    match (*field_value.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
@@ -22153,7 +22229,7 @@ pub fn record_update_patch_of_call(
     n: Rc<Node>,
     scope: Rc<InferScope>,
 ) -> Option<Rc<RecordUpdatePatch>> {
-    match (*n.expr_data.clone()).clone() {
+    match (*n.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprCall {
             call_semantics: cs, ..
         } => {
@@ -22421,7 +22497,7 @@ pub fn emit_typed_record_lit(
             emit_info.clone(),
             scope.type_env.source_indices.clone(),
         );
-        let bare_qualified_name = match (*realization.clone()).clone() {
+        let bare_qualified_name = match (*realization.as_ref()).clone() {
             crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralStruct {
                 name: qn,
                 ..
@@ -22440,7 +22516,7 @@ pub fn emit_typed_record_lit(
             },
         };
         match bare_qualified_name.clone() {
-            std::option::Option::None => match (*realization.clone()).clone() {
+            std::option::Option::None => match (*realization.as_ref()).clone() {
                 crate::v1_compiler_rust_render::RecordLiteralRealization::RecordLiteralTuple {
                     roster: roster,
                     ..
@@ -22623,7 +22699,7 @@ pub fn emit_typed_record_lit(
                         )
                     }
                 };
-                let display_tn = match (*ctor_verdict.clone()).clone() {
+                let display_tn = match (*ctor_verdict.as_ref()).clone() {
     crate::v1_compiler_rust_render::WitnessCtorPathVerdict::WitnessCtorPathResolved { path: p, .. } => p.clone(),
     crate::v1_compiler_rust_render::WitnessCtorPathVerdict::WitnessCtorPathUnresolved { reason: r, .. } => return crate::v1_compiler_rust_render::rust_witness_ctor_refusal_expr(r.clone()),
 };
@@ -23079,7 +23155,7 @@ pub fn emit_rust_demanded_host_bin_op(
     {
         let token_demands_both =
             crate::v1_compiler_rust_render::rust_host_token_demands_both_operands(op.clone());
-        match (*crate::std_operator_realization::operand_demand(op.clone())).clone() {
+        match *(crate::std_operator_realization::operand_demand(op.clone())) {
             crate::std_operator_realization::OperandDemand::DemandsBothOperands => {
                 if token_demands_both.clone() {
                     emit_rust_host_bin_op(
@@ -23192,7 +23268,7 @@ pub fn rust_operand_realization_of_type(
                 Some(i) => crate::v1_compiler_rust_imports::is_type_variable(i.clone()),
                 std::option::Option::None => false,
             };
-            match (*provenance.clone()).clone() {
+            match *(provenance.as_ref()) {
                 crate::std_coercion::TypeDeclarationProvenance::KernelMinted {
                     minted_name: _,
                     ..
@@ -23476,7 +23552,7 @@ pub fn emit_typed_string_interp(
         let has_interpolations = {
             let mut __found = false;
             for p in parts.iter().cloned() {
-                if match (*p.clone()).clone() {
+                if match *(p.as_ref()) {
                     crate::v1_std_core::StringPart::Interpolation { expr: _, .. } => true,
                     _ => false,
                 } {
@@ -23549,7 +23625,7 @@ pub fn typed_interp_format_part(
     emit_info: Rc<EmitGraphInfo>,
     has_interpolations: bool,
 ) -> Rc<InterpPart> {
-    match (*part.clone()).clone() {
+    match (*part.as_ref()).clone() {
         crate::v1_std_core::StringPart::Text { value: v, .. } => {
             let escaped = if has_interpolations.clone() {
                 crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
@@ -23720,7 +23796,7 @@ pub fn emit_tco_init_stmt(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*stmt.expr_data.clone()).clone() {
+    match *(stmt.expr_data) {
         crate::v1_std_core::ExprData::ExprLet => {
             let n = crate::v1_std_core::let_binding_name_at(
                 stmt.clone(),
@@ -23953,7 +24029,7 @@ pub fn emit_rust_tco_non_self_call(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*frame.expr.expr_data.clone()).clone() {
+    match (*frame.expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprCall {
             call_semantics: cs, ..
         } => {
@@ -23996,7 +24072,7 @@ pub fn emit_rust_tco_if(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*frame.expr.expr_data.clone()).clone() {
+    match *(frame.expr.expr_data) {
         crate::v1_std_core::ExprData::ExprIf => {
             let c = crate::v1_std_core::if_condition(frame.expr.clone());
             let t = crate::v1_std_core::if_then_branch(frame.expr.clone());
@@ -24091,7 +24167,7 @@ pub fn trmc_cons_tail_call(
     emit_info: Rc<EmitGraphInfo>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    match (*n.expr_data.clone()).clone() {
+    match (*n.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprRecordLit {
             parent_enum: pe, ..
         } => {
@@ -24152,7 +24228,7 @@ pub fn trmc_cons_tail_call(
                 ) {
                     Some(tf) => {
                         let tv = crate::v1_std_core::field_init_node_value(tf.clone());
-                        match (*tv.expr_data.clone()).clone() {
+                        match *(tv.expr_data) {
                             crate::v1_std_core::ExprData::ExprCall { .. } => {
                                 if (crate::v1_std_core::expr_call_func_at(tv.clone(), si.clone())
                                     == fn_name.clone())
@@ -24230,7 +24306,7 @@ pub fn trmc_tail_ok(
                     __all
                 })
             }
-            std::option::Option::None => match (*n.expr_data.clone()).clone() {
+            std::option::Option::None => match *(n.expr_data) {
                 crate::v1_std_core::ExprData::ExprCall { .. } => {
                     if (crate::v1_std_core::expr_call_func_at(n.clone(), si.clone())
                         == fn_name.clone())
@@ -24374,7 +24450,7 @@ pub fn cursor_walk_arm(
     emit_info: Rc<EmitGraphInfo>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<CursorWalk> {
-    match (*plan.analysis.clone()).clone() {
+    match (*plan.analysis).clone() {
         crate::v1_compiler_rust_render::FmArmAnalysis::FmUnsupportedArm { cause: _, .. } => {
             crate::v1_compiler_rust_render::cursor_walk_fail()
         }
@@ -24469,7 +24545,7 @@ pub fn cursor_walk(
         if !crate::v1_compiler_rust_render::cursor_mentions(n.clone(), names.clone(), si.clone()) {
             crate::v1_compiler_rust_render::cursor_walk_ok(Rc::new(vec![]))
         } else {
-            match (*n.expr_data.clone()).clone() {
+            match *(n.expr_data) {
                 crate::v1_std_core::ExprData::ExprMatch => {
                     let s = crate::v1_std_core::match_scrutinee(n.clone());
                     let arm_list = crate::v1_std_core::match_arm_nodes(n.clone());
@@ -24707,7 +24783,7 @@ if (guard_mentions.clone() || { let mut __found = false; for b in binders.iter()
                                                 std::option::Option::None => false,
                                                 Some(av) => {
                                                     if (pair.1.clone() == p.clone()) {
-                                                        match (*av.expr_data.clone()).clone() {
+                                                        match *(av.expr_data) {
     crate::v1_std_core::ExprData::ExprVar { binding_kind: _, .. } => {
                                         let passed = crate::v1_std_core::expr_var_name_at(av.clone(), si.clone());
 (((passed.clone() == p.clone()) || crate::v1_compiler_rust_render::cursor_name_in(in_tails.clone(), passed.clone())) || crate::v1_compiler_rust_render::cursor_escapes_only(av.clone(), p.clone(), in_tails.clone(), si.clone()))
@@ -24974,7 +25050,7 @@ pub fn emit_rust_tco_match(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*frame.expr.expr_data.clone()).clone() {
+    match *(frame.expr.expr_data) {
         crate::v1_std_core::ExprData::ExprMatch => {
             let s = crate::v1_std_core::match_scrutinee(frame.expr.clone());
             let arm_list = crate::v1_std_core::match_arm_nodes(frame.expr.clone());
@@ -24985,24 +25061,6 @@ pub fn emit_rust_tco_match(
                 tco_si.clone(),
             );
             let on_cursor = (cursor_of_scrutinee.clone() != "".to_string());
-            let scrut_str = if on_cursor.clone() {
-                [
-                    (crate::v1_compiler_rust_render::tco_base_name(cursor_of_scrutinee.clone()))
-                        .as_str(),
-                    ".clone()",
-                ]
-                .concat()
-            } else {
-                emit_typed_expr(
-                    s.clone(),
-                    registry.clone(),
-                    frame.scope.clone(),
-                    frame.depth.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
-                    1024,
-                )
-            };
             let tco_scrut_type = crate::v1_compiler_rust_render::tco_match_scrut_type_name(
                 s.clone(),
                 tco_si.clone(),
@@ -25012,18 +25070,40 @@ pub fn emit_rust_tco_match(
                 tco_scrut_type.clone(),
                 emit_info.value_refs.type_summaries.clone(),
             ) {
-                emit_native_freemonoid_tco_match(
-                    scrut_str.clone(),
-                    cursor_of_scrutinee.clone(),
-                    arm_list.clone(),
-                    fn_name.clone(),
-                    params.clone(),
-                    registry.clone(),
-                    frame.scope.clone(),
-                    frame.depth.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
-                )
+                {
+                    let scrut_str = if on_cursor.clone() {
+                        [
+                            (crate::v1_compiler_rust_render::tco_base_name(
+                                cursor_of_scrutinee.clone(),
+                            ))
+                            .as_str(),
+                            ".clone()",
+                        ]
+                        .concat()
+                    } else {
+                        emit_typed_expr(
+                            s.clone(),
+                            registry.clone(),
+                            frame.scope.clone(),
+                            frame.depth.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                            1024,
+                        )
+                    };
+                    emit_native_freemonoid_tco_match(
+                        scrut_str.clone(),
+                        cursor_of_scrutinee.clone(),
+                        arm_list.clone(),
+                        fn_name.clone(),
+                        params.clone(),
+                        registry.clone(),
+                        frame.scope.clone(),
+                        frame.depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                    )
+                }
             } else {
                 {
                     let rc_match = analyze_rc_match(
@@ -25033,6 +25113,17 @@ pub fn emit_rust_tco_match(
                         shared_types.clone(),
                         emit_info.clone(),
                         frame.scope.type_env.source_indices.clone(),
+                    );
+                    let scrut_str = emit_rust_match_subject(
+                        s.clone(),
+                        arm_list.clone(),
+                        rc_match.clone(),
+                        cursor_of_scrutinee.clone(),
+                        registry.clone(),
+                        frame.scope.clone(),
+                        frame.depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
                     );
                     let absent_arm_index =
                         crate::v1_compiler_infer_queries::match_unguarded_absent_arm_index(
@@ -25090,64 +25181,14 @@ pub fn emit_rust_tco_match(
                         )
                     };
                     let arms_str = arm_strs.clone().join(&"\n".to_string());
-                    let tco_needs_as_str =
-                        (crate::v1_compiler_rust_render::all_arms_are_string_lit(arm_list.clone())
-                            && ((arm_list.clone().len() as i64) > 0));
-                    if rc_match.needs_rc_option_ref.clone() {
-                        [
-                            "match ",
-                            (scrut_str).as_str(),
-                            ".as_ref() {\n",
-                            (arms_str).as_str(),
-                            "\n}",
-                        ]
-                        .concat()
-                    } else {
-                        if rc_match.needs_option_deref.clone() {
-                            [
-                                "match ",
-                                (scrut_str).as_str(),
-                                ".as_deref()",
-                                (crate::v1_compiler_rust_render::clone_iterator_suffix()).as_str(),
-                                " {\n",
-                                (arms_str).as_str(),
-                                "\n}",
-                            ]
-                            .concat()
-                        } else {
-                            if rc_match.needs_deref.clone() {
-                                {
-                                    let sharing =
-                                        crate::v1_compiler_emit_core_support::language_spec(
-                                            RenderTarget::Rust,
-                                        )
-                                        .sharing
-                                        .clone();
-                                    ["match ", (crate::v1_compiler_emit_core_support::apply_type_template1(sharing.deref_clone.clone(), scrut_str.clone())).as_str(), " {\n", (arms_str).as_str(), "\n}"].concat()
-                                }
-                            } else {
-                                if tco_needs_as_str.clone() {
-                                    [
-                                        "match ",
-                                        (scrut_str).as_str(),
-                                        ".as_str() {\n",
-                                        (arms_str).as_str(),
-                                        "\n}",
-                                    ]
-                                    .concat()
-                                } else {
-                                    [
-                                        "match ",
-                                        (scrut_str).as_str(),
-                                        " {\n",
-                                        (arms_str).as_str(),
-                                        "\n}",
-                                    ]
-                                    .concat()
-                                }
-                            }
-                        }
-                    }
+                    [
+                        "match ",
+                        (scrut_str).as_str(),
+                        " {\n",
+                        (arms_str).as_str(),
+                        "\n}",
+                    ]
+                    .concat()
                 }
             }
         }
@@ -25166,7 +25207,7 @@ pub fn emit_rust_tco_let(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*frame.expr.expr_data.clone()).clone() {
+    match *(frame.expr.expr_data) {
         crate::v1_std_core::ExprData::ExprLet => {
             let n = crate::v1_std_core::let_binding_name_at(
                 frame.expr.clone(),
@@ -25264,7 +25305,7 @@ pub fn emit_rust_tco_block(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*frame.expr.expr_data.clone()).clone() {
+    match *(frame.expr.expr_data) {
         crate::v1_std_core::ExprData::ExprBlock => {
             let ss = frame.expr.children.clone();
             if ((ss.clone().len() as i64) == 0) {
@@ -25764,7 +25805,7 @@ pub fn emit_typed_tco_reassign(
                                     Some(given_av) => given_av.clone(),
                                     std::option::Option::None => pair.1.clone(),
                                 };
-                            let passed_itself = match (*assigned_av.expr_data.clone()).clone() {
+                            let passed_itself = match *(assigned_av.expr_data) {
                                 crate::v1_std_core::ExprData::ExprVar {
                                     binding_kind: _, ..
                                 } => {
@@ -25775,7 +25816,7 @@ pub fn emit_typed_tco_reassign(
                                 }
                                 _ => false,
                             };
-                            let advance = match (*assigned_av.expr_data.clone()).clone() {
+                            let advance = match *(assigned_av.expr_data) {
                                 crate::v1_std_core::ExprData::ExprVar {
                                     binding_kind: _, ..
                                 } => v1_rt::map_get(
@@ -26206,7 +26247,7 @@ pub fn emit_service_new_method(
         } else {
             fs.clone()
         };
-        let base_url_default = match (*endpoint_answer.clone()).clone() {
+        let base_url_default = match (*endpoint_answer.as_ref()).clone() {
     crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointLiteral { value: value, .. } => value.clone(),
     crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointOperationParameter { .. } => "".to_string(),
     crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointModuleDataLiteral { value, .. } => value.clone(),
@@ -26215,7 +26256,7 @@ pub fn emit_service_new_method(
                 let fallback_is_rest = crate::v1_std_core::is_rest_transport(fallback_transport.clone(), source_indices.clone());
 let from_fallback = if fallback_is_rest.clone() {
                     match crate::v1_std_core::transport_base_url(fallback_transport.clone(), source_indices.clone()) {
-    Some(bu) => match (*bu.expr_data.clone()).clone() {
+    Some(bu) => match (*bu.expr_data).clone() {
     crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
     _ => "".to_string(),
 },
@@ -26235,7 +26276,7 @@ if (from_fallback.clone() != "".to_string()) {
         },
     _ => "".to_string(),
 };
-        let refuses_endpoint = match (*endpoint_answer.clone()).clone() {
+        let refuses_endpoint = match *(endpoint_answer.as_ref()) {
     crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointModuleExpression => true,
     crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointParameterNameUnbound => true,
     _ => false,
@@ -26425,7 +26466,7 @@ pub fn emit_operation_method(
             op_node.clone(),
             env.source_indices.clone(),
         );
-        let is_rest = match (*bound.clone()).clone() {
+        let is_rest = match *(bound.as_ref()) {
             crate::v1_compiler_emit::BoundOperation::RestBound { transport: _, .. } => true,
             _ => false,
         };
@@ -26636,7 +26677,7 @@ pub fn emit_transport_call(
     emit_info: Rc<EmitGraphInfo>,
     endpoint_answer: Rc<ServiceEndpointSupply>,
 ) -> String {
-    match (*bound.clone()).clone() {
+    match (*bound.as_ref()).clone() {
         crate::v1_compiler_emit::BoundOperation::RestBound { transport: t, .. } => emit_rest_call(
             op_name.clone(),
             t.clone(),
@@ -26887,7 +26928,7 @@ pub fn emit_rest_url_line(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match crate::v1_std_core::transport_path_template(transport, source_indices.clone()) {
-        Some(path_node) => match (*path_node.expr_data.clone()).clone() {
+        Some(path_node) => match (*path_node.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLiteral {
                 value: ref __rc_value,
                 ..
@@ -26918,7 +26959,7 @@ pub fn emit_rest_url_line(
                 let parts = Rc::new({
                     let mut __result = Vec::new();
                     for child in path_node.children.clone().iter().cloned() {
-                        __result.push(match (*child.expr_data.clone()).clone() {
+                        __result.push(match (*child.expr_data).clone() {
                             crate::v1_std_core::ExprData::ExprLiteral {
                                 value: ref __rc_value,
                                 ..
@@ -26946,7 +26987,7 @@ pub fn emit_rest_url_line(
                 let fmt_segments = Rc::new({
                     let mut __result = Vec::new();
                     for p in parts.iter().cloned() {
-                        __result.push(match (*p.clone()).clone() {
+                        __result.push(match (*p.as_ref()).clone() {
                             crate::v1_std_core::StringPart::Text { value: v, .. } => {
                                 crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
                             }
@@ -26961,7 +27002,7 @@ pub fn emit_rest_url_line(
                 let args = Rc::new({
                     let mut __result = Vec::new();
                     for p in parts.iter().cloned() {
-                        for __item in (*match (*p.clone()).clone() {
+                        for __item in (*match (*p.as_ref()).clone() {
                             crate::v1_std_core::StringPart::Text { value: _, .. } => {
                                 Rc::new(vec![])
                             }
@@ -27091,7 +27132,7 @@ pub fn emit_rest_auth_line(
                             if (scheme.clone() == "Header".to_string()) {
                                 match auth.children.clone().first().cloned() {
     Some(arg_node) => {
-                        let header_name = match (*crate::v1_std_core::arg_value(arg_node.clone()).expr_data.clone()).clone() {
+                        let header_name = match (*crate::v1_std_core::arg_value(arg_node.clone()).expr_data).clone() {
     crate::v1_std_core::ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), crate::std_syntax::LiteralValue::LitStr { value: _, .. }) => { let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
     _ => crate::v1_compiler_emit::emit_simple_expr(crate::v1_std_core::arg_value(arg_node.clone()), RenderTarget::Rust, source_indices.clone()),
 };
@@ -27210,7 +27251,7 @@ pub fn emit_rest_body_line(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match crate::v1_std_core::transport_request_body(transport, source_indices.clone()) {
-    Some(b) => match (*b.expr_data.clone()).clone() {
+    Some(b) => match *(b.expr_data) {
     crate::v1_std_core::ExprData::ExprRecordLit { .. } => {
         let required_fields = Rc::new({ let mut __result = Vec::new(); for fi in b.children.clone().iter().cloned() { if !crate::v1_compiler_rust_render::is_optional_typed_expr(crate::v1_std_core::field_init_node_value(fi.clone())) { __result.push(fi); } } __result });
 let optional_fields = Rc::new({ let mut __result = Vec::new(); for fi in b.children.clone().iter().cloned() { if crate::v1_compiler_rust_render::is_optional_typed_expr(crate::v1_std_core::field_init_node_value(fi.clone())) { __result.push(fi); } } __result });
@@ -27985,7 +28026,7 @@ pub fn emit_shell_call(
                         )
                         .clone()
                         .unwrap();
-                        let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
+                        let stdin_var = match *(stdin_expr.expr_data) {
                             crate::v1_std_core::ExprData::ExprVar {
                                 binding_kind: _, ..
                             } => crate::v1_compiler_emit_core_support::emit_ident(
@@ -28046,7 +28087,7 @@ pub fn emit_shell_call(
                             )
                             .clone()
                             .unwrap();
-                            let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
+                            let stdin_var = match *(stdin_expr.expr_data) {
                                 crate::v1_std_core::ExprData::ExprVar {
                                     binding_kind: _, ..
                                 } => crate::v1_compiler_emit_core_support::emit_ident(
@@ -28100,7 +28141,7 @@ pub fn emit_shell_call(
                         )
                         .clone()
                         .unwrap();
-                        let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
+                        let stdin_var = match *(stdin_expr.expr_data) {
                             crate::v1_std_core::ExprData::ExprVar {
                                 binding_kind: _, ..
                             } => crate::v1_compiler_emit_core_support::emit_ident(
@@ -28214,7 +28255,7 @@ pub fn emit_shell_argv_element(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    match (*arg.expr_data.clone()).clone() {
+    match (*arg.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprLiteral {
             value: ref __rc_value,
             ..
@@ -28239,7 +28280,7 @@ pub fn emit_shell_argv_element(
             let parts = Rc::new({
                 let mut __result = Vec::new();
                 for child in arg.children.clone().iter().cloned() {
-                    __result.push(match (*child.expr_data.clone()).clone() {
+                    __result.push(match (*child.expr_data).clone() {
                         crate::v1_std_core::ExprData::ExprLiteral {
                             value: ref __rc_value,
                             ..
@@ -28267,7 +28308,7 @@ pub fn emit_shell_argv_element(
             let fmt_segments = Rc::new({
                 let mut __result = Vec::new();
                 for p in parts.iter().cloned() {
-                    __result.push(match (*p.clone()).clone() {
+                    __result.push(match (*p.as_ref()).clone() {
                         crate::v1_std_core::StringPart::Text { value: v, .. } => {
                             crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
                         }
@@ -28282,10 +28323,10 @@ pub fn emit_shell_argv_element(
             let args = Rc::new({
                 let mut __result = Vec::new();
                 for p in parts.iter().cloned() {
-                    for __item in (*match (*p.clone()).clone() {
+                    for __item in (*match (*p.as_ref()).clone() {
                         crate::v1_std_core::StringPart::Text { value: _, .. } => Rc::new(vec![]),
                         crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
-                            let name = match (*e.expr_data.clone()).clone() {
+                            let name = match *(e.expr_data) {
                                 crate::v1_std_core::ExprData::ExprVar {
                                     binding_kind: _, ..
                                 } => crate::v1_std_core::expr_var_name_at(
@@ -28694,7 +28735,7 @@ pub fn emit_file_path_line(
 ) -> String {
     {
         let path_node = path_template.clone();
-        match (*path_node.expr_data.clone()).clone() {
+        match (*path_node.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLiteral {
                 value: ref __rc_value,
                 ..
@@ -28723,7 +28764,7 @@ pub fn emit_file_path_line(
                 let parts = Rc::new({
                     let mut __result = Vec::new();
                     for child in path_node.children.clone().iter().cloned() {
-                        __result.push(match (*child.expr_data.clone()).clone() {
+                        __result.push(match (*child.expr_data).clone() {
                             crate::v1_std_core::ExprData::ExprLiteral {
                                 value: ref __rc_value,
                                 ..
@@ -28751,7 +28792,7 @@ pub fn emit_file_path_line(
                 let fmt_str = Rc::new({
                     let mut __result = Vec::new();
                     for p in parts.iter().cloned() {
-                        __result.push(match (*p.clone()).clone() {
+                        __result.push(match (*p.as_ref()).clone() {
                             crate::v1_std_core::StringPart::Text { value: v, .. } => {
                                 crate::v1_compiler_emit::escape_rust_interp_text(v.clone())
                             }
@@ -28766,7 +28807,7 @@ pub fn emit_file_path_line(
                 let args = Rc::new({
                     let mut __result = Vec::new();
                     for p in parts.iter().cloned() {
-                        for __item in (*match (*p.clone()).clone() {
+                        for __item in (*match (*p.as_ref()).clone() {
                             crate::v1_std_core::StringPart::Text { value: _, .. } => {
                                 Rc::new(vec![])
                             }
@@ -29289,7 +29330,7 @@ pub fn emit_data_def_body(
             type_node.clone(),
         );
         if (type_name.clone() == "BoundedLattice".to_string()) {
-            match (*value.expr_data.clone()).clone() {
+            match *(value.expr_data) {
                 crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
                     let lattice_value = crate::v1_compiler_rust_render::field_value_by_name(
                         value.clone(),
@@ -29439,7 +29480,7 @@ pub fn emit_data_def_body(
                     .to_string(),
             }
         } else {
-            if match (*value.expr_data.clone()).clone() {
+            if match *(value.expr_data) {
                 crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => true,
                 _ => false,
             } {
@@ -29488,7 +29529,7 @@ pub fn emit_data_def_body(
                                 emit_info.data_variant_wire_spellings.clone(),
                             )
                         };
-                        match (*row_json.clone()).clone() {
+                        match (*row_json.as_ref()).clone() {
                             crate::v1_compiler_emit::EmitterOutcome::Refused {
                                 reason: r, ..
                             } => [
@@ -29521,7 +29562,7 @@ pub fn emit_data_def_body(
                             scope.type_env.source_indices.clone(),
                         );
                         if is_map.clone() {
-                            match (*value.expr_data.clone()).clone() {
+                            match *(value.expr_data) {
                                 crate::v1_std_core::ExprData::ExprRecordLit {
                                     parent_enum: _,
                                     ..
@@ -29573,7 +29614,7 @@ pub fn emit_data_def_body(
                                     emit_info.clone(),
                                     1024,
                                 );
-                                let is_already_wrapped = match (*value.expr_data.clone()).clone() {
+                                let is_already_wrapped = match (*value.expr_data).clone() {
     crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => true,
     crate::v1_std_core::ExprData::ExprListLit => true,
     crate::v1_std_core::ExprData::ExprVar { binding_kind: bk, .. } => {
@@ -30087,11 +30128,11 @@ pub fn native_effect_binding_text(
     a: Rc<NativeEffectRealizationAdmission>,
     crate_name: String,
 ) -> Option<Rc<NativeEffectBindingText>> {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::v1_compiler_emit::NativeEffectRealizationAdmission::NativeEffectHandlerBound {
             effect_contract: c,
             ..
-        } => match (*c.clone()).clone() {
+        } => match (*c.as_ref()).clone() {
             crate::v1_compiler_emit::NativeEffectContract::NativeServiceEffect {
                 declaration: d,
                 ..
@@ -30229,7 +30270,7 @@ pub fn emit_main_rs(
     crate_name: String,
     effects: Option<Rc<NativeEntryEffects>>,
 ) -> Rc<TextFile> {
-    match (*main.clone()).clone() {
+    match (*main.as_ref()).clone() {
         crate::v1_compiler_rust_render::PipelineMain::RetainedHostMain { module: m, .. } => {
             crate::v1_compiler_rust_render::emit_retained_host_main_rs(
                 crate_name.clone(),

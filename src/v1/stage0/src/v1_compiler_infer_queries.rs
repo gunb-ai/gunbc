@@ -148,16 +148,14 @@ pub fn optional_match_arm_sees_present_value(
     absent_arm_index: i64,
 ) -> bool {
     {
-        let pattern_sees_present = match (*arm_pattern.clone()).clone() {
+        let pattern_sees_present = match (*arm_pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => {
                 ((absent_arm_index.clone() >= 0) && (arm_index.clone() > absent_arm_index.clone()))
             }
-            crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                match (*v.clone()).clone() {
-                    crate::std_syntax::LiteralValue::LitNull => false,
-                    _ => true,
-                }
-            }
+            crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => match *(v.as_ref()) {
+                crate::std_syntax::LiteralValue::LitNull => false,
+                _ => true,
+            },
             _ => false,
         };
         (pattern_sees_present.clone()
@@ -184,7 +182,7 @@ pub fn call_param_caller_labels(param_name: String) -> Rc<Vec<String>> {
 }
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
-    match (*inferred.clone()).clone() {
+    match *(inferred.as_ref()) {
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
@@ -349,7 +347,7 @@ pub fn extend_scope(
 
 pub fn descent_pattern_bound_names(pattern: Rc<MatchPattern>) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
+        match (*pattern.as_ref()).clone() {
             crate::v1_std_core::MatchPattern::Bind {
                 declaration: declaration,
                 ..
@@ -377,7 +375,7 @@ pub fn descent_pattern_bound_names(pattern: Rc<MatchPattern>) -> Rc<Vec<String>>
 }
 
 pub fn is_lambda_expr(e: Rc<Node>) -> bool {
-    match (*e.expr_data.clone()).clone() {
+    match *(e.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => true,
         _ => false,
     }
@@ -1269,7 +1267,7 @@ pub fn item_declares_kernel_grounded_carrier(
             } {
                 false
             } else {
-                match (*crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, crate::std_decl_ref::decl_ref(module_name, name.clone()))).clone() {
+                match *(crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, crate::std_decl_ref::decl_ref(module_name, name.clone()))) {
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => true,
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAbsent => false,
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAmbiguous { row_count: _, .. } => false,

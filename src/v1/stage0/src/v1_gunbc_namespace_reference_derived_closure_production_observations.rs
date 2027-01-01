@@ -71,7 +71,7 @@ pub fn same_file_neighbour_observation(
     parsed: Rc<NrdfcParsed>,
     neighbour_name: String,
 ) -> Rc<ReferenceBindingObservation> {
-    match (*parsed.clone()).clone() {
+    match (*parsed.as_ref()).clone() {
     crate::v1_gunbc_namespace_reference_derived_closure_production_observations::NrdfcParsed::NrdfcParsedRefused => Rc::new(ReferenceBindingObservation::SameFileNeighbourProductionRefused {
     gap: ReferenceBindingProductionGap::ReferenceBindingParserTransportRefused,
 }),
@@ -96,7 +96,7 @@ pub fn sibling_branch_observation(
     parsed: Rc<NrdfcParsed>,
     branch_binder_name: String,
 ) -> Rc<ReferenceBindingObservation> {
-    match (*parsed.clone()).clone() {
+    match (*parsed.as_ref()).clone() {
     crate::v1_gunbc_namespace_reference_derived_closure_production_observations::NrdfcParsed::NrdfcParsedRefused => Rc::new(ReferenceBindingObservation::SiblingBranchProductionRefused {
     gap: ReferenceBindingProductionGap::ReferenceBindingParserTransportRefused,
 }),
@@ -135,7 +135,7 @@ pub fn later_declaration_observation(
     parsed: Rc<NrdfcParsed>,
     later_name: String,
 ) -> Rc<ReferenceBindingObservation> {
-    match (*parsed.clone()).clone() {
+    match (*parsed.as_ref()).clone() {
     crate::v1_gunbc_namespace_reference_derived_closure_production_observations::NrdfcParsed::NrdfcParsedRefused => Rc::new(ReferenceBindingObservation::LaterDeclarationProductionRefused {
     gap: ReferenceBindingProductionGap::ReferenceBindingParserTransportRefused,
 }),
@@ -160,7 +160,7 @@ pub fn distinct_homonym_observation(
     parsed: Rc<NrdfcParsed>,
     homonym_name: String,
 ) -> Rc<ReferenceBindingObservation> {
-    match (*parsed.clone()).clone() {
+    match (*parsed.as_ref()).clone() {
     crate::v1_gunbc_namespace_reference_derived_closure_production_observations::NrdfcParsed::NrdfcParsedRefused => Rc::new(ReferenceBindingObservation::DistinctHomonymProductionRefused {
     gap: ReferenceBindingProductionGap::ReferenceBindingParserTransportRefused,
 }),
@@ -223,7 +223,7 @@ pub fn namespace_structural_binding_observations_a_through_d(
 }
 
 pub fn nrdfc_compiled_module(parsed: Rc<NrdfcParsed>) -> Rc<StructuralObservationSubjectModule> {
-    match (*parsed.clone()).clone() {
+    match (*parsed.as_ref()).clone() {
     crate::v1_gunbc_namespace_reference_derived_closure_production_observations::NrdfcParsed::NrdfcParsedRefused => Rc::new(StructuralObservationSubjectModule::SubjectModuleProductionRefused {
     gap: ReferenceBindingProductionGap::ReferenceBindingParserTransportRefused,
 }),

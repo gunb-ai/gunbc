@@ -60,7 +60,7 @@ pub fn integer_overflow_text(cause: Rc<IntegerOverflow>) -> String {
                 "negation".to_string()
             }
         };
-        match (*cause.operands.clone()).clone() {
+        match (*cause.operands).clone() {
             crate::std_checked_arithmetic::CheckedIntOperands::UnaryOperand {
                 value: v, ..
             } => [
@@ -288,7 +288,7 @@ pub fn checked_int_multiply(a: i64, b: i64) -> Rc<CheckedInt> {
 }
 
 pub fn checked_int_optional(r: Rc<CheckedInt>) -> Option<i64> {
-    match (*r.clone()).clone() {
+    match (*r.as_ref()).clone() {
         crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: v, .. } => {
             Some(v.clone())
         }
@@ -344,12 +344,12 @@ pub fn nat_magnitude(a: i64) -> i64 {
 }
 
 pub fn checked_add_results(a: Rc<CheckedInt>, b: Rc<CheckedInt>) -> Rc<CheckedInt> {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow { cause: c, .. } => {
             Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
         }
         crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: av, .. } => {
-            match (*b.clone()).clone() {
+            match (*b.as_ref()).clone() {
                 crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
                     cause: c, ..
                 } => Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() }),
@@ -362,12 +362,12 @@ pub fn checked_add_results(a: Rc<CheckedInt>, b: Rc<CheckedInt>) -> Rc<CheckedIn
 }
 
 pub fn checked_subtract_results(a: Rc<CheckedInt>, b: Rc<CheckedInt>) -> Rc<CheckedInt> {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow { cause: c, .. } => {
             Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
         }
         crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: av, .. } => {
-            match (*b.clone()).clone() {
+            match (*b.as_ref()).clone() {
                 crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
                     cause: c, ..
                 } => Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() }),

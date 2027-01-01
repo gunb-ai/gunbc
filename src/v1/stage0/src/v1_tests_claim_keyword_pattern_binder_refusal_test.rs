@@ -134,7 +134,7 @@ pub fn parse_error_at_keyword(source: String, keyword: String) -> bool {
         let parsed = parse_source(source.clone());
         match parsed.result.error.clone() {
             std::option::Option::None => false,
-            Some(e) => match (*e.diagnostic.clone()).clone() {
+            Some(e) => match (*e.diagnostic).clone() {
                 crate::v1_std_core::CompilerDiagnostic::ParseError {
                     message: m,
                     span: s,

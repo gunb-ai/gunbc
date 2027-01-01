@@ -250,7 +250,7 @@ pub fn binding_candidates_from_supplied_declarations(
 },
     Some(declaration) => {
         let seen_candidate_ids = v1_rt::rc_map_insert(build.seen_candidate_ids.clone(), candidate_occurrence.value.clone(), candidate_occurrence.clone());
-match (*occurrence_category_binding_verdict(reference.category.clone(), declaration.category.clone())).clone() {
+match *(occurrence_category_binding_verdict(reference.category.clone(), declaration.category.clone())) {
     crate::std_occurrence_binding_resolve::OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible => Rc::new(OccurrenceCandidatePopulationBuild {
     candidates: v1_rt::rc_list_push(build.candidates.clone(), binding_candidate_from_declaration(declaration.clone())),
     seen_candidate_ids: seen_candidate_ids.clone(),

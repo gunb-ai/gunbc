@@ -201,7 +201,7 @@ pub fn decide_binding<A: Clone, S: Clone>(
 ) -> Rc<CgroupBindDecision<A, S>> {
     match request.clone() {
         std::option::Option::None => Rc::new(CgroupBindDecision::BindNotRequested),
-        Some(requested) => match (*requested.clone()).clone() {
+        Some(requested) => match (*requested.as_ref()).clone() {
             crate::gunbc_host_memory_policy::CgroupBindRequest::CgroupBindRequestUnreadable {
                 raw: raw,
                 ..
@@ -265,7 +265,7 @@ pub fn binding_cause_text<A: Clone>(
     c: Rc<CgroupBindRefusalCause<A>>,
     decimal: impl Fn(A) -> String + Clone,
 ) -> String {
-    match (*c.clone()).clone() {
+    match (*c.as_ref()).clone() {
     crate::gunbc_host_memory_policy::CgroupBindRefusalCause::MemoryControllerUnavailable => "the memory controller is not available in this cgroup2 tree, so no memory.max can be written here; the executor cannot give itself an enforceable limit and must not proceed as though it had one".to_string(),
     crate::gunbc_host_memory_policy::CgroupBindRefusalCause::CgroupTreeNotWritable => "the cgroup2 tree is not writable by this process, so the requested bound cannot be created; a bound that cannot be written is not a bound and this run has none".to_string(),
     crate::gunbc_host_memory_policy::CgroupBindRefusalCause::RequestNotBelowMachineMemory { requested, machine, .. } => ["the requested memory bound is not strictly below this machine's memory (requested ", ([(decimal(requested.clone())).as_str(), ([" bytes, machine ", ([(decimal(machine.clone())).as_str(), " bytes), so the limit could never be reached and would bound nothing while being cited as a bound; size the executor larger than the bound rather than raising the bound to the executor"].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
@@ -280,7 +280,7 @@ pub fn binding_refusal_text<A: Clone, S: Clone>(
     d: Rc<CgroupBindDecision<A, S>>,
     decimal: impl Fn(A) -> String + Clone,
 ) -> String {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
         crate::gunbc_host_memory_policy::CgroupBindDecision::BindNotRequested => "".to_string(),
         crate::gunbc_host_memory_policy::CgroupBindDecision::BindUnnecessaryLimitAlreadyBinds {
             source: _,
@@ -304,7 +304,7 @@ pub fn binding_note<A: Clone, S: Clone>(
     decimal: impl Fn(A) -> String + Clone,
     label: impl Fn(S) -> String + Clone,
 ) -> String {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
         crate::gunbc_host_memory_policy::CgroupBindDecision::BindNotRequested => {
             "memory-cgroup-bind: not requested".to_string()
         }
@@ -427,13 +427,13 @@ pub fn envelope_for_binding<A: Clone, S: Clone>(
     requirement: Rc<MemoryEnvelopeRequirement>,
     numeric_max_binds: bool,
 ) -> Rc<MemoryEnvelopeDecision> {
-    match (*requirement.clone()).clone() {
+    match (*requirement.as_ref()).clone() {
     crate::gunbc_host_memory_policy::MemoryEnvelopeRequirement::EnvelopeRequirementUnreadable { raw: raw, .. } => Rc::new(MemoryEnvelopeDecision::EnvelopeRefused {
     cause: Rc::new(MemoryEnvelopeRefusalCause::EnvelopeGrainUnknown {
     raw: raw.clone(),
 }),
 }),
-    crate::gunbc_host_memory_policy::MemoryEnvelopeRequirement::EnvelopeNotRequested => match (*bind.clone()).clone() {
+    crate::gunbc_host_memory_policy::MemoryEnvelopeRequirement::EnvelopeNotRequested => match *(bind.as_ref()) {
     crate::gunbc_host_memory_policy::CgroupBindDecision::BindApplicable { bound: _, .. } => envelope_bounded_or_absent(MemoryEnvelopeGrain::EnvelopeLeaf, numeric_max_binds.clone()),
     crate::gunbc_host_memory_policy::CgroupBindDecision::BindUnnecessaryLimitAlreadyBinds { source: _, .. } => envelope_bounded_or_absent(MemoryEnvelopeGrain::EnvelopeExisting, numeric_max_binds.clone()),
     crate::gunbc_host_memory_policy::CgroupBindDecision::BindNotRequested => Rc::new(MemoryEnvelopeDecision::EnvelopeNotRequired),
@@ -443,7 +443,7 @@ pub fn envelope_for_binding<A: Clone, S: Clone>(
 }),
 }),
 },
-    crate::gunbc_host_memory_policy::MemoryEnvelopeRequirement::EnvelopeSlotRequired => match (*bind.clone()).clone() {
+    crate::gunbc_host_memory_policy::MemoryEnvelopeRequirement::EnvelopeSlotRequired => match *(bind.as_ref()) {
     crate::gunbc_host_memory_policy::CgroupBindDecision::BindApplicable { bound: _, .. } => envelope_bounded_or_absent(MemoryEnvelopeGrain::EnvelopeLeaf, numeric_max_binds.clone()),
     crate::gunbc_host_memory_policy::CgroupBindDecision::BindUnnecessaryLimitAlreadyBinds { source: _, .. } => envelope_bounded_or_absent(MemoryEnvelopeGrain::EnvelopeExisting, numeric_max_binds.clone()),
     crate::gunbc_host_memory_policy::CgroupBindDecision::BindNotRequested => envelope_bounded_or_absent(MemoryEnvelopeGrain::EnvelopeSlot, numeric_max_binds.clone()),
@@ -573,7 +573,7 @@ pub fn decide_compile<K: Clone, R: Clone, A: Clone, P: Clone>(
     peak: impl Fn(R, K) -> Option<A> + Clone,
     less: impl Fn(A, A) -> bool + Clone,
 ) -> Rc<CompileAdmission<K, A, P>> {
-    match (*projection.clone()).clone() {
+    match (*projection.as_ref()).clone() {
         crate::gunbc_host_memory_policy::DemandProjection::NotDeclared => {
             Rc::new(CompileAdmission::RefusedNoBudgetForRoot {
                 root: root.clone(),

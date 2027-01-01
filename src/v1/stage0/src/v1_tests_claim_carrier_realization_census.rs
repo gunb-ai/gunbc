@@ -157,7 +157,7 @@ pub fn legacy_observation(had_inference: bool, key: String) -> Rc<LegacyKeyObser
 pub fn identity_query_provenance(
     o: Rc<DeclarationIdentityObservation>,
 ) -> Rc<TypeDeclarationProvenance> {
-    match (*o.clone()).clone() {
+    match (*o.as_ref()).clone() {
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromInference { provenance: d, .. } => d.clone(),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromEnvironment { provenance: d, .. } => d.clone(),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesAgree { provenance: d, .. } => d.clone(),
@@ -171,13 +171,11 @@ pub fn legacy_claims_text(n: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>
 }
 
 pub fn authority_realizes(name: String, provenance: Rc<TypeDeclarationProvenance>) -> bool {
-    match (*crate::v1_compiler_coercion::type_realization_decision(
+    match *(crate::v1_compiler_coercion::type_realization_decision(
         RenderTarget::Rust,
         name,
         provenance,
-    ))
-    .clone()
-    {
+    )) {
         crate::std_coercion::TypeRealizationDecision::Realized { .. } => true,
         crate::std_coercion::TypeRealizationDecision::Unrealized => false,
         crate::std_coercion::TypeRealizationDecision::RealizationRefused { cause: _, .. } => false,
@@ -340,7 +338,7 @@ pub fn typed_occurrence_rows(
                         si.clone(),
                         env.clone(),
                     );
-                let is_kernel_mint = match (*decl_identity.clone()).clone() {
+                let is_kernel_mint = match *(decl_identity.as_ref()) {
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: _, .. } => true,
     _ => false,
 };
@@ -523,7 +521,7 @@ pub fn typed_module_rows(
 }
 
 pub fn identity_label(o: Rc<DeclarationIdentityObservation>) -> String {
-    match (*o.clone()).clone() {
+    match *(o.as_ref()) {
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromInference { provenance: _, .. } => "FromInference".to_string(),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromEnvironment { provenance: _, .. } => "FromEnvironment".to_string(),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesAgree { provenance: _, .. } => "Agree".to_string(),
@@ -533,7 +531,7 @@ pub fn identity_label(o: Rc<DeclarationIdentityObservation>) -> String {
 }
 
 pub fn identity_file_label(o: Rc<DeclarationIdentityObservation>) -> String {
-    match (*o.clone()).clone() {
+    match (*o.as_ref()).clone() {
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromInference { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromEnvironment { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesAgree { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
@@ -543,7 +541,7 @@ pub fn identity_file_label(o: Rc<DeclarationIdentityObservation>) -> String {
 }
 
 pub fn legacy_label(l: Rc<LegacyKeyObservation>) -> String {
-    match (*l.clone()).clone() {
+    match (*l.as_ref()).clone() {
     crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyFallbackUsed { reference_file: f, .. } => ["FALLBACK:", (f).as_str()].concat(),
     crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyKeyResolved { decl_file: d, .. } => ["resolved:", (d).as_str()].concat(),
 }
@@ -564,7 +562,7 @@ pub fn split_cause_label(c: ReferenceIdentityUnavailableCause) -> String {
 }
 
 pub fn split_label(i: Rc<TypeReferenceIdentity>) -> String {
-    match (*i.clone()).clone() {
+    match (*i.as_ref()).clone() {
         crate::std_coercion::TypeReferenceIdentity::ReferenceResolvedToDeclaration {
             provenance: p,
             ..
@@ -593,7 +591,7 @@ pub fn split_label(i: Rc<TypeReferenceIdentity>) -> String {
 }
 
 pub fn unidentified_cause_label(c: Rc<TypeNodeUnidentifiedCause>) -> String {
-    match (*c.clone()).clone() {
+    match *(c.as_ref()) {
     crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeAuthoredNameEmpty => "AuthoredNameEmpty".to_string(),
     crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeNameDeclaredNowhere { name: _, .. } => "NameDeclaredNowhere".to_string(),
     crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::TypeNodeSpanDeclaresNothing { name: _, .. } => "SpanDeclaresNothing".to_string(),
@@ -603,7 +601,7 @@ pub fn unidentified_cause_label(c: Rc<TypeNodeUnidentifiedCause>) -> String {
 }
 
 pub fn decl_identity_label(r: Rc<TypeReferenceDeclarationReading>) -> String {
-    match (*r.clone()).clone() {
+    match (*r.as_ref()).clone() {
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => ["Declaration:", (crate::std_decl_ref::declaration_ref_display_key(d.clone())).as_str()].concat(),
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => ["Kernel:", (k).as_str()].concat(),
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: v, .. } => ["TypeVariable:", (v).as_str()].concat(),

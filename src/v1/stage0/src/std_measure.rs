@@ -740,7 +740,7 @@ pub fn positive_measure_count_from_int(count: i64) -> Rc<PositiveMeasureCountBui
 }
 
 pub fn positive_measure_count_value(count: Rc<PositiveMeasureCount>) -> i64 {
-    match (*count.clone()).clone() {
+    match (*count.as_ref()).clone() {
         crate::std_measure::PositiveMeasureCount::PositiveMeasureSuccessor {
             predecessor: predecessor,
             ..
@@ -749,7 +749,7 @@ pub fn positive_measure_count_value(count: Rc<PositiveMeasureCount>) -> i64 {
 }
 
 pub fn positive_measure_count_nat(count: Rc<PositiveMeasureCount>) -> i64 {
-    match (*count.clone()).clone() {
+    match (*count.as_ref()).clone() {
         crate::std_measure::PositiveMeasureCount::PositiveMeasureSuccessor {
             predecessor: predecessor,
             ..
@@ -831,7 +831,7 @@ pub fn positive_shard_count(count: Rc<PositiveMeasureCount>) -> Rc<PositiveShard
 }
 
 pub fn positive_shard_count_value(shards: Rc<PositiveShardCount>) -> i64 {
-    match (*shards.clone()).clone() {
+    match (*shards.as_ref()).clone() {
         crate::std_measure::PositiveShardCount::PositiveShardCountValue {
             count: count, ..
         } => positive_measure_count_value(count.clone()),
@@ -1117,7 +1117,7 @@ pub fn positive_slot_count(count: Rc<PositiveMeasureCount>) -> Rc<PositiveSlotCo
 }
 
 pub fn positive_slot_count_value(slots: Rc<PositiveSlotCount>) -> i64 {
-    match (*slots.clone()).clone() {
+    match (*slots.as_ref()).clone() {
         crate::std_measure::PositiveSlotCount::PositiveSlotCountValue { count: count, .. } => {
             positive_measure_count_value(count.clone())
         }
@@ -1131,7 +1131,7 @@ pub fn positive_celsius_delta(count: Rc<PositiveMeasureCount>) -> Rc<PositiveCel
 }
 
 pub fn positive_celsius_delta_count(delta: Rc<PositiveCelsiusDelta>) -> i64 {
-    match (*delta.clone()).clone() {
+    match (*delta.as_ref()).clone() {
         crate::std_measure::PositiveCelsiusDelta::PositiveCelsiusDeltaValue {
             count: count,
             ..
@@ -1970,7 +1970,7 @@ pub fn positive_millisecond(count: Rc<PositiveMeasureCount>) -> Rc<PositiveMilli
 }
 
 pub fn positive_millisecond_count(m: Rc<PositiveMillisecond>) -> i64 {
-    match (*m.clone()).clone() {
+    match (*m.as_ref()).clone() {
         crate::std_measure::PositiveMillisecond::PositiveMillisecondValue {
             count: count, ..
         } => positive_measure_count_value(count.clone()),
@@ -2338,9 +2338,9 @@ pub enum ClockDomain {
 }
 
 pub fn clock_domain_eq(a: Rc<ClockDomain>, b: Rc<ClockDomain>) -> bool {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::std_measure::ClockDomain::ProcessMonotonic { process: p, .. } => {
-            match (*b.clone()).clone() {
+            match (*b.as_ref()).clone() {
                 crate::std_measure::ClockDomain::ProcessMonotonic { process: q, .. } => {
                     (p.clone() == q.clone())
                 }
@@ -2348,7 +2348,7 @@ pub fn clock_domain_eq(a: Rc<ClockDomain>, b: Rc<ClockDomain>) -> bool {
             }
         }
         crate::std_measure::ClockDomain::SharedMonotonic { origin: o, .. } => {
-            match (*b.clone()).clone() {
+            match (*b.as_ref()).clone() {
                 crate::std_measure::ClockDomain::ProcessMonotonic { process: _, .. } => false,
                 crate::std_measure::ClockDomain::SharedMonotonic { origin: p, .. } => {
                     (o.clone() == p.clone())

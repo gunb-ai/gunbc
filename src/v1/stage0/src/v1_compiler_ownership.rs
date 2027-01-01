@@ -432,7 +432,7 @@ pub fn walk_expr(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<UsageAccum> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
+        match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: bk, ..
             } => {
@@ -463,7 +463,7 @@ pub fn walk_expr(
             crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => accum.clone(),
             crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
                 let base_node = crate::v1_std_core::field_access_base(texpr.clone());
-                match (*base_node.expr_data.clone()).clone() {
+                match (*base_node.expr_data).clone() {
                     crate::v1_std_core::ExprData::ExprVar {
                         binding_kind: bk, ..
                     } => {
@@ -504,7 +504,7 @@ pub fn walk_expr(
                         let threaded_accum = match init_arg.clone() {
                             Some(ia) => {
                                 let ia_val = crate::v1_std_core::arg_value(ia.clone());
-                                match (*ia_val.expr_data.clone()).clone() {
+                                match (*ia_val.expr_data).clone() {
                                     crate::v1_std_core::ExprData::ExprVar {
                                         binding_kind: bk,
                                         ..
@@ -587,7 +587,7 @@ pub fn walk_expr(
                         let threaded_accum = match init_arg.clone() {
                             Some(ia) => {
                                 let ia_val = crate::v1_std_core::arg_value(ia.clone());
-                                match (*ia_val.expr_data.clone()).clone() {
+                                match (*ia_val.expr_data).clone() {
                                     crate::v1_std_core::ExprData::ExprVar {
                                         binding_kind: bk,
                                         ..
@@ -822,7 +822,7 @@ pub fn walk_call_argument(
     arg: Rc<Node>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<UsageAccum> {
-    match (*arg.expr_data.clone()).clone() {
+    match (*arg.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: bk, ..
         } => record_var_use(
@@ -929,7 +929,7 @@ pub fn build_movable_set(
             .iter()
             .cloned()
         {
-            if ((match (*make_decision(usage.clone())).clone() {
+            if ((match *(make_decision(usage.clone())) {
                 crate::v1_compiler_ownership::OwnershipDecision::SoleOwner { .. } => true,
                 _ => false,
             } && (whole_value_borrow_count(usage.clone()) == 0))
@@ -1038,7 +1038,7 @@ pub fn collect_callable_refs(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<BTreeSet<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
+        match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: bk, ..
             } => match bk.clone().as_deref().cloned() {
@@ -1188,7 +1188,7 @@ pub fn fold_terminal_expr(mut __tco_loop_body: Rc<Node>) -> Rc<Node> {
         loop {
             #[allow(unused_mut)]
             let mut body = __tco_loop_body;
-            match (*body.expr_data.clone()).clone() {
+            match *(body.expr_data) {
                 crate::v1_std_core::ExprData::ExprLet => {
                     match crate::v1_std_core::let_body(body.clone()) {
                         Some(inner) => {
@@ -1262,138 +1262,135 @@ pub fn summarize_fold_acc_uses(
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
     inside_nested: bool,
 ) -> Rc<FoldAccUseSummary> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
-                binding_kind: _, ..
-            } => {
-                if (crate::v1_std_core::expr_var_name_at(node.clone(), si.clone())
-                    == acc_name.clone())
-                {
-                    if inside_nested.clone() {
-                        Rc::new(FoldAccUseSummary {
-                            whole_acc_uses: 0,
-                            field_moves: Rc::new(vec![]),
-                            nested_acc_refs: true,
-                        })
-                    } else {
-                        Rc::new(FoldAccUseSummary {
-                            whole_acc_uses: 1,
-                            field_moves: Rc::new(vec![]),
-                            nested_acc_refs: false,
-                        })
-                    }
-                } else {
-                    empty_fold_acc_use_summary()
-                }
-            }
-            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
-                let base = crate::v1_std_core::field_access_base(node.clone());
-                let is_direct = match (*base.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprVar {
-                        binding_kind: _, ..
-                    } => {
-                        (crate::v1_std_core::expr_var_name_at(base.clone(), si.clone())
-                            == acc_name.clone())
-                    }
-                    _ => false,
-                };
-                if is_direct.clone() {
-                    if inside_nested.clone() {
-                        Rc::new(FoldAccUseSummary {
-                            whole_acc_uses: 0,
-                            field_moves: Rc::new(vec![]),
-                            nested_acc_refs: true,
-                        })
-                    } else {
-                        Rc::new(FoldAccUseSummary {
-                            whole_acc_uses: 0,
-                            field_moves: Rc::new(vec![crate::v1_std_core::field_access_field_at(
-                                node.clone(),
-                                si.clone(),
-                            )]),
-                            nested_acc_refs: false,
-                        })
-                    }
-                } else {
-                    node.children.clone().iter().cloned().fold(
-                        empty_fold_acc_use_summary(),
-                        |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
-                            merge_fold_acc_use_summaries(
-                                acc,
-                                summarize_fold_acc_uses(
-                                    child.clone(),
-                                    acc_name.clone(),
-                                    si.clone(),
-                                    inside_nested.clone(),
-                                ),
-                            )
-                        },
-                    )
-                }
-            }
-            crate::v1_std_core::ExprData::ExprLambda => {
-                let body_summary = summarize_fold_acc_uses(
-                    crate::v1_std_core::lambda_body(node.clone()),
-                    acc_name.clone(),
-                    si.clone(),
-                    true,
-                );
-                if (((body_summary.whole_acc_uses.clone() > 0)
-                    || ((body_summary.field_moves.clone().len() as i64) > 0))
-                    || body_summary.nested_acc_refs.clone())
-                {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(node.expr_data) {
+        crate::v1_std_core::ExprData::ExprVar {
+            binding_kind: _, ..
+        } => {
+            if (crate::v1_std_core::expr_var_name_at(node.clone(), si.clone()) == acc_name.clone())
+            {
+                if inside_nested.clone() {
                     Rc::new(FoldAccUseSummary {
                         whole_acc_uses: 0,
                         field_moves: Rc::new(vec![]),
                         nested_acc_refs: true,
                     })
                 } else {
-                    empty_fold_acc_use_summary()
-                }
-            }
-            crate::v1_std_core::ExprData::ExprForEach => {
-                let coll_summary = summarize_fold_acc_uses(
-                    crate::v1_std_core::foreach_collection(node.clone()),
-                    acc_name.clone(),
-                    si.clone(),
-                    inside_nested.clone(),
-                );
-                let body_summary = summarize_fold_acc_uses(
-                    crate::v1_std_core::foreach_body(node.clone()),
-                    acc_name.clone(),
-                    si.clone(),
-                    true,
-                );
-                let nested_summary = if (((body_summary.whole_acc_uses.clone() > 0)
-                    || ((body_summary.field_moves.clone().len() as i64) > 0))
-                    || body_summary.nested_acc_refs.clone())
-                {
                     Rc::new(FoldAccUseSummary {
-                        whole_acc_uses: 0,
+                        whole_acc_uses: 1,
                         field_moves: Rc::new(vec![]),
-                        nested_acc_refs: true,
+                        nested_acc_refs: false,
                     })
-                } else {
-                    empty_fold_acc_use_summary()
-                };
-                merge_fold_acc_use_summaries(coll_summary, nested_summary)
+                }
+            } else {
+                empty_fold_acc_use_summary()
             }
-            _ => node.children.clone().iter().cloned().fold(
-                empty_fold_acc_use_summary(),
-                |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
-                    merge_fold_acc_use_summaries(
-                        acc,
-                        summarize_fold_acc_uses(
-                            child.clone(),
-                            acc_name.clone(),
-                            si.clone(),
-                            inside_nested.clone(),
-                        ),
-                    )
-                },
-            ),
         }
+        crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+            let base = crate::v1_std_core::field_access_base(node.clone());
+            let is_direct = match *(base.expr_data) {
+                crate::v1_std_core::ExprData::ExprVar {
+                    binding_kind: _, ..
+                } => {
+                    (crate::v1_std_core::expr_var_name_at(base.clone(), si.clone())
+                        == acc_name.clone())
+                }
+                _ => false,
+            };
+            if is_direct.clone() {
+                if inside_nested.clone() {
+                    Rc::new(FoldAccUseSummary {
+                        whole_acc_uses: 0,
+                        field_moves: Rc::new(vec![]),
+                        nested_acc_refs: true,
+                    })
+                } else {
+                    Rc::new(FoldAccUseSummary {
+                        whole_acc_uses: 0,
+                        field_moves: Rc::new(vec![crate::v1_std_core::field_access_field_at(
+                            node.clone(),
+                            si.clone(),
+                        )]),
+                        nested_acc_refs: false,
+                    })
+                }
+            } else {
+                node.children.clone().iter().cloned().fold(
+                    empty_fold_acc_use_summary(),
+                    |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
+                        merge_fold_acc_use_summaries(
+                            acc,
+                            summarize_fold_acc_uses(
+                                child.clone(),
+                                acc_name.clone(),
+                                si.clone(),
+                                inside_nested.clone(),
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+        crate::v1_std_core::ExprData::ExprLambda => {
+            let body_summary = summarize_fold_acc_uses(
+                crate::v1_std_core::lambda_body(node.clone()),
+                acc_name.clone(),
+                si.clone(),
+                true,
+            );
+            if (((body_summary.whole_acc_uses.clone() > 0)
+                || ((body_summary.field_moves.clone().len() as i64) > 0))
+                || body_summary.nested_acc_refs.clone())
+            {
+                Rc::new(FoldAccUseSummary {
+                    whole_acc_uses: 0,
+                    field_moves: Rc::new(vec![]),
+                    nested_acc_refs: true,
+                })
+            } else {
+                empty_fold_acc_use_summary()
+            }
+        }
+        crate::v1_std_core::ExprData::ExprForEach => {
+            let coll_summary = summarize_fold_acc_uses(
+                crate::v1_std_core::foreach_collection(node.clone()),
+                acc_name.clone(),
+                si.clone(),
+                inside_nested.clone(),
+            );
+            let body_summary = summarize_fold_acc_uses(
+                crate::v1_std_core::foreach_body(node.clone()),
+                acc_name.clone(),
+                si.clone(),
+                true,
+            );
+            let nested_summary = if (((body_summary.whole_acc_uses.clone() > 0)
+                || ((body_summary.field_moves.clone().len() as i64) > 0))
+                || body_summary.nested_acc_refs.clone())
+            {
+                Rc::new(FoldAccUseSummary {
+                    whole_acc_uses: 0,
+                    field_moves: Rc::new(vec![]),
+                    nested_acc_refs: true,
+                })
+            } else {
+                empty_fold_acc_use_summary()
+            };
+            merge_fold_acc_use_summaries(coll_summary, nested_summary)
+        }
+        _ => node.children.clone().iter().cloned().fold(
+            empty_fold_acc_use_summary(),
+            |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
+                merge_fold_acc_use_summaries(
+                    acc,
+                    summarize_fold_acc_uses(
+                        child.clone(),
+                        acc_name.clone(),
+                        si.clone(),
+                        inside_nested.clone(),
+                    ),
+                )
+            },
+        ),
     })
 }
 
@@ -1402,7 +1399,7 @@ pub fn fold_lambda_acc_use_summary(
     acc_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<FoldAccUseSummary> {
-    match (*lambda_node.expr_data.clone()).clone() {
+    match *(lambda_node.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => summarize_fold_acc_uses(
             crate::v1_std_core::lambda_body(lambda_node.clone()),
             acc_name,
@@ -1418,11 +1415,11 @@ pub fn fold_body_constructs_acc_struct(
     acc_type_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*lambda_node.expr_data.clone()).clone() {
+    match *(lambda_node.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => {
             let body = crate::v1_std_core::lambda_body(lambda_node.clone());
             let terminal = fold_terminal_expr(body);
-            match (*terminal.expr_data.clone()).clone() {
+            match *(terminal.expr_data) {
                 crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
                     (crate::v1_std_core::authored_name_at(si, terminal.clone())
                         == acc_type_name.clone())
@@ -1470,34 +1467,31 @@ pub fn fold_branch_ends_move_acc(
     acc_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*node.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond = summarize_fold_acc_uses(
-                    crate::v1_std_core::if_condition(node.clone()),
-                    acc_name.clone(),
-                    si.clone(),
-                    false,
-                );
-                let then_ok = fold_branch_ends_move_acc(
-                    crate::v1_std_core::if_then_branch(node.clone()),
-                    acc_name.clone(),
-                    si.clone(),
-                );
-                let else_ok = match crate::v1_std_core::if_else_branch(node.clone()) {
-                    Some(e) => fold_branch_ends_move_acc(e.clone(), acc_name.clone(), si.clone()),
-                    std::option::Option::None => false,
-                };
-                (((!cond.nested_acc_refs.clone() && (cond.whole_acc_uses.clone() == 0))
-                    && then_ok.clone())
-                    && else_ok.clone())
-            }
-            _ => {
-                let leaf =
-                    summarize_fold_acc_uses(node.clone(), acc_name.clone(), si.clone(), false);
-                ((!leaf.nested_acc_refs.clone() && (leaf.whole_acc_uses.clone() == 1))
-                    && ((leaf.field_moves.clone().len() as i64) == 0))
-            }
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(node.expr_data) {
+        crate::v1_std_core::ExprData::ExprIf => {
+            let cond = summarize_fold_acc_uses(
+                crate::v1_std_core::if_condition(node.clone()),
+                acc_name.clone(),
+                si.clone(),
+                false,
+            );
+            let then_ok = fold_branch_ends_move_acc(
+                crate::v1_std_core::if_then_branch(node.clone()),
+                acc_name.clone(),
+                si.clone(),
+            );
+            let else_ok = match crate::v1_std_core::if_else_branch(node.clone()) {
+                Some(e) => fold_branch_ends_move_acc(e.clone(), acc_name.clone(), si.clone()),
+                std::option::Option::None => false,
+            };
+            (((!cond.nested_acc_refs.clone() && (cond.whole_acc_uses.clone() == 0))
+                && then_ok.clone())
+                && else_ok.clone())
+        }
+        _ => {
+            let leaf = summarize_fold_acc_uses(node.clone(), acc_name.clone(), si.clone(), false);
+            ((!leaf.nested_acc_refs.clone() && (leaf.whole_acc_uses.clone() == 1))
+                && ((leaf.field_moves.clone().len() as i64) == 0))
         }
     })
 }
@@ -1507,13 +1501,9 @@ pub fn fold_body_branch_ends_move_acc(
     acc_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match (*lambda_node.expr_data.clone()).clone() {
+    match *(lambda_node.expr_data) {
         crate::v1_std_core::ExprData::ExprLambda => {
-            match (*crate::v1_std_core::lambda_body(lambda_node.clone())
-                .expr_data
-                .clone())
-            .clone()
-            {
+            match *(crate::v1_std_core::lambda_body(lambda_node.clone()).expr_data) {
                 crate::v1_std_core::ExprData::ExprIf => fold_branch_ends_move_acc(
                     crate::v1_std_core::lambda_body(lambda_node.clone()),
                     acc_name,
@@ -1540,7 +1530,7 @@ pub fn analyze_single_fold(
             Some(a) => crate::v1_std_core::arg_value(a.clone()),
             std::option::Option::None => method_call.clone(),
         };
-        let acc_param_name = match (*fold_lambda_node.expr_data.clone()).clone() {
+        let acc_param_name = match *(fold_lambda_node.expr_data) {
             crate::v1_std_core::ExprData::ExprLambda => {
                 match crate::v1_std_core::lambda_param_names_at(
                     fold_lambda_node.clone(),
@@ -1608,7 +1598,7 @@ pub fn analyze_single_fold(
 
 pub fn terminal_record_literals(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*body.expr_data.clone()).clone() {
+        match (*body.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLet => {
                 match crate::v1_std_core::let_body(body.clone()) {
                     Some(inner) => terminal_record_literals(inner.clone()),

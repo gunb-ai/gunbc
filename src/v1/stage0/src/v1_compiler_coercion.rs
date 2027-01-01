@@ -175,7 +175,7 @@ pub fn numeric_realization_declaring_modules() -> Rc<Vec<String>> {
 }
 
 pub fn provenance_realizes_natively(p: Rc<TypeDeclarationProvenance>) -> bool {
-    match (*p.clone()).clone() {
+    match (*p.as_ref()).clone() {
         crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
             let mut __found = false;
             for m in numeric_realization_declaring_modules().iter().cloned() {
@@ -210,7 +210,7 @@ pub fn type_realization_decision(
     dag_name: String,
     provenance: Rc<TypeDeclarationProvenance>,
 ) -> Rc<TypeRealizationDecision> {
-    match (*provenance.clone()).clone() {
+    match *(provenance.as_ref()) {
         crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => match {
             let mut __result = std::option::Option::None;
             for cp in target_checkpoints(target.clone()).iter().cloned() {
@@ -361,7 +361,7 @@ pub fn declaration_realization(
 }
 
 pub fn realized_checkpoint(decision: Rc<TypeRealizationDecision>) -> Option<Rc<TypeCheckpoint>> {
-    match (*decision.clone()).clone() {
+    match (*decision.as_ref()).clone() {
         crate::std_coercion::TypeRealizationDecision::Realized { checkpoint: cp, .. } => {
             Some(cp.clone())
         }
@@ -373,7 +373,7 @@ pub fn realized_checkpoint(decision: Rc<TypeRealizationDecision>) -> Option<Rc<T
 }
 
 pub fn realization_is_host_numeric(decision: Rc<TypeRealizationDecision>) -> bool {
-    match (*decision.clone()).clone() {
+    match *(decision.as_ref()) {
         crate::std_coercion::TypeRealizationDecision::Realized {
             ground: crate::std_coercion::RealizationGround::GroundedByHostNumericAlias,
             ..
@@ -383,7 +383,7 @@ pub fn realization_is_host_numeric(decision: Rc<TypeRealizationDecision>) -> boo
 }
 
 pub fn realization_host_numeric_spelling(decision: Rc<TypeRealizationDecision>) -> Option<String> {
-    match (*decision.clone()).clone() {
+    match (*decision.as_ref()).clone() {
         crate::std_coercion::TypeRealizationDecision::Realized {
             checkpoint: cp,
             ground: crate::std_coercion::RealizationGround::GroundedByHostNumericAlias,
@@ -433,7 +433,7 @@ pub fn declaration_realizes_natively_on_rust(
     declaration: Rc<DeclarationRef>,
     spelling_decision: Rc<TypeRealizationDecision>,
 ) -> bool {
-    match (*rust_exact_realization_decision(Some(declaration.clone()))).clone() {
+    match *(rust_exact_realization_decision(Some(declaration.clone()))) {
         crate::std_coercion::TypeRealizationDecision::Realized { .. } => true,
         _ => (realized_checkpoint(spelling_decision) != std::option::Option::None),
     }

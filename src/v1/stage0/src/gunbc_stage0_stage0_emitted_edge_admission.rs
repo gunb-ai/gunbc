@@ -319,7 +319,7 @@ pub fn stage0_package_reaches(
 }
 
 pub fn stage0_emitted_edge_target_basename(edge: Rc<EmittedEdge>) -> Rc<Vec<String>> {
-    match (*edge.to.clone()).clone() {
+    match (*edge.to).clone() {
         crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::EmittedModuleTarget {
             module: target,
             ..
@@ -351,7 +351,7 @@ pub fn stage0_emitted_edge_uncovered(
         .iter()
         .cloned()
         {
-            for __item in (*match (*stage0_emitted_module_owner(m.clone(), host_shell_modules.clone(), host_shell_package_name.clone(), owner_inputs.clone())).clone() {
+            for __item in (*match *(stage0_emitted_module_owner(m.clone(), host_shell_modules.clone(), host_shell_package_name.clone(), owner_inputs.clone())) {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwned { package_name: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwnedByTwoPackages { .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![Rc::new(Stage0EmittedEdgeUncovered {
@@ -460,7 +460,7 @@ pub fn stage0_partition_missing_module_names(
     Rc::new({
         let mut __result = Vec::new();
         for owner in owners.iter().cloned() {
-            for __item in (*match (*owner.clone()).clone() {
+            for __item in (*match (*owner.as_ref()).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: module_basename, .. } => Rc::new(vec![module_basename.clone()]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { .. } => Rc::new(vec![]),
@@ -516,7 +516,7 @@ pub fn stage0_lib_rs_declaration_owners(
         let refused = Rc::new({
             let mut __result = Vec::new();
             for owner in answers.iter().cloned() {
-                for __item in (*match (*owner.clone()).clone() {
+                for __item in (*match (*owner.as_ref()).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename, packages, .. } => Rc::new(vec![Rc::new(Stage0LibRsDeclarationOwners::Stage0LibRsDeclarationOwnersRefused {
@@ -668,7 +668,7 @@ pub fn stage0_emitted_edge_provenance_name(provenance: EmittedEdgeProvenance) ->
 pub fn stage0_emitted_edge_admission_refusal(
     outcome: Rc<Stage0EmittedEdgeAdmission>,
 ) -> Option<String> {
-    match (*outcome.clone()).clone() {
+    match (*outcome.as_ref()).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesAdmitted { edge_count: _, .. } => std::option::Option::None,
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous, .. } => Some(["Stage0EmittedEdgesPartitionAmbiguous: ", (((ambiguous.clone().len() as i64)).to_string()).as_str(), " emitted edge endpoint(s) are claimed by several module-bearing partition rows:\n", (Rc::new({ let mut __result = Vec::new(); for a in ambiguous.iter().cloned() { __result.push(["  ", (a.module.clone()).as_str(), " claimed by ", (a.packages.clone().join(&", ".to_string())).as_str()].concat()); } __result }).join(&"\n".to_string())).as_str()].concat()),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesNotCovered { uncovered: uncovered, .. } => Some(["Stage0EmittedEdgesNotCovered: ", (((uncovered.clone().len() as i64)).to_string()).as_str(), " emitted edge endpoint(s) have no stage0 crate (neither a module-bearing partition row nor the host shell lists them):\n", (Rc::new({ let mut __result = Vec::new(); for u in uncovered.iter().cloned() { __result.push(["  ", (u.module.clone()).as_str(), " (edge from ", (u.edge_from.clone()).as_str(), ", ", (stage0_emitted_edge_provenance_name(u.provenance.clone())).as_str(), ")"].concat()); } __result }).join(&"\n".to_string())).as_str()].concat()),

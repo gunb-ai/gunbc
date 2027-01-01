@@ -1503,10 +1503,8 @@ pub fn emit_go_data_def(
 }
 
 pub fn go_export_ident(name: String) -> String {
-    match (*crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-        .visibility
-        .clone())
-    .clone()
+    match (*crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go).visibility)
+        .clone()
     {
         crate::v1_compiler_languages::VisibilitySpec::CaseVisibility {
             export_case: ec, ..

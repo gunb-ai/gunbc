@@ -113,7 +113,7 @@ pub enum IterationPrimitive {
 }
 
 pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::std_computation::CallPattern::ChildAccessorCall { accessor: a, .. } => {
             Rc::new(LoweringTarget {
                 primitive: IterationPrimitive::Descend,
@@ -189,7 +189,7 @@ pub fn lower_call_pattern(pattern: Rc<CallPattern>) -> Rc<LoweringTarget> {
 }
 
 pub fn size_bound_param(bound: Rc<SizeBound>) -> Option<String> {
-    match (*bound.clone()).clone() {
+    match (*bound.as_ref()).clone() {
         crate::std_computation::SizeBound::SubtreeSize { param: p, .. } => Some(p.clone()),
         crate::std_computation::SizeBound::CollectionSize { param: p, .. } => Some(p.clone()),
         crate::std_computation::SizeBound::ParserStreamSize { witness: w, .. } => Some(w.clone()),
@@ -204,7 +204,7 @@ pub fn size_bound_param(bound: Rc<SizeBound>) -> Option<String> {
 }
 
 pub fn is_constant_bound(bound: Rc<SizeBound>) -> bool {
-    match (*bound.clone()).clone() {
+    match *(bound.as_ref()) {
         crate::std_computation::SizeBound::CollectionSize { param: _, .. } => false,
         crate::std_computation::SizeBound::ParserStreamSize { witness: _, .. } => false,
         crate::std_computation::SizeBound::WorklistDrainSize { element: _, .. } => false,
@@ -221,7 +221,7 @@ pub fn forever_iteration_bound() -> i64 {
 }
 
 pub fn constant_bound_value(bound: Rc<SizeBound>) -> Option<i64> {
-    match (*bound.clone()).clone() {
+    match (*bound.as_ref()).clone() {
         crate::std_computation::SizeBound::CollectionSize { param: _, .. } => {
             std::option::Option::None
         }

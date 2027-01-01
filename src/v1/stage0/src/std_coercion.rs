@@ -91,7 +91,7 @@ pub enum RealizationRefusalCause {
 }
 
 pub fn realization_refusal_label(cause: Rc<RealizationRefusalCause>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::std_coercion::RealizationRefusalCause::DeclarationIdentityUnavailable => "no declaration identity was supplied".to_string(),
     crate::std_coercion::RealizationRefusalCause::ExactSourceIdentityAbsent { detail: d, .. } => d.clone(),
     crate::std_coercion::RealizationRefusalCause::BareRowMigratedToExactBinding { dag_name: n, .. } => ["declaration-keyed name `", (n).as_str(), "` reached the spelling-keyed arm without a declaration: its bare row is migrated, answer from the exact binding"].concat(),
@@ -229,7 +229,7 @@ pub struct InjectionFields {
 }
 
 pub fn injection_of(plan: Rc<ConversionPlan>) -> Option<Rc<InjectionFields>> {
-    match (*plan.phase.clone()).clone() {
+    match (*plan.phase).clone() {
         crate::std_coercion::ConversionPhase::InjectionPhase {
             source: sc,
             target: t,
@@ -509,7 +509,7 @@ pub fn literal_homomorphism_destination(row: Rc<LiteralHomomorphism>) -> Rc<Conv
 }
 
 pub fn conversion_plan_source(plan: Rc<ConversionPlan>) -> Rc<ConversionEndpoint> {
-    match (*plan.phase.clone()).clone() {
+    match (*plan.phase).clone() {
         crate::std_coercion::ConversionPhase::UnfoldPhase { row: r, .. } => {
             kernel_carrier_of_literal_source(r.source_kind.clone())
         }
@@ -526,7 +526,7 @@ pub fn conversion_plan_source(plan: Rc<ConversionPlan>) -> Rc<ConversionEndpoint
 }
 
 pub fn conversion_plan_target(plan: Rc<ConversionPlan>) -> Rc<ConversionEndpoint> {
-    match (*plan.phase.clone()).clone() {
+    match (*plan.phase).clone() {
         crate::std_coercion::ConversionPhase::UnfoldPhase { row: r, .. } => {
             literal_homomorphism_destination(r.clone())
         }
@@ -581,10 +581,10 @@ pub fn conversion_plan_element_eq(
 }
 
 pub fn conversion_endpoint_eq(a: Rc<ConversionEndpoint>, b: Rc<ConversionEndpoint>) -> bool {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::std_coercion::ConversionEndpoint::KernelMintedCarrier {
             minted_name: an, ..
-        } => match (*b.clone()).clone() {
+        } => match (*b.as_ref()).clone() {
             crate::std_coercion::ConversionEndpoint::KernelMintedCarrier {
                 minted_name: bn,
                 ..
@@ -595,7 +595,7 @@ pub fn conversion_endpoint_eq(a: Rc<ConversionEndpoint>, b: Rc<ConversionEndpoin
             declaration: ad,
             element: ae,
             ..
-        } => match (*b.clone()).clone() {
+        } => match (*b.as_ref()).clone() {
             crate::std_coercion::ConversionEndpoint::KernelMintedCarrier {
                 minted_name: _, ..
             } => false,

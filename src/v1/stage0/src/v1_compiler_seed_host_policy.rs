@@ -20,7 +20,7 @@ pub fn seed_rust_module_inputs() -> Rc<Vec<String>> {
 }
 
 pub fn seed_test_operand_refusal(operand: String, cause: Rc<TestOperandFoldRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
         crate::gunbc_test_operands::TestOperandFoldRefusal::FoldPatternRefused {
             cause: c, ..
         } => crate::gunbc_test_operands::test_operand_refusal_rendered(operand.clone(), c.clone()),

@@ -244,7 +244,7 @@ pub fn parse_target_name(text: String) -> Rc<LabelParse> {
 }
 
 pub fn label_with_package(parsed: Rc<LabelParse>, package: Rc<PackageName>) -> Rc<LabelParse> {
-    match (*parsed.clone()).clone() {
+    match (*parsed.as_ref()).clone() {
         crate::extdeps_bazel_label::LabelParse::LabelParsed { label: l, .. } => {
             Rc::new(LabelParse::LabelParsed {
                 label: Rc::new(Label {
@@ -339,7 +339,7 @@ pub fn parse_label(text: String) -> Rc<LabelParse> {
 }
 
 pub fn label_refusal_text(r: Rc<LabelRefusal>) -> String {
-    match (*r.clone()).clone() {
+    match (*r.as_ref()).clone() {
         crate::extdeps_bazel_label::LabelRefusal::RepositoryQualifiedLabel {
             repository_text: repository_text,
             ..
@@ -395,7 +395,7 @@ pub fn label_refusal_text(r: Rc<LabelRefusal>) -> String {
 }
 
 pub fn render_package(p: Rc<PackageName>) -> String {
-    match (*p.clone()).clone() {
+    match (*p.as_ref()).clone() {
         crate::extdeps_bazel_label::PackageName::RootPackage => "".to_string(),
         crate::extdeps_bazel_label::PackageName::PackagePath { segments: segs, .. } => segs
             .iter()
@@ -434,17 +434,15 @@ pub fn render_label(l: Rc<Label>) -> String {
 
 pub fn label_structural_eq(a: Rc<Label>, b: Rc<Label>) -> bool {
     {
-        let packages_equal = match (*a.package.clone()).clone() {
-            crate::extdeps_bazel_label::PackageName::RootPackage => match (*b.package.clone())
-                .clone()
-            {
+        let packages_equal = match (*a.package).clone() {
+            crate::extdeps_bazel_label::PackageName::RootPackage => match *(b.package) {
                 crate::extdeps_bazel_label::PackageName::RootPackage => true,
                 crate::extdeps_bazel_label::PackageName::PackagePath { segments: _, .. } => false,
             },
             crate::extdeps_bazel_label::PackageName::PackagePath {
                 segments: a_segments,
                 ..
-            } => match (*b.package.clone()).clone() {
+            } => match (*b.package).clone() {
                 crate::extdeps_bazel_label::PackageName::RootPackage => false,
                 crate::extdeps_bazel_label::PackageName::PackagePath {
                     segments: b_segments,

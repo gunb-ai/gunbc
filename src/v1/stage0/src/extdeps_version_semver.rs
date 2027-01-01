@@ -164,11 +164,11 @@ pub fn semver_compare_digits_lexical(
 }
 
 pub fn semver_compare_identifier(a: Rc<SemVerIdentifier>, b: Rc<SemVerIdentifier>) -> Ordering {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
             digits: ad,
             ..
-        } => match (*b.clone()).clone() {
+        } => match (*b.as_ref()).clone() {
             crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
                 digits: bd,
                 ..
@@ -181,7 +181,7 @@ pub fn semver_compare_identifier(a: Rc<SemVerIdentifier>, b: Rc<SemVerIdentifier
         crate::extdeps_version_semver::SemVerIdentifier::SemVerAlphanumericIdentifier {
             label: al,
             ..
-        } => match (*b.clone()).clone() {
+        } => match (*b.as_ref()).clone() {
             crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
                 digits: _,
                 ..
@@ -357,7 +357,7 @@ pub fn semver_minimum_of_constraint(constraint: NonEmptyStr) -> Option<Rc<SemVer
 }
 
 pub fn semver_identifier_label(id: Rc<SemVerIdentifier>) -> String {
-    match (*id.clone()).clone() {
+    match (*id.as_ref()).clone() {
         crate::extdeps_version_semver::SemVerIdentifier::SemVerNumericIdentifier {
             digits: d,
             ..

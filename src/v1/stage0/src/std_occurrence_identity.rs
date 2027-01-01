@@ -416,7 +416,7 @@ pub enum NodeOccurrenceIdentity {
 }
 
 pub fn authored_occurrence_of(identity: Rc<NodeOccurrenceIdentity>) -> Option<OccurrenceId> {
-    match (*identity.clone()).clone() {
+    match (*identity.as_ref()).clone() {
         crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
             id: id, ..
         } => Some(id.clone()),
@@ -550,7 +550,7 @@ pub fn occurrence_identity_in_image_of(
     identity: Rc<NodeOccurrenceIdentity>,
     source: OccurrenceId,
 ) -> bool {
-    match (*identity.clone()).clone() {
+    match (*identity.as_ref()).clone() {
         crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => false,
         crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
             id: id, ..

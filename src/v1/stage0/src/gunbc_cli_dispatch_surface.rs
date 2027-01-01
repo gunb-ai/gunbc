@@ -305,7 +305,7 @@ pub fn gunbc_cli_version_identity(
 }
 
 pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
-    match (*identity.clone()).clone() {
+    match (*identity.as_ref()).clone() {
         crate::gunbc_cli_dispatch_surface::CliVersionIdentity::CliCleanSourceCommit {
             commit: commit,
             ..
@@ -433,7 +433,7 @@ pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
 }
 
 pub fn cli_realization_missing_refusal(realization: Rc<CliArmRealization>) -> Option<String> {
-    match (*realization.clone()).clone() {
+    match (*realization.as_ref()).clone() {
         crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization {
             operation: operation,
             ..

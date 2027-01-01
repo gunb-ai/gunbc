@@ -400,7 +400,7 @@ pub fn stage0_lookup_package_crate_dir(
 pub fn stage0_map_package_dir_refusal_to_boundary(
     cause: Rc<Stage0PackageCrateDirRefusalCause>,
 ) -> Rc<Stage0CrateBoundaryEmitRefusalCause> {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0PackageCrateDirRefusalCause::Stage0PackageCrateDirMissing { package_name: package_name, .. } => Rc::new(Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitPackageCrateDirMissing {
     package_name: package_name.clone(),
 }),
@@ -410,7 +410,7 @@ pub fn stage0_map_package_dir_refusal_to_boundary(
 pub fn stage0_map_module_owner_refusal_to_boundary(
     cause: Rc<Stage0ModuleOwnerRefusalCause>,
 ) -> Rc<Stage0CrateBoundaryEmitRefusalCause> {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing { module_basename: module_basename, .. } => Rc::new(Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerMissing {
     module_basename: module_basename.clone(),
 }),
@@ -429,7 +429,7 @@ pub fn stage0_map_module_owner_refusal_to_boundary(
 pub fn stage0_crate_boundary_emit_refusal_message(
     cause: Rc<Stage0CrateBoundaryEmitRefusalCause>,
 ) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerMissing { module_basename: module_basename, .. } => ["stage0 partition emit refused: missing module owner for ", (module_basename).as_str()].concat(),
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerAmbiguous { module_basename, packages, .. } => ["stage0 partition emit refused: module ", (module_basename).as_str(), " is claimed by several module-bearing partition packages: ", (packages.clone().join(&", ".to_string())).as_str()].concat(),
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitRefusalCause::Stage0CrateBoundaryEmitModuleOwnerOwnedByAnother { module_basename, asked, owner, .. } => ["stage0 partition emit refused: module ", (module_basename).as_str(), " is owned by package ", (owner).as_str(), ", not the asking package ", (asked).as_str()].concat(),
@@ -611,7 +611,7 @@ pub fn stage0_reexport_path_dependencies_outcome(
 ) -> Rc<Stage0ReexportPathDepsOutcome> {
     reexport_packages.iter().cloned().fold(Rc::new(Stage0ReexportPathDepsOutcome::Stage0ReexportPathDepsOk {
     deps: Rc::new(vec![]),
-}), |acc: Rc<Stage0ReexportPathDepsOutcome>, pkg: String| match (*acc).clone() {
+}), |acc: Rc<Stage0ReexportPathDepsOutcome>, pkg: String| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportPathDepsOutcome::Stage0ReexportPathDepsRefused { cause: cause, .. } => Rc::new(Stage0ReexportPathDepsOutcome::Stage0ReexportPathDepsRefused {
     cause: cause.clone(),
 }),
@@ -847,7 +847,7 @@ pub fn stage0_partition_row_to_spec_outcome(
 }
 
 pub fn render_stage0_crate_dep(dep: Rc<CargoDependency>) -> String {
-    match (*dep.source.clone()).clone() {
+    match (*dep.source).clone() {
         crate::extdeps_rust_cargo::CargoDepSource::RegistryDep {
             version,
             default_features,
@@ -956,7 +956,7 @@ pub fn stage0_layered_core_reexport_lines_outcome(
 ) -> Rc<Stage0ReexportLinesOutcome> {
     spec.reexport_packages.clone().iter().cloned().fold(Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesOk {
     lines: Rc::new(vec![]),
-}), |acc: Rc<Stage0ReexportLinesOutcome>, pkg: String| match (*acc).clone() {
+}), |acc: Rc<Stage0ReexportLinesOutcome>, pkg: String| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound { package_name: missing, .. } => Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound {
     package_name: missing.clone(),
 }),
@@ -978,7 +978,7 @@ pub fn stage0_direct_render_admission(
 ) -> Rc<Stage0DirectRenderAdmission> {
     {
         let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(rows);
-        modules.iter().cloned().fold(Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted), |acc: Rc<Stage0DirectRenderAdmission>, module_basename: String| match (*acc).clone() {
+        modules.iter().cloned().fold(Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted), |acc: Rc<Stage0DirectRenderAdmission>, module_basename: String| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), owner_inputs.clone())).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => if (owner.clone() == package_name.clone()) {
             Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted)
@@ -1104,7 +1104,7 @@ pub fn stage0_emit_shell_module_reexports_outcome(
         let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(rows);
         modules.iter().cloned().fold(Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk {
     lines: Rc::new(vec![]),
-}), |acc: Rc<Stage0EmitShellReexportsOutcome>, module_basename: String| match (*acc).clone() {
+}), |acc: Rc<Stage0EmitShellReexportsOutcome>, module_basename: String| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused { cause: cause, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused {
     cause: cause.clone(),
 }),
@@ -1188,7 +1188,7 @@ pub fn partition_facade_wrapper_reexports_outcome(
 ) -> Rc<Stage0ReexportLinesOutcome> {
     spec.partition_rows.clone().iter().cloned().filter_map(|row| if row.carries_non_empty_wrappers.clone() { std::option::Option::Some(row) } else { std::option::Option::None }).fold(Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesOk {
     lines: Rc::new(vec![]),
-}), |acc: Rc<Stage0ReexportLinesOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc).clone() {
+}), |acc: Rc<Stage0ReexportLinesOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound { package_name: missing, .. } => Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound {
     package_name: missing.clone(),
 }),
@@ -1268,7 +1268,7 @@ pub fn stage0_crate_plan_from_admitted_rows(
     plan: Rc::new(Stage0CratePlan {
     crates: Rc::new(vec![]),
 }),
-}), |acc: Rc<Stage0CratePlanOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc).clone() {
+}), |acc: Rc<Stage0CratePlanOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanRefused { cause: cause, .. } => Rc::new(Stage0CratePlanOutcome::Stage0CratePlanRefused {
     cause: cause.clone(),
 }),
@@ -1293,7 +1293,7 @@ pub fn emit_stage0_crate_boundary_files_outcome(
 ) -> Rc<Stage0CrateBoundaryEmitOutcome> {
     plan.crates.clone().iter().cloned().fold(Rc::new(Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitOk {
     files: Rc::new(vec![]),
-}), |acc: Rc<Stage0CrateBoundaryEmitOutcome>, spec: Rc<Stage0CrateSpec>| match (*acc).clone() {
+}), |acc: Rc<Stage0CrateBoundaryEmitOutcome>, spec: Rc<Stage0CrateSpec>| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused { cause: cause, .. } => Rc::new(Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused {
     cause: cause.clone(),
 }),
