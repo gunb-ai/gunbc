@@ -150,6 +150,15 @@ fn extend_scope(scope: InferScope, name: String, resolved: v1.std.core.Node, pro
   }
 }
 
+fn descent_pattern_bound_names(pattern: v1.std.core.MatchPattern) -> List<String> {
+  match pattern {
+    v1.std.core.Bind { declaration: declaration } => [declaration.name]
+    v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: bindings, parent_identity: _ } =>
+      bindings |> flat_map(fb => descent_pattern_bound_names(pattern: v1.std.core.field_binding_pattern(n: fb)))
+    _ => []
+  }
+}
+
 fn is_lambda_expr(e: v1.std.core.Node) -> Bool {
   match e.expr_data {
     v1.std.core.ExprLambda => true
@@ -685,6 +694,7 @@ fn emit_graph_info_from_declarations(modules: List<v1.compiler.infer_items.Typed
     ownership_index: empty_map(),
     moved_argument_index: empty_map(),
     movable: empty_set(),
+    local_names: empty_set(),
     moved_argument_occurrences: empty_set(),
     owned_bindings: empty_set(),
     read_only_params_index: empty_map(),

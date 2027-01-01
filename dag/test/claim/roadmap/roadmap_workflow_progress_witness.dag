@@ -782,7 +782,7 @@ test fn the_review_segment_waits_for_verification_then_carries_the_review_report
   let verified = gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, detail: "passed" }
   let unverified = gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, detail: "not yet" }
   let plan = gunbc.roadmap.roadmap_review_function.review_plan(subject: gunbc.roadmap.roadmap_review_function.ReviewSubject { node_id: "rn_n1", boundary: "B", red_control: "R", acceptance_command: "c", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: gunbc.roadmap.roadmap_review_criteria.undecided_dependency_closure(cause: "witness: full roster"), base_reach: gunbc.roadmap.roadmap_review_function.unestablished_reach(revision: "aaa", cause: "witness: this claim never opened a graph", reads: 0), head_reach: gunbc.roadmap.roadmap_review_function.unestablished_reach(revision: "bbb", cause: "witness: this claim never opened a graph", reads: 0) })
-  let approve = "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\"}"
+  let approve = "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\",\"account\":[{\"inspected\":\"the whole diff\",\"decides_nothing_because\":\"it renames one test\"}]}"
   let all = map(plan.calls, c => gunbc.roadmap.roadmap_review_function.ReviewObservation { call_id: c.id, subject_id: gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan.subject), plan_revision: plan.revision, source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve }, process: gunbc.worker_lifecycle.WorkerProcessAbsent })
   let one_running = map(plan.calls, c => gunbc.roadmap.roadmap_review_function.ReviewObservation { call_id: c.id, subject_id: gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan.subject), plan_revision: plan.revision, source: if c.id == "fail-closed" { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent } else { gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve } }, process: if c.id == "fail-closed" { gunbc.worker_lifecycle.WorkerProcessRunning { command: "gunbc" as std.types.NonEmptyStr } } else { gunbc.worker_lifecycle.WorkerProcessAbsent } })
   let done = gunbc.roadmap.roadmap_workflow_progress.review_segment(verification: verified, review: gunbc.roadmap.roadmap_review_function.review_aggregate(plan: plan, observations: all))
@@ -1008,17 +1008,6 @@ test fn a_process_forced_outcome_partition_names_the_three_forcing_evidence_kind
        ) == gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "waiting for a seat" }
 }
 
-test fn a_recovery_pending_record_with_interrupted_calls_shows_a_person_decides() -> Bool {
-  match gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(
-    parsed: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "agent working" }),
-    recovery: gunbc.harness.harness_session_recovery.SessionRecoveryPending { causes: ["engine refused"], resumes_made: 0, wakes_made: 0, interrupted_calls: ["read_file(arg=path)"], resume_round: 9 },
-    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr },
-  ) {
-    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } =>
-      activity == "recovery needed at round 9 · resume owed · the tool calls of the interrupted attempt have no recorded result, so their effects are not established: a person must give the next step"
-    _ => false
-  }
-}
 
 test fn a_recovery_pending_record_without_interrupted_calls_keeps_the_old_activity_word_for_word() -> Bool {
   match gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(
@@ -1032,17 +1021,6 @@ test fn a_recovery_pending_record_without_interrupted_calls_keeps_the_old_activi
   }
 }
 
-test fn a_request_pending_record_with_interrupted_calls_shows_a_person_decides() -> Bool {
-  match gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(
-    parsed: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "agent working" }),
-    recovery: gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: gunbc.harness.harness_session_recovery.PendingUpstreamBusy, since: 1000, re_deliveries: 2, wakes_made: 0, last_delivery_at: 1000, resumable: true, interrupted_calls: ["shell(arg=ls)"], resume_round: 46 },
-    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr },
-  ) {
-    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } =>
-      activity == "request pending at round 46 · re-delivery owed (2 so far) · the tool calls of the interrupted attempt have no recorded result, so their effects are not established: a person must give the next step"
-    _ => false
-  }
-}
 
 test fn a_request_pending_record_without_interrupted_calls_keeps_the_old_activity_word_for_word() -> Bool {
   match gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(

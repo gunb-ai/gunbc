@@ -23,10 +23,9 @@ fn cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerbosity, suc
 }
 
 fn cold_reset_failed_poll(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerbosity, exit_code: Int, stderr: String) -> ColdResetPoll {
-  let said = if std.algebra.trim(s: stderr) == "" { "no stderr" } else { std.algebra.trim(s: stderr) }
   let code = to_string(exit_code)
   if extdeps.bmc.ipmi_session.ipmitool_lanplus_stderr_shows_an_answer(stderr: stderr) {
-    ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed after the controller answered (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
+    gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed after the controller answered (exit ", code, ")"], "") as std.types.NonEmptyStr }
   } else {
     match extdeps.bmc.ipmi_session.ipmitool_read_failure(exit_code: exit_code, stderr: stderr) {
       extdeps.bmc.ipmi_session.IpmitoolReadDeadlineExpired =>
@@ -34,14 +33,14 @@ fn cold_reset_failed_poll(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerbosity,
           extdeps.bmc.ipmi_session.IpmitoolDefaultVerbosity => ControllerNoResponse { cause: join(["mc info got no answer within its read deadline (timeout exit ", code, ")"], "") as std.types.NonEmptyStr }
           extdeps.bmc.ipmi_session.IpmitoolVerboseOnce =>
             match extdeps.bmc.ipmi_session.ipmitool_lanplus_verbose_no_answer_stage(stderr: stderr) {
-              std.optional.Present { value: stage } => ControllerNoResponse { cause: join([stage as String, " (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
-              std.optional.Absent => ControllerProbeFailed { exit_code: exit_code, cause: join(["-v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit ", code, "): ", said], "") as std.types.NonEmptyStr }
+              std.optional.Present { value: stage } => gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: join([stage as String, " (exit ", code, ")"], "") as std.types.NonEmptyStr }
+              std.optional.Absent => gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: exit_code, cause: join(["-v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit ", code, ")"], "") as std.types.NonEmptyStr }
             }
         }
       _ =>
         match extdeps.bmc.ipmi_session.ipmitool_lanplus_verbose_no_answer_stage(stderr: stderr) {
-          std.optional.Present { value: stage } => ControllerNoResponse { cause: join([stage as String, " (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
-          std.optional.Absent => ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed without naming an unanswered stage (exit ", code, "): ", said], "") as std.types.NonEmptyStr }
+          std.optional.Present { value: stage } => gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: join([stage as String, " (exit ", code, ")"], "") as std.types.NonEmptyStr }
+          std.optional.Absent => gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: exit_code, cause: join(["mc info failed without naming an unanswered stage (exit ", code, ")"], "") as std.types.NonEmptyStr }
         }
     }
   }
@@ -123,7 +122,7 @@ fn cold_reset_ms_text(m: std.measure.Millisecond) -> String { concat(to_string(s
 fn cold_reset_uptime_refusal(read: extdeps.linux.proc_uptime.ProcUptimeRead) -> String {
   match read {
     extdeps.linux.proc_uptime.UptimeObserved { uptime: _ } => "the clock was read"
-    extdeps.linux.proc_uptime.UptimeRefused { detail: d } => concat("the monotonic clock could not be read: ", d)
+    extdeps.linux.proc_uptime.UptimeRefused { detail: _ } => "the monotonic clock could not be read"
   }
 }
 

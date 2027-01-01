@@ -60,6 +60,7 @@ type RefuseCause
   | RecoveryRecordMalformed { mismatch: String }
   | RecoveryRecordUnreadable { detail: String }
   | WorkerSlotsUnobservable { detail: String }
+  | RunHostLivenessUnobservable { cause: String }
 
 fn prior_worker_run_gone(prior: PriorExecutionObservation) -> Bool {
   worker_run_gone(worker_terminal: prior.worker_terminal, host_liveness: prior.prior_run_host_liveness, operator: prior.operator_worker_gone)
@@ -104,9 +105,16 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
       if !prior_worker_run_gone(prior) {
         match prior.standing {
           WorktreeStands { path: _, capture: _, recovery: _ } =>
-            AlreadyRunning {
-              reason: join(["the prior attempt ", prior.attempt_key, " is live: its worker is not terminal; its session is JOINED and no second attempt is started beside it"], ""),
-              attempt_key: prior.attempt_key,
+            match prior.prior_run_host_liveness {
+              std.durable_exclusive_hold.HolderLivenessUnobservable { cause: why } =>
+                gunbc.roadmap.roadmap_attempt_continuation.Refuse {
+                  cause: gunbc.roadmap.roadmap_attempt_continuation.RunHostLivenessUnobservable { cause: why as String },
+                  reason: join(["the prior attempt ", prior.attempt_key, " is not proven gone and its worktree stands, but its run host's liveness could not be observed (", why, "), so it is not called live: no start is made beside a worker that may or may not be running, and the belt re-decides on a sweep that can observe the holder"], ""),
+                }
+              _ => gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning {
+                reason: join(["the prior attempt ", prior.attempt_key, " is live: its worker is not terminal; its session is JOINED and no second attempt is started beside it"], ""),
+                attempt_key: prior.attempt_key,
+              }
             }
           WorktreeReaped { path: _, branch_head } =>
             match branch_head {
@@ -145,7 +153,7 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
           gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason } =>
             match prior.capture_obligation {
               gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNothingRan => continuation_from_absent_capture(prior: prior, recovery: recovery)
-              gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding => continuation_from_unsettled_capture(prior: prior, recovery: recovery, reason: reason)
+              gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding => gunbc.roadmap.roadmap_attempt_continuation.continuation_capture_owed_by_belt(prior: prior, recovery: recovery, reason: reason)
               gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding => continuation_from_unsettled_capture(prior: prior, recovery: recovery, reason: reason)
             }
           gunbc.roadmap.roadmap_submission.CaptureForHead { capture: c } =>
@@ -169,6 +177,18 @@ fn continuation_from_unsettled_capture(prior: PriorExecutionObservation, recover
     continuation_from_absent_capture(prior: prior, recovery: recovery)
   } else {
     continuation_capture_owed(prior: prior, reason: reason)
+  }
+}
+
+fn continuation_capture_owed_by_belt(prior: gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation, recovery: gunbc.harness.harness_session_recovery.SessionRecovery, reason: String) -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
+  if gunbc.roadmap.roadmap_attempt_continuation.session_recovery_holds_the_session(recovery: recovery) {
+    gunbc.roadmap.roadmap_attempt_continuation.continuation_from_absent_capture(prior: prior, recovery: recovery)
+  } else {
+    gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep {
+      reason: join(["the prior attempt ", prior.attempt_key, " has ended with its submission capture still owed (", reason, "), and the belt's own commit pass owes that capture the next step: no person has to act, the belt settles it itself, and no attempt starts before the commit pass has run"], ""),
+      attempt_key: prior.attempt_key,
+      awaited: "the belt's own commit pass, which settles the owed capture",
+    }
   }
 }
 
@@ -404,9 +424,8 @@ fn continuation_refused_review(prior: PriorExecutionObservation) -> Continuation
     gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts } =>
       gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator {
         reason: join([
-          "RetryExhausted: the review was refused by its infrastructure ", to_string(if attempts > gunbc.roadmap.roadmap_refused_retry.refused_retry_bound { gunbc.roadmap.roadmap_refused_retry.refused_retry_bound } else { attempts }),
-          " time(s) and the belt's bound of ", to_string(gunbc.roadmap.roadmap_refused_retry.refused_retry_bound),
-          " retries is spent; a person decides: resuming the review is admitted for this attempt",
+          "RetryExhausted: the review was refused by its infrastructure; its retry ledger records ", to_string(attempts), " refusals, which spent the belt's bound of ", to_string(gunbc.roadmap.roadmap_refused_retry.refused_retry_bound),
+          " retries; a person decides: resuming the review is admitted for this attempt",
         ], ""),
         attempt_key: prior.attempt_key,
         origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts },
@@ -423,6 +442,21 @@ fn continuation_refused_review(prior: PriorExecutionObservation) -> Continuation
 }
 
 fn continuation_after_green_verification(prior: PriorExecutionObservation) -> ContinuationPlan {
+  match prior.goal_audit {
+    std.optional.Present { value: a } => match a.state {
+      gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused =>
+        gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator {
+          reason: join(["the prior attempt's goal audit refused: ", a.detail, " -- a person decides, and no review state settles it"], ""),
+          attempt_key: prior.attempt_key,
+          origin: gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused,
+        }
+      _ => gunbc.roadmap.roadmap_attempt_continuation.continuation_after_green_verification_review(prior: prior)
+    }
+    std.optional.Absent => gunbc.roadmap.roadmap_attempt_continuation.continuation_after_green_verification_review(prior: prior)
+  }
+}
+
+fn continuation_after_green_verification_review(prior: gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation) -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
   match prior.review {
     Absent =>
       continuation_segment_absent(

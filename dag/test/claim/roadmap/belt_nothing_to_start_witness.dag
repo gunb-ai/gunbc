@@ -18,7 +18,7 @@ data all_quiet_refusals: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltS
 
 fn quiet_cause(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause) -> std.optional.Optional<gunbc.roadmap.roadmap_launch_admission.NothingToStartCause> {
   let route = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: decision, cause: cause)
-  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "nothing-to-start-node", route: route) {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "nothing-to-start-node", route: route, launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()) {
     std.optional.Present { value } => match value {
       gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: _, refusal } => match refusal {
         gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: answered, detail: _ } => std.optional.Present { value: answered }
@@ -66,7 +66,7 @@ fn quiet_cause_matches(decision: gunbc.roadmap.roadmap_attempt_continuation.Cont
 
 fn unanswered(decision: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan, cause: gunbc.roadmap.roadmap_spawn_mode.LaunchCause) -> Bool {
   let route = gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: decision, cause: cause)
-  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "nothing-to-start-node", route: route) {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "nothing-to-start-node", route: route, launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()) {
     std.optional.Present { value: _ } => false
     std.optional.Absent => true
   }
@@ -150,7 +150,11 @@ test fn an_order_on_a_waiting_item_answers_in_words_and_exits_a_loud_failure() -
 
 test fn an_unreadable_ledger_still_ends_in_spawn_failed_loudly() -> Bool {
   let torn = gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RetryLedgerUnreadable { reason: "torn" }, reason: "torn" }
-  test.claim.roadmap.belt_nothing_to_start_witness.unanswered(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Timer)
+  (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "nothing-to-start-node", route: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Timer), launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()) {
+    std.optional.Present { value: gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: seen_node, step: seen_step, detail: _, provider: seen_provider, launch: _ } } =>
+      seen_node == "nothing-to-start-node" && seen_step == "continuation" && seen_provider == gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_spawn_unselected_provider_wire_label()
+    _ => false
+  })
     && (match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_route_for_decision(decision: torn, cause: gunbc.roadmap.roadmap_spawn_mode.Timer) {
       gunbc.roadmap.roadmap_belt_actuate.SpawnRouteNone { step, detail: _ } => step == "continuation"
       _ => false

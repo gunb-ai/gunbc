@@ -537,6 +537,10 @@ fn band_key_for_label(label: String) -> String {
   }
 }
 
+test fn every_launch_refusal_cause_and_origin_has_an_exemplar() -> Bool {
+  test.claim.roadmap.roadmap_belt_actuate_witness.every_launch_refusal_arm_has_an_exemplar()
+}
+
 fn every_launch_refusal_arm_has_an_exemplar() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
@@ -548,6 +552,67 @@ fn every_launch_refusal_arm_has_an_exemplar() -> Bool {
       }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
+    && test.claim.roadmap.roadmap_belt_actuate_witness.every_nothing_to_start_cause_and_origin_has_an_exemplar()
+}
+
+fn declared_launch_admission_arms(decl_name: String) -> std.types.List<String> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.std.node_reflection.coproduct_arm_keys_at(ref: std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_launch_admission", decl_name: decl_name), prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.std.diagnostic.Accepted { value: arms, diagnostics: _ } => arms
+        v2.std.diagnostic.Rejected { diagnostics: _ } => []
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
+}
+
+fn nothing_to_start_causes() -> std.types.List<gunbc.roadmap.roadmap_launch_admission.NothingToStartCause> {
+  fold(gunbc.roadmap.roadmap_launch_admission.launch_refusal_exemplars(), init: [], f: fn(acc, r) {
+    match r {
+      gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause, detail: _ } => concat(acc, [cause])
+      _ => acc
+    }
+  })
+}
+
+fn nothing_to_start_origins() -> std.types.List<gunbc.roadmap.roadmap_launch_admission.NothingToStartOrigin> {
+  [
+    gunbc.roadmap.roadmap_launch_admission.VerificationRefused,
+    gunbc.roadmap.roadmap_launch_admission.ReviewRefused,
+    gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 },
+    gunbc.roadmap.roadmap_launch_admission.GoalAuditRefused,
+    gunbc.roadmap.roadmap_launch_admission.TimerMayNotContinue,
+    gunbc.roadmap.roadmap_launch_admission.CallsWithoutRecordedResult,
+  ]
+}
+
+fn every_nothing_to_start_cause_and_origin_has_an_exemplar() -> Bool {
+  let cause_arms = test.claim.roadmap.roadmap_belt_actuate_witness.declared_launch_admission_arms(decl_name: "NothingToStartCause")
+  let origin_arms = test.claim.roadmap.roadmap_belt_actuate_witness.declared_launch_admission_arms(decl_name: "NothingToStartOrigin")
+  let causes = test.claim.roadmap.roadmap_belt_actuate_witness.nothing_to_start_causes()
+  let origins = test.claim.roadmap.roadmap_belt_actuate_witness.nothing_to_start_origins()
+  count(cause_arms) > 0
+    && count(origin_arms) > 0
+    && all(cause_arms, k => any(causes, c => discriminant(v: c) == k))
+    && all(causes, c => any(cause_arms, k => k == discriminant(v: c)))
+    && all(origin_arms, k => any(origins, o => discriminant(v: o) == k))
+    && all(origins, o => any(origin_arms, k => k == discriminant(v: o)))
+    && count(origins) == count(origin_arms)
+}
+
+test fn the_six_nothing_to_start_origin_texts_are_filled_and_apart() -> Bool {
+  let origins = test.claim.roadmap.roadmap_belt_actuate_witness.nothing_to_start_origins()
+  let texts = map(origins, o => gunbc.roadmap.roadmap_launch_admission.nothing_to_start_origin_text(origin: o))
+  all(texts, t => t.length() > 0)
+    && all(texts, t => count(filter(texts, x => x == t)) == 1)
+}
+
+test fn witness_label_band_cover_reds_on_a_label_with_two_bands() -> Bool {
+  let rows = [
+    gunbc.roadmap.roadmap_belt_actuate.DispatchLabelBandRow { wire_label: "spawned", band_key: "ok" },
+    gunbc.roadmap.roadmap_belt_actuate.DispatchLabelBandRow { wire_label: "spawned", band_key: "fail" },
+  ]
+  !gunbc.roadmap.roadmap_belt_actuate.label_band_rows_cover(rows: rows, labels: ["spawned"])
 }
 
 test fn witness_band_fold_pins_operator_vocabulary() -> Bool {
@@ -2229,7 +2294,7 @@ test fn the_spawn_fold_refuses_the_timers_continue_at_the_gate() -> Bool {
     decision: (gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: "review requested changes", from_branch: "roadmap/belt-continue-node/a1" }),
     cause: gunbc.roadmap.roadmap_spawn_mode.Timer,
   )
-  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "belt-continue-node", route: route) {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_answer_before_preparation(node_id: "belt-continue-node", route: route, launch: gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()) {
     std.optional.Present { value } =>
       match value {
         gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id, refusal } =>
@@ -2294,7 +2359,7 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
       branch: "dispatch/rnfx_node-a-acd172fe81b806160",
       standing: gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt/fixture", capture: gunbc.roadmap.roadmap_submission.CaptureAbsent, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone },
       worker_terminal: false,
-      prior_run_host_liveness: std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as std.types.NonEmptyStr },
+      prior_run_host_liveness: test.claim.roadmap.roadmap_belt_actuate_witness.prior_run_liveness_from_unit(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive),
       operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
       worker_slot_ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [] },
       capture_obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding,
@@ -2991,18 +3056,18 @@ fn never_started_fixture_placement(state: gunbc.compute.attempt_lifecycle.Attemp
   }
 }
 
-fn never_started_fixture_continuation_joins(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation) -> Bool {
+fn never_started_fixture_plan(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation) -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
   let evidence = gunbc.roadmap.roadmap_dispatch_actuator.worker_process_from_attempt_unit(
-    observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: never_started_fixture_unit, loaded: loaded, record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone, start: gunbc.roadmap.roadmap_session_placement.session_worker_start_standing(observation: placement)),
-    unit: never_started_fixture_unit,
+    observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_unit, loaded: loaded, record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone, start: gunbc.roadmap.roadmap_session_placement.session_worker_start_standing(observation: placement)),
+    unit: test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_unit,
   )
-  match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(
+  gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(
     obs: Present { value: (gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
       branch: "dispatch/rnfx_node-a-acd172fe81b806160",
       worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted, evidence: evidence),
       standing: (gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt/fixture", capture: gunbc.roadmap.roadmap_submission.CaptureAbsent, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone }),
-      prior_run_host_liveness: (std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as std.types.NonEmptyStr }),
+      prior_run_host_liveness: (test.claim.roadmap.roadmap_belt_actuate_witness.prior_run_liveness_from_unit(loaded: loaded)),
       operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
       worker_slot_ordinals: (gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0] }),
       capture_obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding,
@@ -3013,14 +3078,29 @@ fn never_started_fixture_continuation_joins(loaded: gunbc.roadmap.roadmap_dispat
       review_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
       now: none,
     }) },
-  ) {
+  )
+}
+
+fn never_started_fixture_continuation_joins(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation) -> Bool {
+  match test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_plan(loaded: loaded, placement: placement) {
     gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key: _ } => true
     gunbc.roadmap.roadmap_attempt_continuation.HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => true
     _ => false
   }
 }
 
+fn never_started_fixture_continuation_refuses_liveness(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation) -> Bool {
+  match test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_plan(loaded: loaded, placement: placement) {
+    gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RunHostLivenessUnobservable { cause: _ }, reason: _ } => true
+    _ => false
+  }
+}
+
 fn never_started_fixture_closed() -> gunbc.compute.attempt_lifecycle.AttemptState { gunbc.compute.attempt_lifecycle.AttemptTerminal { verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: "spawn did not complete" } }
+
+test fn a_resume_that_never_started_does_not_hide_the_exited_base_worker_from_the_continuation() -> Bool {
+  !test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_continuation_joins(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted)
+}
 
 test fn a_spawn_that_never_reached_its_unit_is_not_joined_by_the_continuation() -> Bool {
   !never_started_fixture_continuation_joins(
@@ -3029,18 +3109,21 @@ test fn a_spawn_that_never_reached_its_unit_is_not_joined_by_the_continuation() 
   )
 }
 
-test fn a_live_unit_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bool {
+test fn an_active_unit_with_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bool {
   never_started_fixture_continuation_joins(
     loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive,
     placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: "/state/r" }),
   )
-    && never_started_fixture_continuation_joins(
+}
+
+test fn an_absent_unit_with_an_open_slot_or_an_unreadable_grant_refuses_loudly_no_start() -> Bool {
+  test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_continuation_refuses_liveness(
+    loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent,
+    placement: test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_placement(state: gunbc.compute.attempt_lifecycle.AttemptReserved, grant: gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: "/state/r" }),
+  )
+    && test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_continuation_refuses_liveness(
       loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent,
-      placement: never_started_fixture_placement(state: gunbc.compute.attempt_lifecycle.AttemptReserved, grant: gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: "/state/r" }),
-    )
-    && never_started_fixture_continuation_joins(
-      loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent,
-      placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: gunbc.roadmap.roadmap_session_placement.SessionGrantUnreadable { path: "/state/r", detail: "torn record" }),
+      placement: test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_placement(state: test.claim.roadmap.roadmap_belt_actuate_witness.never_started_fixture_closed(), grant: gunbc.roadmap.roadmap_session_placement.SessionGrantUnreadable { path: "/state/r", detail: "torn record" }),
     )
 }
 
@@ -3058,32 +3141,14 @@ fn resume_never_started_start_of(o: Int, resume_start: gunbc.roadmap.roadmap_dis
   if o == 0 { gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded } else { resume_start }
 }
 
-fn resume_never_started_continuation_joins(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding) -> Bool {
-  match gunbc.roadmap.roadmap_session_placement.session_current_worker_ordinal_over(reading: (gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0, 1] }), start_of: o => resume_never_started_start_of(o: o, resume_start: resume_start)) {
-    Absent => false
-    Present { value: ordinal } =>
-      if ordinal == 0 {
-        resume_never_started_plan_joins(evidence: gunbc.roadmap.roadmap_dispatch_actuator.worker_process_from_attempt_unit(
-          observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: resume_never_started_unit_0, loaded: base_loaded, record: resume_never_started_base_exit(), start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded),
-          unit: resume_never_started_unit_0,
-        ))
-      } else {
-        resume_never_started_plan_joins(evidence: gunbc.roadmap.roadmap_dispatch_actuator.worker_process_from_attempt_unit(
-          observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: resume_never_started_unit_1, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone, start: resume_start),
-          unit: resume_never_started_unit_1,
-        ))
-      }
-  }
-}
-
-fn resume_never_started_plan_joins(evidence: gunbc.worker_lifecycle.WorkerProcessEvidence) -> Bool {
-  match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(
+fn resume_never_started_build_plan(evidence: gunbc.worker_lifecycle.WorkerProcessEvidence, liveness: std.durable_exclusive_hold.DurableHoldHolderLiveness) -> gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan {
+  gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(
     obs: Present { value: (gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
       attempt_key: "cd172fe81b806160",
       branch: "dispatch/rnfx_node-a-acd172fe81b806160",
       worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "request pending at round 50" }), evidence: evidence),
       standing: (gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt/fixture", capture: gunbc.roadmap.roadmap_submission.CaptureAbsent, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone }),
-      prior_run_host_liveness: (std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as std.types.NonEmptyStr }),
+      prior_run_host_liveness: (liveness),
       operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
       worker_slot_ordinals: (gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0, 1] }),
       capture_obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNotOutstanding,
@@ -3094,18 +3159,94 @@ fn resume_never_started_plan_joins(evidence: gunbc.worker_lifecycle.WorkerProces
       review_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
       now: none,
     }) },
-  ) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key: _ } => true
-    gunbc.roadmap.roadmap_attempt_continuation.HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => true
-    _ => false
+  )
+}
+
+fn resume_never_started_plan_opt(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding) -> std.optional.Optional<gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan> {
+  match gunbc.roadmap.roadmap_session_placement.session_current_worker_ordinal_over(reading: (gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0, 1] }), start_of: o => test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_start_of(o: o, resume_start: resume_start)) {
+    Absent => std.optional.Absent
+    Present { value: ordinal } =>
+      if ordinal == 0 {
+        std.optional.Present { value: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_build_plan(evidence: gunbc.roadmap.roadmap_dispatch_actuator.worker_process_from_attempt_unit(observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_unit_0, loaded: base_loaded, record: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_base_exit(), start: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_start_of(o: 0, resume_start: resume_start)), unit: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_unit_0), liveness: test.claim.roadmap.roadmap_belt_actuate_witness.prior_run_liveness_from_unit(loaded: base_loaded)) }
+      } else {
+        std.optional.Present { value: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_build_plan(evidence: gunbc.roadmap.roadmap_dispatch_actuator.worker_process_from_attempt_unit(observation: gunbc.roadmap.roadmap_dispatch_actuator.attempt_worker_unit_observation_of(unit: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_unit_1, loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, record: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecordNone, start: resume_start), unit: test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_unit_1), liveness: test.claim.roadmap.roadmap_belt_actuate_witness.prior_run_liveness_from_unit(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent)) }
+      }
   }
 }
 
-test fn a_resume_that_never_started_does_not_hide_the_exited_base_worker_from_the_continuation() -> Bool {
-  !resume_never_started_continuation_joins(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted)
+fn resume_never_started_continuation_joins(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding) -> Bool {
+  match test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_plan_opt(base_loaded: base_loaded, resume_start: resume_start) {
+    std.optional.Present { value: p } => match p {
+      gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key: _ } => true
+      gunbc.roadmap.roadmap_attempt_continuation.HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => true
+      _ => false
+    }
+    std.optional.Absent => false
+  }
 }
 
-test fn a_live_base_worker_or_a_resume_that_may_have_started_is_still_joined() -> Bool {
+fn resume_never_started_continuation_refuses_liveness(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding) -> Bool {
+  match test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_plan_opt(base_loaded: base_loaded, resume_start: resume_start) {
+    std.optional.Present { value: p } => match p {
+      gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause: gunbc.roadmap.roadmap_attempt_continuation.RunHostLivenessUnobservable { cause: _ }, reason: _ } => true
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn an_active_base_worker_is_still_joined() -> Bool {
   resume_never_started_continuation_joins(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted)
-    && resume_never_started_continuation_joins(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded)
+}
+
+test fn a_resume_on_an_absent_unit_that_may_have_started_refuses_loudly_no_start() -> Bool {
+  test.claim.roadmap.roadmap_belt_actuate_witness.resume_never_started_continuation_refuses_liveness(base_loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, resume_start: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded)
+}
+
+fn holder_observed_live_fixture() -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
+  std.durable_exclusive_hold.HolderObservedLive { evidence: "the witness holds a worker of this attempt observed live" as std.types.NonEmptyStr }
+}
+
+fn reboot_unobservable_fixture() -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
+  std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the witness sees no reboot-absence proof" as std.types.NonEmptyStr }
+}
+
+fn no_liveness_seen_fixture() -> gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold {
+  gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: false, seen_unobservable: false }
+}
+
+fn prior_run_liveness_from_unit(loaded: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
+  gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_result(acc: gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_from(observation: loaded, reboot_liveness: test.claim.roadmap.roadmap_belt_actuate_witness.reboot_unobservable_fixture(), acc: test.claim.roadmap.roadmap_belt_actuate_witness.no_liveness_seen_fixture()))
+}
+
+test fn an_active_attempt_unit_counts_as_live_even_when_the_reboot_proof_is_unobservable() -> Bool {
+  let acc = gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_from(
+    observation: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive,
+    reboot_liveness: std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "the boot-after-hold reboot-absence proof does not apply" as std.types.NonEmptyStr },
+    acc: gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: false, seen_unobservable: false },
+  )
+  acc.seen_live
+    && !acc.seen_unobservable
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_result(acc: acc) { std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true _ => false })
+}
+
+test fn a_unit_that_is_not_active_defers_to_the_reboot_liveness_proof() -> Bool {
+  let finished = gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_from(observation: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: "0" }, reboot_liveness: std.durable_exclusive_hold.HolderObservedLive { evidence: "the reboot proof says live" as std.types.NonEmptyStr }, acc: gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: false, seen_unobservable: false })
+  let unreadable = gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_from(observation: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitUnreadable { reason: "systemd unreadable" }, reboot_liveness: std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "no reboot proof" as std.types.NonEmptyStr }, acc: gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: false, seen_unobservable: false })
+  let gone = gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_from(observation: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, reboot_liveness: std.durable_exclusive_hold.HolderObservedDead { evidence: "proven gone" as std.types.NonEmptyStr }, acc: gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: false, seen_unobservable: false })
+  finished.seen_live
+    && !finished.seen_unobservable
+    && !unreadable.seen_live
+    && unreadable.seen_unobservable
+    && !gone.seen_live
+    && !gone.seen_unobservable
+}
+
+test fn a_seen_live_slot_outranks_a_slot_whose_liveness_was_unreadable() -> Bool {
+  let live_and_unreadable = gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_result(acc: gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: true, seen_unobservable: true })
+  let only_unreadable = gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_result(acc: gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: false, seen_unobservable: true })
+  let none_seen = gunbc.roadmap.roadmap_belt_actuate.belt_prior_run_liveness_fold_result(acc: gunbc.roadmap.roadmap_belt_actuate.BeltPriorRunLivenessFold { seen_live: false, seen_unobservable: false })
+  (match live_and_unreadable { std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true _ => false })
+    && (match only_unreadable { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: _ } => true _ => false })
+    && (match none_seen { std.durable_exclusive_hold.HolderObservedDead { evidence: _ } => true _ => false })
 }

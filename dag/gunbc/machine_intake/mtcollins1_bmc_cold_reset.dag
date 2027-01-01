@@ -121,7 +121,7 @@ fn mtcollins1_bmc_cold_reset_receipt_text(run_id: String, sha: String, stage: Co
 
 fn mtcollins1_bmc_cold_reset_write_receipt(run_id: String, sha: String, stage: ColdResetStage, released: gunbc.host.managed_host_unit_hold.UnitHoldReleaseOutcome?, exit: std.process.ProcessExit) -> std.process.ProcessExit {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_bmc_cold_reset_receipt_path, content: mtcollins1_bmc_cold_reset_receipt_text(run_id: run_id, sha: sha, stage: stage, released: released, exit: exit))
-  gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: exit, write_ok: written.success, write_error: written.error)
+  gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: exit, write_ok: written.success)
 }
 
 fn mtcollins1_bmc_cold_reset_finish_holding(run_id: String, sha: String, stage: ColdResetStage, proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, step_exit: std.process.ProcessExit) -> std.process.ProcessExit {
@@ -137,10 +137,6 @@ fn mtcollins1_bmc_cold_reset_refused(run_id: String, sha: String, refusal: ColdR
 
 type ColdResetPollRead { poll: gunbc.host.bmc_cold_reset.ColdResetPoll, record: String }
 
-fn cold_reset_poll_record(exit_code: Int, stderr: String) -> String {
-  join(["exit ", to_string(exit_code), "; stderr: ", if std.algebra.trim(s: stderr) == "" { "(none)" } else { join(map(filter(split(s: stderr, delimiter: "\n"), l => std.algebra.trim(s: l) != ""), l => std.algebra.trim(s: l)), " | ") }], "")
-}
-
 fn mtcollins1_bmc_cold_reset_read_mc(bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?, verbosity: extdeps.bmc.ipmi_session.IpmitoolVerbosity, bound: extdeps.bmc.ipmi.IpmiRetryBound) -> ColdResetPollRead {
   info = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.McInfo(
     bmc_host: bmc_host,
@@ -153,10 +149,8 @@ fn mtcollins1_bmc_cold_reset_read_mc(bmc_host: std.types.NonEmptyStr, username: 
     retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: bound),
     retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: bound),
   )
-  return ColdResetPollRead {
-    poll: gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: verbosity, success: info.success, exit_code: info.exit_code, stdout: info.stdout, stderr: info.transport_stderr),
-    record: cold_reset_poll_record(exit_code: info.exit_code, stderr: info.transport_stderr),
-  }
+  let poll = gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: verbosity, success: info.success, exit_code: info.exit_code, stdout: info.stdout, stderr: info.transport_stderr)
+  return gunbc.machine_intake.mtcollins1_bmc_cold_reset.ColdResetPollRead { poll: poll, record: gunbc.host.bmc_cold_reset.cold_reset_poll_text(poll: poll) }
 }
 
 fn mtcollins1_bmc_cold_reset_read_power(bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?) -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation {
@@ -206,7 +200,7 @@ fn mtcollins1_bmc_cold_reset_send(bmc_host: std.types.NonEmptyStr, username: std
     cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
     retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()),
   )
-  return extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: sent.success, exit_code: sent.exit_code, stdout: sent.stdout, stderr: sent.transport_stderr)
+  return extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: sent.success, exit_code: sent.exit_code, stdout: sent.stdout)
 }
 
 fn mtcollins1_bmc_cold_reset_held(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, host: product.host_identity.HostIdentity, bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?) -> ColdResetStage

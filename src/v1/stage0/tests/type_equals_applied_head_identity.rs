@@ -1,5 +1,5 @@
 use std::rc::Rc;
-use v1_compiler::std_decl_ref::{DeclField, DeclarationRef};
+use v1_compiler::std_decl_ref::decl_ref;
 use v1_compiler::std_occurrence_identity::NodeOccurrenceIdentity;
 use v1_compiler::v1_compiler_infer_env::empty_type_env;
 use v1_compiler::v1_compiler_infer_resolve::generic_declaration_application;
@@ -39,7 +39,7 @@ fn named(name: &str, connective: Connective, children: Vec<Rc<Node>>) -> Node {
 }
 
 fn leaf(name: &str) -> Rc<Node> {
-    Rc::new(named(name, Connective::NoConnective, vec![]))
+    applied(name, vec![])
 }
 
 fn applied(name: &str, args: Vec<Rc<Node>>) -> Rc<Node> {
@@ -47,11 +47,7 @@ fn applied(name: &str, args: Vec<Rc<Node>>) -> Rc<Node> {
 }
 
 fn declared_in(mut n: Node, module_path: &str) -> Rc<Node> {
-    n.declaration = Some(Rc::new(DeclarationRef {
-        module_path: module_path.to_string(),
-        decl_name: n.name.clone(),
-        field: Rc::new(DeclField::WholeDeclaration),
-    }));
+    n.declaration = Some(decl_ref(module_path.to_string(), n.name.clone()));
     Rc::new(n)
 }
 
@@ -111,24 +107,37 @@ fn applied_spelling_joins_its_unapplied_spelling_only_by_declaration_identity() 
 // THE REAL PRODUCER, BOTH OPERAND ORDERS: generic_declaration_application builds the use-site node (the
 // arguments in children) and its expansion (a coproduct with the arguments substituted into its variant
 // fields). The same declaration at a different instantiation must refuse in either order.
+// Construct separate argument nodes for the written application, its retained
+// arguments and the substitution environment, just as distinct uses would.
+fn instantiate(mut decl: Node, bindings: &[(Rc<Node>, &str)]) -> Rc<Node> {
+    let name = decl.name.clone();
+    decl.params = Rc::new(bindings.iter().map(|(slot, _)| slot.clone()).collect());
+    let arguments = || bindings.iter().map(|(_, arg)| leaf(arg));
+    let substitutions = bindings
+        .iter()
+        .map(|(slot, arg)| (slot.name.clone(), leaf(arg)));
+    generic_declaration_application(
+        applied(&name, arguments().collect()),
+        Rc::new(decl),
+        name,
+        Rc::new(arguments().collect()),
+        Rc::new(substitutions.collect()),
+        empty_type_env(),
+    )
+}
+
 fn box_application(argument: &str) -> Rc<Node> {
     let slot = leaf("T");
-    let mut decl = named(
-        "Box",
-        Connective::Disj,
-        vec![Rc::new(named("Wrap", Connective::Conj, vec![slot.clone()]))],
-    );
-    decl.params = Rc::new(vec![slot].into_iter().collect());
-    let use_site = named("Box", Connective::NoConnective, vec![leaf(argument)]);
-    let env = Rc::new((*empty_type_env()).clone());
-    generic_declaration_application(
-        Rc::new(use_site),
-        Rc::new(decl),
-        "Box".to_string(),
-        Rc::new(vec![leaf(argument)].into_iter().collect()),
-        Rc::new(im::HashMap::unit("T".to_string(), leaf(argument))),
-        env,
+    let wrap = named("Wrap", Connective::Conj, vec![slot.clone()]);
+    instantiate(
+        named("Box", Connective::Disj, vec![Rc::new(wrap)]),
+        &[(slot, argument)],
     )
+}
+
+fn assert_refuses_both(left: Rc<Node>, right: Rc<Node>, why: &str) {
+    assert!(!equals(left.clone(), right.clone()), "{why}");
+    assert!(!equals(right, left), "reverse order. {why}");
 }
 
 fn expansion_of(application: &Rc<Node>) -> Rc<Node> {
@@ -148,13 +157,10 @@ fn expansion_of(application: &Rc<Node>) -> Rc<Node> {
 fn an_application_refuses_its_own_expansion_in_both_orders() {
     let int_box = box_application("Int");
     let expansion = expansion_of(&int_box);
-    assert!(
-        !equals(int_box.clone(), expansion.clone()),
-        "Box<Int> vs its own expansion: no retained arguments, must refuse"
-    );
-    assert!(
-        !equals(expansion, int_box),
-        "reverse operand order must refuse too"
+    assert_refuses_both(
+        int_box,
+        expansion,
+        "Box<Int> vs its own expansion: no retained arguments, must refuse",
     );
 }
 
@@ -162,14 +168,7 @@ fn an_application_refuses_its_own_expansion_in_both_orders() {
 fn an_application_refuses_the_expansion_of_another_instantiation_in_both_orders() {
     let int_box = box_application("Int");
     let bool_expansion = expansion_of(&box_application("Bool"));
-    assert!(
-        !equals(int_box.clone(), bool_expansion.clone()),
-        "Box<Int> vs the expansion of Box<Bool> must refuse: head declaration identity alone does not separate two instantiations"
-    );
-    assert!(
-        !equals(bool_expansion, int_box),
-        "reverse operand order must refuse too"
-    );
+    assert_refuses_both(int_box, bool_expansion, "Box<Int> vs the expansion of Box<Bool> must refuse: head declaration identity alone does not separate two instantiations");
 }
 
 // gentle-carp-16's #14152 control shape: both operands hand-built, declaration None and inferred None,
@@ -186,13 +185,10 @@ fn hand_built_application_refuses_a_non_applied_disj_in_both_orders() {
     let bound = applied("Box", vec![leaf("Int")]);
     for arg in ["Int", "Bool"] {
         let disj = disj_with_arguments("Box", vec![leaf(arg)]);
-        assert!(
-            !equals(bound.clone(), disj.clone()),
-            "Box<Int> vs Disj Box<{arg}> must refuse"
-        );
-        assert!(
-            !equals(disj, bound.clone()),
-            "reverse operand order must refuse too"
+        assert_refuses_both(
+            bound.clone(),
+            disj,
+            &format!("Box<Int> vs Disj Box<{arg}> must refuse"),
         );
     }
 }
@@ -204,13 +200,10 @@ fn hand_built_application_refuses_a_non_applied_disj_in_both_orders() {
 fn an_application_refuses_a_childless_spelling_of_its_own_declaration_in_both_orders() {
     let applied_x = declared_in((*applied("X", vec![leaf("Int")])).clone(), "m.one");
     let bare_x = declared_in((*leaf("X")).clone(), "m.one");
-    assert!(
-        !equals(applied_x.clone(), bare_x.clone()),
-        "X<Int> vs bare X, same declaration: no argument evidence, must refuse"
-    );
-    assert!(
-        !equals(bare_x, applied_x),
-        "reverse operand order must refuse too"
+    assert_refuses_both(
+        applied_x,
+        bare_x,
+        "X<Int> vs bare X, same declaration: no argument evidence, must refuse",
     );
 }
 
@@ -218,28 +211,11 @@ fn an_application_refuses_a_childless_spelling_of_its_own_declaration_in_both_or
 // builds Pair<Int, Bool> and Pair<Int, Int>; their expansions are identical, so expansion equality
 // alone cannot separate the instantiations. Each application argument must occur in the other side.
 fn pair_application(first: &str, second: &str) -> Rc<Node> {
-    let (t, u) = (leaf("T"), leaf("U"));
-    let mut decl = named(
-        "Pair",
-        Connective::Disj,
-        vec![Rc::new(named("Wrap", Connective::Conj, vec![t.clone()]))],
-    );
-    decl.params = Rc::new(vec![t, u].into_iter().collect());
-    let use_site = named(
-        "Pair",
-        Connective::NoConnective,
-        vec![leaf(first), leaf(second)],
-    );
-    let env = Rc::new((*empty_type_env()).clone());
-    generic_declaration_application(
-        Rc::new(use_site),
-        Rc::new(decl),
-        "Pair".to_string(),
-        Rc::new(vec![leaf(first), leaf(second)].into_iter().collect()),
-        Rc::new(
-            im::HashMap::unit("T".to_string(), leaf(first)).update("U".to_string(), leaf(second)),
-        ),
-        env,
+    let t = leaf("T");
+    let wrap = named("Wrap", Connective::Conj, vec![t.clone()]);
+    instantiate(
+        named("Pair", Connective::Disj, vec![Rc::new(wrap)]),
+        &[(t, first), (leaf("U"), second)],
     )
 }
 
@@ -252,13 +228,10 @@ fn an_argument_that_vanishes_from_the_expansion_refuses_in_both_orders() {
         equals(expansion_of(&int_int), other.clone()),
         "premise: the two expansions are equal, so expansion equality cannot tell the instantiations apart"
     );
-    assert!(
-        !equals(int_int.clone(), other.clone()),
-        "Pair<Int, Int> vs the expansion of Pair<Int, Bool>: U is never established"
-    );
-    assert!(
-        !equals(other.clone(), int_int),
-        "reverse operand order must refuse too"
+    assert_refuses_both(
+        int_int,
+        other,
+        "Pair<Int, Int> vs the expansion of Pair<Int, Bool>: U is never established",
     );
     assert!(
         !equals(
@@ -274,23 +247,9 @@ fn an_argument_that_vanishes_from_the_expansion_refuses_in_both_orders() {
 // expansion retains no arguments either, so the application refuses it in both orders (the Box and Pair
 // controls above are all Disj, which is why the product path was missed).
 fn stamp_application(argument: &str) -> Rc<Node> {
-    let slot = leaf("T");
-    let mut decl = named(
-        "Stamp",
-        Connective::Conj,
-        vec![Rc::new(named("marker", Connective::NoConnective, vec![]))],
-    );
-    decl.children = Rc::new(vec![leaf("Int")].into_iter().collect());
-    decl.params = Rc::new(vec![slot].into_iter().collect());
-    let use_site = named("Stamp", Connective::NoConnective, vec![leaf(argument)]);
-    let env = Rc::new((*empty_type_env()).clone());
-    generic_declaration_application(
-        Rc::new(use_site),
-        Rc::new(decl),
-        "Stamp".to_string(),
-        Rc::new(vec![leaf(argument)].into_iter().collect()),
-        Rc::new(im::HashMap::unit("T".to_string(), leaf(argument))),
-        env,
+    instantiate(
+        named("Stamp", Connective::Conj, vec![leaf("Int")]),
+        &[(leaf("T"), argument)],
     )
 }
 
@@ -307,13 +266,10 @@ fn an_application_refuses_a_product_expansion_of_another_instantiation_in_both_o
         equals(expansion_of(&int_stamp), bool_expansion.clone()),
         "premise: the two expansions are equal, so only the arguments could tell them apart"
     );
-    assert!(
-        !equals(int_stamp.clone(), bool_expansion.clone()),
-        "Stamp<Int> vs the product expansion of Stamp<Bool> must refuse"
-    );
-    assert!(
-        !equals(bool_expansion, int_stamp),
-        "reverse operand order must refuse too"
+    assert_refuses_both(
+        int_stamp,
+        bool_expansion,
+        "Stamp<Int> vs the product expansion of Stamp<Bool> must refuse",
     );
 }
 
@@ -323,12 +279,5 @@ fn missing_expansion_evidence_must_not_reopen_field_comparison() {
     stripped.inferred = None;
     let stripped = Rc::new(stripped);
     let bool_expansion = expansion_of(&stamp_application("Bool"));
-    assert!(
-        !equals(stripped.clone(), bool_expansion.clone()),
-        "an application with no expansion evidence must refuse the expansion of another instantiation"
-    );
-    assert!(
-        !equals(bool_expansion, stripped),
-        "reverse operand order must refuse too"
-    );
+    assert_refuses_both(stripped, bool_expansion, "an application with no expansion evidence must refuse the expansion of another instantiation");
 }
