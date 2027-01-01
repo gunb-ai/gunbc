@@ -2,15 +2,25 @@ module test.claim.generic_effectful_declaration_wall_witness
 
 data gew_generic_effectful_source: String = "module gew_wall_generic\n\ntype GewNet \{\n  id: Int\n}\n\nfn gew_generic_effectful<T>(x: T) -> T\n  uses net: GewNet\n\{\n  x\n}\n"
 
+data gew_generic_plain_source: String = "module gew_wall_generic\n\ntype GewNet \{\n  id: Int\n}\n\nfn gew_generic_effectful<T>(x: T) -> T \{\n  x\n}\n"
+
 data gew_plain_effectful_source: String = "module gew_wall_effectful\n\ntype GewNet2 \{\n  id: Int\n}\n\nfn gew_plain_effectful(x: Int) -> Int\n  uses net: GewNet2\n\{\n  net.id\n}\n"
 
 data gew_legacy_func_source: String = "module gew_wall_legacy\n\nfunc gew_legacy() -> Int \{\n  1\n}\n"
 
 test data a_generic_effectful_declaration_is_refused_at_parse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.generic_effectful_declaration_wall_witness.gew_generic_effectful_source)), rendered_path: "src/gew_wall_generic.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "generic effectful declaration is not realized: `gew_generic_effectful` carrie…")])
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.generic_effectful_declaration_wall_witness.gew_generic_effectful_source)), rendered_path: "src/gew_wall_generic.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "generic effectful declaration is not realized: `gew_generic_effectful` carrie…")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.generic_effectful_declaration_wall_witness.gew_generic_plain_source)), emitted_file: "src/gew_wall_generic.rs", includes: ["pub fn gew_generic_effectful<T: Clone>(x: T) -> T {\n    x\n}"], excludes: ["compile_error!("]),
+  ])
 
 test data an_effectful_declaration_binds_the_resource_it_declares: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.generic_effectful_declaration_wall_witness.gew_plain_effectful_source)), emitted_file: "src/gew_wall_effectful.rs", includes: ["pub async fn gew_plain_effectful(x: i64, net: &GewNet2) -> std::result::Result<i64, std::boxed::Box<dyn std::error::Error>> {\n    Ok(net.id.clone())\n}"], excludes: ["compile_error!("])
 
+data gew_legacy_fn_source: String = "module gew_wall_legacy\n\nfn gew_legacy() -> Int \{\n  1\n}\n"
+
 test data the_removed_func_spelling_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.generic_effectful_declaration_wall_witness.gew_legacy_func_source)), rendered_path: "src/gew_wall_legacy.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected item declaration (alias, type, fn, service, resource, data, extern, …")])
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.generic_effectful_declaration_wall_witness.gew_legacy_func_source)), rendered_path: "src/gew_wall_legacy.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected item declaration (alias, type, fn, service, resource, data, extern, …")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.generic_effectful_declaration_wall_witness.gew_legacy_fn_source)), emitted_file: "src/gew_wall_legacy.rs", includes: ["pub fn gew_legacy() -> i64 {\n    1\n}"], excludes: ["compile_error!("]),
+  ])
