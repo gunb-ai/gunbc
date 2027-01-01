@@ -19,9 +19,11 @@ type Bench {
   model: String
   sampler: Sampler
   as_owner: std.types.List<String>
-  boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>
+  boards: std.types.List<KnownBoard>
   kept_out: std.types.List<String>
 }
+
+type KnownBoard { board: String, uuid: String }
 
 type Sampler
   = NvidiaSampler { cards: std.types.List<String> }
@@ -57,6 +59,10 @@ fn sampler_of(d: gunbc.serving.serving_deployment.ServingDeployment, boards: std
   }
 }
 
+fn known_boards(d: gunbc.serving.serving_deployment.ServingDeployment, boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, facts: gunbc.serving.serving_layout.FleetFacts) -> std.types.List<KnownBoard> {
+  map(boards, b => KnownBoard { board: b as String, uuid: match gunbc.serving.serving_deployment.board_uuid(host: gunbc.serving.serving_deployment.host_of(d: d), board: b, seen: facts.boards) { std.optional.Present { value: u } => u as String, std.optional.Absent => "unread" } })
+}
+
 fn as_owner_of(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<String> {
   match gunbc.serving.serving_deployment.installed_unit(d: d).run_as { std.optional.Present { value: owner } => ["sudo", "-n", "-u", owner], std.optional.Absent => [] }
 }
@@ -77,7 +83,7 @@ fn deployment_bench(d: gunbc.serving.serving_deployment.ServingDeployment, facts
     setup: d.setup, login: login, router: row_of(d: d), serving_unit: unit, serving: engine,
     checks: [command(login: login, argv: ["systemctl", "is-active", unit]), command(login: login, argv: concat(as_owner, ["test", "-r", engine.key_file])), command(login: login, argv: ["sudo", "-n", "true"])],
     start: start, bench_unit: unit, measured: engine, model: d.setup.serves.name as String, sampler: sampler_of(d: d, boards: d.boards, facts: facts), as_owner: as_owner,
-    boards: d.boards, kept_out: kept_out_rows,
+    boards: known_boards(d: d, boards: d.boards, facts: facts), kept_out: kept_out_rows,
   }
 }
 
@@ -110,7 +116,7 @@ fn one_card_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment
     bench_unit: concat("qwen4-g", to_string(card)),
     measured: local_engine(setup: setup, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key", launch: join([server.launch, to_string(card), "-p", seats, "-c", context, ".json"], "")),
     model: server.answers_to, sampler: sampler_of(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), as_owner: usual.as_owner,
-    boards: [board], kept_out: usual.kept_out,
+    boards: known_boards(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), kept_out: usual.kept_out,
   }
 }
 
@@ -403,13 +409,50 @@ type Fetched
   = AllFetched { files: std.types.List<SavedFile> }
   | FetchStopped { step: String, reason: String }
 
+fn card_listed(line: String, boards: std.types.List<KnownBoard>) -> std.types.List<gunbc.serving.card_temperature.NamedCard> {
+  let words = filter(split(s: line, delimiter: " "), w => w != "")
+  let position = replace(s: gunbc.fleet.part_heat_recordings.field(fields: words, at: 1), from: ":", to: "")
+  let uuid = match last(words) { std.optional.Present { value: w } => replace(s: w, from: ")", to: ""), std.optional.Absent => "" }
+  flat_map(filter(boards, b => b.uuid == uuid), b => gunbc.serving.card_temperature.named_card(word: join([position, b.board], "=")))
+}
+
+fn cards_listed(listed: String, boards: std.types.List<KnownBoard>) -> std.types.List<gunbc.serving.card_temperature.NamedCard> {
+  let cards = flat_map(split(s: listed, delimiter: "\n"), l => card_listed(line: std.algebra.trim(s: l), boards: boards))
+  if count(cards) == count(boards) && gunbc.serving.card_temperature.each_once(cards: cards) { cards } else { [] }
+}
+
+fn cards_read(b: Bench) -> Step {
+  match b.sampler {
+    NvidiaSampler { cards: _ } => command(login: b.login, argv: ["nvidia-smi", "-L"])
+    AmdgpuSampler { bus: bus } => command(login: b.login, argv: ["test", "-r", amdgpu_metrics_path(bus: bus)])
+    NoCardFound { deployment: d } => no_card(deployment: d)
+  }
+}
+
+fn with_its_cards(act: fn(Step) -> Outcome, b: Bench, text: String) -> Outcome {
+  match act(cards_read(b: b)) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: listed } => {
+      let cards = match b.sampler { AmdgpuSampler { bus: _ } => map(b.boards.take(n: 1), k => gunbc.serving.card_temperature.NamedCard { card: 0, board: k.board }), _ => cards_listed(listed: listed, boards: b.boards) }
+      if count(cards) == 0 { Stopped { step: "the machine does not list each card this recording is for once", reason: listed } } else { Done { output: gunbc.serving.card_temperature.with_boards(cards: cards, text: text) } }
+    }
+  }
+}
+
+fn fetched(act: fn(Step) -> Outcome, b: Bench, path: String, telemetry: Bool) -> Outcome {
+  match act(command(login: b.login, argv: owned(b: b, argv: ["cat", path]))) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: text } => if telemetry { with_its_cards(act: act, b: b, text: text) } else { Done { output: text } }
+  }
+}
+
 fn fetch_all(act: fn(Step) -> Outcome, b: Bench, remote: String, local: String) -> Fetched {
   let ends = [{ from: ".after_warm.prom", to: ".engine.json" }, { from: ".gpu.txt", to: ".gpu.txt" }, { from: ".heat.txt", to: ".heat.txt" }, { from: "", to: "" }]
   fold(ends, init: AllFetched { files: [] }, f: (acc, e) => match acc {
     FetchStopped { step: _, reason: _ } => acc
-    AllFetched { files: have } => match act(command(login: b.login, argv: owned(b: b, argv: ["cat", concat(remote, e.from)]))) {
+    AllFetched { files: have } => match fetched(act: act, b: b, path: concat(remote, e.from), telemetry: e.to == ".gpu.txt") {
       Stopped { step: s, reason: r } => FetchStopped { step: s, reason: r }
-      Done { output: text } => AllFetched { files: concat(have, [SavedFile { path: concat(local, e.to), content: if e.to == ".gpu.txt" { gunbc.serving.card_temperature.with_boards(boards: b.boards, text: text) } else { text } }]) }
+      Done { output: text } => AllFetched { files: concat(have, [SavedFile { path: concat(local, e.to), content: text }]) }
     }
   })
 }
@@ -796,7 +839,10 @@ fn record_temperature(deployment: String, seconds: Int) -> std.process.ProcessEx
     std.optional.Absent => std.process.exit_failure(reason: "that is not a number of seconds")
     std.optional.Present { value: n } => for_deployment(deployment: deployment, run: b => with_known_hosts(run: act => match act(sampler_read(b: b, seconds: n, heat: "/dev/null")) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-      Done { output: card } => saved_recording(deployment: deployment, text: gunbc.serving.card_temperature.with_boards(boards: b.boards, text: card))
+      Done { output: card } => match with_its_cards(act: act, b: b, text: card) {
+        Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+        Done { output: text } => saved_recording(deployment: deployment, text: text)
+      }
     }))
   }
 }
@@ -899,7 +945,9 @@ fn deployed_as_published(act: fn(Step) -> Outcome, b: Bench, published: std.nat.
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
       Done { output: row } => if b.router.row != "" && !starts_with(s: row, prefix: concat(to_string(published), " ")) {
         Stopped { step: "the router does not send the published number", reason: join([std.algebra.trim(s: row), " instead of ", to_string(published)], "") }
-      } else if b.router.row == "" { Done { output: facts } } else { act(live_step(b: b, wanted: live_wanted(served: any(words_of(line: row), w => w == "in"), cap: [to_string(published)]))) }
+      } else if b.router.row == "" { Done { output: facts } } else if any(words_of(line: row), w => w == "in") && any(b.kept_out, r => r == b.router.row) {
+        Stopped { step: "the router file has a card in service that is to stay out", reason: b.router.row }
+      } else { act(live_step(b: b, wanted: live_wanted(served: any(words_of(line: row), w => w == "in"), cap: [to_string(published)]))) }
     }
   }
 }

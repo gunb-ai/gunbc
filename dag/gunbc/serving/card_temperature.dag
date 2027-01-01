@@ -9,12 +9,24 @@ type Sample { card: std.nat.Nat, celsius: std.nat.Nat, busy: Bool, at: std.nat.N
 
 type BusySeconds { counted: std.nat.Nat, last: std.nat.Nat }
 
+type NamedCard { card: std.nat.Nat, board: String }
+
 data boards_line: String = "#boards "
 
-fn with_boards(boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, text: String) -> String { join([boards_line, join(map(boards, b => b as String), " "), "\n", text], "") }
+fn with_boards(cards: std.types.List<NamedCard>, text: String) -> String { join([boards_line, join(map(cards, c => join([to_string(c.card), c.board], "=")), " "), "\n", text], "") }
 
-fn boards_named(text: String) -> std.types.List<String> {
-  flat_map(filter(split(s: text, delimiter: "\n").take(n: 1), l => starts_with(s: l, prefix: boards_line)), l => filter(split(s: l, delimiter: " ").skip(n: 1), b => b != ""))
+fn named_card(word: String) -> std.types.List<NamedCard> {
+  let parts = split(s: word, delimiter: "=")
+  match gunbc.fleet.part_heat_recordings.number_at(fields: parts, at: 0) { std.optional.Present { value: c } => if count(parts) == 2 && gunbc.fleet.part_heat_recordings.field(fields: parts, at: 1) != "" { [NamedCard { card: c, board: gunbc.fleet.part_heat_recordings.field(fields: parts, at: 1) }] } else { [] }, std.optional.Absent => [] }
+}
+
+fn each_once(cards: std.types.List<NamedCard>) -> Bool { all(cards, a => count(filter(cards, b => a.card == b.card || a.board == b.board)) == 1) }
+
+fn cards_named(text: String) -> std.types.List<NamedCard> {
+  let lines = split(s: text, delimiter: "\n")
+  let words = flat_map(filter(lines, l => starts_with(s: l, prefix: boards_line)), l => filter(split(s: l, delimiter: " ").skip(n: 1), w => w != ""))
+  let cards = flat_map(words, w => named_card(word: w))
+  if count(filter(lines, l => starts_with(s: l, prefix: boards_line))) == 1 && count(cards) == count(words) && each_once(cards: cards) { cards } else { [] }
 }
 
 fn second_of(cells: std.types.List<String>) -> std.nat.Nat? {
@@ -45,18 +57,17 @@ fn board_peak(board: String, samples: std.types.List<Sample>) -> BoardPeak {
 }
 
 fn recording_of(text: String) -> Recording? {
-  let boards = boards_named(text: text)
+  let cards = cards_named(text: text)
   let all_rows = gunbc.serving.compute_benchmark_records.dmon_rows(text: text)
   let width = last_width(rows: all_rows)
   let rows = if width < 5 { all_rows.take(n: std.nat.nat_saturating_sub(a: count(all_rows), b: 1)) } else { all_rows }
   let samples = flat_map(rows, r => sample_of(cells: r))
-  let seen = sort_by(gunbc.serving.compute_benchmark.distinct(xs: map(samples, s => s.card)), c => c)
-  let each = map(seen, c => count(filter(samples, s => s.card == c)))
+  let each = map(cards, c => count(filter(samples, s => s.card == c.card)))
   let most = fold(each, init: 0, f: (m, n) => std.nat.nat_max(a: m, b: n))
-  if count(boards) == 0 || count(rows) == 0 || width == 5 || count(samples) != count(rows) || count(seen) != count(boards) || any(each, n => n + 1 < most) { std.optional.Absent } else {
+  if count(cards) == 0 || count(rows) == 0 || width == 5 || count(samples) != count(rows) || fold(each, init: 0, f: (sum, n) => sum + n) != count(rows) || any(each, n => n == 0 || n + 1 < most) { std.optional.Absent } else {
     std.optional.Present { value: Recording {
       from: gunbc.serving.compute_benchmark.at_percent(values: map(samples, s => s.at), percent: 0), to: gunbc.serving.compute_benchmark.at_percent(values: map(samples, s => s.at), percent: 100),
-      peaks: std.algebra.zip_map(boards, seen, (b, c) => board_peak(board: b, samples: filter(samples, s => s.card == c))),
+      peaks: map(cards, c => board_peak(board: c.board, samples: filter(samples, s => s.card == c.card))),
     } }
   }
 }

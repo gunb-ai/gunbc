@@ -45,19 +45,25 @@ fn second_at(time: String, card: String, celsius: String, busy: String) -> Strin
 
 fn second(card: String, celsius: String, busy: String) -> String { second_at(time: "11:22:22", card: card, celsius: celsius, busy: busy) }
 
-data three_boards: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [gunbc.fleet.fleet_asset_identity.gpu_board_17, gunbc.fleet.fleet_asset_identity.gpu_board_18, gunbc.fleet.fleet_asset_identity.gpu_board_05]
+data three_cards: std.types.List<gunbc.serving.card_temperature.NamedCard> = [gunbc.serving.card_temperature.NamedCard { card: 0, board: "gpu-board-17" }, gunbc.serving.card_temperature.NamedCard { card: 1, board: "gpu-board-18" }, gunbc.serving.card_temperature.NamedCard { card: 2, board: "gpu-board-05" }]
 
 fn recorded(rows: std.types.List<String>, cards: std.nat.Nat) -> std.types.List<gunbc.serving.card_temperature.Recording> {
-  match gunbc.serving.card_temperature.recording_of(text: gunbc.serving.card_temperature.with_boards(boards: three_boards.take(n: cards), text: join(concat(["#Date Time gpu"], rows), "\n"))) { std.optional.Present { value: r } => [r], std.optional.Absent => [] }
+  match gunbc.serving.card_temperature.recording_of(text: gunbc.serving.card_temperature.with_boards(cards: three_cards.take(n: cards), text: join(concat(["#Date Time gpu"], rows), "\n"))) { std.optional.Present { value: r } => [r], std.optional.Absent => [] }
 }
 
 fn peaks(rows: std.types.List<String>, cards: std.nat.Nat) -> std.types.List<std.nat.Nat> { flat_map(recorded(rows: rows, cards: cards), r => flat_map(r.peaks, p => [p.celsius, p.busy_seconds])) }
 
-test fn a_recording_names_its_cards_or_gives_nothing() -> Bool {
-  let text = second("1", "97", "100")
-  map(flat_map(recorded(rows: [second("0", "60", "100"), text], cards: 2), r => r.peaks), p => p.board) == ["gpu-board-17", "gpu-board-18"]
-    && gunbc.serving.card_temperature.recording_of(text: text) == std.optional.Absent
-    && map(flat_map(match gunbc.serving.card_temperature.recording_of(text: gunbc.serving.card_temperature.with_boards(boards: [gunbc.fleet.fleet_asset_identity.gpu_board_18], text: text)) { std.optional.Present { value: r } => [r], std.optional.Absent => [] }, r => r.peaks), p => p.board) == ["gpu-board-18"]
+fn named_as(first_line: String) -> std.types.List<String> {
+  let text = join([first_line, second("0", "60", "100"), second("1", "97", "100")], "\n")
+  match gunbc.serving.card_temperature.recording_of(text: text) { std.optional.Present { value: r } => flat_map(r.peaks, p => [p.board, to_string(p.celsius)]), std.optional.Absent => [] }
+}
+
+test fn a_recording_gives_each_position_to_the_card_named_for_it() -> Bool {
+  named_as(first_line: "#boards 0=a 1=b") == ["a", "60", "b", "97"] && named_as(first_line: "#boards 1=a 0=b") == ["a", "97", "b", "60"]
+}
+
+test fn a_recording_without_one_clear_name_for_each_card_gives_nothing() -> Bool {
+  all(["", "#boards ", "#boards a b", "#boards 0=a", "#boards 0=a 1=a", "#boards 0=a 0=b", "#boards 0=a 1=b 2=c", "#boards 0=a 2=b", "#boards 0=a 1=", "#boards 0=a 1=b\n#boards 0=a 1=b"], l => count(named_as(first_line: l)) == 0)
 }
 
 test fn the_peak_of_each_card_counts_busy_or_not() -> Bool { peaks(rows: [second("0", "60", "100"), second("1", "70", "100"), second("0", "88", "31"), second("1", "71", "0")], cards: 2) == [88, 1, 71, 1] }
