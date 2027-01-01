@@ -1,0 +1,169 @@
+module test.claim.fleet.unit_live_image_witness
+
+data unit_hex: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+data unit_other_hex: std.types.NonEmptyStr = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data unit_standing_path: std.types.NonEmptyStr = "/srv/bmc/gunbc-unit.iso"
+
+fn unit_console_arg() -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg {
+  extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS1,115200" }
+}
+
+fn john_unit(baud: std.types.NonEmptyStr?) -> gunbc.fleet.unit_live_image.UnitLiveImageUnit {
+  gunbc.fleet.unit_live_image.UnitLiveImageUnit {
+    machine: "host-ba61f9" as std.types.NonEmptyStr,
+    architecture: extdeps.toolchain.types.X86_64,
+    console_device: "ttyS1" as std.types.NonEmptyStr,
+    console_serial_baud: baud,
+  }
+}
+
+fn unit_manifest(seed: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageManifest {
+  gunbc.host.host_image_manifest.HostImageManifest {
+    architecture: extdeps.toolchain.types.X86_64,
+    image_stem: "gunbc-unit-ubuntu-24.04.3-x86_64",
+    nocloud_dir_on_iso: "gunbc-unit",
+    live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] },
+    console_kernel_arg: unit_console_arg(),
+    seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "config" as std.types.NonEmptyStr, content: seed }],
+    seed_artifacts: [],
+    volume_id: "GUNBC_UNIT_2404_3",
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
+  }
+}
+
+fn unit_input(seed: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput? {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: unit_manifest(seed: seed)) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => std.optional.Present { value: input }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
+  }
+}
+
+fn unit_built(seed: std.types.NonEmptyStr, hex: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt? {
+  match unit_input(seed: seed) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: input } => std.optional.Present {
+      value: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(
+        input: input,
+        output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: hex, path: unit_standing_path),
+      ),
+    }
+  }
+}
+
+fn unit_key(seed: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+  match unit_input(seed: seed) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: input } => std.optional.Present { value: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input) }
+  }
+}
+
+fn standing(seed: std.types.NonEmptyStr, hex: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolution? {
+  match unit_built(seed: seed, hex: hex) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: b } => std.optional.Present { value: gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: unit_standing_path } }
+  }
+}
+
+fn room_enough() -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceRead { available: std.measure.byte_size(count: 9000000000) }
+}
+
+fn room_unreadable() -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: "df answered no available count" }
+}
+
+fn observe(seed: std.types.NonEmptyStr, baud: std.types.NonEmptyStr?, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> String {
+  match unit_key(seed: seed) {
+    std.optional.Absent => "no derivation"
+    std.optional.Present { value: key } =>
+      gunbc.fleet.unit_live_image.unit_live_image_observation_text(observation: gunbc.fleet.unit_live_image.unit_live_image_observe(unit: john_unit(baud: baud), expected_key: key, resolution: resolution, room: room))
+  }
+}
+
+test fn the_unit_without_a_console_speed_is_refused_naming_the_read() -> Bool {
+  match standing(seed: "abc", hex: unit_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
+      let text = observe(seed: "abc", baud: std.optional.Absent, resolution: r, room: room_enough())
+      std.algebra.string_contains(s: text, pattern: "host-ba61f9")
+        && std.algebra.string_contains(s: text, pattern: gunbc.fleet.unit_live_image.unit_live_image_console_speed_field as String)
+        && std.algebra.string_contains(s: text, pattern: "no default is taken")
+        && !std.algebra.string_contains(s: text, pattern: gunbc.fleet.unit_live_image.unit_live_image_not_built_text as String)
+    }
+  }
+}
+
+test fn no_console_speed_default_is_taken_for_the_console_argument() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_console_kernel_arg(unit: john_unit(baud: none)) {
+    std.optional.Absent =>
+      match gunbc.fleet.unit_live_image.unit_live_image_runner_host_row(unit: john_unit(baud: none)) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+    std.optional.Present { value: _ } => false
+  }
+}
+
+test fn a_recorded_console_speed_makes_the_console_argument_from_device_and_speed() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_console_kernel_arg(unit: john_unit(baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr })) {
+    std.optional.Absent => false
+    std.optional.Present { value: arg } =>
+      extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg) == "console=ttyS1,115200"
+        && match gunbc.fleet.unit_live_image.unit_live_image_runner_host_row(unit: john_unit(baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr })) {
+          std.optional.Absent => false
+          std.optional.Present { value: row } =>
+            row.console_device == ("ttyS1" as std.types.NonEmptyStr)
+              && extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: row.console_kernel_arg) == "console=ttyS1,115200"
+        }
+  }
+}
+
+test fn a_standing_image_prints_its_digest_and_never_a_path() -> Bool {
+  match standing(seed: "abc", hex: unit_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
+      let text = observe(seed: "abc", baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr }, resolution: r, room: room_enough())
+      std.algebra.string_contains(s: text, pattern: concat("digest=", unit_hex as String))
+        && std.algebra.string_contains(s: text, pattern: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_image_name as String)
+        && !std.algebra.string_contains(s: text, pattern: "/")
+    }
+  }
+}
+
+test fn a_standing_image_of_another_build_key_is_not_admitted() -> Bool {
+  match standing(seed: "abd", hex: unit_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
+      let text = observe(seed: "abc", baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr }, resolution: r, room: room_enough())
+      std.algebra.string_contains(s: text, pattern: "built for another unit")
+        && !std.algebra.string_contains(s: text, pattern: concat("digest=", unit_hex as String))
+    }
+  }
+}
+
+test fn an_absent_publication_prints_not_built_with_the_free_room() -> Bool {
+  let text = observe(seed: "abc", baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr }, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: unit_standing_path, recorded: unit_hex }, room: room_enough())
+  std.algebra.string_contains(s: text, pattern: gunbc.fleet.unit_live_image.unit_live_image_not_built_text as String)
+    && std.algebra.string_contains(s: text, pattern: "9000000000")
+    && !std.algebra.string_contains(s: text, pattern: "/")
+}
+
+test fn an_unreadable_free_room_is_named_as_unreadable() -> Bool {
+  let text = observe(seed: "abc", baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr }, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_standing_path }, room: room_unreadable())
+  std.algebra.string_contains(s: text, pattern: "free room on the edge is unreadable")
+    && std.algebra.string_contains(s: text, pattern: "df answered no available count")
+}
+
+test fn a_diverged_record_stays_unobservable() -> Bool {
+  let text = observe(seed: "abc", baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr }, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path, recorded: unit_hex, observed: unit_other_hex }, room: room_enough())
+  std.algebra.string_contains(s: text, pattern: unit_hex as String)
+    && std.algebra.string_contains(s: text, pattern: unit_other_hex as String)
+    && !std.algebra.string_contains(s: text, pattern: concat("digest=", unit_hex as String))
+}
+
+test fn an_unobservable_digest_keeps_its_reason() -> Bool {
+  let text = observe(seed: "abc", baud: std.optional.Present { value: "115200" as std.types.NonEmptyStr }, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: "sha256sum answered nothing" }, room: room_enough())
+  std.algebra.string_contains(s: text, pattern: "sha256sum answered nothing")
+}

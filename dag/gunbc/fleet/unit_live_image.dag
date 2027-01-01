@@ -1,0 +1,115 @@
+module gunbc.fleet.unit_live_image
+
+data unit_live_image_console_kernel_key: std.types.NonEmptyStr = "console"
+data unit_live_image_console_speed_field: std.types.NonEmptyStr = "console_serial_baud"
+data unit_live_image_speed_read_prefix: std.types.NonEmptyStr = " is not a row: read the serial-over-LAN terminal speed from the board's baseboard controller and record it as "
+data unit_live_image_speed_read_suffix: std.types.NonEmptyStr = "; no default is taken"
+data unit_live_image_console_speed_separator: std.types.NonEmptyStr = ","
+data unit_live_image_not_built_text: std.types.NonEmptyStr = "not built yet"
+data unit_live_image_room_prefix: std.types.NonEmptyStr = "free bytes on the edge: "
+data unit_live_image_room_unreadable_text: std.types.NonEmptyStr = "the free room on the edge is unreadable"
+data unit_live_image_would_stage_prefix: std.types.NonEmptyStr = "staging would place "
+data unit_live_image_digest_prefix: std.types.NonEmptyStr = "digest="
+data unit_live_image_other_unit_prefix: std.types.NonEmptyStr = "the standing image was built for another unit: build_key="
+data unit_live_image_diverged_prefix: std.types.NonEmptyStr = "the record says "
+data unit_live_image_diverged_middle: std.types.NonEmptyStr = " and the file answers "
+
+type UnitLiveImageUnit {
+  machine: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
+  console_device: std.types.NonEmptyStr
+  console_serial_baud: std.types.NonEmptyStr?
+}
+
+type UnitLiveImageObservation
+  = UnitLiveImageConsoleSpeedMissing { read_to_do: String }
+  | UnitLiveImageStanding { digest_text: String, would_stage_text: String }
+  | UnitLiveImageNotBuilt { room_text: String }
+  | UnitLiveImageAnotherUnit { build_key_text: String }
+  | UnitLiveImageUnobservable { reason: String }
+
+fn unit_live_image_console_speed_refusal(unit: UnitLiveImageUnit) -> String? {
+  match unit.console_serial_baud {
+    std.optional.Absent => std.optional.Present {
+      value: join([unit.machine as String, unit_live_image_speed_read_prefix as String, unit_live_image_console_speed_field as String, unit_live_image_speed_read_suffix as String], ""),
+    }
+    std.optional.Present { value: _ } => std.optional.Absent
+  }
+}
+
+fn unit_live_image_console_kernel_arg(unit: UnitLiveImageUnit) -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg? {
+  match unit.console_serial_baud {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: baud } => std.optional.Present {
+      value: extdeps.firmware.kernel_cmdline.KernelKeyValue {
+        key: unit_live_image_console_kernel_key,
+        value: join([unit.console_device as String, unit_live_image_console_speed_separator as String, baud as String], ""),
+      },
+    }
+  }
+}
+
+fn unit_live_image_runner_host_row(unit: UnitLiveImageUnit) -> gunbc.runner.runner_host_medium.RunnerHostMediumHost? {
+  match unit_live_image_console_kernel_arg(unit: unit) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: arg } => std.optional.Present {
+      value: gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+        machine: unit.machine,
+        architecture: unit.architecture,
+        console_device: unit.console_device,
+        console_kernel_arg: arg,
+      },
+    }
+  }
+}
+
+fn unit_live_image_digest_text(digest_hex: std.types.NonEmptyStr) -> String {
+  concat(unit_live_image_digest_prefix as String, digest_hex as String)
+}
+
+fn unit_live_image_would_stage_text(digest_hex: std.types.NonEmptyStr) -> String {
+  join([unit_live_image_would_stage_prefix as String, gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_image_name as String, " for ", unit_live_image_digest_text(digest_hex: digest_hex)], "")
+}
+
+fn unit_live_image_room_text(room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> String {
+  match room {
+    gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceRead { available: a } => concat(unit_live_image_room_prefix as String, gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_size_text(s: a))
+    gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: r } => concat(unit_live_image_room_unreadable_text as String, ": ", r)
+  }
+}
+
+fn unit_live_image_observe(unit: UnitLiveImageUnit, expected_key: std.types.NonEmptyStr, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> UnitLiveImageObservation {
+  match unit_live_image_console_speed_refusal(unit: unit) {
+    std.optional.Present { value: r } => UnitLiveImageConsoleSpeedMissing { read_to_do: r }
+    std.optional.Absent =>
+      match resolution {
+        gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: _ } =>
+          if b.build_key == expected_key {
+            UnitLiveImageStanding {
+              digest_text: unit_live_image_digest_text(digest_hex: b.output_digest.hex),
+              would_stage_text: unit_live_image_would_stage_text(digest_hex: b.output_digest.hex),
+            }
+          } else {
+            UnitLiveImageAnotherUnit { build_key_text: concat(unit_live_image_other_unit_prefix as String, b.build_key as String) }
+          }
+        gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: _ } =>
+          UnitLiveImageNotBuilt { room_text: unit_live_image_room_text(room: room) }
+        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: _, recorded: _ } =>
+          UnitLiveImageNotBuilt { room_text: unit_live_image_room_text(room: room) }
+        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: _, recorded: r, observed: o } =>
+          UnitLiveImageUnobservable { reason: join([unit_live_image_diverged_prefix as String, r as String, unit_live_image_diverged_middle as String, o as String], "") }
+        gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } =>
+          UnitLiveImageUnobservable { reason: r }
+      }
+  }
+}
+
+fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> String {
+  match observation {
+    UnitLiveImageConsoleSpeedMissing { read_to_do: r } => r
+    UnitLiveImageStanding { digest_text: d, would_stage_text: w } => join([d, "; ", w], "")
+    UnitLiveImageNotBuilt { room_text: r } => join([unit_live_image_not_built_text as String, "; ", r], "")
+    UnitLiveImageAnotherUnit { build_key_text: b } => b
+    UnitLiveImageUnobservable { reason: r } => r
+  }
+}
