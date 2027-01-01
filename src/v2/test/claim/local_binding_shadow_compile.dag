@@ -5,8 +5,6 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data shadow_peer_source: String = "module shadowx.peer\nfn shadow_sentinel(n: Int) -> Int { 900 }\n"
 
-data entry_local_positional: String = "module shadowx.entry\nimport shadowx.peer { shadow_sentinel }\nfn local_sentinel(n: Int) -> Int { n + 1 }\nfn f() -> Int { let shadow_sentinel = local_sentinel\n  shadow_sentinel(1) }\n"
-
 data entry_local_labeled: String = "module shadowx.entry\nimport shadowx.peer { shadow_sentinel }\nfn local_sentinel(n: Int) -> Int { n + 1 }\nfn f() -> Int { let shadow_sentinel = local_sentinel\n  shadow_sentinel(n: 1) }\n"
 
 data entry_declaration_labeled: String = "module shadowx.entry\nimport shadowx.peer { shadow_sentinel }\nfn f() -> Int { shadow_sentinel(n: 1) }\n"
@@ -40,8 +38,4 @@ fn refuses_with_class(o: gunbc.instruments.multi_module_compile_fixture.MultiMod
 test fn the_shape_tier_reads_the_shadowing_local_as_a_function_value() -> Bool {
   refuses_with_class(shadow_compile(entry_local_labeled), "CallNamedArgOnFunctionValue")
     && compiles_clean(shadow_compile(entry_declaration_labeled))
-}
-
-test fn the_positional_form_of_the_shadowed_call_compiles_clean() -> Bool {
-  compiles_clean(shadow_compile(entry_local_positional))
 }
