@@ -277,7 +277,6 @@ test fn w_live_partition_and_retained_surfaces_are_disjoint() -> Bool {
 
 test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -> Bool {
   let module_basename = "v1_compiler_compiler_tests_rust"
-  let host_shell_lib = host_shell_lib_declarations()
   let census = v2.compiler.self_host.stage0_executable_assembly.stage0_live_assembly_ownership_census(
     declared_modules: [module_basename],
     emitted_module_basenames: [module_basename]
@@ -299,15 +298,17 @@ test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -
       declared_modules: [module_basename],
       partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
     )) == 0)
-    && (match host_shell_lib {
+    && (match test.claim.stage0_executable_assembly_witness.host_shell_lib_text() {
       std.optional.Absent => false
-      std.optional.Present { value: declarations } => std.algebra.length(xs: probe_declared_line_matches(basename: module_basename, declarations: declarations)) == 0
+      std.optional.Present { value: host_shell_lib } => !string_contains(
+        s: host_shell_lib,
+        pattern: "pub mod v1_compiler_compiler_tests_rust;"
+      )
     })
 }
 
 test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool {
   let module_basename = "v1_compiler_infer_resolve"
-  let host_shell_lib = host_shell_lib_declarations()
   let census = v2.compiler.self_host.stage0_executable_assembly.stage0_live_assembly_ownership_census(
     declared_modules: [module_basename],
     emitted_module_basenames: [module_basename]
@@ -329,9 +330,12 @@ test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool
       declared_modules: [module_basename],
       partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
     )) == 0)
-    && (match host_shell_lib {
+    && (match test.claim.stage0_executable_assembly_witness.host_shell_lib_text() {
       std.optional.Absent => false
-      std.optional.Present { value: declarations } => std.algebra.length(xs: probe_declared_line_matches(basename: module_basename, declarations: declarations)) == 0
+      std.optional.Present { value: host_shell_lib } => !string_contains(
+        s: host_shell_lib,
+        pattern: "pub mod v1_compiler_infer_resolve;"
+      )
     })
 }
 
@@ -570,10 +574,6 @@ fn probe_wet_registration_with_route(
   any(xs: rows, predicate: fn(row) { (row.basename == basename) && (test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) == macro_use_expected) })
 }
 
-// The host shell's lib.rs is read once, through the file's own outcome fold
-// (extdeps.filesystem.filesystem_io.filesystem_exact_read). A refused read carries no
-// text: taking .content alone leaves an empty string behind, and an empty string makes
-// every absence check pass without lib.rs ever having been seen.
 fn host_shell_lib_read() -> extdeps.filesystem.filesystem_io.FilesystemExactRead {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "src/v1/stage0/src/lib.rs")
   extdeps.filesystem.filesystem_io.filesystem_exact_read(
@@ -585,38 +585,42 @@ fn host_shell_lib_read() -> extdeps.filesystem.filesystem_io.FilesystemExactRead
   )
 }
 
-// A declaration line of the host shell's lib.rs, with the attribute lines that belong
-// to it resolved: carries_macro_use is true when one of those lines is exactly
-// "#[macro_use]". Adjacency to the declaration line is not an attribute, and a
-// commented-out "#[macro_use]" is not one either.
+fn host_shell_lib_text() -> std.optional.Optional<String> {
+  let text = match test.claim.stage0_executable_assembly_witness.host_shell_lib_read() {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } => content
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => ""
+  }
+  if any(xs: v2.compiler.self_host.stage0_executable_assembly.stage0_live_wet_lib_module_registrations(), predicate: fn(row) {
+    string_contains(s: text, pattern: concat("\npub mod ", row.basename, ";"))
+  }) { std.optional.Present { value: text } } else { std.optional.Absent }
+}
+
 type ProbeDeclaredModuleLine {
   basename: String
-  carries_macro_use: Bool
+  attribute_lines: std.types.List<String>
 }
 
 type ProbeLibScan {
   pending_attributes: std.types.List<String>
-  declarations: std.types.List<ProbeDeclaredModuleLine>
+  declarations: std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine>
 }
 
-// The declarations of lib.rs, in file order. The attribute lines belonging to a
-// declaration are the lines between the previous ";" or "}" and the declaration line,
-// comment lines dropped; the scan does not stop at the first line that is not an
-// attribute, so a multi-line #[allow(...)] block stands in there too.
-fn probe_declared_module_lines(text: String) -> std.types.List<ProbeDeclaredModuleLine> {
+fn probe_declared_module_lines(text: String) -> std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine> {
   fold(
-    std.host_text.string_split_on(s: text, delimiter: "\n"),
-    init: ProbeLibScan { pending_attributes: [], declarations: [] },
+    split(s: text, delimiter: "\n"),
+    init: test.claim.stage0_executable_assembly_witness.ProbeLibScan { pending_attributes: [], declarations: [] },
     f: fn(acc, line) {
-      if probe_line_is_comment(line: line) { acc }
-      else if probe_line_declares_module(line: line) {
-        ProbeLibScan {
+      if test.claim.stage0_executable_assembly_witness.probe_line_is_comment(line: line) { acc }
+      else if test.claim.stage0_executable_assembly_witness.probe_line_declares_module(line: line) {
+        test.claim.stage0_executable_assembly_witness.ProbeLibScan {
           pending_attributes: [],
-          declarations: concat(acc.declarations, [ProbeDeclaredModuleLine { basename: probe_declared_basename(line: line), carries_macro_use: probe_attributes_carry_macro_use(attributes: acc.pending_attributes) }])
+          declarations: concat(acc.declarations, [test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine { basename: test.claim.stage0_executable_assembly_witness.probe_declared_basename(line: line), attribute_lines: acc.pending_attributes }])
         }
       }
-      else if probe_line_ends_a_block(line: line) { ProbeLibScan { pending_attributes: [], declarations: acc.declarations } }
-      else { ProbeLibScan { pending_attributes: concat(acc.pending_attributes, [line]), declarations: acc.declarations } }
+      else if test.claim.stage0_executable_assembly_witness.probe_line_ends_a_block(line: line) { test.claim.stage0_executable_assembly_witness.ProbeLibScan { pending_attributes: [], declarations: acc.declarations } }
+      else { test.claim.stage0_executable_assembly_witness.ProbeLibScan { pending_attributes: concat(acc.pending_attributes, [line]), declarations: acc.declarations } }
     }
   ).declarations
 }
@@ -626,94 +630,88 @@ fn probe_line_is_comment(line: String) -> Bool {
 }
 
 fn probe_line_declares_module(line: String) -> Bool {
-  std.host_text.starts_with(text: line, prefix: "pub mod ") && probe_line_ends_a_block(line: line)
+  std.host_text.starts_with(text: line, prefix: "pub mod ") && test.claim.stage0_executable_assembly_witness.probe_line_ends_a_block(line: line)
 }
 
-// A line ends a declaration, or closes a block, when it is "}" or ends in ";".
 fn probe_line_ends_a_block(line: String) -> Bool {
-  (line == "}") || (fold(std.host_text.string_split_on(s: line, delimiter: ";"), init: "", f: fn(_, piece) { piece }) == "")
+  (line == "}") || ends_with(s: line, suffix: ";")
 }
 
 fn probe_declared_basename(line: String) -> String {
-  match std.algebra.list_head(xs: std.host_text.string_split_on(s: line, delimiter: ";")) {
+  match std.algebra.list_head(xs: split(s: line, delimiter: ";")) {
     std.optional.Absent => ""
     std.optional.Present { value: without_terminator } =>
-      match std.algebra.list_head(xs: std.algebra.skip(xs: std.host_text.string_split_on(s: without_terminator, delimiter: " "), n: 2)) {
+      match std.algebra.list_head(xs: std.algebra.skip(xs: split(s: without_terminator, delimiter: " "), n: 2)) {
         std.optional.Absent => ""
         std.optional.Present { value: declared_basename } => declared_basename
       }
   }
 }
 
-fn probe_attributes_carry_macro_use(attributes: std.types.List<String>) -> Bool {
-  any(xs: attributes, predicate: fn(attribute) { attribute == "#[macro_use]" })
+fn probe_declaration_carries_macro_use(declaration: test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine) -> Bool {
+  any(xs: declaration.attribute_lines, predicate: fn(line) { line == "#[macro_use]" })
 }
 
-fn probe_declared_line_matches(basename: String, declarations: std.types.List<ProbeDeclaredModuleLine>) -> std.types.List<ProbeDeclaredModuleLine> {
+fn probe_declaration_mentions_macro_use(declaration: test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine) -> Bool {
+  any(xs: declaration.attribute_lines, predicate: fn(line) { string_contains(s: line, pattern: "macro_use") })
+}
+
+fn probe_declared_line_matches(basename: String, declarations: std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine>) -> std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine> {
   fold(declarations, init: [], f: fn(acc, declaration) { if declaration.basename == basename { concat(acc, [declaration]) } else { acc } })
 }
 
-// The module is declared exactly once in lib.rs, and by the route expected: a plain
-// "pub mod" line, or a declaration whose own attribute lines carry "#[macro_use]".
-fn probe_carried_by_host_shell_lib(declarations: std.types.List<ProbeDeclaredModuleLine>, basename: String, macro_use_expected: Bool) -> Bool {
-  let matches = probe_declared_line_matches(basename: basename, declarations: declarations)
+fn probe_carried_by_host_shell_lib(declarations: std.types.List<test.claim.stage0_executable_assembly_witness.ProbeDeclaredModuleLine>, basename: String, macro_use_expected: Bool) -> Bool {
+  let matches = test.claim.stage0_executable_assembly_witness.probe_declared_line_matches(basename: basename, declarations: declarations)
   (std.algebra.length(xs: matches) == 1)
-    && (macro_use_expected == any(xs: matches, predicate: fn(declaration) { declaration.carries_macro_use }))
+    && (macro_use_expected == any(xs: matches, predicate: fn(declaration) { test.claim.stage0_executable_assembly_witness.probe_declaration_carries_macro_use(declaration: declaration) }))
+    && (macro_use_expected || !any(xs: matches, predicate: fn(declaration) { test.claim.stage0_executable_assembly_witness.probe_declaration_mentions_macro_use(declaration: declaration) }))
 }
 
-// Each registration stands in the generated artifact list of its own declaration route,
-// and in neither list of the other route.
 fn probe_registration_sits_in_its_route_artifact(
   row: v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration,
   artifact_plain: std.types.List<String>,
   artifact_macro_use: std.types.List<String>
 ) -> Bool {
-  let macro_use_route = probe_route_is_macro_use(route: row.declaration_route)
+  let macro_use_route = test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route)
   (any(xs: artifact_macro_use, predicate: fn(name) { name == row.basename }) == macro_use_route)
     && (any(xs: artifact_plain, predicate: fn(name) { name == row.basename }) == (!macro_use_route))
 }
 
-// The one read of lib.rs, handed down as parsed declarations. A refused read, or a text
-// that does not carry the declaration line of a wet registration -- which is what lib.rs
-// must have -- admits nothing: every row that reads lib.rs falls instead of adjudicating
-// on a string it never saw.
-fn host_shell_lib_declarations() -> std.optional.Optional<std.types.List<ProbeDeclaredModuleLine>> {
-  let declarations = probe_declared_module_lines(text: match host_shell_lib_read() {
-    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } => content
-    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ""
-    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => ""
-    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => ""
+fn probe_carries_both_routes(
+  text: String,
+  rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
+  hand: std.types.List<String>,
+  artifact_plain: std.types.List<String>,
+  artifact_macro_use: std.types.List<String>
+) -> Bool {
+  let declarations = test.claim.stage0_executable_assembly_witness.probe_declared_module_lines(text: text)
+  fold(rows, init: true, f: fn(acc, row) {
+    acc
+      && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(declarations: declarations, basename: row.basename, macro_use_expected: test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route))
+      && test.claim.stage0_executable_assembly_witness.probe_registration_sits_in_its_route_artifact(row: row, artifact_plain: artifact_plain, artifact_macro_use: artifact_macro_use)
   })
-  if any(xs: v2.compiler.self_host.stage0_executable_assembly.stage0_live_wet_lib_module_registrations(), predicate: fn(row) {
-    std.algebra.length(xs: probe_declared_line_matches(basename: row.basename, declarations: declarations)) == 1
-  }) { std.optional.Present { value: declarations } } else { std.optional.Absent }
+    && any(xs: rows, predicate: fn(row) { test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) })
+    && any(xs: rows, predicate: fn(row) { !test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) })
+    && fold(artifact_plain, init: true, f: fn(acc, basename) {
+         acc
+           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(declarations: declarations, basename: basename, macro_use_expected: false)
+           && (any(xs: hand, predicate: fn(name) { name == basename }) || test.claim.stage0_executable_assembly_witness.probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: false))
+       })
+    && fold(artifact_macro_use, init: true, f: fn(acc, basename) {
+         acc
+           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(declarations: declarations, basename: basename, macro_use_expected: true)
+           && test.claim.stage0_executable_assembly_witness.probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: true)
+       })
 }
 
 test fn w_live_wet_population_carries_both_declaration_routes() -> Bool {
-  let host_shell_lib = host_shell_lib_declarations()
+  let host_shell_lib = test.claim.stage0_executable_assembly_witness.host_shell_lib_text()
   let rows = v2.compiler.self_host.stage0_executable_assembly.stage0_live_wet_lib_module_registrations()
   let hand = v2.compiler.self_host.stage0_crate_layout.hand_maintained_pub_mod_basenames()
   let artifact_plain = gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames
   let artifact_macro_use = gunbc.stage0.stage0_crate_layout_generated.generated_macro_use_pub_mod_basenames
   match host_shell_lib {
     std.optional.Absent => false
-    std.optional.Present { value: declarations } =>
-      fold(rows, init: true, f: fn(acc, row) {
-        acc
-          && probe_carried_by_host_shell_lib(declarations: declarations, basename: row.basename, macro_use_expected: probe_route_is_macro_use(route: row.declaration_route))
-          && probe_registration_sits_in_its_route_artifact(row: row, artifact_plain: artifact_plain, artifact_macro_use: artifact_macro_use)
-      })
-      && any(xs: rows, predicate: fn(row) { probe_route_is_macro_use(route: row.declaration_route) })
-      && any(xs: rows, predicate: fn(row) { !probe_route_is_macro_use(route: row.declaration_route) })
-      && fold(artifact_plain, init: true, f: fn(acc, basename) {
-           acc
-             && probe_carried_by_host_shell_lib(declarations: declarations, basename: basename, macro_use_expected: false)
-             && (any(xs: hand, predicate: fn(name) { name == basename }) || probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: false))
-         })
-      && fold(artifact_macro_use, init: true, f: fn(acc, basename) {
-           acc
-             && probe_carried_by_host_shell_lib(declarations: declarations, basename: basename, macro_use_expected: true)
-             && probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: true)
-         })
+    std.optional.Present { value: text } => test.claim.stage0_executable_assembly_witness.probe_carries_both_routes(text: text, rows: rows, hand: hand, artifact_plain: artifact_plain, artifact_macro_use: artifact_macro_use)
   }
 }
