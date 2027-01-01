@@ -55,6 +55,27 @@ fn fci1_assert_checkpoint_token(token: std.types.NonEmptyStr) -> std.process.Pro
   } else { std.process.exit_failure(reason: join(["unknown or duplicate FCI-1 checkpoint token: ", token as String], "")) }
 }
 
+fn fci1_execution_context_verdict(generated: gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmission, sourced: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.process.ProcessExit {
+  match generated {
+    gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmissionRefused { reason } => std.process.exit_failure(reason: reason)
+    gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmitted { content: expected } =>
+      match sourced {
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: concat("the FCI-1 execution context could not be read: ", error))
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+          if content == expected { std.process.ExitSuccess }
+          else { std.process.exit_failure(reason: "the FCI-1 execution context differs from what this tree generates; regenerate it with gunbc.instruments.generated_artifact_gate main_wet_one and commit it") }
+      }
+  }
+}
+
+fn fci1_assert_execution_context_is_current() -> std.process.ProcessExit {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.Fci1BoundedExecutionContextArtifact))
+  fci1_execution_context_verdict(
+    generated: gunbc.fabric.fci1_bounded_execution_context_emit.expected_fci1_bounded_execution_context_env(),
+    sourced: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+  )
+}
+
 fn fci1_checkpoint_reached(token: std.types.NonEmptyStr, phase: std.types.NonEmptyStr, path: String) -> std.process.ProcessExit {
   if token == phase && std.algebra.length(xs: filter(fci1_checkpoints(), c => fci1_checkpoint_token(checkpoint: c) == token)) == 1 {
     let write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join([

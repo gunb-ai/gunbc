@@ -132,6 +132,41 @@ fn tests_still_ask(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, edits
   } }
 }
 
+type AddedCode = AddedBeforeTheRule | AddedRead { declarations: std.types.List<gunbc.roadmap.piece_use.NewDeclaration> } | AddedUnread { why: String }
+
+data first_user_ruling_file: String = "dag/gunbc/design_ruling/new_code_lands_with_its_user_2026_12_31.dag"
+
+type RuleScan { bound: Bool, why: String }
+
+fn bound_by_the_rule(source: String, merges: std.types.List<String>) -> RuleScan {
+  fold(merges, init: gunbc.roadmap.piece_judgement.RuleScan { bound: count(merges) > 0, why: "" }, f: (acc, merge) =>
+    if !acc.bound || acc.why != "" { acc }
+    else { match gunbc.roadmap.piece_control.git(dir: source, args: ["ls-tree", "--name-only", merge, "--", gunbc.roadmap.piece_judgement.first_user_ruling_file]) {
+      gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.RuleScan { bound: std.algebra.trim(s: text) != "", why: "" }
+      gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.RuleScan { bound: false, why: concat("a merge of the work could not be read: ", reason) }
+    } })
+}
+
+fn added_code(rule: RuleScan, uses: fn() -> gunbc.roadmap.piece_use.Reading) -> AddedCode {
+  if rule.why != "" { gunbc.roadmap.piece_judgement.AddedUnread { why: rule.why } }
+  else if !rule.bound { gunbc.roadmap.piece_judgement.AddedBeforeTheRule }
+  else { match uses() {
+    gunbc.roadmap.piece_use.UsesRead { declarations } => gunbc.roadmap.piece_judgement.AddedRead { declarations: declarations }
+    gunbc.roadmap.piece_use.UsesUnread { reason } => gunbc.roadmap.piece_judgement.AddedUnread { why: concat("who uses the added code could not be read: ", reason) }
+  } }
+}
+
+fn work_and_uses(goal: String, change: String, work: gunbc.roadmap.piece_reading.Reading, added: fn() -> AddedCode, ask: fn(String) -> gunbc.roadmap.piece_reading.Answer, model: String) -> gunbc.roadmap.piece_reading.Reading {
+  match work {
+    gunbc.roadmap.piece_reading.Accepts => match added() {
+      gunbc.roadmap.piece_judgement.AddedBeforeTheRule => gunbc.roadmap.piece_reading.Accepts
+      gunbc.roadmap.piece_judgement.AddedUnread { why } => gunbc.roadmap.piece_reading.NoReading { why: why }
+      gunbc.roadmap.piece_judgement.AddedRead { declarations } => gunbc.roadmap.piece_reading.conclude_uses(goal: goal, change: change, added: declarations, ask: ask, model: model)
+    }
+    other => other
+  }
+}
+
 fn read_verdict(request: Request, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, reading: gunbc.roadmap.piece_reading.Reading, red_at: String, base: String) -> extdeps.languages.json.emit.JsonValue {
   match reading {
     gunbc.roadmap.piece_reading.Rejects { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at, base: base)
@@ -162,8 +197,9 @@ fn judge(
         gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.Proven { tests, moved } => match gunbc.roadmap.piece_judgement.tests_still_ask(moved: moved, edits: gunbc.roadmap.piece_judgement.test_edits(moved: moved, current: current, kept: kept, base: base, main: request.main), ask: ask, model: model) {
-          gunbc.roadmap.piece_reading.Accepts => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_reading.conclude(
-          work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: with_work) }, ask: ask, model: model))
+          gunbc.roadmap.piece_reading.Accepts => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_judgement.work_and_uses(goal: request.goal, change: change, ask: ask, model: model,
+            added: fn() { gunbc.roadmap.piece_judgement.added_code(rule: gunbc.roadmap.piece_judgement.bound_by_the_rule(source: places.source, merges: request.merges), uses: fn() { gunbc.roadmap.piece_use.read(dir: with_work, main: request.main, with_work: base, without_work: red_at, paths: places.paths) }) },
+            work: gunbc.roadmap.piece_reading.conclude(work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: with_work) }, ask: ask, model: model)))
           unsettled => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: unsettled)
         }
       }

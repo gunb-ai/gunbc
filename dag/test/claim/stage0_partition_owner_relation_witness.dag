@@ -425,7 +425,8 @@ test fn the_lib_rs_declaration_check_skips_the_fixed_block_for_workspace_final_f
 }
 
 test fn every_macro_spliced_basename_is_rendered_with_macro_use_attribute() -> Bool {
-  let block = v2.compiler.self_host.stage0_crate_layout.format_pub_mod_declarations(basenames: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames)
-  gunbc.stage0.stage0_crate_layout_generated.generated_macro_use_pub_mod_basenames |> all(name =>
+  let block = v2.compiler.self_host.stage0_crate_layout.emit_stage0_lib_pub_mod_block()
+  let all_spliced = gunbc.stage0.stage0_crate_layout_generated.generated_macro_use_pub_mod_basenames |> all(name =>
     std.algebra.string_contains(s: block, pattern: concat("#[macro_use]\npub mod ", name, ";")))
+  block == gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block && all_spliced
 }

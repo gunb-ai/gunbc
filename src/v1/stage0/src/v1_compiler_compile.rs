@@ -3486,7 +3486,7 @@ pub fn compile_frontend_reusing(
                     typed.item_registry.clone(),
                 );
                 let ambiguous_leaf_diags =
-                    crate::v1_compiler_emit_rust::ambiguous_leaf_value_ref_diagnostics(
+                    crate::v1_compiler_rust_render::ambiguous_leaf_value_ref_diagnostics(
                         typed.clone(),
                         declarations.value_refs.clone(),
                         source_indices.clone(),
@@ -3508,7 +3508,7 @@ pub fn compile_frontend_reusing(
                     provider_demands: crate::std_generated_provider::group_provider_demands(
                         v1_rt::concat(
                             pass.provider_demands.clone(),
-                            crate::v1_compiler_emit_rust::native_ingress_program_provider_demands(
+                            crate::v1_compiler_rust_render::native_ingress_program_provider_demands(
                                 typed.modules.clone(),
                             ),
                         ),

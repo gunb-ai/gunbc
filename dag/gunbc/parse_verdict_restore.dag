@@ -74,7 +74,8 @@ fn parse_verdict_tee_append(line: v2.std.node.Node, path: v2.std.node.Node) -> v
 }
 
 fn parse_verdict_locate_statements(ordinal: Int) -> std.types.List<v2.std.node.Node> {
-  let variable = join(["ANCESTOR_", std.integer.int_to_decimal_string(value: ordinal)], "")
+  let ordinal_text = std.integer.int_to_decimal_string(value: ordinal)
+  let variable = join(["ANCESTOR_", ordinal_text], "")
   [
     v2.extdeps.languages.bash_build.bash_build_or_else(
       left: v2.extdeps.languages.bash_build.bash_build_assign(
@@ -83,7 +84,7 @@ fn parse_verdict_locate_statements(ordinal: Int) -> std.types.List<v2.std.node.N
           parse_verdict_lit(t: "git"),
           parse_verdict_lit(t: "rev-list"),
           parse_verdict_lit(t: "--first-parent"),
-          parse_verdict_lit(t: join(["--skip=", std.integer.int_to_decimal_string(value: ordinal)], "")),
+          parse_verdict_lit(t: join(["--skip=", ordinal_text], "")),
           parse_verdict_lit(t: "--max-count=1"),
           parse_verdict_lit(t: "HEAD^1")
         ]))
