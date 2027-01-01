@@ -223,6 +223,13 @@ test fn the_assignment_projection_carries_return_to_and_clears_on_release() -> B
     && (match open_none { gunbc.roadmap.roadmap_event_log.IssueAssignmentProjection { holder, return_to: _ } => match holder { Present { value: _ } => false  Absent => true }  _ => false })
 }
 
+test fn equal_claim_times_prefer_the_later_input() -> Bool {
+  let first = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: legacy("first@gunb.ai"), return_to: human_principal(), grain: Pathless }, parent: none, author: human_principal(), at: "t")
+  let last = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: legacy("last@gunb.ai"), return_to: human_principal(), grain: Pathless }, parent: none, author: human_principal(), at: "t")
+  let recents = gunbc.roadmap.roadmap_event_log.roadmap_recent_claimed_assignees(envs: [first, last])
+  map(recents, r => gunbc.roadmap.roadmap_event_log.event_principal_label(p: r)) == ["last@gunb.ai", "first@gunb.ai"]
+}
+
 test fn the_recents_derivation_dedupes_newest_first_only_claimed() -> Bool {
   let a_old = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: legacy("a@gunb.ai"), return_to: human_principal() , grain: Pathless }, parent: none, author: human_principal(), at: "2026-09-01T00:00:00Z")
   let b = ev(kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: gunbc.roadmap.roadmap_event_log.event_principal_authenticated(ref: gunbc.principal_projection.fabric_workflow_principal), return_to: human_principal() , grain: Pathless }, parent: Present { value: a_old.id }, author: human_principal(), at: "2026-09-03T00:00:00Z")

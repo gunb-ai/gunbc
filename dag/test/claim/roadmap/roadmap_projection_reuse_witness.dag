@@ -256,3 +256,46 @@ test fn the_served_daily_route_renders_the_goals_its_projection_carries() -> Boo
     && std.algebra.string_contains(s: served.body, pattern: "class=\"goals-ledger\"")
     && std.algebra.string_contains(s: served.body, pattern: "1 of 3 accepted")
 }
+
+fn issue_claim(name: String, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  let who = gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: concat(name, "@gunb.ai") as std.types.NonEmptyStr, authentication_unestablished: true }
+  gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: projection_identity(name: name), author: who, parent: none, recorded_at: at,
+    kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: who, return_to: who, grain: gunbc.roadmap.roadmap_model.Pathless },
+  })
+}
+
+fn first_issue(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_serve.IssueSnapshot {
+  gunbc.roadmap.roadmap_serve.issue_snapshot_of_read(
+    source: gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: projection_plan() }, node_id: "first", identity: projection_identity(name: "first"), read: read)
+}
+
+test fn issue_revision_is_local_and_recent_assignees_are_global() -> Bool {
+  let mine = issue_claim(name: "first", at: "t1")
+  let other = issue_claim(name: "second", at: "t2")
+  match first_issue(read: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [other, mine] }) {
+    gunbc.roadmap.roadmap_serve.IssueLoaded { plan: _, identity, envelopes, state: _, recents } =>
+      identity == mine.event.identity && count(envelopes) == 1
+        && gunbc.roadmap.roadmap_page.issue_chain_head_id(envs: envelopes) == (mine.id as String)
+        && map(recents, p => gunbc.roadmap.roadmap_event_log.event_principal_label(p: p)) == ["second@gunb.ai", "first@gunb.ai"]
+    _ => false
+  }
+}
+
+test fn issue_read_failure_and_fork_withhold_revision_pinned_forms() -> Bool {
+  let failed = gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "sync", reason: "offline" }
+  let fork = gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [issue_claim(name: "first", at: "t1"), issue_claim(name: "first", at: "t2")] }
+  all([failed, fork], read => match first_issue(read: read) {
+    gunbc.roadmap.roadmap_serve.IssueUnavailable { detail } => detail != ""
+    _ => false
+  })
+}
+
+test fn a_piece_name_cannot_show_another_identitys_history() -> Bool {
+  let source = gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: projection_plan() }
+  let read = gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [issue_claim(name: "second", at: "t1")] }
+  match gunbc.roadmap.roadmap_serve.issue_snapshot_of_read(source: source, node_id: "first", identity: projection_identity(name: "second"), read: read) {
+    gunbc.roadmap.roadmap_serve.IssueMissing => true
+    _ => false
+  }
+}

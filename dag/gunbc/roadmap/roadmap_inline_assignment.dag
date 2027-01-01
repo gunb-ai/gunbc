@@ -35,13 +35,14 @@ fn inline_assignment_option(session: gunbc.auth.session.AuthenticatedSession, p:
 }
 
 fn inline_assignment_context_body(session: gunbc.auth.session.AuthenticatedSession, events: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, recents: List<gunbc.roadmap.roadmap_event_log.EventPrincipal>, profiles: List<gunbc.auth.profile_projection.PrincipalProfile>, operation: String = "", node_id: String = "") -> String {
+  let expected_revision = gunbc.roadmap.roadmap_page.issue_chain_head_id(envs: events)
   extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
-    extdeps.languages.json.emit.json_kv(key: "picker_html", value: extdeps.languages.json.emit.json_string(s: if node_id == "" { "" } else { match extdeps.languages.html.try_serialize_html_source(node: el_class_wrap(nodes: gunbc.roadmap.roadmap_page.issue_assign_form_nodes(node_id: node_id, profiles: profiles, viewer: gunbc.principal_projection.principal_ref_label(p: session.principal), recents: recents, expected_revision: gunbc.roadmap.roadmap_page.issue_chain_head_id(envs: events), current_assignee: "", command_context: (gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: operation, csrf: session.csrf.token as String })))) {
+    extdeps.languages.json.emit.json_kv(key: "picker_html", value: extdeps.languages.json.emit.json_string(s: if node_id == "" { "" } else { match extdeps.languages.html.try_serialize_html_source(node: el_class_wrap(nodes: gunbc.roadmap.roadmap_page.issue_assign_form_nodes(node_id: node_id, profiles: profiles, viewer: gunbc.principal_projection.principal_ref_label(p: session.principal), recents: recents, expected_revision: expected_revision, current_assignee: "", command_context: (gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: operation, csrf: session.csrf.token as String })))) {
       extdeps.languages.html.EmitOk { html } => html extdeps.languages.html.EmitRejected { reason: _ } => ""
     } })),
     extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: operation)),
     extdeps.languages.json.emit.json_kv(key: "csrf", value: extdeps.languages.json.emit.json_string(s: session.csrf.token as String)),
-    extdeps.languages.json.emit.json_kv(key: "expected_revision", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_page.issue_chain_head_id(envs: events))),
+    extdeps.languages.json.emit.json_kv(key: "expected_revision", value: extdeps.languages.json.emit.json_string(s: expected_revision)),
     extdeps.languages.json.emit.json_kv(key: "options", value: extdeps.languages.json.emit.json_array(elements: map(inline_assignment_choices(session: session, recents: recents), p => inline_assignment_option(session: session, p: p, profiles: profiles)))),
   ]))
 }
