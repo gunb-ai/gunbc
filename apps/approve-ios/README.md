@@ -50,9 +50,10 @@ The second command does the rest (`gunbc.approve_ios_client_build` `client_tests
    from another branch. It names the file and never deletes it;
 5. generates `Approve.xcodeproj`, then builds the app and runs `ApproveTests` with `xcodebuild`.
 
-The signing team and the push and App Attest environments are not entered anywhere: they come from the server's
-own verifier, `gunbc.auth.approval_app_attest_config` `approval_app_attest_verifier`, so the app cannot be signed
-for an environment the server refuses. A TestFlight build needs that verifier set to production.
+No signing setting is entered by hand. The team and the App Attest environment come from the server's own verifier,
+`gunbc.auth.approval_app_attest_config` `approval_app_attest_verifier`. The push environment follows how the app is
+signed, `gunbc.approve_ios_project` `approve_provisioning`. A TestFlight build needs `DistributionProvisioning` and a
+verifier that accepts production; the project is refused if only the first is changed.
 
 `ApproveTests` is the only check that the app and the `.dag` folds agree, and it runs nowhere else (see
 `gunbc.approve_ios_app`). Every section it reads is emitted by `approval_device_redemption_fixtures` into
