@@ -14,20 +14,10 @@ data unary_parameter_source: String = "module test.claim.tmp_nullary_local_probe
 data nullary_parameter_surplus_source: String = "module test.claim.tmp_nullary_local_probe\nimport std.types { Int }\nfn host(pick: fn() -> Int) -> Int { pick(3) }\n"
 
 fn resolves_clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: "function:pick", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)),
+    paths: ["src/test_claim_tmp_nullary_local_probe.rs"],
+  )
 }
 
 test data nullary_parameter_callable_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = resolves_clean(source: nullary_parameter_source)
@@ -37,27 +27,16 @@ test data nullary_callable_argument_binds_to_a_nullary_formal: gunbc.instruments
 test data nullary_alias_typed_parameter_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = resolves_clean(source: nullary_alias_parameter_source)
 
 test data nullary_global_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nullary_global_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    paths: ["src/test_claim_tmp_nullary_local_probe.rs"],
+  )
 
 test data unary_local_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = resolves_clean(source: unary_parameter_source)
 
 test data nullary_local_refuses_a_surplus_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nullary_parameter_surplus_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["CallPositionalSurplus"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-      k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nullary_parameter_surplus_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: "function:pick", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nullary_parameter_surplus_source)),
+    rendered_path: "src/test_claim_tmp_nullary_local_probe.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalSurplus", subject: "pick")],
+  )

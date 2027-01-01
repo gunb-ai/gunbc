@@ -10,25 +10,17 @@ data present_arm_unresolved_green_source: String = "module probe_present_arm_unr
 data present_arm_unresolved_class: String = "PresentArmScrutineeTypeUnresolved"
 
 test data a_present_arm_over_an_unresolved_scrutinee_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: present_arm_unresolved_red_source)),
-    classes: [present_arm_unresolved_class],
-    k: 1
+    rendered_path: "src/probe_present_arm_unresolved.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: present_arm_unresolved_class, subject: "Present")],
   )
 
 test data the_typed_producer_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: present_arm_unresolved_green_source)),
-      classes: [present_arm_unresolved_class],
-      k: 0
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: present_arm_unresolved_red_source)),
-      source_b: present_arm_unresolved_green_source,
-      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
-    )
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: present_arm_unresolved_green_source)),
+    paths: ["src/probe_present_arm_unresolved_typed.rs"],
+  )
 
 type PresentArmProbeCause = | PresentArmProbeBad { detail: String }
 type PresentArmProbeAttempt<T, E> = PresentArmProbeKept { observed: T } | PresentArmProbeRefused { cause: E }
