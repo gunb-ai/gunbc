@@ -1267,14 +1267,14 @@ fn run_ports_answering(
     read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
     read_hold: _ => gunbc.host.network_install.HoldFree,
     acquire_hold: _ => gunbc.host.network_install.HoldUnreadable { detail: "UNEXPECTED-HOLD" },
-    stage_binding: (request, proof) => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED-STAGE" as std.types.NonEmptyStr, path: "UNEXPECTED-STAGE" as std.types.NonEmptyStr },
+    stage_binding: staging => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED-STAGE" as std.types.NonEmptyStr, path: "UNEXPECTED-STAGE" as std.types.NonEmptyStr },
     withdraw_binding: _ => withdrawal,
     observe_install: _ => run_readings(),
     commit_completion: _ => commit_answer,
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -1538,14 +1538,14 @@ fn run_ports_answering_hold(
     read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
     read_hold: _ => first_reading,
     acquire_hold: _ => acquisition_answer,
-    stage_binding: (request, proof) => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED-STAGE" as std.types.NonEmptyStr, path: "UNEXPECTED-STAGE" as std.types.NonEmptyStr },
+    stage_binding: staging => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED-STAGE" as std.types.NonEmptyStr, path: "UNEXPECTED-STAGE" as std.types.NonEmptyStr },
     withdraw_binding: _ => gunbc.host.network_install.BindingWithdrawnVerified,
     observe_install: _ => run_readings(),
     commit_completion: _ => gunbc.host.network_install.JournalCommitted,
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 

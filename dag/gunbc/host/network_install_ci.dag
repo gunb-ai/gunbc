@@ -1426,14 +1426,14 @@ fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> gunbc.host.network_in
     read_journal: query => network_install_ci_read_journal(store: store, query: query),
     read_hold: unit => network_install_ci_read_hold(store: store, host: unit),
     acquire_hold: request => network_install_ci_acquire_hold(store: store, request: request),
-    stage_binding: (request, proof) => network_install_ci_stage(store: store, plan: plan, request: request),
+    stage_binding: staging => network_install_ci_stage(store: store, plan: plan, request: staging.request),
     withdraw_binding: unit => network_install_ci_withdraw(store: store, plan: plan, host: unit),
     observe_install: query => network_install_ci_observe(plan: plan, query: query),
     commit_completion: completion => network_install_ci_commit_completion(store: store, completion: completion),
     release_hold: (unit, owner, authority) => network_install_ci_release_hold(store: store, host: unit, owner: owner, authority: authority),
     read_attempt: query => gunbc.host.network_install_store.network_install_store_attempt_read(store: store, unit: query.unit),
     record_attempt: new => gunbc.host.network_install_store.network_install_store_attempt_record(store: store, new: new),
-    close_attempt: (query, attempt_id, generation) => gunbc.host.network_install_store.network_install_store_attempt_close(store: store, unit: query.unit, attempt_id: attempt_id, generation: generation),
+    close_attempt: closing => gunbc.host.network_install_store.network_install_store_attempt_close(store: store, unit: closing.query.unit, attempt_id: closing.attempt_id, generation: closing.generation),
   }
 }
 

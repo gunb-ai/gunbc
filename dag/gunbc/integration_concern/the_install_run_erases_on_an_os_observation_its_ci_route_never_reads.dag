@@ -1,0 +1,33 @@
+module gunbc.integration_concern.the_install_run_erases_on_an_os_observation_its_ci_route_never_reads
+
+
+data the_install_run_erases_on_an_os_observation_its_ci_route_never_reads: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "the_install_run_erases_on_an_os_observation_its_ci_route_never_reads",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_os_observation"),
+    requirement: "a run that erases a host's disk reads whether that host already carries an installed system before it records an install attempt, so the observation the erase is judged against is a reading and not a standing answer",
+    standing: gunbc.integration_concern.RequirementEstablished {
+      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_erase_admission") },
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_os_observation"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_erase_admission"),
+      std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_admit_before_publication"),
+    ],
+  },
+  question: "Who reads whether the host already has an installed system before the run erases it? On the CI route network_install_ci_os_observation answers InstalledOsUnreadable for every host, and network_install_erase_admission admits an unreadable observation exactly as it admits a host with no installed system, so InstalledOsAlreadyObserved can never fire there and the only thing between a finished machine and a second erase is the completion journal row.",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "fc5c581870c8d785ae5a79e004209a91501d9c45",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install", decl_name: "network_install_erase_admission") },
+        tail: [],
+      },
+      account: "the erase admission was moved before the install attempt record so a refused erase records nothing, which made the arm of its os_observation argument load-bearing: InstalledOsObserved is the only refusal that knows the machine already runs something, and no caller on the CI route can produce it. No claim was changed to make the observation look read; the CI route still answers InstalledOsUnreadable and the run still admits it.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

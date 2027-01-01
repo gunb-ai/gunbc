@@ -343,7 +343,7 @@ fn release_refusing_ports(reason: std.types.NonEmptyStr) -> gunbc.host.network_i
     read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
     read_hold: fn(host) { gunbc.host.network_install.HoldFree },
     acquire_hold: fn(request) { gunbc.host.network_install.HoldAcquired { fence: acquired_fence } },
-    stage_binding: fn(request, proof) {
+    stage_binding: fn(staging) {
       gunbc.host.network_install.BindingStagedAndReadBack {
         client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
         path: seed_path
@@ -375,7 +375,7 @@ fn release_refusing_ports(reason: std.types.NonEmptyStr) -> gunbc.host.network_i
     },
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -384,7 +384,7 @@ fn release_releasing_ports() -> gunbc.host.network_install.NetworkInstallRunPort
     read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
     read_hold: fn(host) { gunbc.host.network_install.HoldFree },
     acquire_hold: fn(request) { gunbc.host.network_install.HoldFree },
-    stage_binding: fn(request, proof) {
+    stage_binding: fn(staging) {
       gunbc.host.network_install.BindingStagedAndReadBack {
         client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
         path: seed_path
@@ -396,7 +396,7 @@ fn release_releasing_ports() -> gunbc.host.network_install.NetworkInstallRunPort
     release_hold: fn(host, owner, authority) { gunbc.host.network_install.HoldReleased },
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -419,7 +419,7 @@ fn hold_answering_ports(hold: gunbc.host.network_install.NetworkInstallHoldReadi
     read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
     read_hold: fn(host) { hold },
     acquire_hold: fn(request) { gunbc.host.network_install.HoldAcquired { fence: acquired_fence } },
-    stage_binding: fn(request, proof) {
+    stage_binding: fn(staging) {
       gunbc.host.network_install.BindingStagedAndReadBack {
         client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
         path: seed_path
@@ -431,7 +431,7 @@ fn hold_answering_ports(hold: gunbc.host.network_install.NetworkInstallHoldReadi
     release_hold: fn(host, owner, authority) { gunbc.host.network_install.HoldReleased },
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -1299,7 +1299,7 @@ fn withdrawal_answering_ports(withdrawal: gunbc.host.network_install.NetworkInst
     read_journal: fn(query) { gunbc.host.network_install.JournalSlotAbsent },
     read_hold: fn(host) { gunbc.host.network_install.HoldFree },
     acquire_hold: fn(request) { gunbc.host.network_install.HoldAcquired { fence: acquired_fence } },
-    stage_binding: fn(request, proof) {
+    stage_binding: fn(staging) {
       gunbc.host.network_install.BindingStagedAndReadBack {
         client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
         path: seed_path
@@ -1311,7 +1311,7 @@ fn withdrawal_answering_ports(withdrawal: gunbc.host.network_install.NetworkInst
     release_hold: fn(host, owner, authority) { gunbc.host.network_install.HoldReleased },
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -1456,7 +1456,7 @@ fn after_boot_ports(
     read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
     read_hold: _ => gunbc.host.network_install.HoldFree,
     acquire_hold: _ => gunbc.host.network_install.HoldAcquired { fence: acquired_fence },
-    stage_binding: (request, proof) => gunbc.host.network_install.BindingStagedAndReadBack {
+    stage_binding: staging => gunbc.host.network_install.BindingStagedAndReadBack {
       client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
       path: seed_path,
     },
@@ -1466,7 +1466,7 @@ fn after_boot_ports(
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -1504,7 +1504,7 @@ fn after_boot_committing_ports(
     read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
     read_hold: _ => gunbc.host.network_install.HoldFree,
     acquire_hold: _ => gunbc.host.network_install.HoldAcquired { fence: acquired_fence },
-    stage_binding: (request, proof) => gunbc.host.network_install.BindingStagedAndReadBack {
+    stage_binding: staging => gunbc.host.network_install.BindingStagedAndReadBack {
       client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
       path: seed_path,
     },
@@ -1520,7 +1520,7 @@ fn after_boot_committing_ports(
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -2433,7 +2433,7 @@ fn withdrawing_committing_ports() -> gunbc.host.network_install.NetworkInstallRu
     read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
     read_hold: _ => gunbc.host.network_install.HoldFree,
     acquire_hold: _ => gunbc.host.network_install.HoldAcquired { fence: acquired_fence },
-    stage_binding: (request, proof) => gunbc.host.network_install.BindingStagedAndReadBack {
+    stage_binding: staging => gunbc.host.network_install.BindingStagedAndReadBack {
       client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
       path: seed_path,
     },
@@ -2451,7 +2451,7 @@ fn withdrawing_committing_ports() -> gunbc.host.network_install.NetworkInstallRu
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
     read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
     record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
-    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
+    close_attempt: closing => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
