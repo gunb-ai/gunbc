@@ -275,13 +275,55 @@ fn read_attempt(root: std.types.NonEmptyStr, unit: gunbc.machine_intake.subject.
   }
 }
 
+type NetworkInstallAttemptStanding
+  = SlotAbsent
+  | SlotOpen { record: NetworkInstallAttemptRecord }
+  | SlotClosed { record: NetworkInstallAttemptRecord }
+  | SlotUnreadable { cause: std.types.NonEmptyStr }
+  | SlotMalformed { payload: String }
+
 type NetworkInstallAttemptRecordAnswer
   = AttemptRecorded { proof: NetworkInstallRecordedProof }
-  | AttemptNotRecorded { reason: std.types.NonEmptyStr, slot_stands: Bool }
+  | AttemptNotRecorded { reason: std.types.NonEmptyStr, standing: NetworkInstallAttemptStanding }
+
+type NetworkInstallAttemptFlush
+  = FlushDone { stdout: String }
+  | FlushNotFlushed { detail: String }
+
+type NetworkInstallAttemptExpectation
+  = AttemptCanWrite { expectation: std.durable_compare_and_set.CasExpectation }
+  | AttemptOpenStands { record: NetworkInstallAttemptRecord }
+  | AttemptHeadUnreadable { cause: std.types.NonEmptyStr }
+  | AttemptHeadMalformed { payload: String }
 
 type NetworkInstallAttemptCloseAnswer
   = AttemptClosed { generation: std.durable_compare_and_set.CasGeneration }
   | AttemptCloseRefused { reason: std.types.NonEmptyStr }
+
+type NetworkInstallAttemptNew {
+  attempt_id: std.types.NonEmptyStr
+  unit: gunbc.machine_intake.subject.UnitKey
+  card_mac: std.types.NonEmptyStr
+  disk_serial: std.types.NonEmptyStr
+  started_at: std.types.EpochMs
+  expires_at: std.types.EpochMs
+  binding_paths: std.types.List<std.types.NonEmptyStr>
+  dispatch_owner: std.types.NonEmptyStr
+}
+
+fn network_install_attempt_open_record(new: NetworkInstallAttemptNew) -> NetworkInstallAttemptRecord {
+  NetworkInstallAttemptRecord {
+    attempt_id: new.attempt_id,
+    unit: new.unit,
+    card_mac: new.card_mac,
+    disk_serial: new.disk_serial,
+    started_at: new.started_at,
+    expires_at: new.expires_at,
+    binding_paths: new.binding_paths,
+    dispatch_owner: new.dispatch_owner,
+    end: AttemptOpen,
+  }
+}
 
 fn network_install_attempt_closed_record(record: NetworkInstallAttemptRecord) -> NetworkInstallAttemptRecord {
   NetworkInstallAttemptRecord {
@@ -297,52 +339,82 @@ fn network_install_attempt_closed_record(record: NetworkInstallAttemptRecord) ->
   }
 }
 
-fn network_install_attempt_flush(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, generation: std.durable_compare_and_set.CasGeneration) -> Bool {
+fn network_install_attempt_flush(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, generation: std.durable_compare_and_set.CasGeneration) -> NetworkInstallAttemptFlush {
   match gunbc.host_command_binding.host_command(
     host: gunbc.host_command_binding.LocalCommandHost,
-    command: extdeps.tools.gnu_coreutils.sync_files_command([cas_file_slot_path(root: root, key: key, generation: generation), root as String]),
+    command: extdeps.tools.gnu_coreutils.sync_files_command([gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: key, generation: generation), root as String]),
   ) {
-    gunbc.host_command_binding.HostCommandDone { stdout: _ } => true
-    _ => false
+    gunbc.host_command_binding.HostCommandDone { stdout: stdout } => FlushDone { stdout: stdout }
+    other => FlushNotFlushed { detail: gunbc.host_command_binding.host_command_outcome_text(e: other) }
   }
 }
 
-fn network_install_attempt_record(root: std.types.NonEmptyStr, record: NetworkInstallAttemptRecord) -> NetworkInstallAttemptRecordAnswer {
-  let key = network_install_attempt_slot_key(unit: record.unit)
-  match network_install_attempt_record_expectation(root: root, key: key) {
-    std.optional.Absent => AttemptNotRecorded { reason: "an attempt already stands for this unit or the slot cannot be read; nothing is written" as std.types.NonEmptyStr, slot_stands: true }
-    std.optional.Present { value: expected } =>
-      match network_install_attempt_non_empty(value: network_install_attempt_payload(record: record)) {
-        std.optional.Absent => AttemptNotRecorded { reason: "the attempt payload is empty" as std.types.NonEmptyStr, slot_stands: false }
-        std.optional.Present { value: proposed } =>
-          match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: expected, proposed: proposed) {
-            gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => AttemptNotRecorded { reason: "the unit's slot key does not address a slot" as std.types.NonEmptyStr, slot_stands: false }
-            gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } =>
-              match gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: verified) {
-                std.durable_compare_and_set.CasCommitted { committed: committed } =>
-                  if network_install_attempt_flush(root: root, key: key, generation: committed.generation) {
-                    AttemptRecorded { proof: NetworkInstallRecordedProof { attempt_id: record.attempt_id, generation: committed.generation, slot_key: key } }
-                  } else {
-                    AttemptNotRecorded { reason: "the attempt was written but the file and its folder were not flushed; the slot stands and the next run reads it as open" as std.types.NonEmptyStr, slot_stands: true }
-                  }
-                std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => AttemptNotRecorded { reason: "another generation stands in the slot; what stands there decides, not this write" as std.types.NonEmptyStr, slot_stands: true }
-                std.durable_compare_and_set.CasStoreRefused { cause: cause } => AttemptNotRecorded { reason: std.durable_compare_and_set.cas_store_failure_detail(cause: cause), slot_stands: true }
-              }
+fn network_install_attempt_expectation(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr) -> NetworkInstallAttemptExpectation {
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: key) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => AttemptCanWrite { expectation: std.durable_compare_and_set.ExpectSlotAbsent }
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } =>
+      match network_install_attempt_reading(payload: std.optional.Present { value: version.value }) {
+        AttemptReadingOpen { record: standing } => AttemptOpenStands { record: standing }
+        AttemptReadingClosed { record: _ } => AttemptCanWrite { expectation: std.durable_compare_and_set.ExpectSlotGeneration { generation: version.generation } }
+        AttemptSlotMalformed { payload: payload } => AttemptHeadMalformed { payload: payload }
+        _ => AttemptHeadMalformed { payload: "" }
+      }
+    std.durable_compare_and_set.CasObservedUnreadable { cause: cause } => AttemptHeadUnreadable { cause: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
+  }
+}
+
+fn network_install_attempt_record(root: std.types.NonEmptyStr, new: NetworkInstallAttemptNew) -> NetworkInstallAttemptRecordAnswer {
+  let key = network_install_attempt_slot_key(unit: new.unit)
+  match network_install_attempt_expectation(root: root, key: key) {
+    AttemptCanWrite { expectation: expectation } => network_install_attempt_write(root: root, key: key, record: network_install_attempt_open_record(new: new), expectation: expectation)
+    AttemptOpenStands { record: standing } => AttemptNotRecorded { reason: "an attempt already stands open for this unit; it is named by its record" as std.types.NonEmptyStr, standing: SlotOpen { record: standing } }
+    AttemptHeadUnreadable { cause: cause } => AttemptNotRecorded { reason: "the attempt slot cannot be read; nothing is written" as std.types.NonEmptyStr, standing: SlotUnreadable { cause: cause } }
+    AttemptHeadMalformed { payload: payload } => AttemptNotRecorded { reason: "the attempt slot holds an unreadable payload; nothing is written" as std.types.NonEmptyStr, standing: SlotMalformed { payload: payload } }
+  }
+}
+
+fn network_install_attempt_write(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, record: NetworkInstallAttemptRecord, expectation: std.durable_compare_and_set.CasExpectation) -> NetworkInstallAttemptRecordAnswer {
+  match network_install_attempt_non_empty(value: network_install_attempt_payload(record: record)) {
+    std.optional.Absent => AttemptNotRecorded { reason: "the attempt payload is empty" as std.types.NonEmptyStr, standing: SlotAbsent }
+    std.optional.Present { value: proposed } =>
+      match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: expectation, proposed: proposed) {
+        gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => AttemptNotRecorded { reason: "the unit's slot key does not address a slot" as std.types.NonEmptyStr, standing: SlotAbsent }
+        gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } =>
+          match gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: verified) {
+            std.durable_compare_and_set.CasCommitted { committed: committed } => network_install_attempt_finalize(root: root, key: key, record: record, generation: committed.generation)
+            std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => network_install_attempt_resolve(root: root, key: key, attempt_id: record.attempt_id)
+            std.durable_compare_and_set.CasStoreRefused { cause: _ } => network_install_attempt_resolve(root: root, key: key, attempt_id: record.attempt_id)
           }
       }
   }
 }
 
-fn network_install_attempt_record_expectation(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr) -> std.optional.Optional<std.durable_compare_and_set.CasExpectation> {
+fn network_install_attempt_finalize(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, record: NetworkInstallAttemptRecord, generation: std.durable_compare_and_set.CasGeneration) -> NetworkInstallAttemptRecordAnswer {
+  match network_install_attempt_flush(root: root, key: key, generation: generation) {
+    FlushDone { stdout: _ } => AttemptRecorded { proof: NetworkInstallRecordedProof { attempt_id: record.attempt_id, generation: generation, slot_key: key } }
+    FlushNotFlushed { detail: detail } =>
+      match network_install_attempt_non_empty(value: std.strings.concat("the attempt was written but its file and folder were not flushed: ", detail, "; the slot stands open and no way to close it is present yet")) {
+        std.optional.Absent => AttemptNotRecorded { reason: "the attempt was written but not flushed" as std.types.NonEmptyStr, standing: SlotOpen { record: record } }
+        std.optional.Present { value: reason } => AttemptNotRecorded { reason: reason, standing: SlotOpen { record: record } }
+      }
+  }
+}
+
+fn network_install_attempt_resolve(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, attempt_id: std.types.NonEmptyStr) -> NetworkInstallAttemptRecordAnswer {
   match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: key) {
-    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => std.optional.Present { value: std.durable_compare_and_set.ExpectSlotAbsent }
     std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } =>
       match network_install_attempt_reading(payload: std.optional.Present { value: version.value }) {
-        AttemptReadingOpen { record: _ } => std.optional.Absent
-        AttemptReadingClosed { record: _ } => std.optional.Present { value: std.durable_compare_and_set.ExpectSlotGeneration { generation: version.generation } }
-        _ => std.optional.Absent
+        AttemptReadingOpen { record: standing } =>
+          if standing.attempt_id != attempt_id {
+            AttemptNotRecorded { reason: "another attempt stands open in the slot; it is named by its record" as std.types.NonEmptyStr, standing: SlotOpen { record: standing } }
+          } else {
+            network_install_attempt_finalize(root: root, key: key, record: standing, generation: version.generation)
+          }
+        AttemptReadingClosed { record: standing } => AttemptNotRecorded { reason: "a closed attempt stands in the slot" as std.types.NonEmptyStr, standing: SlotClosed { record: standing } }
+        _ => AttemptNotRecorded { reason: "the slot holds an unreadable payload" as std.types.NonEmptyStr, standing: SlotMalformed { payload: "" } }
       }
-    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => std.optional.Absent
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => AttemptNotRecorded { reason: "nothing was written to the slot" as std.types.NonEmptyStr, standing: SlotAbsent }
+    std.durable_compare_and_set.CasObservedUnreadable { cause: cause } => AttemptNotRecorded { reason: "the attempt slot cannot be read after the write" as std.types.NonEmptyStr, standing: SlotUnreadable { cause: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) } }
   }
 }
 
