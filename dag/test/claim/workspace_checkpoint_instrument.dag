@@ -48,24 +48,29 @@ fn all_present(entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry
 test fn btrfs_is_the_realized_snapshot_capability() -> Bool {
   match gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability(parent: "/home/runner/w", observed: true, type_word: "btrfs\n") {
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotBtrfs { parent: p } => (p as String) == "/home/runner/w"
-    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotAbsent { parent: _, filesystem_type: _ } => false
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotAbsent { parent: _ } => false
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotUnobserved { parent: _, detail: _ } => false
   }
 }
 
-test fn a_filesystem_without_snapshots_is_refused_naming_its_type() -> Bool {
-  match gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability(parent: "/home/runner/w", observed: true, type_word: "ext2/ext3") {
-    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotAbsent { parent: _, filesystem_type: t } => t == "ext2/ext3"
+test fn a_filesystem_without_snapshots_is_refused_with_fixed_words() -> Bool {
+  let capability = gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability(parent: "/home/runner/w", observed: true, type_word: "MARKER-ext2/ext3-not-carried")
+  let arm = match capability {
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotAbsent { parent: _ } => true
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotBtrfs { parent: _ } => false
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotUnobserved { parent: _, detail: _ } => false
   }
+  let words = gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability_words(c: capability)
+  words == "absent parent=/home/runner/w filesystem=not-btrfs (btrfs subvolumes are the realized snapshot; a zfs dataset needs a delegated zfs allow and LVM thin needs root, neither held by this runner)"
+    && (! std.algebra.string_contains(s: words, pattern: "MARKER-ext2/ext3-not-carried"))
+    && arm
 }
 
 test fn an_unread_filesystem_is_unobserved_never_btrfs() -> Bool {
   match gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability(parent: "/home/runner/w", observed: false, type_word: "btrfs") {
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotUnobserved { parent: _, detail: _ } => true
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotBtrfs { parent: _ } => false
-    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotAbsent { parent: _, filesystem_type: _ } => false
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotAbsent { parent: _ } => false
   }
 }
 
@@ -318,9 +323,10 @@ test fn a_named_existing_slot_is_admitted_and_its_receipt_carries_it() -> Bool {
   admitted && gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=gmail2 path=/home/briansrls/.claude@gmail2"
 }
 
-test fn an_absent_slot_refuses_naming_the_observed_slots() -> Bool {
+test fn an_absent_slot_refuses_and_counts_the_observed_ones() -> Bool {
   let observed = gunbc.fabric.workspace_source.workspace_observed_agent_state_slots(dirs: observed_home_dirs)
-  let absent = match gunbc.fabric.workspace_source.workspace_agent_state_slot_admission(requested: none, observed: observed) {
+  let absent_admission = gunbc.fabric.workspace_source.workspace_agent_state_slot_admission(requested: none, observed: observed)
+  let absent = match absent_admission {
     gunbc.fabric.workspace_source.AgentStateSlotAbsent { observed: o } => o == ["gmail2", "gmail3"]
     gunbc.fabric.workspace_source.AgentStateSlotAdmitted { slot: _, root: _ } => false
     gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: _, observed: _ } => false
@@ -330,17 +336,18 @@ test fn an_absent_slot_refuses_naming_the_observed_slots() -> Bool {
     gunbc.fabric.workspace_source.AgentStateSlotAdmitted { slot: _, root: _ } => false
     gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: _, observed: _ } => false
   }
-  absent && empty
+  let words = gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: absent_admission)
+  absent && empty && words == "agent_state_slot=refused-absent observed=2 (WORKSPACE_AGENT_STATE_SLOT names no slot; there is no default)"
 }
 
-test fn an_unknown_slot_refuses_naming_the_observed_slots() -> Bool {
+test fn an_unknown_slot_refuses_saying_the_requested_name_and_the_observed_count() -> Bool {
   let a = gunbc.fabric.workspace_source.workspace_agent_state_slot_admission(requested: std.optional.Present { value: "gmail9" }, observed: gunbc.fabric.workspace_source.workspace_observed_agent_state_slots(dirs: observed_home_dirs))
   let refused = match a {
     gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: r, observed: o } => r == "gmail9" && o == ["gmail2", "gmail3"]
     gunbc.fabric.workspace_source.AgentStateSlotAdmitted { slot: _, root: _ } => false
     gunbc.fabric.workspace_source.AgentStateSlotAbsent { observed: _ } => false
   }
-  refused && string_contains(s: gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a), pattern: "observed=gmail2,gmail3")
+  refused && gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=refused-unknown requested=gmail9 observed=2 (no /home/briansrls/.claude@gmail9 exists)"
 }
 
 test fn every_part_measured_under_the_bound_holds() -> Bool {
@@ -461,8 +468,10 @@ test fn a_missing_extra_or_changed_file_is_its_own_refusal() -> Bool {
     std.optional.Present { value: barrier } => {
       let missing = match all_present_files(files: [restored(path: "README.md", c: "a")]) {
         std.optional.Absent => false
-        std.optional.Present { value: files } =>
-          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile { path: p } => (p as String) == "src/a.txt"  other => false }
+        std.optional.Present { value: files } => {
+          let comp = gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: test.claim.workspace_checkpoint_instrument.address(c: "f"))
+          match comp { gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile => gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_words(c: comp) == "an entry is missing"  other => false }
+        }
       }
       let extra = match all_present_files(files: [restored(path: "README.md", c: "a"), restored(path: "src/a.txt", c: "b"), restored(path: "stray", c: "c")]) {
         std.optional.Absent => false
@@ -471,8 +480,10 @@ test fn a_missing_extra_or_changed_file_is_its_own_refusal() -> Bool {
       }
       let changed = match all_present_files(files: [restored(path: "README.md", c: "c"), restored(path: "src/a.txt", c: "b")]) {
         std.optional.Absent => false
-        std.optional.Present { value: files } =>
-          match gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: address(c: "f")) { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer { path: p } => (p as String) == "README.md"  other => false }
+        std.optional.Present { value: files } => {
+          let comp = gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_compare(barrier: barrier, restored: files, uncommitted: test.claim.workspace_checkpoint_instrument.address(c: "f"))
+          match comp { gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer => gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_words(c: comp) == "an entry's bytes differ"  other => false }
+        }
       }
       missing && extra && changed
     }

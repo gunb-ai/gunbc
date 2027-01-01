@@ -51,9 +51,9 @@ fn workspace_agent_state_slot_admission(requested: String?, observed: std.types.
 
 fn workspace_agent_state_slot_words(admission: WorkspaceAgentStateSlot) -> String {
   match admission {
-    AgentStateSlotAdmitted { slot: s, root: r } => join(["agent_state_slot=", s as String, " path=", r.path as String], "")
-    AgentStateSlotAbsent { observed: o } => join(["agent_state_slot=refused-absent observed=", join(o, ","), " (", workspace_agent_state_slot_env as String, " names no slot; there is no default)"], "")
-    AgentStateSlotUnknown { requested: r, observed: o } => join(["agent_state_slot=refused-unknown requested=", r, " observed=", join(o, ","), " (no ", workspace_agent_state_home as String, "/", workspace_agent_state_prefix as String, r, " exists)"], "")
+    gunbc.fabric.workspace_source.AgentStateSlotAdmitted { slot: s, root: r } => join(["agent_state_slot=", s as String, " path=", r.path as String], "")
+    gunbc.fabric.workspace_source.AgentStateSlotAbsent { observed: o } => join(["agent_state_slot=refused-absent observed=", to_string(std.algebra.length(xs: o)), " (", gunbc.fabric.workspace_source.workspace_agent_state_slot_env as String, " names no slot; there is no default)"], "")
+    gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: r, observed: o } => join(["agent_state_slot=refused-unknown requested=", r, " observed=", to_string(std.algebra.length(xs: o)), " (no ", gunbc.fabric.workspace_source.workspace_agent_state_home as String, "/", gunbc.fabric.workspace_source.workspace_agent_state_prefix as String, r, " exists)"], "")
   }
 }
 
@@ -439,34 +439,17 @@ type WorkspaceSourceEnumeration
   = WorkspaceSourceEnumerated { root: WorkspaceSourceRoot, tally: WorkspaceSourceTally }
   | WorkspaceSourceUnreadable { root: WorkspaceSourceRoot, detail: String }
 
-fn workspace_runner_principal() -> String {
-  let id = extdeps.shell.shell.Id.UserName()
-  if id.success { gunbc.fabric.workspace_source.trim_newline(s: id.stdout) } else { "unnamed (id -un failed)" }
-}
-
-fn trim_newline(s: String) -> String {
-  replace(s, "\n", "")
-}
-
-fn workspace_source_enumeration_refused_detail(root_path: String, principal: String, owner: String, mode: String, exit_code: Int) -> String {
-  join([
-    "the runner principal ", principal, " could not enumerate ", root_path,
-    " (owner ", owner, ", mode ", mode, ") (exit ", to_string(exit_code), ")",
-  ], "")
+fn workspace_source_enumeration_refused_detail(root_path: String, exit_code: Int) -> String {
+  join(["the files under ", root_path, " could not be listed (exit ", to_string(exit_code), ")"], "")
 }
 
 fn workspace_source_enumerate(root: WorkspaceSourceRoot) -> WorkspaceSourceEnumeration {
   let listing = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root.path as std.types.FilePath)
   if listing.success == false {
-    let owner = extdeps.shell.shell.Stat.OwnerOf(path: root.path as std.types.FilePath)
-    let mode = extdeps.shell.shell.Stat.ModeOf(path: root.path as std.types.FilePath)
     WorkspaceSourceUnreadable {
       root: root,
       detail: workspace_source_enumeration_refused_detail(
         root_path: root.path as String,
-        principal: workspace_runner_principal(),
-        owner: trim_newline(s: owner.stdout),
-        mode: trim_newline(s: mode.stdout),
         exit_code: listing.exit_code,
       ),
     }
