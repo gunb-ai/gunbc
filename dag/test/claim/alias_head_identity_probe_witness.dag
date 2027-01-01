@@ -1,46 +1,102 @@
 module test.claim.alias_head_identity_probe_witness
 
 
+fn refused_probe(read_from: String, emitted_file: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: read_from)
+    ),
+    emitted_file,
+    rows
+  )
+}
+
+fn emitted_probe(read_from: String, emitted_file: String, needles: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: read_from)
+    ),
+    emitted_file,
+    needles,
+    ["compile_error!("]
+  )
+}
+
 test fn a_record_alias_receives_its_own_body_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_accepts_probe.dag")),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchRec)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  test.claim.alias_head_identity_probe_witness.emitted_probe(
+    "dag/test/probe/alias_head_identity_accepts_probe.dag",
+    "src/test_probe_alias_head_identity_accepts_probe.rs",
+    [
+      "pub type Tp = Rc<crate::std_algebra::FieldOfFractions<i64>>;",
+      "pub type WrScratchRecAlias = WrScratchRec;",
+      "pub fn floor_of(t: Tp) -> i64 {\n    t.num.clone()\n}",
+      "pub fn px(p: WrScratchRecAlias) -> i64 {\n    p.x.clone()\n}",
+      "pub fn non_generic_alias_peels() -> i64 {\n    px(WrScratchRec {\n    x: 1,\n})\n}",
+      "pub fn mk_rec() -> WrScratchRec {\n    WrScratchRec {\n    x: 1,\n}\n}",
+      "pub fn non_generic_alias_value() -> i64 {\n    px(mk_rec())\n}",
+      "pub fn nat_literal_into_generic_alias() -> i64 {\n    floor_of(Rc::new(crate::std_algebra::FieldOfFractions {\n    num: 1,\n    denom: 2,\n    _phantom: std::marker::PhantomData,\n}))\n}"
+    ]
   )
 }
 
 test fn a_different_record_into_either_alias_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchOtherRec)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-      k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrScratchOtherFrac)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-      k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-    ),
-  ])
+  test.claim.alias_head_identity_probe_witness.refused_probe(
+    "dag/test/probe/alias_head_identity_refuses_probe.dag",
+    "src/test_probe_alias_head_identity_refuses_probe.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(WrScratchOtherRec)"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'p'"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 't'")
+    ]
+  )
+}
+
+test fn the_same_call_with_the_record_the_alias_names_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.alias_head_identity_probe_witness.emitted_probe(
+    "dag/test/probe/alias_head_identity_refuses_ok_probe.dag",
+    "src/test_probe_alias_head_identity_refuses_ok_probe.rs",
+    [
+      "pub fn different_record_into_alias() -> i64 {\n    crate::test_probe_alias_head_identity_accepts_probe::px(crate::test_probe_alias_head_identity_accepts_probe::WrScratchRec {\n    x: 1,\n})\n}",
+      "pub fn different_record_into_generic_alias() -> i64 {\n    crate::test_probe_alias_head_identity_accepts_probe::floor_of(Rc::new(crate::std_algebra::FieldOfFractions {\n    num: 1,\n    denom: 2,\n    _phantom: std::marker::PhantomData,\n}))\n}"
+    ]
+  )
 }
 
 test fn a_wrong_field_through_a_record_alias_is_refused_per_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_refuses_probe.dag")),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  test.claim.alias_head_identity_probe_witness.refused_probe(
+    "dag/test/probe/alias_head_identity_wrong_field_probe.dag",
+    "src/test_probe_alias_head_identity_wrong_field_probe.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)")]
   )
 }
 
 test fn a_same_leaf_record_from_another_module_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_homonym_probe.dag")),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrHomRec)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  test.claim.alias_head_identity_probe_witness.refused_probe(
+    "dag/test/probe/alias_head_identity_homonym_probe.dag",
+    "src/test_probe_alias_head_identity_homonym_probe.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(WrHomRec)"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'p'")
+    ]
+  )
+}
+
+test fn the_same_call_with_the_field_value_the_field_declares_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.alias_head_identity_probe_witness.emitted_probe(
+    "dag/test/probe/alias_head_identity_wrong_field_ok_probe.dag",
+    "src/test_probe_alias_head_identity_wrong_field_ok_probe.rs",
+    [
+      "pub fn wrong_field_into_record_alias() -> i64 {\n    crate::test_probe_alias_head_identity_accepts_probe::px(crate::test_probe_alias_head_identity_accepts_probe::WrScratchRec {\n    x: 1,\n})\n}"
+    ]
+  )
+}
+
+test fn the_same_call_with_the_record_from_the_module_the_alias_names_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.alias_head_identity_probe_witness.emitted_probe(
+    "dag/test/probe/alias_head_identity_homonym_ok_probe.dag",
+    "src/test_probe_alias_head_identity_homonym_ok_probe.rs",
+    [
+      "pub fn wrong_homonym_into_alias() -> i64 {\n    crate::test_probe_alias_head_identity_hom_alias::hx(crate::test_probe_alias_head_identity_hom_a::WrHomRec {\n    x: 1,\n})\n}"
+    ]
   )
 }
