@@ -25,6 +25,9 @@ pub use v1_stage0_std_core::*;
 #[path = "../../stage0/src/std_effects.rs"]
 pub mod std_effects;
 #[rustfmt::skip]
+#[path = "../../stage0/src/std_execution_mode.rs"]
+pub mod std_execution_mode;
+#[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_uri_path.rs"]
 pub mod extdeps_uri_path;
 #[rustfmt::skip]

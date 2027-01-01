@@ -72,9 +72,6 @@ pub mod gunbc_test_admission;
 #[path = "../../stage0/src/gunbc_test_operands.rs"]
 pub mod gunbc_test_operands;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_execution_mode.rs"]
-pub mod std_execution_mode;
-#[rustfmt::skip]
 #[path = "../../stage0/src/std_process.rs"]
 pub mod std_process;
 #[rustfmt::skip]

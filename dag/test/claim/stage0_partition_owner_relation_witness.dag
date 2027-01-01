@@ -435,7 +435,7 @@ test fn host_support_owns_workspace_assembly_and_secondary_backends() -> Bool {
   let rows = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(
     rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows
   )
-  ["gunbc_emitted_crate_workspace", "v1_compiler_stage0_crates", "v1_compiler_emit_go", "v1_compiler_emit_python", "gunbc_test_admission", "std_execution_mode", "v1_compiler_expected_red_roster_join"] |> all(name =>
+  ["gunbc_emitted_crate_workspace", "v1_compiler_stage0_crates", "v1_compiler_emit_go", "v1_compiler_emit_python", "gunbc_test_admission", "v1_compiler_expected_red_roster_join"] |> all(name =>
     match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: name, rows: rows) {
       gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: "v1-stage0-v1-host-support" } => true
       _ => false
@@ -452,6 +452,21 @@ test fn syntax_core_and_independent_emitted_edges_have_separate_owners() -> Bool
         gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: "v1-stage0-std-surface" } => true
         _ => false
       }
+    _ => false
+  }
+}
+
+test fn interpreter_and_test_admission_reach_the_same_execution_mode_owner() -> Bool {
+  let rows = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(
+    rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows
+  )
+  let consumers = ["v1-stage0-v1-execution", "v1-stage0-v1-host-support"]
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "std_execution_mode", rows: rows) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
+      consumers |> all(package =>
+        owner != package && contains(gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(
+          deps: [package], rows: v2.workflow.rust_crate_partition.stage0_partition_crate_rows()
+        ), owner))
     _ => false
   }
 }
