@@ -6,27 +6,38 @@ fn sf(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFi
 }
 
 
-
-fn located_blocking(source: String, cls: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: sf(source), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: cls, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
 test fn a_foreign_literal_cannot_construct_an_api_key_store() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_request_api_key_store_literal\nimport gunbc.auth.request_api_key_store { RequestApiKeyStore }\nfn f(s: RequestApiKeyStore) -> RequestApiKeyStore { RequestApiKeyStore { slots: s.slots, publication: s.publication } }\n"
-  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "RequestApiKeyStore", k: 1)
+  let harmless = "module probe_request_api_key_store_harmless\nfn f(s: gunbc.auth.request_api_key_store.RequestApiKeyStore) -> gunbc.auth.request_api_key_store.RequestApiKeyStore { s }\n"
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(source), rendered_path: "src/probe_request_api_key_store_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "RequestApiKeyStore")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(harmless), emitted_file: "src/probe_request_api_key_store_harmless.rs", includes: ["fn f"], excludes: [])
+  ])
 }
 
 test fn a_foreign_literal_cannot_pair_other_keys_with_a_request_context() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_revision_request_context_literal\nimport gunbc.runner.runner_revision_request_context { RevisionRequestContext }\nfn f(a: RevisionRequestContext, b: RevisionRequestContext) -> RevisionRequestContext { RevisionRequestContext { keys: a.keys, request_root: b.request_root } }\n"
-  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "RevisionRequestContext", k: 1)
+  let harmless = "module probe_revision_request_context_harmless\nfn f(a: gunbc.runner.runner_revision_request_context.RevisionRequestContext) -> gunbc.runner.runner_revision_request_context.RevisionRequestContext { a }\n"
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(source), rendered_path: "src/probe_revision_request_context_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "RevisionRequestContext")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(harmless), emitted_file: "src/probe_revision_request_context_harmless.rs", includes: ["fn f"], excludes: [])
+  ])
 }
 
 test fn a_foreign_literal_cannot_select_a_staging_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_request_stage_literal\nimport gunbc.durable_handoff_host { HostRequestStaged }\nfn f(s: HostRequestStaged) -> HostRequestStaged { HostRequestStaged { root: s.root, identity: s.identity, payload: s.payload, directory: s.directory, path: s.path } }\n"
-  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "HostRequestStaged", k: 1)
+  let harmless = "module probe_request_stage_harmless\nfn f(s: gunbc.durable_handoff_host.HostRequestStaged) -> gunbc.durable_handoff_host.HostRequestStaged { s }\n"
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(source), rendered_path: "src/probe_request_stage_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "HostRequestStaged")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(harmless), emitted_file: "src/probe_request_stage_harmless.rs", includes: ["fn f"], excludes: [])
+  ])
 }
 
 test fn a_foreign_literal_cannot_mint_request_acceptance() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_request_acceptance_literal\nimport gunbc.durable_handoff_host { HostAcceptedRequest }\nfn f(s: HostAcceptedRequest) -> HostAcceptedRequest { HostAcceptedRequest { root: s.root, identity: s.identity, payload: s.payload } }\n"
-  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "HostAcceptedRequest", k: 1)
+  let harmless = "module probe_request_acceptance_harmless\nfn f(s: gunbc.durable_handoff_host.HostAcceptedRequest) -> gunbc.durable_handoff_host.HostAcceptedRequest { s }\n"
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(source), rendered_path: "src/probe_request_acceptance_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "HostAcceptedRequest")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.auth.request_api_key_store_seal_witness.sf(harmless), emitted_file: "src/probe_request_acceptance_harmless.rs", includes: ["fn f"], excludes: [])
+  ])
 }
