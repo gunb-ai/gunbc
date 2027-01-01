@@ -101,3 +101,18 @@ test fn host_support_compiles_independently_of_inference_execution_and_rust_back
     && !has(xs: support, wanted: "src/v1/stage0_v1_emit_rust")
     && !has(xs: support, wanted: "src/v1/stage0_v1_execution")
 }
+
+test fn syntax_nodes_and_language_surfaces_build_in_parallel_before_parse_and_artifact() -> Bool {
+  let rows = gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows()
+  let nodes = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_crate_dirs(deps: ["v1-stage0-std-nodes"], rows: rows)
+  let languages = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_crate_dirs(deps: ["v1-stage0-extdeps-languages"], rows: rows)
+  let consumers = ["v1-stage0-v1-parse", "v1-stage0-v1-artifact"]
+  let both = consumers |> all(package =>
+    has(xs: gunbc.stage0.stage0_executable_assembly_emit.linked_partition_crate_dirs(deps: [package], rows: rows), wanted: "src/v1/stage0_std_nodes")
+      && has(xs: gunbc.stage0.stage0_executable_assembly_emit.linked_partition_crate_dirs(deps: [package], rows: rows), wanted: "src/v1/stage0_extdeps_languages"))
+  both
+    && has(xs: nodes, wanted: "src/v1/stage0_std_core")
+    && !has(xs: nodes, wanted: "src/v1/stage0_std_surface")
+    && has(xs: languages, wanted: "src/v1/stage0_std_surface")
+    && !has(xs: languages, wanted: "src/v1/stage0_std_nodes")
+}

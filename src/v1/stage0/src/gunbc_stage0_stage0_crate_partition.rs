@@ -107,6 +107,20 @@ pub fn stage0_std_core_modules() -> Rc<Vec<String>> {
 pub fn stage0_std_nodes_modules() -> Rc<Vec<String>> {
     Rc::new(vec![
         "std_kernel_spelling".to_string(),
+        "std_occurrence_identity".to_string(),
+        "std_generated_provider".to_string(),
+        "std_source_annotation".to_string(),
+        "std_operator_realization".to_string(),
+        "v1_std_core".to_string(),
+    ])
+}
+
+pub fn stage0_std_surface_modules() -> Rc<Vec<String>> {
+    Rc::new(vec![
+        "std_effects".to_string(),
+        "extdeps_uri_path".to_string(),
+        "std_interface_summary".to_string(),
+        "std_trait_derive_shape".to_string(),
         "std_keyed_row".to_string(),
         "std_keyed_roster".to_string(),
         "std_roster_frontier".to_string(),
@@ -119,23 +133,9 @@ pub fn stage0_std_nodes_modules() -> Rc<Vec<String>> {
         "std_list".to_string(),
         "extdeps_linux_cgroup_v2_memory".to_string(),
         "extdeps_container_oci_digest".to_string(),
-        "std_occurrence_identity".to_string(),
-        "std_generated_provider".to_string(),
-        "std_source_annotation".to_string(),
-        "std_operator_realization".to_string(),
         "std_import_statement".to_string(),
-        "v1_std_core".to_string(),
         "gunbc_rust_emitted_edge".to_string(),
         "gunbc_rust_emitted_crate".to_string(),
-    ])
-}
-
-pub fn stage0_std_surface_modules() -> Rc<Vec<String>> {
-    Rc::new(vec![
-        "std_effects".to_string(),
-        "extdeps_uri_path".to_string(),
-        "std_interface_summary".to_string(),
-        "std_trait_derive_shape".to_string(),
     ])
 }
 
@@ -317,6 +317,30 @@ pub fn stage0_v1_artifact_modules() -> Rc<Vec<String>> {
     ])
 }
 
+pub fn stage0_standard_layer_dependencies() -> Rc<Vec<String>> {
+    Rc::new(vec![
+        "v1-stage0-runtime".to_string(),
+        "v1-stage0-std-core".to_string(),
+    ])
+}
+
+pub fn stage0_language_dependencies() -> Rc<Vec<String>> {
+    v1_rt::rc_list_push(
+        stage0_standard_layer_dependencies(),
+        "v1-stage0-std-surface".to_string(),
+    )
+}
+
+pub fn stage0_foundation_packages() -> Rc<Vec<String>> {
+    v1_rt::concat(
+        stage0_language_dependencies(),
+        Rc::new(vec![
+            "v1-stage0-extdeps-languages".to_string(),
+            "v1-stage0-std-nodes".to_string(),
+        ]),
+    )
+}
+
 pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>> {
     Rc::new(vec![
         Rc::new(Stage0PartitionCrateRow {
@@ -340,10 +364,7 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             crate_dir: "src/v1/stage0_std_nodes".to_string(),
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_std_nodes_modules(),
-            reexport_packages: Rc::new(vec![
-                "v1-stage0-runtime".to_string(),
-                "v1-stage0-std-core".to_string(),
-            ]),
+            reexport_packages: stage0_standard_layer_dependencies(),
             carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
@@ -351,10 +372,7 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             crate_dir: "src/v1/stage0_std_surface".to_string(),
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_std_surface_modules(),
-            reexport_packages: Rc::new(vec![
-                "v1-stage0-runtime".to_string(),
-                "v1-stage0-std-core".to_string(),
-            ]),
+            reexport_packages: stage0_standard_layer_dependencies(),
             carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
@@ -362,11 +380,7 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             crate_dir: "src/v1/stage0_extdeps_languages".to_string(),
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_extdeps_language_modules(),
-            reexport_packages: Rc::new(vec![
-                "v1-stage0-runtime".to_string(),
-                "v1-stage0-std-core".to_string(),
-                "v1-stage0-std-surface".to_string(),
-            ]),
+            reexport_packages: stage0_language_dependencies(),
             carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
@@ -374,13 +388,7 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             crate_dir: "src/v1/stage0_v1_parse".to_string(),
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_v1_parse_modules(),
-            reexport_packages: Rc::new(vec![
-                "v1-stage0-runtime".to_string(),
-                "v1-stage0-std-core".to_string(),
-                "v1-stage0-std-surface".to_string(),
-                "v1-stage0-extdeps-languages".to_string(),
-                "v1-stage0-std-nodes".to_string(),
-            ]),
+            reexport_packages: stage0_foundation_packages(),
             carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
@@ -388,13 +396,7 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             crate_dir: "src/v1/stage0_v1_artifact".to_string(),
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_v1_artifact_modules(),
-            reexport_packages: Rc::new(vec![
-                "v1-stage0-runtime".to_string(),
-                "v1-stage0-std-core".to_string(),
-                "v1-stage0-std-surface".to_string(),
-                "v1-stage0-extdeps-languages".to_string(),
-                "v1-stage0-std-nodes".to_string(),
-            ]),
+            reexport_packages: stage0_foundation_packages(),
             carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {

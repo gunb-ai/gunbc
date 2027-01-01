@@ -453,7 +453,7 @@ fn serve_over_plan_declaring(
 ) -> extdeps.http.server.ServeHttpResponse {
   gunbc.roadmap.roadmap_serve.roadmap_serve_respond_over(
     instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
-    plan: fn() { plan },
+    source: gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: plan },
     daily_body: daily_body,
     method_label: "GET",
     path: path,
@@ -819,11 +819,11 @@ test fn the_session_wire_carries_the_picture_only_when_the_profile_projects_one(
 
 test fn witness_inline_assignment_context_refuses_without_session_or_issue() -> Bool {
   let anonymous = gunbc.roadmap.roadmap_serve.serve_issue_assignment_context_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: caller_supplied_plan_fixture(), params: [],
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), source: gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: caller_supplied_plan_fixture() }, params: [],
     request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.GET, path: "/issue/missing/assignment", body: "",
       security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent } })
   let unknown = gunbc.roadmap.roadmap_serve.serve_issue_assignment_context_over(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), plan: caller_supplied_plan_fixture(), params: [],
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(), source: gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: caller_supplied_plan_fixture() }, params: [],
     request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.GET, path: "/issue/missing/assignment", body: "",
       security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: witness_auth_session() } } })
   anonymous.status == 401
@@ -881,7 +881,7 @@ test fn a_planted_header_list_reads_as_absent_single_or_repeated() -> Bool {
 fn witness_assignment_context_over_headers(headers: std.types.List<extdeps.http.server.ServeRequestHeader>) -> extdeps.http.server.ServeWireResponse {
   gunbc.roadmap.roadmap_serve.roadmap_serve_handle_over(
     instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
-    plan: fn() { caller_supplied_plan_fixture() },
+    source: gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: caller_supplied_plan_fixture() },
     daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
     method: "GET",
     path: "/issue/demo-node/assignment",

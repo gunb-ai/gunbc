@@ -822,29 +822,33 @@ mod tests {
         let seed_text = r#"module v1.compiler.seed_host_policy
 import provider.used { answer }
 
-data seed_rust_module_inputs: List<String> = ["provider.host"]
+data seed_rust_module_inputs: List<String> = ["provider.host", "v1.tests.claim.direct"]
 data result: Int = answer
 "#;
-        let host_text = "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n";
-        let leaf_text = "module provider.leaf\ndata base: Int = 42\n";
-        let provider_text = "module provider.used\n\ndata answer: Int = 41\n";
-        let root = super::super::test_source_tree(
-            &workspace_root(),
+        let selected = [
+            ("dag/provider/host.dag", "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n"),
+            ("dag/provider/leaf.dag", "module provider.leaf\ndata base: Int = 42\n"),
+            ("dag/provider/used.dag", "module provider.used\n\ndata answer: Int = 41\n"),
+            ("src/v1/claimant.dag", "module v1.tests.claimant\ndata untouched: Int = 2\n"),
+            ("src/v1/fixture.dag", seed_text),
+            ("src/v1/tests/claim/direct.dag", "module v1.tests.claim.direct\nimport v1.tests.claim.reached { probe }\ndata answer: Int = probe\n"),
+            ("src/v1/tests/claim/reached.dag", "module v1.tests.claim.reached\ndata probe: Int = 1\n"),
+        ];
+        let root = super::super::test_source_tree(&workspace_root(), &selected);
+        super::super::write_test_files(
+            &root,
             &[
-                ("src/v1/fixture.dag", seed_text),
-                ("dag/provider/used.dag", provider_text),
-                ("dag/provider/host.dag", host_text),
-                ("dag/provider/leaf.dag", leaf_text),
                 (
                     "dag/provider/other.dag",
                     "module provider.other\n\ndata unused: Int = 0\n",
                 ),
+                (
+                    "src/v1/other.dag",
+                    "module v1.tests.claim.unused\ndata unused: Int = 3\n",
+                ),
             ],
         );
         let seed = root.join("src/v1/fixture.dag");
-        let provider = root.join("dag/provider/used.dag");
-        let host = root.join("dag/provider/host.dag");
-        let leaf = root.join("dag/provider/leaf.dag");
 
         let before = super::super::entry_resolve::whole_pool_index_builds_on_this_thread();
         let sources = super::super::regen_input_sources(&root);
@@ -855,18 +859,20 @@ data result: Int = answer
         )
         .unwrap();
         let missing = super::super::regen_input_sources(&root);
-        fs::write(&seed, seed_text.replace(r#"["provider.host"]"#, "[]")).unwrap();
+        fs::write(
+            &seed,
+            seed_text.replace(r#"["provider.host", "v1.tests.claim.direct"]"#, "[]"),
+        )
+        .unwrap();
         let empty = super::super::regen_input_sources(&root);
         assert!(missing.unwrap_err().contains("provider.missing"));
         assert!(empty.unwrap_err().contains("seed_rust_module_inputs"));
         assert_eq!(
             sources.unwrap(),
-            [
-                (module_index_path_key(&host), host_text.to_owned()),
-                (module_index_path_key(&leaf), leaf_text.to_owned()),
-                (module_index_path_key(&provider), provider_text.to_owned()),
-                (module_index_path_key(&seed), seed_text.to_owned()),
-            ]
+            selected.map(|(relative, text)| (
+                module_index_path_key(&root.join(relative)),
+                text.to_owned()
+            ))
         );
         assert_eq!(builds, 0, "the reference emitter built a whole-pool index");
     }

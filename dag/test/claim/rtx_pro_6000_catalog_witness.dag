@@ -189,7 +189,7 @@ fn storefront_for(tier: product.supplier.packet_ai.PacketAiTierFact) -> extdeps.
   }
 }
 
-fn packet_product(vram: Int?) -> extdeps.cloud.packet_ai.PacketAiProduct {
+fn packet_product(vram: std.nat.Nat?) -> extdeps.cloud.packet_ai.PacketAiProduct {
   extdeps.cloud.packet_ai.PacketAiProduct {
     id: "p1", name: "RTX 6000 Pro 96GB", featured: true, poolIds: [1], pricePerHourCents: 189,
     totalAvailableGpus: 8, vramGb: vram,
@@ -221,7 +221,7 @@ test fn w_packet_offer_price_scales_with_gpus_per_instance() -> Bool {
     && packet_quote(count: product.supplier.packet_ai.CountFixedByPool { gpus_per_instance: 2 }) == packet_expected(cents: 378)
 }
 
-fn packet_binds(count: product.supplier.packet_ai.PacketAiPoolGpuCount, vram: Int?) -> String {
+fn packet_binds(count: product.supplier.packet_ai.PacketAiPoolGpuCount, vram: std.nat.Nat?) -> String {
   match product.supplier.packet_ai.bind_packet_ai_offer(
     storefront: storefront_for(tier: product.supplier.packet_ai.TierWholeCard),
     principal: "gunbc", executor: "gunbc", product: packet_product(vram: vram), gpu_count: count,

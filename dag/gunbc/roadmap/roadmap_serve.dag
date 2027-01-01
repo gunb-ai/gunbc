@@ -473,103 +473,128 @@ fn roadmap_serve_approval_cutover_route_specs() -> std.types.List<extdeps.http.s
   }
 }
 
+type ServedPlanSource
+  = InstancePlan
+  | SuppliedPlan { projection: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection }
+
+type IssueSnapshot
+  = IssueMissing
+  | IssueUnavailable { detail: String }
+  | IssueLoaded {
+      plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+      identity: gunbc.planning.piece.MintedIdentity,
+      envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+      state: gunbc.roadmap.roadmap_event_log.RoadmapStandingAcc,
+      recents: std.types.List<gunbc.roadmap.roadmap_event_log.EventPrincipal>,
+    }
+
+fn issue_snapshot_of_read(
+  source: ServedPlanSource,
+  node_id: String,
+  identity: gunbc.planning.piece.MintedIdentity,
+  read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead,
+) -> IssueSnapshot {
+  match read {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } =>
+      IssueUnavailable { detail: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], "") }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: all_events } => {
+      let plan = match source {
+        InstancePlan => gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_of_read(read: read)
+        SuppliedPlan { projection } => projection
+      }
+      match plan {
+        gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } => IssueUnavailable { detail: detail }
+        gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+          if !any(gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc), n => (n.node as String) == node_id && n.identity == identity) {
+            IssueMissing
+          } else {
+            let envelopes = filter(all_events, e => e.event.identity == identity)
+            let state = gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: envelopes)
+            match gunbc.roadmap.roadmap_event_log.roadmap_standing_unordered_reason(standing: state.standing) {
+              Present { value: why } => IssueUnavailable { detail: concat("Issue history unavailable: ", why) }
+              Absent => IssueLoaded { plan: plan, identity: identity, envelopes: envelopes, state: state,
+                recents: gunbc.roadmap.roadmap_event_log.roadmap_recent_claimed_assignees(envs: all_events) }
+            }
+          }
+      }
+    }
+  }
+}
+
+fn serve_issue_snapshot(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, source: ServedPlanSource, node_id: String) -> IssueSnapshot {
+  let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
+  match serve_node_identity(node_id: node_id) {
+    Absent => IssueMissing
+    Present { value: identity } => issue_snapshot_of_read(source: source, node_id: node_id, identity: identity,
+      read: gunbc.roadmap.roadmap_authority.roadmap_authority_carrier_read_over(layout: layout))
+  }
+}
+
 fn serve_issue_detail_response_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  source: ServedPlanSource,
   params: std.types.List<extdeps.uri_path.PathParamBinding>,
   request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
 ) -> extdeps.http.server.ServeHttpResponse {
   let node_id = extdeps.uri_path.path_param_value(params: params, name: "node_id")
-  let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
-  if !gunbc.roadmap.roadmap_page.issue_detail_node_exists(proj: plan, node_id: node_id) { serve_page_response_with_status(page: gunbc.roadmap.roadmap_page.issue_detail_not_found_page(node_id: node_id, viewer: ""), status: 404) }
-  else { match serve_node_identity(node_id: node_id) {
-    Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: serve_unminted_node_body(node_id: node_id))
-    Present { value: identity } => match serve_history_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: identity)) {
-    gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8,
-      body: join(["Issue history unavailable at ", step, ": ", reason, ". No revision-pinned mutations are available."], ""))
-    gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } => {
-      let state = gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: envelopes)
-      let standing = state.standing
-      match gunbc.roadmap.roadmap_event_log.roadmap_history_unordered_reason(envs: envelopes) {
-      Present { value: why } =>
-        serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: concat("Issue history unavailable: ", why))
-      Absent => {
-        let context = match request.security.authentication {
-          gunbc.auth.request_authentication.GoogleOidcSession { session } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: match gunbc.roadmap.roadmap_issue_command.issue_operation_nonce() { Present { value: nonce } => nonce Absent => "" }, csrf: session.csrf.token as String }
-          gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
-          gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
-          gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
-          gunbc.auth.request_authentication.AuthAbsent => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
-        }
-        let recents = match serve_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)) { gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: all_events } => gunbc.roadmap.roadmap_event_log.roadmap_recent_claimed_assignees(envs: all_events) gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => [] }
-        let launch = gunbc.roadmap.roadmap_belt_actuate.belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
-        let observed = match gunbc.roadmap.roadmap_belt_actuate.belt_addressed_item_for_instance(instance: instance, addressed: node_id) {
-          gunbc.roadmap.roadmap_belt_actuate.BeltItemAddressRefused { detail } => gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason: detail }
-          gunbc.roadmap.roadmap_belt_actuate.BeltItemAddressed { identity } => gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempts_observe_scoped(instance: instance, scope: gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsOneNode { node_id: identity })
-        }
-        let attempts = match observed {
-          gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts: a } => a
-          gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason: _ } => []
-        }
-        let attempts_refused = match observed {
-          gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts: _ } => none
-          gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason: r } => Present { value: r }
-        }
-        let page = gunbc.roadmap.roadmap_page.issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
-          attempts_refused: attempts_refused,
-          standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [gunbc.roadmap.roadmap_event_log.NodeStandingRow { identity: identity, standing: standing, assignment: state.assignment }] },
-          launch: launch,
-          stale_nodes: gunbc.roadmap.roadmap_presentation.stale_attempt_nodes(
-            observations: gunbc.roadmap.roadmap_served_observation.served_attempt_revision_observations(instance: instance, attempts: attempts),
-            current_revision_hex: gunbc.roadmap.roadmap_served_observation.served_current_revision_hex(launch: launch)),
-          events: envelopes,
-          viewer: gunbc.auth.request_authentication.authenticated_viewer_label(evidence: request.security.authentication), recents: recents, command_context: context,
-          profiles: serve_profiles_for_instance(instance: instance))
-        let response = serve_page_response_with_status(page: page, status: 200)
-        response
+  match serve_issue_snapshot(instance: instance, source: source, node_id: node_id) {
+    IssueMissing => serve_page_response_with_status(page: gunbc.roadmap.roadmap_page.issue_detail_not_found_page(node_id: node_id, viewer: ""), status: 404)
+    IssueUnavailable { detail } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: detail)
+    IssueLoaded { plan, identity, envelopes, state, recents } => {
+      let context = match request.security.authentication {
+        gunbc.auth.request_authentication.GoogleOidcSession { session } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: match gunbc.roadmap.roadmap_issue_command.issue_operation_nonce() { Present { value: nonce } => nonce Absent => "" }, csrf: session.csrf.token as String }
+        gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
+        gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
+        gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
+        gunbc.auth.request_authentication.AuthAbsent => gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }
       }
+      let launch = gunbc.roadmap.roadmap_belt_actuate.belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
+      let observed = gunbc.roadmap.roadmap_served_observation.served_workflow_attempts(
+        instance: instance, plan: plan, scope: gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsOneNode { node_id: identity },
+        refs: gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observe_for_instance(instance: instance),
+        sessions: gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_for_instance(instance: instance),
+      )
+      let views = gunbc.roadmap.roadmap_served_observation.served_attempt_views(instance: instance, observed: observed, launch: launch)
+      let attempts = match observed {
+        gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts: a } => a
+        gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason: _ } => []
       }
+      let attempts_refused = match observed {
+        gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts: _ } => none
+        gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsRefused { reason: r } => Present { value: r }
+      }
+      let page = gunbc.roadmap.roadmap_page.issue_detail_page_for(proj: plan, node_id: node_id, attempts: attempts,
+        attempts_refused: attempts_refused,
+        standings: gunbc.roadmap.roadmap_event_log.StandingsObserved { rows: [gunbc.roadmap.roadmap_event_log.NodeStandingRow { identity: identity, standing: state.standing, assignment: state.assignment }] },
+        launch: launch,
+        stale_nodes: views.stale_nodes,
+        events: envelopes,
+        viewer: gunbc.auth.request_authentication.authenticated_viewer_label(evidence: request.security.authentication), recents: recents, command_context: context,
+        profiles: views.profiles)
+      serve_page_response_with_status(page: page, status: 200)
     }
-  } } }
-}
-
-fn serve_profiles_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.auth.profile_projection.PrincipalProfile> {
-  match gunbc.auth.profile_projection.profile_store_roster(reading: gunbc.auth.profile_store_root.profile_store(instance: instance)) {
-    gunbc.auth.profile_projection.ProfileStoreRead { profiles, skipped: _ } => profiles
-    gunbc.auth.profile_projection.ProfileStoreUnread { step: _, reason: _ } => []
   }
 }
 
 fn serve_issue_assignment_context_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  source: ServedPlanSource,
   request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
   params: std.types.List<extdeps.uri_path.PathParamBinding>,
 ) -> extdeps.http.server.ServeHttpResponse {
   let node_id = extdeps.uri_path.path_param_value(params: params, name: "node_id")
   match request.security.authentication {
     gunbc.auth.request_authentication.GoogleOidcSession { session } =>
-      if !gunbc.roadmap.roadmap_page.issue_detail_node_exists(proj: plan, node_id: node_id) {
-        serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "Issue not found.")
-      } else {
-        let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
-        match serve_node_identity(node_id: node_id) {
-          Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: serve_unminted_node_body(node_id: node_id))
-          Present { value: identity } => match serve_history_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: identity)) {
-          gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } =>
-            serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["Cannot load assignment history at ", step, ": ", reason], ""))
-          gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes } =>
-            let recents = match serve_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)) {
-              gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: all_events } => gunbc.roadmap.roadmap_event_log.roadmap_recent_claimed_assignees(envs: all_events)
-              gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => []
-            }
-            match gunbc.roadmap.roadmap_issue_command.issue_operation_nonce() {
-              Absent => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "Cannot prepare a stable assignment operation. Try again before submitting.")
-              Present { value: nonce } => serve_text_response(
-                status: 200, content_type: extdeps.http.server.application_json_utf8,
-                body: gunbc.roadmap.roadmap_inline_assignment.inline_assignment_context_body(session: session, events: envelopes, recents: recents, profiles: serve_profiles_for_instance(instance: instance), operation: nonce, node_id: node_id))
-            }
-        } }
+      match serve_issue_snapshot(instance: instance, source: source, node_id: node_id) {
+        IssueMissing => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: "Issue not found.")
+        IssueUnavailable { detail } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: detail)
+        IssueLoaded { plan: _, identity: _, envelopes, state: _, recents } =>
+          match gunbc.roadmap.roadmap_issue_command.issue_operation_nonce() {
+            Absent => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "Cannot prepare a stable assignment operation. Try again before submitting.")
+            Present { value: nonce } => serve_text_response(
+              status: 200, content_type: extdeps.http.server.application_json_utf8,
+              body: gunbc.roadmap.roadmap_inline_assignment.inline_assignment_context_body(session: session, events: envelopes, recents: recents, profiles: gunbc.roadmap.roadmap_served_observation.served_observation_profiles_for_instance(instance: instance), operation: nonce, node_id: node_id))
+          }
       }
     gunbc.auth.request_authentication.AuthAbsent => serve_text_response(status: 401, content_type: extdeps.http.server.text_plain_utf8, body: "Sign in to assign this issue.")
     gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => serve_text_response(status: 401, content_type: extdeps.http.server.text_plain_utf8, body: "Your session has expired or is unavailable. Sign in again.")
@@ -1268,7 +1293,7 @@ fn serve_assignment_launch_follow_through(
     node_id: node_id,
     assignee: assignee,
     event_id: event_id,
-    profiles: serve_profiles_for_instance(instance: instance),
+    profiles: gunbc.roadmap.roadmap_served_observation.served_observation_profiles_for_instance(instance: instance),
   )
 }
 
@@ -1449,7 +1474,7 @@ fn roadmap_serve_healthz_wire_response(release_revision: std.types.CommitSha) ->
 
 fn roadmap_serve_invoke_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  plan: fn() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  source: ServedPlanSource,
   daily_body: ServedDailyBodyAuthority,
   handler: RoadmapServeHandler,
   params: std.types.List<extdeps.uri_path.PathParamBinding>,
@@ -1457,6 +1482,12 @@ fn roadmap_serve_invoke_over(
   release_revision: std.types.CommitSha,
   cookie_header: String = "",
 ) -> extdeps.http.server.ServeHttpResponse {
+  let plan = fn() {
+    match source {
+      InstancePlan => gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance)
+      SuppliedPlan { projection } => projection
+    }
+  }
   match handler {
     AuthLoginHandler => gunbc.roadmap.roadmap_auth_routes.auth_login_response(instance: instance, request: request)
     AuthGoogleCallbackHandler => gunbc.roadmap.roadmap_auth_routes.auth_google_callback_response(instance: instance, path: request.path, cookie_header: cookie_header)
@@ -1510,8 +1541,8 @@ fn roadmap_serve_invoke_over(
     BeltDispatchHandler =>
       serve_dispatch_handler_response_over(instance: instance, plan: plan, params: params, executor_word: extdeps.uri_path.uri_query_param(path: request.path, key: "executor"), request: request, observed_at: fn() { human_write_observed_at(security: request.security) })
     DispatchAssetHandler => serve_text_response(status: 200, content_type: extdeps.http.server.text_javascript_utf8, body: gunbc.roadmap.roadmap_component.dispatch_client_js_source())
-    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, plan: plan(), params: params, request: request)
-    IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, plan: plan(), request: request, params: params)
+    IssueDetailPageHandler => serve_issue_detail_response_over(instance: instance, source: source, params: params, request: request)
+    IssueAssignmentContextHandler => serve_issue_assignment_context_over(instance: instance, source: source, request: request, params: params)
     IssueAssignHandler => if gunbc.roadmap.piece_switch.owns_starts(mode: gunbc.roadmap.piece_switch.mode) { serve_fabric_refusal(status: 403, reason: "the acceptor owns starts") } else { serve_issue_assign_response_over(instance: instance, plan: plan, request: request, params: params) }
     IssueCommentHandler => serve_issue_comment_response_over(instance: instance, plan: plan, request: request, params: params)
     IssueCloseHandler => match gunbc.roadmap.piece_switch.close_refusal(mode: gunbc.roadmap.piece_switch.mode, notes: gunbc.roadmap.piece_switch.notes_admitted, by_note: close_by_note(body: request.body)) {
@@ -1554,7 +1585,7 @@ fn roadmap_serve_invoke_for_instance(
 ) -> extdeps.http.server.ServeHttpResponse {
   roadmap_serve_invoke_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     handler: handler,
     params: params,
@@ -1634,7 +1665,7 @@ fn serve_sessions_response_for_instance(
 
 fn roadmap_serve_selection_response_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  plan: fn() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  source: ServedPlanSource,
   daily_body: ServedDailyBodyAuthority,
   sel: extdeps.http.server.RouteSelection<RoadmapServeHandler>,
   request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>,
@@ -1645,7 +1676,7 @@ fn roadmap_serve_selection_response_over(
     extdeps.http.server.SelectedDynamic { handler: h, params: ps } =>
       roadmap_serve_invoke_over(
         instance: instance,
-        plan: plan,
+        source: source,
         daily_body: daily_body,
         handler: h,
         params: ps,
@@ -1674,7 +1705,7 @@ fn roadmap_serve_selection_response_for_instance(
 ) -> extdeps.http.server.ServeHttpResponse {
   roadmap_serve_selection_response_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     sel: sel,
     request: request,
@@ -1776,7 +1807,7 @@ fn roadmap_serve_decided_at(readback: gunbc.auth.tailnet_serve_readback.TailnetS
 
 fn roadmap_serve_respond_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  plan: fn() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  source: ServedPlanSource,
   daily_body: ServedDailyBodyAuthority,
   method_label: String,
   path: String,
@@ -1811,7 +1842,7 @@ fn roadmap_serve_respond_over(
           let readback = roadmap_serve_tailnet_readback(sel: sel, tailscale_identity: tailscale_identity, ingress: ingress)
           roadmap_serve_selection_response_over(
             instance: instance,
-            plan: plan,
+            source: source,
             daily_body: daily_body,
             sel: sel,
             cookie_header: cookie_header,
@@ -1846,7 +1877,7 @@ fn roadmap_serve_respond_for_instance(
 ) -> extdeps.http.server.ServeHttpResponse {
   roadmap_serve_respond_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method_label: method_label,
     path: path,
@@ -1860,7 +1891,7 @@ fn roadmap_serve_respond_for_instance(
 
 fn roadmap_serve_handle_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  plan: fn() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  source: ServedPlanSource,
   daily_body: ServedDailyBodyAuthority,
   method: String,
   path: String,
@@ -1875,12 +1906,12 @@ fn roadmap_serve_handle_over(
       extdeps.http.server.serve_wire_response(r: serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: "bad request: duplicate cookie header\n"))
     extdeps.http.server.ServeRequestHeaderAbsent =>
       extdeps.http.server.serve_wire_response(r: roadmap_serve_respond_over(
-        instance: instance, plan: plan, daily_body: daily_body, method_label: method, path: path, body: body,
+        instance: instance, source: source, daily_body: daily_body, method_label: method, path: path, body: body,
         tailscale_identity: tailscale_identity, ingress: ingress, cookie_header: "", release_revision: release_revision,
       ))
     extdeps.http.server.ServeRequestHeaderSingle { value: cookie_header } =>
       extdeps.http.server.serve_wire_response(r: roadmap_serve_respond_over(
-        instance: instance, plan: plan, daily_body: daily_body, method_label: method, path: path, body: body,
+        instance: instance, source: source, daily_body: daily_body, method_label: method, path: path, body: body,
         tailscale_identity: tailscale_identity, ingress: ingress, cookie_header: cookie_header, release_revision: release_revision,
       ))
   }
@@ -1897,7 +1928,7 @@ fn roadmap_serve_handle(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -1921,7 +1952,7 @@ fn roadmap_serve_handle_door(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -1944,7 +1975,7 @@ fn roadmap_serve_handle_macbook_local(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -1967,7 +1998,7 @@ fn roadmap_serve_handle_srv1_lab(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -1991,7 +2022,7 @@ fn roadmap_serve_handle_srv1_lab_agent_door(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -2014,7 +2045,7 @@ fn roadmap_serve_handle_srv2_preview(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -2037,7 +2068,7 @@ fn roadmap_serve_handle_srv2_deploy(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -2060,7 +2091,7 @@ fn roadmap_serve_handle_srv2_lab(
   let instance = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
   roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { gunbc.roadmap.roadmap_runtime_plan.roadmap_plan_projection_for_instance(instance: instance) },
+    source: InstancePlan,
     daily_body: DailyBodyRenderedUnderThisPlan,
     method: method,
     path: path,
@@ -2320,14 +2351,6 @@ fn serve_unminted_node_body(node_id: String) -> String {
 }
 
 fn serve_history_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_carrier.RoadmapEventsRead>) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventsRead {
-  match read.close {
-    gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => read.result
-    gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => read.result
-    gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
-  }
-}
-
-fn serve_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead>) -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
   match read.close {
     gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => read.result
     gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => read.result
