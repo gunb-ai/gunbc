@@ -271,6 +271,53 @@ fn probe_refuses_with_catalog_reason(
 }
 
 
+fn probe_token_named_parameter_domain_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node_query.binder_edge(name: ^dag_token_int_literal, type_node: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_type_int))
+    ]
+  )
+}
+
+fn probe_arrow_with_token_named_parameter(body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_arrow_with_body_node(
+    domain: v2.test.claim.self_host.prefix_not_value_position_emit.probe_token_named_parameter_domain_node(),
+    return_type_binding: ^dag_binding_type_int,
+    body: body
+  )
+}
+
+fn probe_value_expression_with_token_named_parameter(
+  body: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.compilers.target_model.target_project_arrow_body_to_value_expression(
+    arrow: v2.test.claim.self_host.prefix_not_value_position_emit.probe_arrow_with_token_named_parameter(body: body),
+    target: v2.extdeps.languages.rust.rust_target_model(),
+    source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+    handle_transform: v2.test.claim.self_host.prefix_not_value_position_emit.probe_handle_transform
+  )
+}
+
+fn probe_emitted_text_with_token_named_parameter(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.self_host.prefix_not_value_position_emit.probe_value_expression_with_token_named_parameter(body: body),
+    f: fn(expr) {
+      v2.test.claim.self_host.prefix_not_value_position_emit.probe_tokens_with(
+        expr: expr,
+        operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node()
+      )
+    }
+  )
+}
+
+fn probe_emits_with_token_named_parameter(body: v2.std.node.Node, expected: String) -> Bool {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_emitted_text_with_token_named_parameter(body: body) {
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
 test fn prefix_not_in_value_position_emits_the_prefix_token() -> Bool {
   v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits(body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_not(operand: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x()), expected: "!x")
 }
@@ -723,5 +770,45 @@ test fn typescript_let_in_else_arm_refuses() -> Bool {
     ),
     operator_catalog: v2.extdeps.languages.typescript.ts_operator_realizations_catalog_node(),
     reason: ^target_value_expr_let_operand_token_separated
+  )
+}
+
+test fn a_written_71_beside_a_parameter_named_like_the_number_token_is_written_as_71() -> Bool {
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits_with_token_named_parameter(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal_atom(value: 71),
+    expected: "71"
+  )
+}
+
+test fn a_written_0_beside_a_parameter_named_like_the_number_token_is_written_as_0() -> Bool {
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits_with_token_named_parameter(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal_atom(value: 0),
+    expected: "0"
+  )
+}
+
+test fn two_different_numbers_as_comparison_operands_are_written_left_then_right() -> Bool {
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits_with_token_named_parameter(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
+      operands: [
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal_atom(value: 71),
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal_atom(value: 72)
+      ]
+    ),
+    expected: "71 == 72"
+  )
+}
+
+test fn a_number_left_of_the_token_named_parameter_writes_number_then_name() -> Bool {
+  v2.test.claim.self_host.prefix_not_value_position_emit.probe_emits_with_token_named_parameter(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
+      operands: [
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_int_literal_atom(value: 0),
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_token_int_literal)
+      ]
+    ),
+    expected: "0 == dag_token_int_literal"
   )
 }
