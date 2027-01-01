@@ -116,11 +116,14 @@ fn inventory_page_decision(elements: std.types.List<extdeps.languages.json.emit.
   if gunbc.roadmap.piece_store.inventory_window_full(rows: count(elements)) { gunbc.roadmap.piece_store.ListingFailed { reason: full } }
   else if any(elements, pr => gunbc.roadmap.piece_history.text(doc: pr, key: "url") == ""
     || gunbc.roadmap.piece_history.text(doc: pr, key: "state") != asked
-    || (asked == "MERGED" && !std.types.commit_sha_text_holds(head: gunbc.roadmap.piece_history.text(doc: gunbc.roadmap.piece_history.field(doc: pr, key: "mergeCommit"), key: "oid")))
     || match gunbc.roadmap.piece_history.field(doc: pr, key: "body") { extdeps.languages.json.emit.JsonString { value: _ } => false _ => true }) {
     gunbc.roadmap.piece_store.ListingFailed { reason: gunbc.roadmap.piece_store.inventory_malformed_refusal() }
   }
-  else { gunbc.roadmap.piece_store.Listed { pulls: map(elements, pr => gunbc.roadmap.piece_store.pull(doc: pr, baseline: baseline)) } }
+  else {
+    let pulls = map(elements, pr => gunbc.roadmap.piece_store.pull(doc: pr, baseline: baseline))
+    if !gunbc.roadmap.piece_snapshot.pulls_wellformed(pulls: pulls) { gunbc.roadmap.piece_store.ListingFailed { reason: gunbc.roadmap.piece_store.inventory_malformed_refusal() } }
+    else { gunbc.roadmap.piece_store.Listed { pulls: pulls } }
+  }
 }
 
 fn inventory_fold_step(merged: gunbc.roadmap.piece_store.Inventory, page: gunbc.roadmap.piece_store.Inventory) -> gunbc.roadmap.piece_store.Inventory {
