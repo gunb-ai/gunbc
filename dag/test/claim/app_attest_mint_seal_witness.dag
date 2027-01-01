@@ -35,7 +35,7 @@ data twin_laundered_assertion_source: String = "module probe_laundered_assertion
 
 data direct_step_source: String = "module probe_direct_step\nimport extdeps.standards.rfc_5280 { X509Certificate }\nimport extdeps.apple.app_attest { AttestationRefusal, ca_authority_refusal }\nfn direct(ca: X509Certificate) -> AttestationRefusal? {\n  ca_authority_refusal(ca: ca)\n}\n"
 
-data harmless_step_source: String = "module probe_direct_step_harmless\nfn direct(ca: extdeps.standards.rfc_5280.X509Certificate) -> extdeps.standards.rfc_5280.X509Certificate {\n  ca\n}\n"
+data harmless_step_source: String = "module probe_direct_step\nimport extdeps.apple.app_attest { AttestationRefusal }\nfn direct(r: AttestationRefusal) -> AttestationRefusal? {\n  some(r)\n}\n"
 
 test fn a_forged_signature_success_is_refused_at_compile_time() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
@@ -87,6 +87,6 @@ test fn laundering_an_assertion_through_its_fixture_is_refused() -> gunbc.instru
 test fn a_structural_step_called_outside_the_order_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.app_attest_mint_seal_witness.sf(test.claim.app_attest_mint_seal_witness.direct_step_source), rendered_path: "src/probe_direct_step.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "ca_authority_refusal")]),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.app_attest_mint_seal_witness.sf(test.claim.app_attest_mint_seal_witness.harmless_step_source), emitted_file: "src/probe_direct_step_harmless.rs", includes: ["fn direct"], excludes: [])
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.app_attest_mint_seal_witness.sf(test.claim.app_attest_mint_seal_witness.harmless_step_source), emitted_file: "src/probe_direct_step.rs", includes: ["fn direct"], excludes: [])
   ])
 }
