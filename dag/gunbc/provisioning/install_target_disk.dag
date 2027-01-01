@@ -164,66 +164,65 @@ fn admit_install_target_disk(
               host: host, source: source, reported: admitted_identity,
             },
           }
-          std.optional.Present { value: sn_token } =>
-            if (decided_at < read_at) {
-              InstallTargetDiskWithheld {
-                host: host,
-                cause: TargetDiskReadingFromTheFuture { host: host, read_at: read_at, decided_at: decided_at },
-              }
-            } else if (decided_at > read_at + window) {
-              InstallTargetDiskWithheld {
-                host: host,
-                cause: TargetDiskReadingStale { host: host, read_at: read_at, decided_at: decided_at, deadline: read_at + window },
-              }
-            } else {
-              match installer_view {
-            std.optional.Absent => InstallTargetDiskWithheld {
+          std.optional.Present { value: sn_token } => match install_target_disk_age_cause(
+            host: host,
+            read_at: read_at,
+            decided_at: decided_at,
+            window: window,
+          ) {
+            std.optional.Present { value: age_cause } => InstallTargetDiskWithheld {
               host: host,
-              cause: InstallerReadingNotTaken {
-                host: host,
-                device: device,
-                read_to_do: installer_view_udev_read_to_do(device: device),
-              },
+              cause: age_cause,
             }
-            std.optional.Present { value: view } =>
-              if (installer_view_is_this_disk(view: view, device: device, sn_token: sn_token) == false) {
-                InstallTargetDiskWithheld {
+            std.optional.Absent => match installer_view {
+              std.optional.Absent => InstallTargetDiskWithheld {
+                host: host,
+                cause: InstallerReadingNotTaken {
                   host: host,
-                  cause: InstallerViewIsNotThisDisk {
+                  device: device,
+                  read_to_do: installer_view_udev_read_to_do(device: device),
+                },
+              }
+              std.optional.Present { value: view } =>
+                if (installer_view_is_this_disk(view: view, device: device, sn_token: sn_token) == false) {
+                  InstallTargetDiskWithheld {
                     host: host,
-                    device: device,
-                    view_device: view.device,
-                    reported_sn: extdeps.storage.device_identification.device_identification_token_text(token: sn_token) as String,
-                    id_serial_short: view.id_serial_short,
-                  },
-                }
-              } else {
-                match extdeps.os.ubuntu.noble_24_04_3_live_server_udev_package_version_for_architecture(architecture: architecture) {
-                  std.optional.Absent => InstallTargetDiskWithheld {
-                    host: host,
-                    cause: InstallerImageUdevVersionUnknown { host: host, architecture: architecture },
-                  }
-                  std.optional.Present { value: image_udev_version } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(reading: view, image_udev_version: image_udev_version) {
-                    extdeps.storage.installer_disk_serial.Refused { cause: refusal } => InstallTargetDiskWithheld {
-                      host: host,
-                      cause: InstallerViewRefused { host: host, cause: refusal },
-                    }
-                    extdeps.storage.installer_disk_serial.Admitted { serial: serial } => install_target_disk_admit_time(
+                    cause: InstallerViewIsNotThisDisk {
                       host: host,
                       device: device,
-                      serial: sn_token,
-                      pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(
-                        serial: serial,
-                        model: extdeps.storage.device_identification.reported_device_identity_model(identity: admitted_identity),
-                      ),
-                      source: source,
-                      read_at: read_at,
-                      decided_at: decided_at,
-                      window: window,
-                    )
+                      view_device: view.device,
+                      reported_sn: extdeps.storage.device_identification.device_identification_token_text(token: sn_token) as String,
+                      id_serial_short: view.id_serial_short,
+                    },
+                  }
+                } else {
+                  match extdeps.os.ubuntu.noble_24_04_3_live_server_udev_package_version_for_architecture(architecture: architecture) {
+                    std.optional.Absent => InstallTargetDiskWithheld {
+                      host: host,
+                      cause: InstallerImageUdevVersionUnknown { host: host, architecture: architecture },
+                    }
+                    std.optional.Present { value: image_udev_version } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(reading: view, image_udev_version: image_udev_version) {
+                      extdeps.storage.installer_disk_serial.Refused { cause: refusal } => InstallTargetDiskWithheld {
+                        host: host,
+                        cause: InstallerViewRefused { host: host, cause: refusal },
+                      }
+                      extdeps.storage.installer_disk_serial.Admitted { serial: serial } => InstallTargetDiskAdmitted {
+                        target: install_target_disk_of(
+                          host: host,
+                          device: device,
+                          serial: sn_token,
+                          pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(
+                            serial: serial,
+                            model: extdeps.storage.device_identification.reported_device_identity_model(identity: admitted_identity),
+                          ),
+                          source: source,
+                          read_at: read_at,
+                          decided_at: decided_at,
+                        ),
+                      }
+                    }
                   }
                 }
-              }
             }
           }
         }
@@ -231,7 +230,28 @@ fn admit_install_target_disk(
   }
 }
 
-fn install_target_disk_admit_time(
+fn install_target_disk_age_cause(
+  host: product.host_identity.HostIdentity,
+  read_at: std.types.EpochMs,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
+) -> std.optional.Optional<InstallTargetDiskWithheldCause> {
+  if decided_at < read_at {
+    std.optional.Present {
+      value: TargetDiskReadingFromTheFuture { host: host, read_at: read_at, decided_at: decided_at },
+    }
+  } else if decided_at > read_at + window {
+    std.optional.Present {
+      value: TargetDiskReadingStale {
+        host: host, read_at: read_at, decided_at: decided_at, deadline: read_at + window,
+      },
+    }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn install_target_disk_of(
   host: product.host_identity.HostIdentity,
   device: std.types.NonEmptyStr,
   serial: extdeps.storage.device_identification.DeviceIdentificationToken,
@@ -239,32 +259,15 @@ fn install_target_disk_admit_time(
   source: DiskIdentitySource,
   read_at: std.types.EpochMs,
   decided_at: std.types.EpochMs,
-  window: std.types.Milliseconds,
-) -> InstallTargetDiskAdmission {
-  if decided_at < read_at {
-    InstallTargetDiskWithheld {
-      host: host,
-      cause: TargetDiskReadingFromTheFuture { host: host, read_at: read_at, decided_at: decided_at },
-    }
-  } else if decided_at > read_at + window {
-    InstallTargetDiskWithheld {
-      host: host,
-      cause: TargetDiskReadingStale {
-        host: host, read_at: read_at, decided_at: decided_at, deadline: read_at + window,
-      },
-    }
-  } else {
-    InstallTargetDiskAdmitted {
-      target: InstallTargetDisk {
-        host: host,
-        device: device,
-        serial: serial,
-        pin: pin,
-        source: source,
-        read_at: read_at,
-        admitted_at: decided_at,
-      },
-    }
+) -> InstallTargetDisk {
+  InstallTargetDisk {
+    host: host,
+    device: device,
+    serial: serial,
+    pin: pin,
+    source: source,
+    read_at: read_at,
+    admitted_at: decided_at,
   }
 }
 

@@ -1,0 +1,18 @@
+#19345 at e5b7316ddbbcd4df1bfb6f701bde9a082d9e0091 (full sha; git ls-remote confirms the PR head is this commit -- the four newest commits had not been pushed before, now fixed).
+
+The six points, where each stands:
+1 typed SN: InstallTargetDisk carries serial: DeviceIdentificationToken, accessor install_target_disk_serial is total; the three production readers (check_pin, admitted_dispatch, installed_host_agrees_with_authorized) have no Absent arm; TargetNamesNoSingleDisk removed (unreachable). Red: install_target_disk.dag mutated so the SN is not carried -> the two installed_host_agrees_with_authorized claims in public_nocloud_seed_witness fell.
+2 arch-keyed udev: one lookup noble_24_04_3_live_server_udev_package_version_for_architecture in extdeps/os/ubuntu.dag (amd64 + arm64 both read 255.4-1ubuntu8.10 from the manifests, cited; no row -> refuse naming the arch). admit_install_target_disk takes architecture; callers pass the request's arch. Red: arm64 row + no-row arm mutated -> exactly the two arm64 claims fell (the_aarch64_image_admits..., a_reading_under_an_architecture_with_no_row_is_refused_naming_it).
+3 reasons kept: network_install_disk_cause_text rewritten -- InstallerViewRefused embeds installer_disk_serial_refusal_text; InstallerViewIsNotThisDisk names both devices + reported SN + ID_SERIAL_SHORT. Reds: drop the embedded text -> a_refused_installer_view_reports_the_refusal_reason fell; drop the view_device/both-numbers -> a_view_of_another_disk_names_both_devices_and_both_numbers fell.
+4 quoted command: installer_view_udev_read_to_do emits dpkg-query -W -f='${Version}' udev (built by join, no interpolation). Red: helper unquoted -> an_unread_installer_view_names_the_quoted_version_command fell.
+5 ran everything on the final tree (numbers below).
+6 installer_disk_udev_property_man_anchor: deleted (read nothing).
+
+Real hand-install fixture used on the admitted path (checked char-by-char against john-hand-steps.log entry 20261126T225358Z): device nvme0n1, ID_SERIAL=WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1, ID_SERIAL_SHORT=20152C807439; udev version named from the amd64 image row. Claim the_admitted_match_is_the_recorded_id_serial_not_the_serial_number shows match = ID_SERIAL, not the SN. No host-ba61f9 row added to machine_target_disk_observations.
+
+Also repaired as a discipline fix: admit_install_target_disk now rejects an out-of-window reading (TargetDiskReadingStale / FromTheFuture) BEFORE examining the view, so the disk's own freshness cause survives -- the freshness claim had fallen once the view gate ran first.
+
+Green on the final tree (:all, 0 DID-NOT-HOLD, 0 UNOBSERVED):
+install_target_disk 21, host_reader 35, network_install_ci 51, network_install 60, site_pxe_edge_converge 183, install_refusal_reason 141, public_nocloud_seed 35.
+
+Not shown: a proof/host mismatch on the SOL path is out of scope here (that is B); the amd64==arm64 equality today is not a claim -- both are cited separately.

@@ -457,18 +457,16 @@ fn witness_target_disk() -> std.optional.Optional<gunbc.provisioning.install_tar
         },
         image_udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version
       ) {
-        extdeps.storage.installer_disk_serial.Admitted { serial: serial } => match gunbc.provisioning.install_target_disk.install_target_disk_admit_time(
-          host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticWitnessOtherHost),
-          device: "nvme0n1" as std.types.NonEmptyStr,
-          serial: extdeps.storage.installer_disk_serial.installer_disk_serial_token(serial: serial),
-          pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(serial: serial, model: std.optional.Absent),
-          source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
-          read_at: 1790000000000,
-          decided_at: 1790000000000,
-          window: 2592000000,
-        ) {
-          gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: t } => std.optional.Present { value: t }
-          gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => std.optional.Absent
+        extdeps.storage.installer_disk_serial.Admitted { serial: serial } => std.optional.Present {
+          value: gunbc.provisioning.install_target_disk.install_target_disk_of(
+            host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticWitnessOtherHost),
+            device: "nvme0n1" as std.types.NonEmptyStr,
+            serial: extdeps.storage.installer_disk_serial.installer_disk_serial_token(serial: serial),
+            pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(serial: serial, model: std.optional.Absent),
+            source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+            read_at: 1790000000000,
+            decided_at: 1790000000000,
+          ),
         }
         extdeps.storage.installer_disk_serial.Refused { cause: _ } => std.optional.Absent
       }
