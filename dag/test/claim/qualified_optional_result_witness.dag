@@ -25,9 +25,16 @@ fn optional_result_fixture(return_type: String) -> gunbc.instruments.multi_modul
 }
 
 test fn generic_call_keeps_its_qualified_optional_result() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
-    fixture: optional_result_fixture(return_type: "helpers.labels.Label")
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: optional_result_fixture(return_type: "helpers.labels.Label")
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_module_count(
+      fixture: optional_result_fixture(return_type: "helpers.labels.Label"),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 4,
+    ),
+  ])
 }
 
 fn optional_result_probe_source(return_type: String) -> String {
