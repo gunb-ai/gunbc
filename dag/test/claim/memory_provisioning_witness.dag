@@ -206,12 +206,10 @@ test fn circleci_contrasts_with_the_x64_sku_rather_than_supporting_it() -> Bool 
 test fn a_sku_standing_only_on_contradictions_is_unsupported() -> Bool {
   match gunbc.memory_provisioning.evidence_verdict(
     declared: gunbc.memory_provisioning.arm_value_profile.guaranteed_memory_per_entitlement,
-    benchmarks: [gunbc.memory_provisioning.depot_arm_benchmark, gunbc.memory_provisioning.github_arm_benchmark],
+    benchmarks: [gunbc.memory_provisioning.depot_arm_benchmark, gunbc.memory_provisioning.depot_x64_benchmark],
   ) {
     gunbc.memory_provisioning.EvidenceUnsupported { standings } =>
-      any(standings, standing => gunbc.memory_provisioning.standing_contradicts(standing: standing))
-        && any(standings, standing => test.claim.memory_provisioning_witness.standing_unread(standing: standing))
-        && !any(standings, standing => gunbc.memory_provisioning.standing_supports(standing: standing))
+      std.algebra.length(xs: standings) == 2 && all(standings, standing => gunbc.memory_provisioning.standing_contradicts(standing: standing))
     gunbc.memory_provisioning.EvidenceSupported { standings } => false
   }
 }
@@ -248,25 +246,30 @@ test fn the_sku_entitlement_is_declared_not_inherited() -> Bool {
     guaranteed_memory_per_entitlement: declared.guaranteed_memory_per_entitlement,
     consulted_benchmarks: [gunbc.memory_provisioning.depot_arm_benchmark],
   }
-  match gunbc.memory_provisioning.profile_readiness(
-    cpu: extdeps.cpu.ampere.altra_q8030_catalog,
-    profile: same_profile_from_one_silent_catalogue,
-  ) {
-    gunbc.memory_provisioning.ProfileReady { per_entitlement, cpu_entitlements } =>
+  match declared.advertised_entitlement {
+    extdeps.ci_runner.types.DedicatedPhysicalCore =>
       match gunbc.memory_provisioning.profile_readiness(
         cpu: extdeps.cpu.ampere.altra_q8030_catalog,
-        profile: declared,
+        profile: same_profile_from_one_silent_catalogue,
       ) {
-        gunbc.memory_provisioning.ProfileReady {
-          per_entitlement: same_per_entitlement,
-          cpu_entitlements: same_cpu_entitlements,
-        } =>
-          std.measure.byte_size_count(b: per_entitlement) == std.measure.byte_size_count(b: same_per_entitlement)
-            && cpu_entitlements == same_cpu_entitlements
-            && cpu_entitlements == extdeps.cpu.ampere.altra_q8030_catalog.cores
+        gunbc.memory_provisioning.ProfileReady { per_entitlement, cpu_entitlements } =>
+          match gunbc.memory_provisioning.profile_readiness(
+            cpu: extdeps.cpu.ampere.altra_q8030_catalog,
+            profile: declared,
+          ) {
+            gunbc.memory_provisioning.ProfileReady {
+              per_entitlement: same_per_entitlement,
+              cpu_entitlements: same_cpu_entitlements,
+            } =>
+              std.measure.byte_size_count(b: per_entitlement) == std.measure.byte_size_count(b: same_per_entitlement)
+                && cpu_entitlements == same_cpu_entitlements
+                && cpu_entitlements == extdeps.cpu.ampere.altra_q8030_catalog.cores
+            gunbc.memory_provisioning.ProfileNotReady { cause } => false
+          }
         gunbc.memory_provisioning.ProfileNotReady { cause } => false
       }
-    gunbc.memory_provisioning.ProfileNotReady { cause } => false
+    extdeps.ci_runner.types.EntitlementUnstated => false
+    extdeps.ci_runner.types.SmtSharedVcpu { threads_per_core } => false
   }
 }
 
