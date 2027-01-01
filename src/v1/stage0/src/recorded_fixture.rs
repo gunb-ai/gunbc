@@ -163,17 +163,13 @@ impl RecordedFixtureStore {
         Self { root: root.into() }
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
     fn fixture_path(&self, operation: &str, input_hash: &str) -> PathBuf {
         self.root
             .join(operation_slug(operation))
             .join(format!("{}.json", input_hash))
     }
 
-    fn read_fixture_file(&self, path: &Path) -> Result<RecordedFixture, FixtureError> {
+    fn read_fixture_file(path: &Path) -> Result<RecordedFixture, FixtureError> {
         let bytes = fs::read(path).map_err(|e| FixtureError::Io {
             path: path.to_path_buf(),
             source: e,
@@ -182,25 +178,6 @@ impl RecordedFixtureStore {
             path: path.to_path_buf(),
             source: e,
         })
-    }
-
-    pub fn assert_fresh(
-        fixture: &RecordedFixture,
-        operation: &str,
-        input_hash: &str,
-        now_secs: u64,
-    ) -> Result<(), FixtureError> {
-        let age = now_secs.saturating_sub(fixture.recorded_at);
-        if age > FIXTURE_FRESHNESS_SECS {
-            return Err(FixtureError::Expired {
-                operation: operation.to_string(),
-                input_hash: input_hash.to_string(),
-                recorded_at: fixture.recorded_at,
-                age_secs: age,
-                max_age_secs: FIXTURE_FRESHNESS_SECS,
-            });
-        }
-        Ok(())
     }
 
     pub fn lookup(
@@ -218,15 +195,8 @@ impl RecordedFixtureStore {
                 input_hash: input_hash.to_string(),
             });
         }
-        let fixture = self.read_fixture_file(&path)?;
-        if fixture.operation != operation {
-            return Err(FixtureError::Stale {
-                operation: operation.to_string(),
-                stored_hash: fixture.input_hash.clone(),
-                current_hash: input_hash.to_string(),
-            });
-        }
-        if fixture.input_hash != input_hash {
+        let fixture = Self::read_fixture_file(&path)?;
+        if fixture.operation != operation || fixture.input_hash != input_hash {
             return Err(FixtureError::Stale {
                 operation: operation.to_string(),
                 stored_hash: fixture.input_hash,
@@ -239,7 +209,16 @@ impl RecordedFixtureStore {
                 input_hash: input_hash.to_string(),
             });
         }
-        Self::assert_fresh(&fixture, operation, input_hash, now_secs)?;
+        let age = now_secs.saturating_sub(fixture.recorded_at);
+        if age > FIXTURE_FRESHNESS_SECS {
+            return Err(FixtureError::Expired {
+                operation: operation.to_string(),
+                input_hash: input_hash.to_string(),
+                recorded_at: fixture.recorded_at,
+                age_secs: age,
+                max_age_secs: FIXTURE_FRESHNESS_SECS,
+            });
+        }
         Ok(fixture)
     }
 
@@ -255,7 +234,7 @@ impl RecordedFixtureStore {
         let response_json = value_to_fixture_json(response)?;
         let path = self.fixture_path(operation, input_hash);
         if path.is_file() {
-            let existing = self.read_fixture_file(&path)?;
+            let existing = Self::read_fixture_file(&path)?;
             if existing.response != response_json {
                 return Err(FixtureError::ResponseDrift {
                     operation: operation.to_string(),

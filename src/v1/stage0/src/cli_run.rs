@@ -63,11 +63,10 @@ pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrate
 pub use emitted_crate_workspace_host::{write_emitted_workspace, EmittedWorkspace};
 pub use native_lane_runner::{
     emitted_build_not_clean_cause, run_native_claim_program, run_native_serve_program,
-    run_required_v2_native, run_self_host, run_self_host_frontier, run_v2_native_cli,
-    run_v2_native_cli_emit, run_v2_native_frontier, NativeClaimProgramAttempt,
-    NativeClaimProgramRun, NativeFrontierRun, NativeRouteOutcome, NativeServeContention,
-    NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
-    PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
+    run_self_host, run_self_host_frontier, run_v2_native_cli, run_v2_native_cli_emit,
+    NativeClaimProgramAttempt, NativeClaimProgramRun, NativeServeContention, NativeServeLaunches,
+    NativeServePhases, NativeServeProgramRun, PreparationCause, PreparationRefusal, SelfHostHeld,
+    V2NativeCliHeld,
 };
 mod entry_anchor;
 #[allow(clippy::disallowed_macros)]
@@ -2735,167 +2734,72 @@ pub(crate) fn admit_source_root(root: &str) -> Result<String, String> {
     anchor_source_root_typed(root)
 }
 
-/// The fallible core. Every filesystem condition and every corpus-authority violation
-/// returns a located `Err` instead of unwinding. A missing root, an unreadable directory, a
-/// non-UTF-8 source or a directory named like a `.dag` is an ordinary, user-caused condition
-/// that owes a typed, located refusal (gunbc.design_argument::fail_closed). This is LIBRARY
-/// code, so it RETURNS the refusal rather than terminating the process; only the CLI boundary
-/// (`refuse_module_index_build`) turns a refusal into the located exit-1 diagnostic.
-pub(crate) fn try_build_module_index(source_roots: &[String]) -> Result<ModuleSourceIndex, String> {
+/// Strict indexing accepts another spelling of the same file. With primary
+/// precedence the first root owns its modules and later roots only fill gaps.
+/// Both policies anchor roots in the process workspace, even when the caller's
+/// working directory is elsewhere. Only the CLI boundary exits on refusal.
+pub(crate) fn try_build_module_index(
+    source_roots: &[String],
+    primary_precedence: bool,
+) -> Result<ModuleSourceIndex, String> {
     let mut index = ModuleSourceIndex::new();
-    for root in source_roots.iter() {
-        let anchored_root = admit_source_root(root)?;
-        let root_path = std::path::Path::new(&anchored_root);
+    for (position, root) in source_roots.iter().enumerate() {
+        let anchored = if primary_precedence {
+            // Preserve the pool's shorter refusal and the caller's spelling
+            // for a missing root or a file supplied as a directory.
+            let resolved = try_anchor_source_root(root).unwrap_or_else(|| root.clone());
+            let path = process_workspace_root().join(&resolved);
+            if !path.exists() {
+                return Err(format!("source root does not exist: {resolved}"));
+            }
+            if !path.is_dir() {
+                return Err(format!(
+                    "source root is not a directory: {resolved} -- --source-root names a directory to \
+                     walk, not a file"
+                ));
+            }
+            path
+        } else {
+            PathBuf::from(admit_source_root(root)?)
+        };
         let mut dag_files = Vec::new();
-        collect_dag_files_result(root_path, &mut dag_files)?;
+        collect_dag_files_result(&anchored, &mut dag_files)?;
         for source in dag_files {
             let path = source.path();
             let content = source
                 .read()
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if let Some(module_path) = extract_module_path(&content) {
-                let rel_path = module_index_path_key(path);
-                if let Some(existing) = index.get(&module_path) {
-                    if existing.path != rel_path && !same_canonical_file(&existing.path, &rel_path)
-                    {
-                        return Err(module_path_collision_panic_message(
-                            &module_path,
-                            &existing.path,
-                            &rel_path,
+            let Some(module) = extract_module_path(&content) else {
+                continue;
+            };
+            let path = module_index_path_key(path);
+            if let Some(existing) = index.get(&module) {
+                if primary_precedence {
+                    if position > 0 {
+                        continue;
+                    }
+                    if existing.path == path {
+                        return Err(format!(
+                            "duplicate module path '{module}' within source root '{}': declared in both '{path}' and '{path}'",
+                            anchored.display()
                         ));
                     }
+                } else if existing.path == path || same_canonical_file(&existing.path, &path) {
                     continue;
                 }
-                index.insert(
-                    module_path,
-                    Rc::new(v1_compiler_compile::SourceFile {
-                        path: rel_path,
-                        content,
-                    }),
-                );
-            }
-        }
-    }
-    Ok(index)
-}
-
-/// `primary-precedence` pool indexing: the first root is authoritative; later roots fill only
-/// modules not already present (matches `gunbc compile --dependency-pool-index
-/// primary-precedence` in `dag_compile_clean_transport`). Returns the typed refusal like
-/// `try_build_module_index`.
-pub(crate) fn try_build_module_index_primary_precedence(
-    source_roots: &[String],
-) -> Result<ModuleSourceIndex, String> {
-    let mut index = ModuleSourceIndex::new();
-    if source_roots.is_empty() {
-        return Ok(index);
-    }
-    try_index_source_root_into_module_index(&source_roots[0], &mut index, false)?;
-    for root in &source_roots[1..] {
-        try_index_source_root_into_module_index(root, &mut index, true)?;
-    }
-    Ok(index)
-}
-
-/// THE ROOT IS ANCHORED HERE, as `try_build_module_index` already anchors its own.
-///
-/// The two module-index builders forked: the strict one resolved each root through
-/// `anchor_source_root` (relative spelling anchors to the PROCESS WORKSPACE), the
-/// primary-precedence one read the string off the filesystem (PROCESS CWD) — a gunbc.design_argument::single_authority fork visible
-/// only when the two paths meet. Routing the compile transaction's primary arm through the
-/// shared index made them meet: `canonical_shared_index_roots` rewrites an absolute root to its
-/// repo-relative spelling for the memo key AND hands that spelling to the builder, correct under
-/// the anchoring builder and CWD-dependent under this one. Anchoring here makes them agree by
-/// construction rather than by every caller running from the right directory.
-///
-/// A root that cannot be anchored falls through to the existence refusal below with its ORIGINAL
-/// spelling, so the diagnostic names what the caller asked for, not a rewritten form.
-fn try_index_source_root_into_module_index(
-    root: &str,
-    index: &mut ModuleSourceIndex,
-    pool_fill_only: bool,
-) -> Result<(), String> {
-    let anchored = try_anchor_source_root(root);
-    let root = anchored.as_deref().unwrap_or(root);
-    // STAT AGAINST THE WORKSPACE ROOT, NEVER THE PROCESS CWD, and this is a correctness fix
-    // rather than a convenience. `canonical_shared_index_roots` is the KEY and the BUILD input
-    // both: it normalizes an absolute root under the workspace to its repo-relative form so that
-    // the executor's `$ROOT/dag` and the plan's declared `dag` address ONE index. That key is
-    // right. But the same relative spelling arrived here and was stat'd against the process cwd,
-    // so discovery answered a different question depending on where the process happened to
-    // stand. `try_anchor_source_root` re-anchors above -- except that every one of its arms
-    // requires `is_dir`, so a root that EXISTS BUT IS A FILE falls through unanchored, and the
-    // two refusals below then swap: a file that exists is reported as `does not exist`. That is a
-    // located lie about the filesystem, and it collapses precisely the distinction the caller
-    // built these two arms to hold apart -- create the file versus move it -- which is the
-    // state-space conflation gunbc.design_argument::fail_closed names.
-    //
-    // MEASURED, by isolating the one test that asks for this distinction
-    // (`entry_admission_tests::a_file_named_as_a_source_root_refuses_and_says_it_is_not_a_directory`):
-    // it fails IDENTICALLY on main and on this branch when run alone, and passes on main only
-    // inside the full suite -- where a concurrent test's `set_current_dir(workspace_root())` moved
-    // the cwd under it. Its green was another test's side effect, not this code working.
-    //
-    // The resolution is added, the JUDGMENT is untouched: still two arms, still fail-closed,
-    // still refusing. The diagnostics keep the caller's own spelling of the root, because that is
-    // what the caller passed and what it can act on.
-    let resolved = {
-        let p = std::path::Path::new(root);
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            process_workspace_root().join(p)
-        }
-    };
-    let root_path = resolved.as_path();
-    if !root_path.exists() {
-        return Err(format!("source root does not exist: {root}"));
-    }
-    if !root_path.is_dir() {
-        return Err(format!(
-            "source root is not a directory: {root} -- --source-root names a directory to \
-             walk, not a file"
-        ));
-    }
-    let mut dag_files = Vec::new();
-    collect_dag_files_result(root_path, &mut dag_files)?;
-    let mut within_root: HashMap<String, String> = HashMap::new();
-    for source in dag_files {
-        let path = source.path();
-        let content = source
-            .read()
-            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-        if let Some(module_path) = extract_module_path(&content) {
-            let rel_path = module_index_path_key(path);
-            if pool_fill_only {
-                if index.contains_key(&module_path) {
-                    continue;
-                }
-            } else if let Some(existing) = index.get(&module_path) {
-                if existing.path != rel_path {
-                    return Err(format!(
-                        "module-path collision: module '{}' is declared by both '{}' and '{}' — one module, one authority (gunbc.design_argument::single_authority); silent last-root-wins shadowing broke the floor (extdeps.shell, 2026-07-01) — de-fork or rename one side",
-                        module_path, existing.path, rel_path
-                    ));
-                }
-            }
-            if let Some(existing_path) = within_root.get(&module_path) {
-                return Err(format!(
-                    "duplicate module path '{}' within source root '{}': declared in both '{}' and '{}'",
-                    module_path, root, existing_path, rel_path
+                return Err(module_path_collision_panic_message(
+                    &module,
+                    &existing.path,
+                    &path,
                 ));
             }
-            within_root.insert(module_path.clone(), rel_path.clone());
             index.insert(
-                module_path,
-                Rc::new(v1_compiler_compile::SourceFile {
-                    path: rel_path,
-                    content,
-                }),
+                module,
+                Rc::new(v1_compiler_compile::SourceFile { path, content }),
             );
         }
     }
-    Ok(())
+    Ok(index)
 }
 
 /// The module paths one source references, read from its full parse
@@ -3003,31 +2907,6 @@ fn longest_module_prefix(chain: &[String], holds: &impl Fn(&str) -> bool) -> Opt
         .rev()
         .map(|len| chain[..len].join("."))
         .find(|name| holds(name))
-}
-
-#[cfg(test)]
-/// Module-path -> source-file index over a set of `.dag` source roots.
-fn dag_module_index(
-    roots: &[PathBuf],
-) -> Result<std::collections::HashMap<String, Vec<derived_row_roster::AcquiredDag>>, String> {
-    let mut index: std::collections::HashMap<String, Vec<derived_row_roster::AcquiredDag>> =
-        std::collections::HashMap::new();
-    for root in roots {
-        if !root.exists() {
-            return Err(format!("source root does not exist: {}", root.display()));
-        }
-        let mut dag_paths = Vec::new();
-        collect_dag_files_result(root, &mut dag_paths)?;
-        for source in dag_paths {
-            let content = source
-                .read()
-                .map_err(|e| format!("read {}: {e}", source.path().display()))?;
-            if let Some(module_path) = extract_module_path(&content) {
-                index.entry(module_path).or_default().push(source);
-            }
-        }
-    }
-    Ok(index)
 }
 
 /// Workspace-relative path for module-graph closure queries (`v2.lens.module_graph`).
@@ -4107,15 +3986,20 @@ fn build_both_closure_edge_index(
     Ok(providers)
 }
 
-/// Pools use workspace-relative paths, so these files must live inside the checkout.
 #[cfg(test)]
-fn test_source_tree(workspace: &Path, files: &[(&str, &str)]) -> PrivateProbeRoot {
-    let root = create_private_probe_root(&workspace.join("target")).expect("fixture root");
+fn write_test_files(root: &Path, files: &[(&str, &str)]) {
     for (file, contents) in files {
         let path = root.join(file);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, contents).unwrap();
     }
+}
+
+/// Pools use workspace-relative paths, so these files must live inside the checkout.
+#[cfg(test)]
+fn test_source_tree(workspace: &Path, files: &[(&str, &str)]) -> PrivateProbeRoot {
+    let root = create_private_probe_root(&workspace.join("target")).expect("fixture root");
+    write_test_files(&root, files);
     root
 }
 
@@ -5147,9 +5031,6 @@ pub enum WitnessRuntimeCause {
     VariantRealizationRefused,
     PoolRootContributesNothing,
     PatternMatchFailure,
-    /// A REST response value did not inhabit its declared coproduct (see
-    /// `v1_interpreter::RestResponseDecodeRefusal`).
-    RestResponseUndecodable,
     DivisionByZero,
     IntegerOverflow,
     Unimplemented,
@@ -5190,7 +5071,6 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::VariantRealizationRefused => "variant-realization-refused",
             WitnessRuntimeCause::PoolRootContributesNothing => "pool-root-contributes-nothing",
             WitnessRuntimeCause::PatternMatchFailure => "pattern-match-failure",
-            WitnessRuntimeCause::RestResponseUndecodable => "rest-response-undecodable",
             WitnessRuntimeCause::DivisionByZero => "division-by-zero",
             WitnessRuntimeCause::IntegerOverflow => "integer-overflow",
             WitnessRuntimeCause::Unimplemented => "unimplemented",
@@ -5234,7 +5114,6 @@ impl WitnessRuntimeCause {
             // A non-Bool guard is a type error at a located site; the variant carries the location,
             // the cause token classifies it with its kind.
             E::MatchGuardNotBool { .. } => WitnessRuntimeCause::TypeError,
-            E::RestResponseUndecodable { .. } => WitnessRuntimeCause::RestResponseUndecodable,
             E::DivisionByZero => WitnessRuntimeCause::DivisionByZero,
             E::IntegerOverflow { .. } => WitnessRuntimeCause::IntegerOverflow,
             E::Unimplemented { .. } => WitnessRuntimeCause::Unimplemented,
@@ -5407,19 +5286,6 @@ pub enum ClaimOutcome {
     Panicked {
         payload: String,
         payload_kind: PanicPayloadKind,
-    },
-    /// PLANNED, AND THE FOLD NEVER REACHED IT, because a sibling claim's unwind stopped the line.
-    ///
-    /// A third state beside "ran" and "the floor declined it at admission", and it exists so that
-    /// a stopped fold publishes a ledger over its PLANNED population rather than over the prefix
-    /// that ran. Without it, `stopped at claim 400 of 10439` and `10039 rows quietly missing`
-    /// are the same artifact. `halted_by` is the identity whose panic stopped the line, carried on
-    /// every consequence so the ledger names the cause beside each of them.
-    ///
-    /// This outcome is never produced by evaluation — no claim ever returns it — so it carries no
-    /// receipt and is not counted as an execution. It is a terminal row and nothing else.
-    NotAttempted {
-        halted_by: String,
     },
     /// THE CLAIM RETURNED `ProcessExit::ExitFailure` — the wet-gate convention's refusal, with
     /// the reason its `.dag` author attached to it.
@@ -5657,7 +5523,7 @@ pub fn build_multi_entry_index(source_roots: &[String]) -> MultiEntryIndex {
     // called directly from this `#[track_caller]` frame so the construction record keeps the
     // original caller's location.
     new_multi_entry_index_shell(
-        try_build_module_index(source_roots)
+        try_build_module_index(source_roots, false)
             .unwrap_or_else(|refusal| refuse_module_index_build(&refusal)),
         source_roots,
     )
@@ -9225,17 +9091,6 @@ mod cli_wire_outcome_tests {
     }
 }
 
-#[derive(Clone)]
-pub struct DiscoveryRow {
-    pub label: String,
-    pub entry: String,
-    pub function: String,
-    /// Declared live-tree disposition of this row's ENTRY file (`std.live_tree`):
-    /// `true` = ReadsLiveTree (undeclared defaults here, fail-closed — never
-    /// predict-skip), `false` = declared SubstrateInputsOnly (selection-eligible).
-    pub reads_live_tree: bool,
-}
-
 fn proc_status_kb_field(prefix: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|l| l.starts_with(prefix))?;
@@ -9425,37 +9280,33 @@ impl WorkspaceRootRelativeEntry {
     }
 }
 
-fn parse_reads_live_tree_disposition(val: &Value) -> Result<bool, String> {
-    match cli_variant(val) {
-        Some(("LiveTreeDisposition", "ReadsLiveTree", _)) => Ok(true),
-        Some(("LiveTreeDisposition", "SubstrateInputsOnly", _)) => Ok(false),
-        Some(("LiveTreeDisposition", name, _)) => {
-            Err(format!("unknown LiveTreeDisposition variant `{name}`"))
-        }
-        _ => Err(format!("expected LiveTreeDisposition, got `{val}`")),
-    }
-}
-
-fn discovery_row_from_floor_discovery_row_value(val: &Value) -> Result<DiscoveryRow, String> {
+// The runner groups claims by entry and function. Validate the complete
+// policy row before selecting any claims, including fields only the policy uses.
+fn discovery_row_from_floor_discovery_row_value(val: &Value) -> Result<(String, String), String> {
     let Value::Record { fields, .. } = val else {
         return Err(format!("expected FloorDiscoveryRow record, got `{val}`"));
     };
     let text = |name| match fields_get(fields, name) {
-        Some(Value::Str(s)) => Ok(s.to_string()),
+        Some(Value::Str(s)) => Ok(s.as_ref()),
         _ => Err(format!("FloorDiscoveryRow missing `{name}`")),
     };
-    Ok(DiscoveryRow {
-        label: text("label")?,
-        entry: text("entry")?,
-        function: text("function")?,
-        reads_live_tree: parse_reads_live_tree_disposition(
-            fields_get(fields, "reads_live_tree")
-                .ok_or_else(|| "FloorDiscoveryRow missing `reads_live_tree`".to_string())?,
-        )?,
-    })
+    text("label")?;
+    let entry = text("entry")?;
+    let function = text("function")?;
+    let disposition = fields_get(fields, "reads_live_tree")
+        .ok_or_else(|| "FloorDiscoveryRow missing `reads_live_tree`".to_string())?;
+    match cli_variant(disposition) {
+        Some(("LiveTreeDisposition", "ReadsLiveTree" | "SubstrateInputsOnly", _)) => {
+            Ok((entry.to_owned(), function.to_owned()))
+        }
+        Some(("LiveTreeDisposition", name, _)) => {
+            Err(format!("unknown LiveTreeDisposition variant `{name}`"))
+        }
+        _ => Err(format!("expected LiveTreeDisposition, got `{disposition}`")),
+    }
 }
 
-fn parse_floor_discovery_producer_result(val: &Value) -> Result<Vec<DiscoveryRow>, String> {
+fn parse_floor_discovery_producer_result(val: &Value) -> Result<Vec<(String, String)>, String> {
     match cli_variant(val) {
         Some(("FloorDiscoveryProducerResult", "FloorDiscoveryAccepted", fields)) => {
             let rows = fields_get(fields, "rows")
@@ -9466,7 +9317,7 @@ fn parse_floor_discovery_producer_result(val: &Value) -> Result<Vec<DiscoveryRow
             let mut out = items.iter()
                 .map(discovery_row_from_floor_discovery_row_value)
                 .collect::<Result<Vec<_>, _>>()?;
-            out.sort_by(|a, b| (&a.entry, &a.function).cmp(&(&b.entry, &b.function)));
+            out.sort();
             Ok(out)
         }
         Some(("FloorDiscoveryProducerResult", "FloorDiscoveryRefused", fields)) => {
@@ -9481,19 +9332,8 @@ fn parse_floor_discovery_producer_result(val: &Value) -> Result<Vec<DiscoveryRow
     }
 }
 
-/// One member's result in the claim route -- the route's OWN outcome type, deliberately NOT a
-/// `ClaimOutcome` variant. A member either reports what the runner evaluated, or reports the typed
-/// reason its entry could not be resolved at all.
-///
-/// Reusing `ClaimOutcome::NotAttempted` for a resolve failure would give one name two meanings: it is
-/// documented as "planned, never reached, because a sibling claim's unwind stopped the line," with
-/// `halted_by` naming the claim whose panic stopped it -- which the floor and CI renderers read that
-/// way. A resolve refusal is not that (`gunbc.design_argument::single_authority`), so the route carries
-/// the `EntryResolveRefusal` itself and the one fold reads it by the rule the resolve authority and the
-/// plan set (section 2): EVERY refusal -- a closure diagnostic, a missing entry, or an infrastructure
-/// refusal -- is the ABSENCE of an observation (unobserved), the refusal's kind staying on the line as
-/// the typed `outcome=` and its text as `detail=`. A resolve finding is not evidence the claim evaluated
-/// and did not hold. No new public `ClaimOutcome` variant is added, so the seed's surface does not grow.
+/// Every resolution refusal leaves the claim unobserved. Preserve its
+/// cause separately from outcomes returned by an evaluated claim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimMemberOutcome {
     /// The runner reached the claim and evaluated it.
@@ -9520,7 +9360,6 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
         ClaimOutcome::CacheNamespaceUnobserved { .. } => "CacheNamespaceUnobserved",
         ClaimOutcome::Panicked { .. } => "Panicked",
-        ClaimOutcome::NotAttempted { .. } => "NotAttempted",
         ClaimOutcome::ExitFailure { .. } => "ExitFailure",
     }
 }
@@ -9528,17 +9367,6 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
 /// One selected claim and what its evaluation observed. `module_path` is the entry's AUTHORED
 /// module name (read off the `module` line by the module index), which is what the claim's label
 /// is minted from (`gunbc.discovery_census` `site_label`).
-/// One member's result in the claim route -- the route's OWN outcome type, deliberately NOT a
-/// `ClaimOutcome` variant. A member either reports what the runner evaluated, or reports the typed
-/// reason its entry could not be resolved at all.
-///
-/// Reusing `ClaimOutcome::NotAttempted` for a resolve failure would give one name two meanings: it is
-/// documented as "planned, never reached, because a sibling claim's unwind stopped the line," with
-/// `halted_by` naming the claim whose panic stopped it -- which the floor and CI renderers read that
-/// way. A resolve refusal is not that (`gunbc.design_argument::single_authority`), so the route carries
-/// the `EntryResolveRefusal` itself and the one fold reads it by the rule the resolve authority already
-/// sets: a closure diagnostic is a finding (did not hold); a missing entry or infrastructure refusal is
-/// no observation. No new public `ClaimOutcome` variant is added, so the seed's surface does not grow.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimRouteMember {
     pub module_path: String,
@@ -9694,9 +9522,7 @@ pub fn run_claims(
             entries.insert(path, names);
         }
     }
-    let rows = if policy_sources.is_empty() {
-        Vec::new()
-    } else {
+    if !policy_sources.is_empty() {
         let anchored = FLOOR_DISCOVERY_PRODUCER_ENTRY.anchored(&process_workspace_root());
         let (_discovery_graph, discovery_ctx, _discovery_subject) = load_entry_for_functions(
             &session,
@@ -9717,11 +9543,11 @@ pub fn run_claims(
             };
             format!("floor discovery authority resolve: {cause}")
         })?;
-        floor_discovery_rows_over_sources(&discovery_ctx, acquisition, policy_sources)
-            .map_err(|refusal| refusal.rendered())?
-    };
-    for row in rows {
-        entries.entry(row.entry).or_default().push(row.function);
+        let rows = floor_discovery_rows_over_sources(&discovery_ctx, acquisition, policy_sources)
+            .map_err(|refusal| refusal.rendered())?;
+        for (entry, function) in rows {
+            entries.entry(entry).or_default().push(function);
+        }
     }
     let mut groups = Vec::new();
     for (module, source) in &selected {
@@ -10949,27 +10775,29 @@ mod module_path_index_tests {
     #[test]
     fn duplicate_module_path_across_roots_refuses_loudly() {
         let dir = test_directory();
-        let root_a = dir.join("root_a");
-        let root_b = dir.join("root_b");
-        std::fs::create_dir_all(&root_a).unwrap();
-        std::fs::create_dir_all(&root_b).unwrap();
-        std::fs::write(root_a.join("m.dag"), "module collision.example\n").unwrap();
-        std::fs::write(root_b.join("m.dag"), "module collision.example\n").unwrap();
-        let roots = vec![
-            root_a.to_string_lossy().into_owned(),
-            root_b.to_string_lossy().into_owned(),
-        ];
-        // RED control: same module declared in two files refuses with a located Err.
-        let refusal = super::try_build_module_index(&roots);
-        // GREEN control: distinct modules build fine.
-        std::fs::write(root_b.join("m.dag"), "module collision.other\n").unwrap();
-        let built = super::try_build_module_index(&roots);
-        let cause = refusal.expect_err("collision must refuse loudly, not shadow silently");
-        assert!(
-            cause.contains("collision.example"),
-            "refusal must name the module: {cause}"
+        write_test_files(
+            &dir,
+            &[
+                ("a/m.dag", "module collision.example\n"),
+                ("b/m.dag", "module collision.example\n// from b\n"),
+                ("b/extra.dag", "module collision.extra\n"),
+            ],
         );
-        assert!(built.is_ok(), "distinct modules must still index");
+        let roots = ["a", "b"].map(|root| dir.join(root).display().to_string());
+        let refusal = try_build_module_index(&roots, false).expect_err("distinct providers");
+        assert!(refusal.contains("collision.example"), "{refusal}");
+        let pool = try_build_module_index(&roots, true).unwrap();
+        assert_eq!(
+            pool["collision.example"].content,
+            "module collision.example\n"
+        );
+        assert!(pool.contains_key("collision.extra"));
+        write_test_files(&dir, &[("b/m.dag", "module collision.other\n")]);
+        assert_eq!(try_build_module_index(&roots, false).unwrap().len(), 3);
+        write_test_files(&dir, &[("a/again.dag", "module collision.example\n")]);
+        assert!(try_build_module_index(&roots, true)
+            .unwrap_err()
+            .contains("collision.example"));
     }
 
     #[test]
@@ -10985,11 +10813,11 @@ mod module_path_index_tests {
         // copy is skipped and the source file indexes alone (the CI regression:
         // target/func_env_semantic_baseline_corpus tripped the collision wall).
         std::fs::write(root.join("Cargo.toml"), "[package]\n").unwrap();
-        let indexed = super::try_build_module_index(&roots);
+        let indexed = super::try_build_module_index(&roots, false);
         // RED control: without Cargo.toml the same layout is two source files
         // declaring one module — the wall must still refuse.
         std::fs::remove_file(root.join("Cargo.toml")).unwrap();
-        let refused = super::try_build_module_index(&roots);
+        let refused = super::try_build_module_index(&roots, false);
         let index = indexed.expect("cargo target output must be excluded, not collide");
         assert!(
             index.contains_key("corpus.example"),
