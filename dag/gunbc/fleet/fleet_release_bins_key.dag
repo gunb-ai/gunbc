@@ -576,9 +576,10 @@ fn release_bins_roster_words(product: ReleaseBinsProduct) -> std.types.List<v2.s
 }
 
 fn release_bins_member_checks(site: ReleaseBinsVerifySite, dir: v2.std.node.Node, product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
+  let roster_words = release_bins_roster_words(product: product)
   [
     v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", release_bins_member_types_expected(product: product)]), path: temp(file: "member-types.expected")),
-    produce_to(file: "member-types.out", command: in_dir(dir: dir, command: cmd(ws: concat([lit(t: "stat"), lit(t: "-c"), lit(t: "%n:%F:%h")], release_bins_roster_words(product: product))))),
+    produce_to(file: "member-types.out", command: in_dir(dir: dir, command: cmd(ws: concat([lit(t: "stat"), lit(t: "-c"), lit(t: "%n:%F:%h")], roster_words)))),
     v2.extdeps.languages.bash_build.bash_build_or_else(
       left: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), temp(file: "member-types.out"), temp(file: "member-types.expected")]),
       right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
@@ -586,7 +587,7 @@ fn release_bins_member_checks(site: ReleaseBinsVerifySite, dir: v2.std.node.Node
         refuse(r: MemberNotRegularFile { site: site }),
       ]),
     ),
-    produce_to(file: "member-nonexec.out", command: in_dir(dir: dir, command: cmd(ws: concat(concat([lit(t: "find")], release_bins_roster_words(product: product)), [lit(t: "-maxdepth"), lit(t: "0"), lit(t: "!"), lit(t: "-perm"), lit(t: "-u+x")])))),
+    produce_to(file: "member-nonexec.out", command: in_dir(dir: dir, command: cmd(ws: concat(concat([lit(t: "find")], roster_words), [lit(t: "-maxdepth"), lit(t: "0"), lit(t: "!"), lit(t: "-perm"), lit(t: "-u+x")])))),
     v2.extdeps.languages.bash_build.bash_build_or_else(
       left: test_words(ws: [lit(t: "!"), lit(t: "-s"), temp(file: "member-nonexec.out")]),
       right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [cmd(ws: [lit(t: "cat"), temp(file: "member-nonexec.out")]), refuse(r: MemberNotExecutable { site: site })]),
@@ -595,10 +596,11 @@ fn release_bins_member_checks(site: ReleaseBinsVerifySite, dir: v2.std.node.Node
 }
 
 fn release_bins_promote_all(dir: v2.std.node.Node, product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
+  let roster_words = release_bins_roster_words(product: product)
   concat([
     cmd(ws: [lit(t: "mkdir"), lit(t: "-p"), rooted(file: extdeps.rust.cargo.cargo_default_release_dir_rel)]),
-    in_dir(dir: rooted(file: extdeps.rust.cargo.cargo_default_release_dir_rel), command: cmd(ws: concat([lit(t: "rm"), lit(t: "-f")], release_bins_roster_words(product: product)))),
-    in_dir(dir: dir, command: cmd(ws: concat(concat([lit(t: "cp"), lit(t: "-p")], release_bins_roster_words(product: product)), [rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/"], ""))]))),
+    in_dir(dir: rooted(file: extdeps.rust.cargo.cargo_default_release_dir_rel), command: cmd(ws: concat([lit(t: "rm"), lit(t: "-f")], roster_words))),
+    in_dir(dir: dir, command: cmd(ws: concat(concat([lit(t: "cp"), lit(t: "-p")], roster_words), [rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/"], ""))]))),
   ], map(product.sidecars, f => in_dir(dir: dir, command: cmd(ws: [lit(t: "cp"), lit(t: "-p"), lit(t: f), rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/"], ""))]))))
 }
 
@@ -967,6 +969,7 @@ fn release_bins_retention_warning(word: String) -> v2.std.node.Node {
 
 fn release_bins_retention_fetch(header: v2.std.node.Node, answer: v2.std.node.Node) -> v2.std.node.Node {
   let remove_header = cmd(ws: [lit(t: "rm"), lit(t: "-f"), header])
+  let lookup_failed = release_bins_retention_warning(word: "lookup-failed")
   let get = cmd(ws: concat(
     concat([lit(t: "timeout"), lit(t: release_bins_retention_curl_timeout_text()), lit(t: "curl"), lit(t: "-sSf"), lit(t: "--max-time"), lit(t: release_bins_retention_curl_max_time_text())], gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_args(header_path: header)),
     [lit(t: "-H"), lit(t: "Accept: application/vnd.github+json"), release_bins_retention_get_word(), lit(t: "-o"), answer],
@@ -979,11 +982,11 @@ fn release_bins_retention_fetch(header: v2.std.node.Node, answer: v2.std.node.No
         right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
           remove_header,
           cmd(ws: [lit(t: "rm"), lit(t: "-f"), answer]),
-          release_bins_retention_warning(word: "lookup-failed"),
+          lookup_failed,
         ]),
       ),
     ]),
-    right: release_bins_retention_warning(word: "lookup-failed"),
+    right: lookup_failed,
   )
 }
 
@@ -1059,6 +1062,7 @@ fn release_bins_retention_page_statements(n: Int, header: v2.std.node.Node, ids_
 
 fn release_bins_retention_delete(header: v2.std.node.Node) -> v2.std.node.Node {
   let remove_header = cmd(ws: [lit(t: "rm"), lit(t: "-f"), header])
+  let delete_failed = release_bins_retention_warning(word: "delete-failed")
   let xargs_delete = cmd(ws: concat(
     [lit(t: "xargs"), lit(t: "-r"), lit(t: "-n"), lit(t: "1"), lit(t: "-I"), lit(t: "RETENTION_ID")],
     concat(
@@ -1078,10 +1082,10 @@ fn release_bins_retention_delete(header: v2.std.node.Node) -> v2.std.node.Node {
       gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_write_statement(header_path: header, token_env: "GH_TOKEN"),
       v2.extdeps.languages.bash_build.bash_build_or_else(
         left: v2.extdeps.languages.bash_build.bash_build_and_then(left: delete_pipe, right: remove_header),
-        right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [remove_header, release_bins_retention_warning(word: "delete-failed")]),
+        right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [remove_header, delete_failed]),
       ),
     ]),
-    right: release_bins_retention_warning(word: "delete-failed"),
+    right: delete_failed,
   )
 }
 
@@ -1093,6 +1097,7 @@ fn release_bins_retention_decide_statements() -> std.types.List<v2.std.node.Node
   let union_present = test_words(ws: [lit(t: "-s"), rooted(file: release_bins_retention_union_basename)])
   let ids_absent = test_words(ws: [lit(t: "!"), lit(t: "-e"), ids_file])
   let ids_exists = test_words(ws: [lit(t: "-e"), ids_file])
+  let plan_failed = release_bins_retention_warning(word: "plan-failed")
   let nothing_arm = cmdl(ls: ["true"])
   let jq_run = v2.extdeps.languages.bash_build.bash_build_or_else(
     left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
@@ -1156,7 +1161,7 @@ fn release_bins_retention_decide_statements() -> std.types.List<v2.std.node.Node
           ),
           right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
             cmd(ws: [lit(t: "rm"), lit(t: "-f"), release_bins_retention_answer_rooted()]),
-            release_bins_retention_warning(word: "plan-failed"),
+            plan_failed,
           ]),
         ),
         ),
@@ -1237,7 +1242,7 @@ fn release_bins_retention_decide_statements() -> std.types.List<v2.std.node.Node
           left: incomplete_absent,
           right: v2.extdeps.languages.bash_build.bash_build_and_then(
             left: flag_absent,
-            right: v2.extdeps.languages.bash_build.bash_build_and_then(left: test_words(ws: [lit(t: "!"), lit(t: "-s"), ids_file]), right: v2.extdeps.languages.bash_build.bash_build_and_then(left: ids_absent, right: release_bins_retention_warning(word: "plan-failed"))),
+            right: v2.extdeps.languages.bash_build.bash_build_and_then(left: test_words(ws: [lit(t: "!"), lit(t: "-s"), ids_file]), right: v2.extdeps.languages.bash_build.bash_build_and_then(left: ids_absent, right: plan_failed)),
           ),
         ),
       ),
