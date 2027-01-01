@@ -112,7 +112,11 @@ type RoadmapOperatorAcceptanceHistory
   | OperatorAcceptanceHistoryRefused { detail: std.types.NonEmptyStr }
 
 fn roadmap_operator_acceptance_history_of(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> RoadmapOperatorAcceptanceHistory {
-  match roadmap_operator_acceptance_rows_of_nodes(nodes: gunbc.roadmap.roadmap_event_log.roadmap_event_identities(envs: envelopes), envelopes: envelopes, acc: []) {
+  history_from_index(index: gunbc.roadmap.roadmap_event_log.events_by_identity(envs: envelopes))
+}
+
+fn history_from_index(index: gunbc.roadmap.roadmap_event_log.EventsByIdentity) -> RoadmapOperatorAcceptanceHistory {
+  match roadmap_operator_acceptance_rows_of_nodes(nodes: index.identities, index: index, acc: []) {
     std.optional.Absent => OperatorAcceptanceHistoryRefused { detail: "the event log's chains do not order" as std.types.NonEmptyStr }
     std.optional.Present { value: rows } =>
       match gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_fold(events: map(rows, r => r.line)) {
@@ -126,15 +130,15 @@ fn roadmap_operator_acceptance_history_of(envelopes: std.types.List<gunbc.roadma
 
 fn roadmap_operator_acceptance_rows_of_nodes(
   nodes: std.types.List<gunbc.planning.piece.MintedIdentity>,
-  envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  index: gunbc.roadmap.roadmap_event_log.EventsByIdentity,
   acc: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>
 ) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>? {
   match nodes.first() {
     std.optional.Absent => std.optional.Present { value: acc }
     std.optional.Present { value: hd } =>
-      match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: filter(envelopes, e => e.event.identity == hd)) {
+      match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: gunbc.roadmap.roadmap_event_log.events_for_identity(index: index, identity: hd)) {
         std.optional.Absent => none
-        std.optional.Present { value: rows } => roadmap_operator_acceptance_rows_of_nodes(nodes: nodes.skip(n: 1), envelopes: envelopes, acc: concat(acc, rows))
+        std.optional.Present { value: rows } => roadmap_operator_acceptance_rows_of_nodes(nodes: nodes.skip(n: 1), index: index, acc: concat(acc, rows))
       }
   }
 }
@@ -165,11 +169,15 @@ fn roadmap_operator_acceptance_history_of_read(read: gunbc.roadmap.roadmap_event
   match read {
     gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } =>
       gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: join(["event log read refused at ", step, ": ", reason], "") as std.types.NonEmptyStr }
-    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
-      OperatorAcceptanceHistoryRefused { detail: d } => gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d as String }
-      OperatorAcceptanceHistoryLoaded { replay: replay, rows: _ } =>
-        gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay }
-    }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => acceptance_load(index: gunbc.roadmap.roadmap_event_log.events_by_identity(envs: envelopes))
+  }
+}
+
+fn acceptance_load(index: gunbc.roadmap.roadmap_event_log.EventsByIdentity) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
+  match history_from_index(index: index) {
+    OperatorAcceptanceHistoryRefused { detail: d } => gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d as String }
+    OperatorAcceptanceHistoryLoaded { replay, rows: _ } =>
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay }
   }
 }
 
