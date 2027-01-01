@@ -173,14 +173,8 @@ fn srv1_segment_address_is_not_the_bmc(a: extdeps.network.ipv4.Ipv4Address, b: e
 type ThisRunControllerNetwork
   = ThisRunControllerNetworkObserved { network: ObservedBmcNetwork }
   | ThisRunControllerNetworkUnreadable { label: std.types.NonEmptyStr }
+  | ThisRunControllerNetworkSourceRefused { source: std.types.NonEmptyStr }
   | ThisRunControllerNetworkNamesAnotherAddress { asked: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
-
-fn lan_print_field(text: String, label: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
-  match extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: text, label: label as String) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: value } => if value == "" { std.optional.Absent } else { std.optional.Present { value: value } }
-  }
-}
 
 fn netmask_octet_bits(octet: std.integer.UInt8) -> Int? {
   match octet {
@@ -218,70 +212,105 @@ fn netmask_prefix(mask: extdeps.network.ipv4.Ipv4Address) -> extdeps.network.ipv
   }
 }
 
-fn lan_print_gateway_field(text: String) -> std.types.NonEmptyStr? {
-  match lan_print_field(text: text, label: "Default Gateway Router") {
-    std.optional.Present { value: value } => std.optional.Present { value: value }
-    std.optional.Absent => lan_print_field(text: text, label: "Router Static IP Address")
-  }
-}
-
 fn this_run_controller_network(lan_print: String, asked: extdeps.bmc.endpoint.BmcControllerEndpoint) -> ThisRunControllerNetwork
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.account_state_derivation", decl_name: "account_state_of"),
-    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "this_run_lan_print_carries_the_controller_identity_the_run_answers_with"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_recorded_lan_print_answers_with_the_controllers_own_lease"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_lan_print_naming_another_address_refuses_naming_both"),
-    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_lan_print_without_the_gateway_line_refuses_by_label"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_lan_print_without_the_subnet_mask_line_refuses_by_label"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_lan_print_without_the_gateway_line_still_answers_with_the_lease"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "an_address_source_the_tool_does_not_print_is_refused_by_its_text"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_static_address_source_is_read_as_the_static_standing"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_static_address_source_without_the_gateway_line_refuses_by_label"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_lan_print_with_a_split_netmask_refuses_by_label"),
   ]
 {
-  match lan_print_field(text: lan_print, label: "IP Address") {
-    std.optional.Absent => ThisRunControllerNetworkUnreadable { label: "IP Address" }
-    std.optional.Present { value: address_text } => match lan_print_field(text: lan_print, label: "MAC Address") {
-      std.optional.Absent => ThisRunControllerNetworkUnreadable { label: "MAC Address" }
-      std.optional.Present { value: link_text } => match lan_print_field(text: lan_print, label: "Subnet Mask") {
-        std.optional.Absent => ThisRunControllerNetworkUnreadable { label: "Subnet Mask" }
-        std.optional.Present { value: mask_text } => match lan_print_gateway_field(text: lan_print) {
-          std.optional.Absent => ThisRunControllerNetworkUnreadable { label: "Default Gateway Router" }
-          std.optional.Present { value: gateway_text } =>
-            if (address_text as String) != (asked.host as String) {
-              ThisRunControllerNetworkNamesAnotherAddress { asked: asked.host, observed: address_text }
-            } else {
-              match extdeps.network.ipv4.parse_ipv4_address(text: address_text as String) {
-                extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => ThisRunControllerNetworkUnreadable { label: "IP Address" }
-                extdeps.network.ipv4.Ipv4Parsed { address: address } => match extdeps.network.mac.parse_mac_address_any_case(text: link_text as String) {
-                  extdeps.network.mac.MacParseFailed { error: _ } => ThisRunControllerNetworkUnreadable { label: "MAC Address" }
-                  extdeps.network.mac.MacParsed { address: link } => match extdeps.network.ipv4.parse_ipv4_address(text: mask_text as String) {
-                    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => ThisRunControllerNetworkUnreadable { label: "Subnet Mask" }
-                    extdeps.network.ipv4.Ipv4Parsed { address: mask } => match netmask_prefix(mask: mask) {
-                      std.optional.Absent => ThisRunControllerNetworkUnreadable { label: "Subnet Mask" }
-                      std.optional.Present { value: prefix } => match extdeps.network.ipv4.parse_ipv4_address(text: gateway_text as String) {
-                        extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => ThisRunControllerNetworkUnreadable { label: "Default Gateway Router" }
-                        extdeps.network.ipv4.Ipv4Parsed { address: gateway } =>
-                          ThisRunControllerNetworkObserved {
-                            network: BmcNetworkObservedStatic {
-                              address: address,
-                              prefix: prefix,
-                              gateway: gateway,
-                              link: link,
-                              basis: "this run's ipmitool lan print" as std.types.NonEmptyStr,
-                            },
+  match extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field(stdout: lan_print, field: extdeps.bmc.ipmitool_print_read.IpAddressSource) {
+    std.optional.Absent =>
+      ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.IpAddressSource) }
+    std.optional.Present { value: source_text } =>
+      match extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_address_source(text: source_text) {
+        std.optional.Absent => ThisRunControllerNetworkSourceRefused { source: source_text }
+        std.optional.Present { value: source } =>
+          match extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field(stdout: lan_print, field: extdeps.bmc.ipmitool_print_read.IpAddress) {
+            std.optional.Absent =>
+              ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.IpAddress) }
+            std.optional.Present { value: address_text } =>
+              if (address_text as String) != (asked.host as String) {
+                ThisRunControllerNetworkNamesAnotherAddress { asked: asked.host, observed: address_text }
+              } else {
+                match extdeps.network.ipv4.parse_ipv4_address(text: address_text as String) {
+                  extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
+                    ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.IpAddress) }
+                  extdeps.network.ipv4.Ipv4Parsed { address: address } =>
+                    match extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field(stdout: lan_print, field: extdeps.bmc.ipmitool_print_read.SubnetMask) {
+                      std.optional.Absent =>
+                        ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.SubnetMask) }
+                      std.optional.Present { value: mask_text } =>
+                        match extdeps.network.ipv4.parse_ipv4_address(text: mask_text as String) {
+                          extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
+                            ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.SubnetMask) }
+                          extdeps.network.ipv4.Ipv4Parsed { address: mask } => match netmask_prefix(mask: mask) {
+                            std.optional.Absent =>
+                              ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.SubnetMask) }
+                            std.optional.Present { value: prefix } => match source {
+                              extdeps.bmc.ipmitool_print_read.AddressSourceDhcp =>
+                                ThisRunControllerNetworkObserved {
+                                  network: BmcNetworkObservedDhcpLease {
+                                    address: address,
+                                    prefix: prefix,
+                                    basis: "this run's ipmitool lan print" as std.types.NonEmptyStr,
+                                  },
+                                }
+                              extdeps.bmc.ipmitool_print_read.AddressSourceStatic =>
+                                match extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field(stdout: lan_print, field: extdeps.bmc.ipmitool_print_read.DefaultGatewayIp) {
+                                  std.optional.Absent =>
+                                    ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.DefaultGatewayIp) }
+                                  std.optional.Present { value: gateway_text } =>
+                                    match extdeps.network.ipv4.parse_ipv4_address(text: gateway_text as String) {
+                                      extdeps.network.ipv4.Ipv4ParseFailed { error: _ } =>
+                                        ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.DefaultGatewayIp) }
+                                      extdeps.network.ipv4.Ipv4Parsed { address: gateway } =>
+                                        match extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field(stdout: lan_print, field: extdeps.bmc.ipmitool_print_read.MacAddress) {
+                                          std.optional.Absent =>
+                                            ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.MacAddress) }
+                                          std.optional.Present { value: link_text } =>
+                                            match extdeps.network.mac.parse_mac_address_any_case(text: link_text as String) {
+                                              extdeps.network.mac.MacParseFailed { error: _ } =>
+                                                ThisRunControllerNetworkUnreadable { label: extdeps.bmc.ipmitool_print_read.ipmitool_lan_print_field_label(field: extdeps.bmc.ipmitool_print_read.MacAddress) }
+                                              extdeps.network.mac.MacParsed { address: link } =>
+                                                ThisRunControllerNetworkObserved {
+                                                  network: BmcNetworkObservedStatic {
+                                                    address: address,
+                                                    prefix: prefix,
+                                                    gateway: gateway,
+                                                    link: link,
+                                                    basis: "this run's ipmitool lan print" as std.types.NonEmptyStr,
+                                                  },
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                           }
-                      }
                     }
-                  }
                 }
               }
-            }
-        }
+          }
       }
-    }
   }
+}
 }
 
 fn this_run_controller_network_refusal(gap: ThisRunControllerNetwork) -> std.types.NonEmptyStr {
   match gap {
-    ThisRunControllerNetworkUnreadable { label: label } => join(["this run's lan print carries no ", label, ", so the controller's own address, prefix, gateway and link are not observed and the door refuses rather than row a value from an earlier day"], "") as std.types.NonEmptyStr
-    ThisRunControllerNetworkNamesAnotherAddress { asked: asked, observed: observed } => join(["this run's lan print reports the controller at ", observed, ", which is not the endpoint the legs were sent to: ", asked], "") as std.types.NonEmptyStr
+    ThisRunControllerNetworkUnreadable { label: label } =>
+      join(["this run's lan print carries no ", label, ", so the controller's own standing on its network is not observed and the door refuses rather than row a value from an earlier day"], "") as std.types.NonEmptyStr
+    ThisRunControllerNetworkSourceRefused { source: source } =>
+      join(["this run's lan print reports the address source ", source, ", which is neither source ipmitool prints; the door refuses rather than press an unknown standing into the static arm"], "") as std.types.NonEmptyStr
+    ThisRunControllerNetworkNamesAnotherAddress { asked: asked, observed: observed } =>
+      join(["this run's lan print reports the controller at ", observed, ", which is not the endpoint the legs were sent to: ", asked], "") as std.types.NonEmptyStr
     ThisRunControllerNetworkObserved { network: _ } => "this run's lan print carries the controller identity" as std.types.NonEmptyStr
   }
 }

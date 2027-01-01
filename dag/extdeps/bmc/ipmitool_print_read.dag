@@ -242,3 +242,39 @@ fn ipmitool_sel_elist_rows(stdout: String) -> std.types.List<IpmitoolSelRow>? {
     SelRowsRead { rows: rs } => std.optional.Present { value: rs }
   }
 }
+
+type IpmiLanPrintField
+  = IpAddressSource
+  | IpAddress
+  | SubnetMask
+  | MacAddress
+  | DefaultGatewayIp
+
+fn ipmitool_lan_print_field_label(field: IpmiLanPrintField) -> std.types.NonEmptyStr {
+  match field {
+    IpAddressSource => "IP Address Source"
+    IpAddress => "IP Address"
+    SubnetMask => "Subnet Mask"
+    MacAddress => "MAC Address"
+    DefaultGatewayIp => "Default Gateway IP"
+  }
+}
+
+fn ipmitool_lan_print_field(stdout: String, field: IpmiLanPrintField) -> std.types.NonEmptyStr? {
+  match ipmitool_labelled_value(stdout: stdout, label: ipmitool_lan_print_field_label(field: field) as String) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: value } => if value == "" { std.optional.Absent } else { std.optional.Present { value: value as std.types.NonEmptyStr } }
+  }
+}
+
+type IpmiLanPrintAddressSource = AddressSourceDhcp | AddressSourceStatic
+
+fn ipmitool_lan_print_address_source(text: std.types.NonEmptyStr) -> IpmiLanPrintAddressSource? {
+  if (text as String) == "DHCP Address" {
+    std.optional.Present { value: AddressSourceDhcp }
+  } else if (text as String) == "Static Address" {
+    std.optional.Present { value: AddressSourceStatic }
+  } else {
+    std.optional.Absent
+  }
+}
