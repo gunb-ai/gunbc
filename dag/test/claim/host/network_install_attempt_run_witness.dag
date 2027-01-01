@@ -1125,3 +1125,103 @@ test fn d_po_tag_route_three() -> Bool {
     std.optional.Absent => false
   }
 }
+
+test fn d_frame_trivial_returns() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_run_witness.run_frame(
+      initial: test.claim.host.network_install_attempt_run_witness.empty_store()
+    ),
+    subject: fn(_scope) { true }
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value, route: _, state: _ } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
+  }
+}
+
+test fn d_frame_record_returns() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.staged_call() {
+    std.optional.Absent => false
+    std.optional.Present { value: call } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
+      frame: test.claim.host.network_install_attempt_run_witness.run_frame(
+        initial: test.claim.host.network_install_attempt_run_witness.empty_store()
+      ),
+      subject: fn(_scope) {
+        match gunbc.host.network_install_attempt.network_install_attempt_record(
+          root: test.claim.host.network_install_attempt_run_witness.attempt_root,
+          new: gunbc.host.network_install_attempt.NetworkInstallAttemptNew {
+            attempt_id: "att-probe" as std.types.NonEmptyStr,
+            unit: call.install_subject.attempt.unit,
+            card_mac: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client),
+            disk_serial: call.expected_serial,
+            started_at: std.types.EpochMs { ms: 5 },
+            expires_at: std.types.EpochMs { ms: 10 },
+            binding_paths: ["/srv4/grub/probe.cfg" as std.types.NonEmptyStr],
+            dispatch_owner: test.claim.host.network_install_attempt_run_witness.foreign_owner,
+          }
+        ) {
+          _ => true
+        }
+      }
+    ) {
+      v2.std.witness_evaluation.WitnessReturned { value: value, route: _, state: _ } => value
+      v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
+      v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
+    }
+  }
+}
+
+test fn d_frame_staged_run_returns() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.staged_call() {
+    std.optional.Absent => false
+    std.optional.Present { value: call } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
+      frame: test.claim.host.network_install_attempt_run_witness.run_frame_answer(
+        initial: test.claim.host.network_install_attempt_run_witness.empty_store(),
+        answer: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" }
+      ),
+      subject: fn(_scope) {
+        gunbc.host.network_install.network_install_run_staged(
+          ports: test.claim.host.network_install_attempt_run_witness.ports_for(
+            journal: gunbc.host.network_install.JournalSlotAbsent,
+            stage: gunbc.host.network_install.BindingStagedAndReadBack {
+              client: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client),
+              path: "/srv4/grub/bootx64.efi.cfg" as std.types.NonEmptyStr,
+            },
+            stage_confirms_open_head: false,
+            unit: call.install_subject.attempt.unit
+          ),
+          host: call.host,
+          install_subject: call.install_subject,
+          expected_serial: call.expected_serial,
+          dispatch_owner: call.dispatch_owner,
+          password_file_raw: call.password_file_raw,
+          request: std.optional.Present {
+            value: test.claim.host.install_refusal_reason_witness.staging_request(
+              mac: test.claim.host.install_refusal_reason_witness.client
+            )
+          },
+          population: call.population,
+          managed: call.managed,
+          intended_controller: call.intended_controller,
+          evidence: call.evidence,
+          board: call.board,
+          route: call.route,
+          capability_row: call.capability_row,
+          qualification: call.qualification,
+          reading: call.reading,
+          boot_nic_readings: test.claim.host.network_install_attempt_run_witness.one_observed_boot_port(host: call.host),
+          boot_nic_carrier: gunbc.host.network_install.CarrierNotRead,
+          decided_at: call.decided_at,
+          window: call.window,
+          contents_report: call.contents_report,
+          os_observation: call.os_observation
+        )
+        true
+      }
+    ) {
+      v2.std.witness_evaluation.WitnessReturned { value: value, route: _, state: _ } => value
+      v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
+      v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
+    }
+  }
+}

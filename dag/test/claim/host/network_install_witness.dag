@@ -357,91 +357,106 @@ fn host_021171_committed_rows() -> std.optional.Optional<gunbc.host.managed_host
   }
 }
 
-fn admit_gate(
+fn erase_admission(
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
   token: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted,
-  journal: gunbc.host.network_install.NetworkInstallJournalReading,
-  hold: gunbc.host.network_install.NetworkInstallHoldReading,
-  binding: gunbc.host.network_install.NetworkInstallBindingEvidence,
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
   decided_at: std.types.EpochMs,
   contents: gunbc.host.network_install.DiskContentsReport,
   os_observation: gunbc.host.network_install.NetworkInstallOsObservation
-) -> gunbc.host.network_install.NetworkInstallDispatch {
-  gunbc.host.network_install.network_install_dispatch_admission(
-    pre: gunbc.host.network_install.network_install_admit_before_publication(
-      population: population,
-      managed: [],
-      host: install_unit,
-      intended_controller: controller,
-      evidence: token,
-      board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
-      route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
-      capability_row: install_capability_row(),
-      qualification: std.optional.Absent,
-      expected_serial: expected_serial,
-      reading: reading,
-      contents_report: contents,
-      os_observation: os_observation,
-      decided_at: decided_at,
-      window: window,
-    ),
+) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission {
+  gunbc.host.network_install.network_install_admit_before_publication(
+    population: population,
+    managed: [],
     host: install_unit,
+    intended_controller: controller,
+    evidence: token,
+    board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
+    route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
+    capability_row: install_capability_row(),
+    qualification: std.optional.Absent,
     expected_serial: expected_serial,
-    dispatch_owner: dispatch_owner,
-    journal: journal,
-    hold: hold,
+    reading: reading,
+    contents_report: contents,
+    os_observation: os_observation,
     decided_at: decided_at,
-    binding: binding,
+    window: window,
   )
 }
 
-fn dispatch(
-  journal: gunbc.host.network_install.NetworkInstallJournalReading,
-  hold: gunbc.host.network_install.NetworkInstallHoldReading,
-  binding: gunbc.host.network_install.NetworkInstallBindingEvidence,
-  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
-  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
-  decided_at: std.types.EpochMs
-) -> gunbc.host.network_install.NetworkInstallDispatch {
+fn standing_absent(detail: String) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission {
+  gunbc.host.network_install.InstallSubjectPreRefused {
+    cause: gunbc.host.network_install.JournalUnreadable {
+      host: install_unit, serial: expected_serial, detail: detail
+    }
+  }
+}
+
+fn mint_for(
+  body: fn(
+    controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
+    token: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted
+  ) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission
+) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission {
   match host_021171_install_controller() {
-    std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
+    std.optional.Absent => standing_absent(detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing")
     std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
-      std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
+      std.optional.Absent => standing_absent(detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with")
       std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
-        std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
-        std.optional.Present { value: token } => admit_gate(
-          population: population, controller: controller, token: token,
-          journal: journal, hold: hold, binding: binding, reading: reading,
-          decided_at: decided_at,
-          contents: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
-          os_observation: gunbc.host.network_install.InstalledOsNotObserved
-        )
+        std.optional.Absent => standing_absent(detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing")
+        std.optional.Present { value: token } => body(controller: controller, token: token)
       }
     }
   }
 }
 
-fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsObservation) -> gunbc.host.network_install.NetworkInstallDispatch {
-  match host_021171_install_controller() {
-    std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "srv15's committed BMC write-controller row is absent, so there is no endpoint to mint the standing this witness drives against; see w_srv15_is_refused_by_the_committed_inputs_for_want_of_a_standing" } }
-    std.optional.Present { value: controller } => match host_021171_admitted_standing_for(endpoint: controller) {
-      std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with" } }
-      std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
-        std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
-        std.optional.Present { value: token } => admit_gate(
-          population: population_of(host: install_unit), controller: controller, token: token,
-          journal: gunbc.host.network_install.JournalSlotAbsent, hold: gunbc.host.network_install.HoldFree,
-          binding: staged_binding(),
-          reading: reported_disk(host: install_unit, read_at: reading_instant),
-          decided_at: 1793300001000,
-          contents: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
-          os_observation: os_observation
-        )
-      }
-    }
-  }
+fn dispatch(
+  population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
+  reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  decided_at: std.types.EpochMs
+) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission {
+  mint_for(body: fn(controller, token) {
+    erase_admission(
+      population: population, controller: controller, token: token, reading: reading,
+      decided_at: decided_at,
+      contents: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
+      os_observation: gunbc.host.network_install.InstalledOsNotObserved
+    )
+  })
+}
+
+fn dispatch_with_os(
+  os_observation: gunbc.host.network_install.NetworkInstallOsObservation
+) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission {
+  mint_for(body: fn(controller, token) {
+    erase_admission(
+      population: population_of(host: install_unit), controller: controller, token: token,
+      reading: reported_disk(host: install_unit, read_at: reading_instant),
+      decided_at: 1793300001000,
+      contents: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
+      os_observation: os_observation
+    )
+  })
+}
+
+fn journal_gate(
+  journal: gunbc.host.network_install.NetworkInstallJournalReading,
+  hold: gunbc.host.network_install.NetworkInstallHoldReading
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallDispatchRefusalCause> {
+  gunbc.host.network_install.network_install_journal_and_hold_gate(
+    journal: journal,
+    hold: hold,
+    host: install_unit,
+    expected_serial: expected_serial,
+    dispatch_owner: dispatch_owner,
+  )
+}
+
+fn binding_answer(
+  binding: gunbc.host.network_install.NetworkInstallBindingEvidence
+) -> gunbc.host.network_install.NetworkInstallOfferAnswer {
+  gunbc.host.network_install.network_install_offer_answer(host: install_unit, binding: binding)
 }
 
 fn mtcollins_access_or_unobserved() -> extdeps.bmc.access_profile.BmcAccessObservationStanding {
@@ -452,48 +467,36 @@ fn mtcollins_access_or_unobserved() -> extdeps.bmc.access_profile.BmcAccessObser
 }
 
 test fn w_a_completed_install_refuses_the_second_dispatch() -> Bool {
-  match dispatch(
+  match journal_gate(
     journal: (gunbc.host.network_install.JournalSlotCompleted { completed_at: 1793300000000 }),
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
+    hold: gunbc.host.network_install.HoldFree
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.InstallAlreadyCompleted { host: h, serial: s, completed_at: at } } =>
+    std.optional.Present { value: gunbc.host.network_install.InstallAlreadyCompleted { host: h, serial: s, completed_at: at } } =>
       h == install_unit && (s as String) == (expected_serial as String) && at == 1793300000000
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
 test fn w_the_same_dispatch_is_not_refused_for_completion_when_the_slot_is_absent() -> Bool {
-  match dispatch(
+  match journal_gate(
     journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
+    hold: gunbc.host.network_install.HoldFree
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.InstallAlreadyCompleted { host: _, serial: _, completed_at: _ } } => false
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => true
+    std.optional.Present { value: gunbc.host.network_install.InstallAlreadyCompleted { host: _, serial: _, completed_at: _ } } => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => true
   }
 }
 
 test fn w_an_unreadable_or_malformed_journal_refuses() -> Bool {
-  match dispatch(
+  match journal_gate(
     journal: (gunbc.host.network_install.JournalSlotUnreadable { detail: "cas root unreadable" }),
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
+    hold: gunbc.host.network_install.HoldFree
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: _, serial: _, detail: _ } } => true
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    std.optional.Present { value: gunbc.host.network_install.JournalUnreadable { host: _, serial: _, detail: _ } } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
@@ -570,147 +573,98 @@ test fn w_journal_keys_separate_the_pair_a_path_join_would_merge() -> Bool {
 }
 
 test fn w_no_edge_binding_plans_no_boot_step() -> Bool {
-  match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: (gunbc.host.network_install.BindingAbsent { client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr }),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
-  ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+  match binding_answer(binding: (gunbc.host.network_install.BindingAbsent { client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr })) {
+    gunbc.host.network_install.OfferUnpublishedPossiblyWritten {
+      cause: gunbc.host.network_install.EdgeBindingNotStaged { host: h, client: c, reason: _ }
+    } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
+    gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: _ } => false
+    gunbc.host.network_install.OfferPublished { binding: _ } => false
   }
 }
 
 test fn w_a_binding_that_did_not_read_back_plans_no_boot_step() -> Bool {
-  match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: (gunbc.host.network_install.BindingReadBackMismatch {
+  match binding_answer(binding: (gunbc.host.network_install.BindingReadBackMismatch {
       client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
       path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr,
       reason: "the bytes on disk differ from what was staged" as std.types.NonEmptyStr,
-    }),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
-  ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    })) {
+    gunbc.host.network_install.OfferUnpublishedPossiblyWritten {
+      cause: gunbc.host.network_install.EdgeBindingNotStaged { host: h, client: c, reason: _ }
+    } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
+    gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: _ } => false
+    gunbc.host.network_install.OfferPublished { binding: _ } => false
   }
 }
 
 test fn w_a_hold_held_by_another_dispatch_refuses() -> Bool {
-  match dispatch(
+  match journal_gate(
     journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: (gunbc.host.network_install.HoldHeldBy { owner: "run-2c-0002" as std.types.NonEmptyStr }),
-    binding: staged_binding(),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
+    hold: (gunbc.host.network_install.HoldHeldBy { owner: "run-2c-0002" as std.types.NonEmptyStr })
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn w_holding_the_unit_myself_is_not_a_refusal() -> Bool {
-  match dispatch(
+  match journal_gate(
     journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: (gunbc.host.network_install.HoldHeldBy { owner: dispatch_owner }),
-    binding: staged_binding(),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
+    hold: (gunbc.host.network_install.HoldHeldBy { owner: dispatch_owner })
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => true
-  } && match dispatch(
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  } && match journal_gate(
     journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: (gunbc.host.network_install.HoldHeldBy { owner: "run-2c-0002" as std.types.NonEmptyStr }),
-    binding: staged_binding(),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
+    hold: (gunbc.host.network_install.HoldHeldBy { owner: "run-2c-0002" as std.types.NonEmptyStr })
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-test fn w_the_journal_is_read_before_the_hold_and_the_binding() -> Bool {
-  match dispatch(
-    journal: (gunbc.host.network_install.JournalSlotCompleted { completed_at: 1793300000000 }),
-    hold: (gunbc.host.network_install.HoldHeldBy { owner: "run-2c-0002" as std.types.NonEmptyStr }),
-    binding: (gunbc.host.network_install.BindingAbsent { client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr }),
-    population: [],
-    reading: (gunbc.provisioning.install_target_disk.NotRead { host: install_unit, why: "nothing was read" as std.types.NonEmptyStr }),
-    decided_at: 1793300001000
-  ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.InstallAlreadyCompleted { host: _, serial: _, completed_at: _ } } => true
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
-  }
-}
 
 test fn w_the_stale_reading_withholds_the_install_at_its_own_deadline() -> Bool {
   match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
     population: population_of(host: install_unit),
     reading: reported_disk(host: install_unit, read_at: reading_instant),
     decided_at: reading_instant + window
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => match dispatch(
-      journal: gunbc.host.network_install.JournalSlotAbsent,
-      hold: gunbc.host.network_install.HoldFree,
-      binding: staged_binding(),
-      population: population_of(host: install_unit),
-      reading: reported_disk(host: install_unit, read_at: reading_instant),
-      decided_at: reading_instant + window + 1
-    ) {
-      gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-      gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => false
+    gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => match dispatch(
+    population: population_of(host: install_unit),
+    reading: reported_disk(host: install_unit, read_at: reading_instant),
+    decided_at: reading_instant + window + 1
+  ) {
+      gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => true
+      gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => false
     }
   }
 }
 
 test fn w_a_never_read_disk_withholds_the_install() -> Bool {
   match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
     population: population_of(host: install_unit),
     reading: (gunbc.provisioning.install_target_disk.NotRead { host: install_unit, why: "no OS to read, Redfish /Storage answered Members: []" as std.types.NonEmptyStr }),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => true
+    gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => false
   }
 }
 
 test fn w_a_model_only_reading_names_no_disk_to_erase() -> Bool {
   match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
     population: population_of(host: install_unit),
     reading: model_only_disk(host: install_unit, read_at: reading_instant),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => true
+    gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => false
   }
 }
 
 test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
   match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
     population: population_of(host: install_unit),
     reading: (gunbc.provisioning.install_target_disk.DiskReported {
       host: install_unit,
@@ -723,8 +677,8 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
     }),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => true
+    gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => false
   }
 }
 
@@ -908,15 +862,12 @@ test fn w_the_journal_payload_reads_back_as_the_instant_it_carried() -> Bool {
 
 test fn w_a_wire_with_no_arrival_row_is_never_booted() -> Bool {
   match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
     population: [],
     reading: reported_disk(host: install_unit, read_at: reading_instant),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => true
+    gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => false
   }
 }
 
@@ -976,72 +927,55 @@ test fn w_host_021171_is_refused_by_the_committed_inputs_for_want_of_a_standing(
 }
 
 test fn w_a_withheld_binding_plans_no_boot_step() -> Bool {
-  match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: (gunbc.host.network_install.BindingWithheld {
+  match binding_answer(binding: (gunbc.host.network_install.BindingWithheld {
       client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
       reason: "the edge refused the write" as std.types.NonEmptyStr,
-    }),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
-  ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    })) {
+    gunbc.host.network_install.OfferUnpublishedNothingWritten {
+      cause: gunbc.host.network_install.EdgeBindingWithheld { host: h, client: c, reason: _ }
+    } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
+    gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: _ } => false
+    gunbc.host.network_install.OfferPublished { binding: _ } => false
   }
 }
 
 test fn w_an_undecided_edge_binding_answer_plans_no_boot_step() -> Bool {
-  match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: (gunbc.host.network_install.BindingServingUndecided {
+  match binding_answer(binding: (gunbc.host.network_install.BindingServingUndecided {
       client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
       reason: "the served install paths could not be read: find exit=23" as std.types.NonEmptyStr,
-    }),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
-  ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused {
-      cause: gunbc.host.network_install.EdgeBindingServingUndecided { host: h, client: _, reason: _ }
-    } => h == install_unit
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    })) {
+    gunbc.host.network_install.OfferUnpublishedNothingWritten {
+      cause: gunbc.host.network_install.EdgeBindingServingUndecided { host: h, client: c, reason: _ }
+    } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
+    gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: _ } => false
+    gunbc.host.network_install.OfferPublished { binding: _ } => false
+    gunbc.host.network_install.OfferPublished { binding: _ } => false
   }
 }
 
 test fn w_an_unreadable_hold_refuses() -> Bool {
-  match dispatch(
+  match journal_gate(
     journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: (gunbc.host.network_install.HoldUnreadable { detail: "the durable store did not answer" }),
-    binding: staged_binding(),
-    population: population_of(host: install_unit),
-    reading: reported_disk(host: install_unit, read_at: reading_instant),
-    decided_at: 1793300001000
+    hold: (gunbc.host.network_install.HoldUnreadable { detail: "the durable store did not answer" })
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn w_an_observed_installed_os_refuses_and_an_unreadable_observation_does_not() -> Bool {
   match dispatch(
-    journal: gunbc.host.network_install.JournalSlotAbsent,
-    hold: gunbc.host.network_install.HoldFree,
-    binding: staged_binding(),
     population: population_of(host: install_unit),
     reading: reported_disk(host: install_unit, read_at: reading_instant),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
+    gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => true
+    gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => false
   } && match dispatch_with_os(
     os_observation: (gunbc.host.network_install.InstalledOsObserved { host: install_unit, evidence: "uname -r answered 6.8.0-58-generic" as std.types.NonEmptyStr })
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+    gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => true
+    gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => false
   }
 }
 
@@ -1234,8 +1168,8 @@ test fn w_an_installed_host_is_protected_by_more_than_an_absent_row() -> Bool {
                 host: install_unit, evidence: "uname -r answered 6.8.0-58-generic" as std.types.NonEmptyStr
               })
             ) {
-              gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
-              gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+              gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => true
+              gunbc.host.network_install.InstallSubjectPreAdmitted { subject: _, disk: _, pin: _ } => false
             }
           std.optional.Absent => false
         }

@@ -1,6 +1,5 @@
 module gunbc.host.network_install
 
-
 type DiskContentsReader = LsblkBlockDeviceReport | SfdiskPartitionTableReport
 
 type TargetDiskContents
@@ -320,7 +319,6 @@ fn network_install_binding_path(binding: NetworkInstallBindingEvidence) -> std.t
   }
 }
 
-
 fn network_install_offer_answer(host: product.host_identity.HostIdentity, binding: NetworkInstallBindingEvidence) -> NetworkInstallOfferAnswer {
   match binding {
     BindingStagedAndReadBack { client: _, path: _ } => OfferPublished { binding: binding }
@@ -395,26 +393,6 @@ type NetworkInstallDispatch
       binding: NetworkInstallBindingEvidence
     }
   | NetworkInstallDispatchRefused { cause: NetworkInstallDispatchRefusalCause }
-
-fn network_install_dispatch_admission(
-  pre: NetworkInstallSubjectPreAdmission,
-  host: product.host_identity.HostIdentity,
-  expected_serial: std.types.NonEmptyStr,
-  dispatch_owner: std.types.NonEmptyStr,
-  journal: NetworkInstallJournalReading,
-  hold: NetworkInstallHoldReading,
-  decided_at: std.types.EpochMs,
-  binding: NetworkInstallBindingEvidence
-) -> NetworkInstallDispatch {
-  match network_install_journal_and_hold_gate(
-    journal: journal, hold: hold, host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner
-  ) {
-    std.optional.Absent => network_install_admit_subject(
-      pre: pre, host: host, decided_at: decided_at, binding: binding
-    )
-    std.optional.Present { value: cause } => NetworkInstallDispatchRefused { cause: cause }
-  }
-}
 
 fn network_install_journal_and_hold_gate(
   journal: NetworkInstallJournalReading,
@@ -510,27 +488,6 @@ fn network_install_admit_before_publication(
   }
   }
 }
-
-
-fn network_install_admit_subject(
-  pre: NetworkInstallSubjectPreAdmission,
-  host: product.host_identity.HostIdentity,
-  decided_at: std.types.EpochMs,
-  binding: NetworkInstallBindingEvidence
-) -> NetworkInstallDispatch {
-  match pre {
-    InstallSubjectPreRefused { cause: cause } => NetworkInstallDispatchRefused { cause: cause }
-    InstallSubjectPreAdmitted { subject: subject, disk: disk, pin: pin } =>
-      match network_install_offer_answer(host: host, binding: binding) {
-        OfferPublished { binding: published } => network_install_admitted_dispatch(
-          host: host, subject: subject, disk: disk, pin: pin, decided_at: decided_at, binding: published
-        )
-        OfferUnpublishedPossiblyWritten { cause: cause } => NetworkInstallDispatchRefused { cause: cause }
-        OfferUnpublishedNothingWritten { cause: cause } => NetworkInstallDispatchRefused { cause: cause }
-      }
-  }
-}
-
 
 fn network_install_erase_admission(
   host: product.host_identity.HostIdentity,
@@ -1592,10 +1549,8 @@ fn network_install_run_staged(
               ) {
                 OfferPublished { binding: published } => network_install_after_binding(
                   provision_subject: install_subject,
-                  dispatch: network_install_dispatch_admission(
-                    pre: InstallSubjectPreAdmitted { subject: admitted_subject, disk: admitted_disk, pin: admitted_pin },
-                    host: host, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-                    journal: journal, hold: HoldHeldBy { owner: dispatch_owner },
+                  dispatch: network_install_admitted_dispatch(
+                    host: host, subject: admitted_subject, disk: admitted_disk, pin: admitted_pin,
                     decided_at: decided_at, binding: published
                   ),
                   ports: ports, host: host, serial: expected_serial,
@@ -1632,7 +1587,6 @@ fn network_install_run_staged(
 }
 }
 }
-
 
 fn network_install_attempt_start_refusal(
   host: product.host_identity.HostIdentity,
