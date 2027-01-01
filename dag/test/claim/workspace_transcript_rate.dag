@@ -30,9 +30,12 @@ test fn a_shrinking_file_is_a_truncation_and_not_a_negative_append() -> Bool {
     after: [stat(member: "r/.claude/projects/p/a.jsonl", size: 40, mtime: 2), stat(member: "r/.claude/projects/p/b.jsonl", size: 60, mtime: 2)],
     span: std.measure.nanosecond(count: 10000000000),
   )
+  let line = gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_row_line(index: 1, r: row)
   std.measure.measure_count(m: row.bytes_appended) == 10
     && row.files_grown == 1
     && row.active_writers == 2
+    && line == "interval 1 span_ms=10000 bytes_appended=10 files_grown=1 files_created=0 files_removed=0 files_rewritten_same_size=0 truncations=1 truncated=100->40 active_writers=2"
+    && (! std.algebra.string_contains(s: line, pattern: "a.jsonl"))
     && (match row.truncations {
       std.algebra.Cons { head: t, tail: std.algebra.Empty } => (t.member as String) == "r/.claude/projects/p/a.jsonl" && std.measure.measure_count(m: t.from) == 100 && std.measure.measure_count(m: t.to) == 40
       std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => false
@@ -63,8 +66,8 @@ test fn the_walk_keeps_only_the_packs_transcript_class_and_reads_mtime_to_the_na
 
 test fn an_unparsed_mtime_or_line_refuses_rather_than_dropping_the_file() -> Bool {
   (match gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_mtime(text: "1.2.3") { std.optional.Absent => true  std.optional.Present { value: _ } => false })
-    && (match gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_root_reading(root: root, run: ran(code: 0, stdout: "64 projects/p/s.jsonl\n", stderr: "")) {
-      gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: _, detail: _ } => true
+    && (match gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_root_reading(root: test.claim.workspace_transcript_rate.root, run: test.claim.workspace_transcript_rate.ran(code: 0, stdout: "64\t1728123456\tprojects/p/s.jsonl\n64\tMARKER-not-a-record\tprojects/p/other.jsonl\n", stderr: "")) {
+      gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: _, detail: d } => d == "find printed a line that is not a size, mtime and path record at line 2" && (! std.algebra.string_contains(s: d, pattern: "MARKER"))
       gunbc.fabric.workspace_transcript_rate.TranscriptRootRead { files: _ } => false
     })
 }
@@ -74,10 +77,10 @@ fn never(k: Int) -> gunbc.fabric.workspace_transcript_rate.TranscriptRateSample 
 }
 
 test fn an_unreadable_root_refuses_the_sample_and_the_window() -> Bool {
-  let reading = gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_root_reading(root: root, run: ran(code: 1, stdout: "", stderr: "find: '/r/.claude': Permission denied"))
-  let not_spawned = gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_root_reading(root: root, run: extdeps.shell.exec.ProcessNotSpawned { program: "find", cause: "no such program" })
-  (match reading { gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: _, detail: _ } => true  gunbc.fabric.workspace_transcript_rate.TranscriptRootRead { files: _ } => false })
-    && (match not_spawned { gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: _, detail: _ } => true  gunbc.fabric.workspace_transcript_rate.TranscriptRootRead { files: _ } => false })
+  let reading = gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_root_reading(root: test.claim.workspace_transcript_rate.root, run: test.claim.workspace_transcript_rate.ran(code: 1, stdout: "", stderr: "find: MARKER-stderr: Permission denied"))
+  let not_spawned = gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_root_reading(root: test.claim.workspace_transcript_rate.root, run: extdeps.shell.exec.ProcessNotSpawned { program: "MARKERfind" as std.types.NonEmptyStr, cause: "MARKER-cause" as std.types.NonEmptyStr })
+  (match reading { gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: _, detail: d } => d == "find exited 1 reading /r/.claude" && (! std.algebra.string_contains(s: d, pattern: "MARKER"))  gunbc.fabric.workspace_transcript_rate.TranscriptRootRead { files: _ } => false })
+    && (match not_spawned { gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: _, detail: d } => d == "the program could not be started" && (! std.algebra.string_contains(s: d, pattern: "MARKER"))  gunbc.fabric.workspace_transcript_rate.TranscriptRootRead { files: _ } => false })
     && (match gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_window_of(baseline: (gunbc.fabric.workspace_transcript_rate.TranscriptRateSampleRefused { refusals: ["claude: denied"] }), remaining: 3, next: never, pause: k => true, rows: []) {
       gunbc.fabric.workspace_transcript_rate.TranscriptRateRefused { reason: _, rows: rows } => length(rows) == 0
       gunbc.fabric.workspace_transcript_rate.TranscriptRateObserved { rate: _ } => false

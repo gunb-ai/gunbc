@@ -53,7 +53,7 @@ fn workspace_agent_state_slot_words(admission: WorkspaceAgentStateSlot) -> Strin
   match admission {
     gunbc.fabric.workspace_source.AgentStateSlotAdmitted { slot: s, root: r } => join(["agent_state_slot=", s as String, " path=", r.path as String], "")
     gunbc.fabric.workspace_source.AgentStateSlotAbsent { observed: o } => join(["agent_state_slot=refused-absent observed=", to_string(std.algebra.length(xs: o)), " (", gunbc.fabric.workspace_source.workspace_agent_state_slot_env as String, " names no slot; there is no default)"], "")
-    gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: r, observed: o } => join(["agent_state_slot=refused-unknown requested=", r, " observed=", to_string(std.algebra.length(xs: o)), " (no ", gunbc.fabric.workspace_source.workspace_agent_state_home as String, "/", gunbc.fabric.workspace_source.workspace_agent_state_prefix as String, r, " exists)"], "")
+    gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: r, observed: o } => join(["agent_state_slot=refused-unknown requested=", r, " observed=", to_string(std.algebra.length(xs: o)), " (", gunbc.fabric.workspace_source.workspace_agent_state_home as String, "/", gunbc.fabric.workspace_source.workspace_agent_state_prefix as String, r, " was not among them)"], "")
   }
 }
 
@@ -484,7 +484,7 @@ fn workspace_source_tallies(enumerations: std.types.List<WorkspaceSourceEnumerat
 fn workspace_tally_line(e: WorkspaceSourceEnumeration) -> String {
   match e {
     WorkspaceSourceEnumerated { root: r, tally: t } =>
-      join(["root ", r.label as String, " path=", r.path as String, " files=", to_string(t.files), " symlinks=", to_string(t.symlinks), " excluded=", to_string(t.excluded), " excluded_credentials=", to_string(t.excluded_credentials), " excluded_credential_bytes=", to_string(std.measure.measure_count(m: t.excluded_credential_bytes)), " excluded_transcripts=", to_string(t.excluded_transcripts), " excluded_transcript_bytes=", to_string(std.measure.measure_count(m: t.excluded_transcript_bytes)), " transcript_placeholders=", to_string(length(t.transcript_placeholders)), " build_output=", to_string(t.build_output)], "")
+      join(["root ", r.label as String, " path=", r.path as String, " files=", to_string(t.files), " symlinks=", to_string(t.symlinks), " excluded=", to_string(t.excluded), " excluded_credentials=", to_string(t.excluded_credentials), " excluded_credential_bytes=", to_string(std.measure.measure_count(m: t.excluded_credential_bytes)), " excluded_transcripts=", to_string(t.excluded_transcripts), " excluded_transcript_bytes=", to_string(std.measure.measure_count(m: t.excluded_transcript_bytes)), " transcript_placeholders=", to_string(std.algebra.length(xs: t.transcript_placeholders)), " build_output=", to_string(t.build_output)], "")
     WorkspaceSourceUnreadable { root: r, detail: _ } => join(["root ", r.label as String, " path=", r.path as String, " UNREADABLE"], "")
   }
 }
@@ -544,7 +544,7 @@ fn workspace_finish(path: String, receipt: String, outcome: std.process.ProcessE
 
 fn workspace_run_refusal(run: extdeps.shell.exec.ProcessRunOutcome) -> String? {
   match run {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: _ } => std.optional.Present { value: join([p as String, " could not be started"], "") }
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: _ } => std.optional.Present { value: join([std.filesystem.path_basename(path: p as String), " could not be started"], "") }
     extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { none } else { std.optional.Present { value: concat("the command ended with exit ", to_string(o.exit_code)) } }
   }
 }

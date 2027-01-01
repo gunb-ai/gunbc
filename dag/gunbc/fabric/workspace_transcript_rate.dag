@@ -65,24 +65,24 @@ fn workspace_transcript_rate_root_command(root: gunbc.fabric.workspace_source.Wo
 
 fn workspace_transcript_rate_root_reading(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, run: extdeps.shell.exec.ProcessRunOutcome) -> TranscriptRootReading {
   match run {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => TranscriptRootRefused { root: root, detail: join([p as String, " did not run: ", c as String], "") }
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: root, detail: "the program could not be started" }
     extdeps.shell.exec.ProcessRan { observation: o } =>
       if o.exit_code != 0 {
-        TranscriptRootRefused { root: root, detail: join(["find exited ", to_string(o.exit_code), " reading ", root.path as String, ": ", o.stderr], "") }
+        gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: root, detail: join(["find exited ", to_string(o.exit_code), " reading ", root.path as String], "") }
       } else {
-        workspace_transcript_rate_lines(root: root, lines: filter(split(o.stdout, separator: "\n"), l => l != ""), files: [])
+        gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_lines(root: root, lines: filter(split(o.stdout, separator: "\n"), l => l != ""), files: [], number: 1)
       }
   }
 }
 
-fn workspace_transcript_rate_lines(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, lines: std.types.List<String>, files: std.types.List<TranscriptFileStat>) -> TranscriptRootReading {
+fn workspace_transcript_rate_lines(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, lines: std.types.List<String>, files: std.types.List<TranscriptFileStat>, number: Int) -> gunbc.fabric.workspace_transcript_rate.TranscriptRootReading {
   match lines {
     std.algebra.Empty => TranscriptRootRead { files: files }
     std.algebra.Cons { head: l, tail: rest } =>
       match workspace_transcript_rate_line(root: root, line: l) {
-        TranscriptLineUnparsed { line: bad } => TranscriptRootRefused { root: root, detail: concat("find printed a line that is not a size, mtime and path record: ", bad) }
-        TranscriptLineOther => workspace_transcript_rate_lines(root: root, lines: rest, files: files)
-        TranscriptLineFile { stat: s } => workspace_transcript_rate_lines(root: root, lines: rest, files: std.algebra.Cons { head: s, tail: files })
+        gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {} => gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: root, detail: join(["find printed a line that is not a size, mtime and path record at line ", to_string(number)], "") }
+        gunbc.fabric.workspace_transcript_rate.TranscriptLineOther => gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_lines(root: root, lines: rest, files: files, number: number + 1)
+        gunbc.fabric.workspace_transcript_rate.TranscriptLineFile { stat: s } => gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_lines(root: root, lines: rest, files: std.algebra.Cons { head: s, tail: files }, number: number + 1)
       }
   }
 }
@@ -90,29 +90,29 @@ fn workspace_transcript_rate_lines(root: gunbc.fabric.workspace_source.Workspace
 type TranscriptLine
   = TranscriptLineFile { stat: TranscriptFileStat }
   | TranscriptLineOther
-  | TranscriptLineUnparsed { line: String }
+  | TranscriptLineUnparsed {}
 
 fn workspace_transcript_rate_line(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, line: String) -> TranscriptLine {
   match split(line, separator: "\t") {
     std.algebra.Cons { head: size_text, tail: std.algebra.Cons { head: mtime_text, tail: std.algebra.Cons { head: first, tail: more } } } => {
       let relative = join(std.algebra.Cons { head: first, tail: more }, "\t")
       match parse_int(s: size_text) {
-        std.optional.Absent => TranscriptLineUnparsed { line: line }
+        std.optional.Absent => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
         std.optional.Present { value: n } =>
           match workspace_transcript_rate_mtime(text: mtime_text) {
-            std.optional.Absent => TranscriptLineUnparsed { line: line }
+            std.optional.Absent => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
             std.optional.Present { value: t } =>
               if n < 0 || relative == "" {
-                TranscriptLineUnparsed { line: line }
+                gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
               } else {
                 workspace_transcript_rate_classify(stat: TranscriptFileStat { member: gunbc.fabric.workspace_source.workspace_root_member(root: root, relative: relative) as std.types.NonEmptyStr, size: std.measure.byte_size(count: n), mtime: t })
               }
           }
       }
     }
-    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Empty } } => TranscriptLineUnparsed { line: line }
-    std.algebra.Cons { head: _, tail: std.algebra.Empty } => TranscriptLineUnparsed { line: line }
-    std.algebra.Empty => TranscriptLineUnparsed { line: line }
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Empty } } => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
+    std.algebra.Cons { head: _, tail: std.algebra.Empty } => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
+    std.algebra.Empty => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
   }
 }
 
@@ -357,7 +357,7 @@ fn workspace_transcript_rate_row_line(index: Int, r: TranscriptAppendInterval) -
     " files_removed=", to_string(r.files_removed),
     " files_rewritten_same_size=", to_string(r.files_rewritten_same_size),
     " truncations=", to_string(length(r.truncations)),
-    join(map(r.truncations, t => join([" truncated=", t.member as String, ":", to_string(std.measure.measure_count(m: t.from)), "->", to_string(std.measure.measure_count(m: t.to))], "")), ""),
+    join(map(r.truncations, t => join([" truncated=", to_string(std.measure.measure_count(m: t.from)), "->", to_string(std.measure.measure_count(m: t.to))], "")), ""),
     " active_writers=", to_string(r.active_writers),
   ], "")
 }

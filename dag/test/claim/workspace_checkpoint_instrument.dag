@@ -347,7 +347,7 @@ test fn an_unknown_slot_refuses_saying_the_requested_name_and_the_observed_count
     gunbc.fabric.workspace_source.AgentStateSlotAdmitted { slot: _, root: _ } => false
     gunbc.fabric.workspace_source.AgentStateSlotAbsent { observed: _ } => false
   }
-  refused && gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=refused-unknown requested=gmail9 observed=2 (no /home/briansrls/.claude@gmail9 exists)"
+  refused && gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=refused-unknown requested=gmail9 observed=2 (/home/briansrls/.claude@gmail9 was not among them)"
 }
 
 test fn every_part_measured_under_the_bound_holds() -> Bool {
@@ -845,8 +845,8 @@ fn readback_why(readback: gunbc.fabric.workspace_source.WorkspacePackReadback) -
 }
 
 test fn a_run_that_could_not_be_started_names_the_program_without_the_cause() -> Bool {
-  match gunbc.fabric.workspace_source.workspace_run_refusal(run: extdeps.shell.exec.ProcessNotSpawned { program: "tar" as std.types.NonEmptyStr, cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) {
-    std.optional.Present { value: t } => t == "tar could not be started" && (! std.algebra.string_contains(s: t, pattern: "MARKER-cause-not-carried"))
+  match gunbc.fabric.workspace_source.workspace_run_refusal(run: extdeps.shell.exec.ProcessNotSpawned { program: "/MARKER/bin/tar" as std.types.NonEmptyStr, cause: test.claim.workspace_checkpoint_instrument.put_marker_cause }) {
+    std.optional.Present { value: t } => t == "tar could not be started" && (! std.algebra.string_contains(s: t, pattern: "MARKER"))
     std.optional.Absent => false
   }
 }
@@ -1330,7 +1330,7 @@ test fn a_receipt_write_failure_keeps_a_general_error_code_and_its_reason() -> B
 
 test fn a_single_observed_slot_is_counted_in_the_refusal() -> Bool {
   let a = gunbc.fabric.workspace_source.workspace_agent_state_slot_admission(requested: std.optional.Present { value: "gmail9" }, observed: ["gmail2"])
-  gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=refused-unknown requested=gmail9 observed=1 (no /home/briansrls/.claude@gmail9 exists)"
+  gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=refused-unknown requested=gmail9 observed=1 (/home/briansrls/.claude@gmail9 was not among them)"
 }
 
 test fn no_observed_slot_is_counted_as_zero() -> Bool {
@@ -1346,8 +1346,11 @@ test fn a_workspace_finish_reports_the_run_when_the_receipt_could_not_be_written
 }
 
 test fn a_workspace_finish_carries_the_outcome_when_the_receipt_was_written() -> Bool {
-  match gunbc.fabric.workspace_source.workspace_finish(path: "target/workspace-finish-receipt.txt", receipt: "workspace_finish MARKER receipt body\n", outcome: std.process.ExitFailure { code: 5, reason: "the rate refused" }) {
-    std.process.ExitFailure { code: c, reason: r } => c == 5 && r == "the rate refused" && (! r.contains("MARKER"))
+  let body = "workspace_finish MARKER receipt body\n"
+  let outcome = gunbc.fabric.workspace_source.workspace_finish(path: "target/workspace-finish-receipt.txt", receipt: body, outcome: std.process.ExitFailure { code: 5, reason: "the rate refused" })
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "target/workspace-finish-receipt.txt")
+  match outcome {
+    std.process.ExitFailure { code: c, reason: r } => c == 5 && r == "the rate refused" && (! r.contains("MARKER")) && back.success && back.content == body
     _ => false
   }
 }
