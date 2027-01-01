@@ -71,15 +71,16 @@ fn memory_per_vcpu(
         SampleUnitLabelMixed { first_label, divergent_label } =>
           UnitLabelNotUniformAcrossSizes { first_label: first_label, divergent_label: divergent_label }
         SampleUnitLabelUniform { label } =>
+          let basis = sample_quoted_basis(rows: selected)
           if count(acc.divergent) != 0 {
             RatioNotUniformAcrossSizes {
-              first_per_vcpu: per_vcpu_magnitude(numeral: acc.first, unit_label: label, basis: sample_quoted_basis(rows: selected)),
+              first_per_vcpu: per_vcpu_magnitude(numeral: acc.first, unit_label: label, basis: basis),
               divergent_label: first_label(rows: acc.divergent),
-              divergent_per_vcpu: per_vcpu_magnitude(numeral: first_ratio(rows: acc.divergent), unit_label: label, basis: sample_quoted_basis(rows: selected)),
+              divergent_per_vcpu: per_vcpu_magnitude(numeral: first_ratio(rows: acc.divergent), unit_label: label, basis: basis),
             }
           } else {
             UniformMemoryPerVcpu {
-              per_vcpu: per_vcpu_magnitude(numeral: acc.first, unit_label: label, basis: sample_quoted_basis(rows: selected)),
+              per_vcpu: per_vcpu_magnitude(numeral: acc.first, unit_label: label, basis: basis),
               sizes_agreeing: acc.seen,
             }
           }

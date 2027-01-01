@@ -143,30 +143,53 @@ fn read_expected_revision() -> ExpectedRevisionRead {
   }
 }
 
+type AdmittedRunRevision sole_constructor {
+  binding: gunbc.actions_run_binding.ActionsRunBinding
+  revision: String
+}
+
+type PlanRevisionReuse
+  = PlanRevisionReusable
+  | PlanRevisionNotReusable { cause: String }
+
 type RunRevisionAdmission
-  = RunRevisionAdmitted { revision: String }
-  | RunRevisionRefused { expected: String, observed: String }
+  = RunRevisionAdmitted { admitted: AdmittedRunRevision }
+  | RunRevisionRefused { expected: String, observed: String, descending_cause: std.optional.Optional<String> }
 
 fn admit_run_revision(binding: ActionsRunBinding, expected: String) -> RunRevisionAdmission {
   if binding.execution_revision == expected {
-    RunRevisionAdmitted { revision: expected }
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: gunbc.actions_run_binding.AdmittedRunRevision { binding: binding, revision: expected } }
   } else {
-    RunRevisionRefused { expected: expected, observed: binding.execution_revision }
+    gunbc.actions_run_binding.RunRevisionRefused { expected: expected, observed: binding.execution_revision, descending_cause: std.optional.Absent }
   }
 }
 
-fn admit_optional_expected_revision_given(read: ExpectedRevisionRead, binding: ActionsRunBinding) -> RunRevisionAdmission {
+fn admit_reused_plan_revision(binding: ActionsRunBinding, expected: String, descending: fn(String, String) -> gunbc.actions_run_binding.PlanRevisionReuse) -> gunbc.actions_run_binding.RunRevisionAdmission {
+  match descending(expected, binding.execution_revision) {
+    gunbc.actions_run_binding.PlanRevisionReusable =>
+      gunbc.actions_run_binding.RunRevisionAdmitted { admitted: gunbc.actions_run_binding.AdmittedRunRevision { binding: binding, revision: binding.execution_revision } }
+    gunbc.actions_run_binding.PlanRevisionNotReusable { cause: reuse_cause } =>
+      gunbc.actions_run_binding.RunRevisionRefused { expected: expected, observed: binding.execution_revision, descending_cause: std.optional.Present { value: reuse_cause } }
+  }
+}
+
+fn admit_optional_expected_revision_given(read: ExpectedRevisionRead, binding: ActionsRunBinding, descending: fn(String, String) -> gunbc.actions_run_binding.PlanRevisionReuse) -> gunbc.actions_run_binding.RunRevisionAdmission {
   match read {
-    ExpectedRevisionPresent { revision: expected_r } => admit_run_revision(binding: binding, expected: expected_r)
+    gunbc.actions_run_binding.ExpectedRevisionPresent { revision: expected_r } =>
+      match gunbc.actions_run_binding.admit_run_revision(binding: binding, expected: expected_r) {
+        gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } => gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted }
+        gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _, descending_cause: _ } =>
+          gunbc.actions_run_binding.admit_reused_plan_revision(binding: binding, expected: expected_r, descending: descending)
+      }
     ExpectedRevisionAbsent { variable: _, detail: _ } =>
-      RunRevisionAdmitted { revision: binding.execution_revision }
-    ExpectedRevisionMalformed { variable: _, value: r } =>
-      RunRevisionRefused { expected: r, observed: binding.execution_revision }
+      gunbc.actions_run_binding.RunRevisionAdmitted { admitted: gunbc.actions_run_binding.AdmittedRunRevision { binding: binding, revision: binding.execution_revision } }
+    gunbc.actions_run_binding.ExpectedRevisionMalformed { variable: _, value: malformed_value } =>
+      gunbc.actions_run_binding.RunRevisionRefused { expected: malformed_value, observed: binding.execution_revision, descending_cause: std.optional.Absent }
   }
 }
 
-fn admit_optional_expected_revision(binding: ActionsRunBinding) -> RunRevisionAdmission {
-  admit_optional_expected_revision_given(read: read_expected_revision(), binding: binding)
+fn admit_optional_expected_revision(binding: ActionsRunBinding, descending: fn(String, String) -> gunbc.actions_run_binding.PlanRevisionReuse) -> gunbc.actions_run_binding.RunRevisionAdmission {
+  gunbc.actions_run_binding.admit_optional_expected_revision_given(read: gunbc.actions_run_binding.read_expected_revision(), binding: binding, descending: descending)
 }
 
 fn run_binding_names_workflow_file(binding: ActionsRunBinding, workflow_path: String) -> Bool {

@@ -64,3 +64,14 @@ test fn receipted_transaction_ingress_consults_repository_transition_admission()
     realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync,
   )) == refusal_reason(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync))
 }
+
+test fn the_deploy_place_hands_in_its_own_cause_even_for_equal_revisions() -> Bool {
+  (match gunbc.live_deploy.apply.live_deploy_no_plan_reuse(dispatch_tip: "4c2f30464c2f30464c2f30464c2f30464c2f3046", plan_revision: "2561d29e2561d29e2561d29e2561d29e2561d29e") {
+    gunbc.actions_run_binding.PlanRevisionReusable => false
+    gunbc.actions_run_binding.PlanRevisionNotReusable { cause: c } => c == "live_deploy transaction: no descending plan is asked here"
+  })
+    && (match gunbc.live_deploy.apply.live_deploy_no_plan_reuse(dispatch_tip: "4c2f30464c2f30464c2f30464c2f30464c2f3046", plan_revision: "4c2f30464c2f30464c2f30464c2f30464c2f3046") {
+      gunbc.actions_run_binding.PlanRevisionReusable => false
+      gunbc.actions_run_binding.PlanRevisionNotReusable { cause: c } => c == "live_deploy transaction: no descending plan is asked here"
+    })
+}
