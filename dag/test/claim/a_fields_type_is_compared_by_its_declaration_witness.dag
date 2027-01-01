@@ -49,6 +49,14 @@ test fn a_field_is_refused_in_an_equality_with_another_record_type() -> gunbc.in
   )
 }
 
+test fn a_field_is_admitted_in_an_equality_with_its_own_record_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_fields_type_is_compared_by_its_declaration_witness.emitted_probe(
+    "probe_ok_equality",
+    "fn read(booking: test.fixture.fields_by_declaration.source.Booking, person: test.fixture.fields_by_declaration.source.Person) -> Bool {\n  booking.person == person\n}\n",
+    ["pub fn read(booking: Rc<Booking>, person: Rc<Person>) -> bool {\n    (booking.person.clone() == person.clone())\n}"]
+  )
+}
+
 test fn a_list_field_is_refused_where_a_list_of_another_record_type_is_declared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   test.claim.a_fields_type_is_compared_by_its_declaration_witness.refused_probe(
     "probe_list_arg",

@@ -21,6 +21,7 @@ data short_and_full_case_body: String = "type Hardware\n\ntype Seen = @K@.Hardwa
 data shared_last_name_case_body: String = "data left_value: Vendor<test.fixture.marker_order.a.kinds.Duplicate> = Vendor { legal_name: \"left\" }\n\ndata right_value: Vendor<test.fixture.marker_order.b.kinds.Duplicate> = Vendor { legal_name: \"right\" }\n\nfn agree() -> Bool {\n  left_value == right_value\n}\n"
 
 data inhabitance_case_body: String = "data hard_value: Tagged<@K@.Hard> = Tagged { legal_name: \"hard\" }\n\nfn accepts_soft(value: Tagged<@K@.Soft>) -> Bool {\n  value.legal_name == \"hard\"\n}\n\nfn passes_hard_to_soft() -> Bool {\n  accepts_soft(value: hard_value)\n}\n"
+data inhabitance_hard_case_body: String = "data hard_value: Tagged<@K@.Hard> = Tagged { legal_name: \"hard\" }\n\nfn accepts_hard(value: Tagged<@K@.Hard>) -> Bool {\n  value.legal_name == \"hard\"\n}\n\nfn passes_hard_to_hard() -> Bool {\n  accepts_hard(value: hard_value)\n}\n"
 
 fn case_user_source(user_module: String, marker_module: String, body: String) -> String {
   let joined = concat(case_preamble, body)
@@ -139,5 +140,16 @@ test fn a_hard_argument_passed_to_a_soft_parameter_refuses_as_not_inhabited() ->
     "test.fixture.marker_order.a.kinds",
     test.claim.equality_knows_a_marker_in_any_module_order_witness.inhabitance_case_body,
     [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'value'")]
+  )
+}
+
+test fn a_hard_marker_handed_to_a_hard_parameter_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.equality_knows_a_marker_in_any_module_order_witness.admitted_probe(
+    "inhabitance_hard_a",
+    "test.fixture.marker_order.a.kinds",
+    test.claim.equality_knows_a_marker_in_any_module_order_witness.inhabitance_hard_case_body,
+    ["pub fn hard_value() -> Rc<Tagged<Hard>> {\n    thread_local! {\n        static CACHED: Rc<Tagged<Hard>> = {\n            Rc::new(Tagged {\n    legal_name: \"hard\".to_string(),\n    _phantom: std::marker::PhantomData,\n})\n        };\n    }\n    CACHED.with(|c: &Rc<Tagged<Hard>>| c.clone())\n}",
+    "pub fn accepts_hard(value: Rc<Tagged<Hard>>) -> bool {\n    (value.legal_name.clone() == \"hard\".to_string())\n}",
+    "pub fn passes_hard_to_hard() -> bool {\n    accepts_hard(hard_value())\n}"]
   )
 }
