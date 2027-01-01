@@ -799,6 +799,7 @@ fn unit_live_image_stage(
   mode: UnitLiveImageStagingMode,
   ssh_context: fn() -> gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation,
   edge_subject: fn() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmission,
+  build: fn(UnitLiveImageUnit, gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice, gunbc.host_command_binding.CommandHost) -> UnitLiveImageBuild,
   runner_scratch: fn() -> gunbc.host_command_binding.ScratchAcquisition,
   edge_scratch: fn(gunbc.host_command_binding.CommandHost) -> gunbc.host_command_binding.ScratchAcquisition,
   pull: fn(gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome,
@@ -823,7 +824,7 @@ fn unit_live_image_stage(
               if mode == ObserveOnly || !unit_live_image_wants_build(observation: observation) {
                 NothingStaged { observation: observation }
               } else {
-                let build = unit_live_image_build(unit: plan.unit, baked: plan.baked, export: export)
+                let build = build(plan.unit, plan.baked, export)
                 match build {
                   BuildRefused { unit: _, why: _ } => ImageBuildRefused { observation: observation, build: build }
                   ImageBuilt { unit: _, publication: publication, receipt: receipt } =>
