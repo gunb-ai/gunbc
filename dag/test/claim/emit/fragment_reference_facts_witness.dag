@@ -12,8 +12,8 @@ fn basename_set(names: std.types.List<String>) -> std.types.Map<String, Bool> {
   names |> fold(init: std.algebra.empty_map(), f: (acc, n) => std.algebra.map_insert(acc, n, true))
 }
 
-fn emission(basename: String, targets: std.types.List<String>) -> v1.compiler.emit_rust.ModuleEmission {
-  v1.compiler.emit_rust.ModuleEmission {
+fn emission(basename: String, targets: std.types.List<String>) -> v1.compiler.rust_render.ModuleEmission {
+  v1.compiler.rust_render.ModuleEmission {
     file: v1.std.core.TextFile { path: concat("src/", basename, ".rs"), content: "" },
     reference_rows: [],
     fragment_crate_targets: targets,
@@ -25,34 +25,34 @@ fn emission(basename: String, targets: std.types.List<String>) -> v1.compiler.em
 data crate_path_subject: String = "// Generated header naming crate::comment_target::X\nuse crate::use_line_target::Foo;\nfn body() -> Int {\n  let s = \"prefix.crate::string_target::Bar\";\n  let a = crate::real_target::f();\n  let c = crate::other_target::h();\n  a + c\n}\n"
 
 test fn fragment_carries_crate_targets_read_from_code_only() -> Bool {
-  let targets = v1.compiler.emit_rust.emitted_fragment_crate_targets(content: crate_path_subject)
+  let targets = v1.compiler.rust_render.emitted_fragment_crate_targets(content: crate_path_subject)
   targets == ["real_target", "other_target"]
 }
 
 test fn fragment_crate_targets_are_deduplicated_in_first_use_order() -> Bool {
-  let targets = v1.compiler.emit_rust.fragment_crate_targets_for(fragments: ["// crate::dup_target::A\nfn k() -> Int { crate::dup_target::f() }", "fn k2() -> Int { crate::dup_target::g() + crate::last_target::h() }\n"])
+  let targets = v1.compiler.rust_render.fragment_crate_targets_for(fragments: ["// crate::dup_target::A\nfn k() -> Int { crate::dup_target::f() }", "fn k2() -> Int { crate::dup_target::g() + crate::last_target::h() }\n"])
   targets == ["dup_target", "last_target"]
 }
 
 test fn inline_edges_keep_only_real_sibling_modules() -> Bool {
-  let edges = v1.compiler.emit_rust.inline_path_edges_from_targets(targets: ["fx_a", "fx_b", "self_mod", "absent"], from: "self_mod", module_basenames: basename_set(["fx_a", "fx_b", "self_mod"]))
+  let edges = v1.compiler.rust_render.inline_path_edges_from_targets(targets: ["fx_a", "fx_b", "self_mod", "absent"], from: "self_mod", module_basenames: basename_set(["fx_a", "fx_b", "self_mod"]))
   edge_pairs(edges: edges) == ["self_mod->fx_a", "self_mod->fx_b"]
 }
 
 test fn inline_edges_emit_the_inline_path_reference_provenance() -> Bool {
-  let edges = v1.compiler.emit_rust.inline_path_edges_from_targets(targets: ["fx_a"], from: "self_mod", module_basenames: basename_set(["fx_a"]))
+  let edges = v1.compiler.rust_render.inline_path_edges_from_targets(targets: ["fx_a"], from: "self_mod", module_basenames: basename_set(["fx_a"]))
   edges == [gunbc.rust_emitted_edge.inline_path_reference_edge(from: "self_mod", to_module: "fx_a")]
 }
 
 test fn the_consumer_reads_the_carried_facts_from_the_emission() -> Bool {
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(emissions: [emission("fx_a", ["fx_b", "fx_a", "absent_target"])], generated_files: [], module_basenames: basename_set(["fx_a", "fx_b"]))
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(emissions: [emission("fx_a", ["fx_b", "fx_a", "absent_target"])], generated_files: [], module_basenames: basename_set(["fx_a", "fx_b"]))
   edges == [gunbc.rust_emitted_edge.inline_path_reference_edge(from: "fx_a", to_module: "fx_b")]
 }
 
 test fn generated_files_keep_their_existing_order_behind_the_carried_edges() -> Bool {
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: [emission("fx_a", ["fx_b"])],
-    generated_files: [v1.compiler.emit_rust.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/gen_one.rs", content: "fn g1() -> Int { crate::fx_a::f() }\n" } }, v1.compiler.emit_rust.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/gen_two.rs", content: "fn g2() -> Int { crate::fx_b::f() }\n" } }],
+    generated_files: [v1.compiler.rust_render.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/gen_one.rs", content: "fn g1() -> Int { crate::fx_a::f() }\n" } }, v1.compiler.rust_render.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/gen_two.rs", content: "fn g2() -> Int { crate::fx_b::f() }\n" } }],
     module_basenames: basename_set(["fx_a", "fx_b", "gen_one", "gen_two"]))
   edge_pairs(edges: edges) == ["fx_a->fx_b", "gen_one->fx_a", "gen_two->fx_b"]
 }
@@ -67,7 +67,7 @@ test fn the_plan_candidate_survives_only_through_the_rows_names() -> Bool {
   let export_sets = std.algebra.map_insert(m: empty_exports, key: "vendor.mod", value: std.algebra.map_insert(m: vendor_exports, key: "Glimmerpax", value: true))
   let plan = v1.compiler.emit_rust.reference_derived_use_line_plan(
     items: [item],
-    item_type_surface_rows: [v1.compiler.emit_rust.ItemTypeSurfaceRow { item: item, names: ["Glimmerpax"], occurrences: [] }],
+    item_type_surface_rows: [v1.compiler.rust_render.ItemTypeSurfaceRow { item: item, names: ["Glimmerpax"], occurrences: [] }],
     unlisted_type_names: [],
     this_module_name: "consumer.mod",
     emit_info: emit_info,

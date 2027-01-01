@@ -3,11 +3,13 @@ module test.claim.closing.every_card_runs_at_its_calculated_number_of_requests
 
 data roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment> = gunbc.serving.serving_deployment.serving_deployments
 
+fn serving() -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> { filter(routed(), d => gunbc.serving.serving_deployment.takes_traffic(d: d)) }
+
 fn routed() -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> { filter(roster, d => gunbc.serving.serving_deployment.has_router_row(d: d)) }
 
 fn row_of_its_own(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, d: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
   let own = filter(rows, u => u.name == gunbc.serving.serving_deployment.deployment_name(d: d))
-  count(own) == 1 && all(own, u => u.capacity == gunbc.serving.router_dev_policy.OwnedCap { turns: gunbc.serving.request_count.deployed(setup: d.setup) }
+  count(own) == 1 && all(own, u => u.capacity == gunbc.serving.router_dev_policy.OwnedCap { turns: gunbc.serving.serving_deployment.requests_routed(d: d) }
     && u.in_service == gunbc.serving.serving_deployment.takes_traffic(d: d) && u.model == (d.setup.serves.name as String) && u.port == d.port)
 }
 
@@ -22,7 +24,7 @@ fn rows() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
   }
 }
 
-test fn every_serving_card_has_a_settled_number() -> Bool { all(routed(), d => gunbc.serving.request_count.deployed(setup: d.setup) > 0) }
+test fn every_serving_card_has_a_settled_number() -> Bool { count(serving()) > 0 && all(serving(), d => gunbc.serving.request_count.deployed(setup: d.setup) > 0) }
 
 test fn the_router_sends_each_card_exactly_that_many() -> Bool { exactly(rows: rows()) }
 

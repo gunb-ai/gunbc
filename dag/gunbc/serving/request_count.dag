@@ -199,10 +199,19 @@ fn model_for(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>) -> S
   }
 }
 
+fn in_the_measured_mode(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, c: RequestCount) -> RequestCount {
+  let measured = fn(p) { gunbc.serving.compute_benchmark_coverage.drafting_at(setup: setup, seats: p.requests) == setup.drafting }
+  match c {
+    Calculated { best: b, sizings: s } => if measured(b) { Calculated { best: b, sizings: filter(s, p => measured(p)) } } else { NeedsOneTest { requests: b.requests, sizings: filter(s, p => measured(p)) } }
+    NeedsOneTest { requests: n, sizings: s } => NeedsOneTest { requests: n, sizings: filter(s, p => measured(p)) }
+    _ => c
+  }
+}
+
 fn count_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, cells: std.types.List<Measured>) -> RequestCount {
   match model_for(setup: setup.key, cells: cells) {
     std.optional.Absent => NeedsOneTest { requests: 1, sizings: [] }
-    std.optional.Present { value: m } => request_count(m: if gunbc.serving.benchmark_engine.runs_together(c: setup.configuration) { m } else { SpeedModel { setup: m.setup, prompt: m.prompt, reading: m.reading, cold: m.cold, alone: m.alone, batching: OneAtATime, tested: m.tested } }, fit: most_that_fit(setup: setup, reply: gunbc.serving.decode_policy.fleet_policy.reply, turns: real_turns), turns: real_turns, policy: gunbc.serving.decode_policy.fleet_policy)
+    std.optional.Present { value: m } => in_the_measured_mode(setup: setup, c: request_count(m: if gunbc.serving.benchmark_engine.runs_together(c: setup.configuration) { m } else { SpeedModel { setup: m.setup, prompt: m.prompt, reading: m.reading, cold: m.cold, alone: m.alone, batching: OneAtATime, tested: m.tested } }, fit: most_that_fit(setup: setup, reply: gunbc.serving.decode_policy.fleet_policy.reply, turns: real_turns), turns: real_turns, policy: gunbc.serving.decode_policy.fleet_policy))
   }
 }
 

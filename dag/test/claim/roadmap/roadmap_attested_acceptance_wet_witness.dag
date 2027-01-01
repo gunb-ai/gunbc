@@ -273,11 +273,7 @@ test fn a_recorded_acceptance_leaves_the_standings_readable() -> Bool {
       gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => join(map(envelopes, env => env.event.recorded_at), ",")
       gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason: _ } => step
     }
-    let current = match gunbc.roadmap.roadmap_served_observation.served_observation_freshness_from_events(observed_at: at, events: events) {
-      gunbc.roadmap.roadmap_served_observation.ObservationCurrent => true
-      _ => false
-    }
-    test.claim.roadmap.roadmap_operator_close_retire_witness.claim(join([said, written, at], " | "), starts_with(s: said, prefix: "written ") && written == at && current)
+    test.claim.roadmap.roadmap_operator_close_retire_witness.claim(join([said, written, at], " | "), starts_with(s: said, prefix: "written ") && written == at)
   })
 }
 

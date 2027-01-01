@@ -83,7 +83,7 @@ test fn a_v2_module_registered_under_the_dag_tree_is_refused() -> Bool {
 }
 
 data observed_at_position: gunbc.generated_artifact_assessment.GeneratedArtifactObservation = gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
-  artifact: gunbc.generated_artifact.stage0_crate_layout_generated_dag_artifact,
+  artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact,
   path: "dag/a/b/c.dag",
   generated_content: "module a.b.c\n",
   committed_content: "module a.b.c\n",
@@ -96,13 +96,13 @@ test fn an_observed_registered_artifact_that_is_unedited_and_positioned_holds() 
 
 test fn an_absent_registered_artifact_is_refused() -> Bool {
   registered_observation_cause(
-    o: gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent { artifact: gunbc.generated_artifact.stage0_crate_layout_generated_dag_artifact, path: "dag/a/b/c.dag", detail: "the listing does not name it" }
+    o: gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent { artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact, path: "dag/a/b/c.dag", detail: "the listing does not name it" }
   ) != ""
 }
 
 test fn an_unobserved_registered_artifact_is_refused() -> Bool {
   registered_observation_cause(
-    o: gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: gunbc.generated_artifact.stage0_crate_layout_generated_dag_artifact, path: "dag/a/b/c.dag", cause: "the listing was refused" }
+    o: gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused { artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact, path: "dag/a/b/c.dag", cause: "the listing was refused" }
   ) != ""
 }
 
@@ -110,7 +110,7 @@ test fn a_hand_edited_registered_artifact_is_refused_by_equality_alone() -> Bool
   registered_position_cause(path: "dag/a/b/c.dag", content: "module a.b.c\n// hand edit\n") == ""
     && registered_observation_cause(
       o: gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
-        artifact: gunbc.generated_artifact.stage0_crate_layout_generated_dag_artifact,
+        artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact,
         path: "dag/a/b/c.dag",
         generated_content: "module a.b.c\n",
         committed_content: "module a.b.c\n// hand edit\n",
@@ -122,7 +122,7 @@ test fn a_hand_edited_registered_artifact_is_refused_by_equality_alone() -> Bool
 test fn an_unedited_registered_artifact_at_another_position_is_refused() -> Bool {
   registered_observation_cause(
     o: gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
-      artifact: gunbc.generated_artifact.stage0_crate_layout_generated_dag_artifact,
+      artifact: gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact,
       path: "dag/a/b/c.dag",
       generated_content: "module a.b.zzz\n",
       committed_content: "module a.b.zzz\n",
