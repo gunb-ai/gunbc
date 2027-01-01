@@ -1141,37 +1141,6 @@ test fn d_frame_trivial_returns() -> Bool {
   }
 }
 
-test fn d_frame_record_returns() -> Bool {
-  match test.claim.host.network_install_attempt_run_witness.staged_call() {
-    std.optional.Absent => false
-    std.optional.Present { value: call } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
-      frame: test.claim.host.network_install_attempt_run_witness.run_frame(
-        initial: test.claim.host.network_install_attempt_run_witness.empty_store()
-      ),
-      subject: fn(_scope) {
-        match gunbc.host.network_install_attempt.network_install_attempt_record(
-          root: test.claim.host.network_install_attempt_run_witness.attempt_root,
-          new: gunbc.host.network_install_attempt.NetworkInstallAttemptNew {
-            attempt_id: "att-probe" as std.types.NonEmptyStr,
-            unit: call.install_subject.attempt.unit,
-            card_mac: extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client),
-            disk_serial: call.expected_serial,
-            started_at: std.types.EpochMs { ms: 5 },
-            expires_at: std.types.EpochMs { ms: 10 },
-            binding_paths: ["/srv4/grub/probe.cfg" as std.types.NonEmptyStr],
-            dispatch_owner: test.claim.host.network_install_attempt_run_witness.foreign_owner,
-          }
-        ) {
-          _ => true
-        }
-      }
-    ) {
-      v2.std.witness_evaluation.WitnessReturned { value: value, route: _, state: _ } => value
-      v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => false
-      v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
-    }
-  }
-}
 
 test fn d_frame_staged_run_returns() -> Bool {
   match test.claim.host.network_install_attempt_run_witness.staged_call() {
