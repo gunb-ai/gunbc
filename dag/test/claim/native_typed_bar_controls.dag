@@ -245,6 +245,14 @@ fn ntb_alias_of_alias_noncallable_call_source() -> String {
   "module p\n\ntype Count = Int\n\ntype Tally = Count\n\ndata counter: Tally = 3\n\nfn read_counter() -> Int {\n  counter()\n}\n"
 }
 
+fn ntb_kernel_symbol_named_parameter_function_argument_source() -> String {
+  "module p\n\ntype Box<bool_node_symbol> = bool_node_symbol\n\ndata counter: Box<fn(Int) -> Int> = fn(x) { x }\n\nfn call_counter() -> Int {\n  counter(21)\n}\n"
+}
+
+fn ntb_kernel_symbol_named_parameter_plain_argument_source() -> String {
+  "module p\n\ntype Box<bool_node_symbol> = bool_node_symbol\n\ndata counter: Box<Int> = 3\n\nfn call_counter() -> Int {\n  counter()\n}\n"
+}
+
 
 
 fn ntb_plain_read_inferred() -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree>> {
@@ -347,6 +355,14 @@ test fn a_call_of_a_data_of_an_alias_of_a_non_callable_refuses_at_typing_with_th
 
 test fn a_call_of_a_data_of_an_alias_of_alias_of_a_non_callable_refuses_at_typing_with_the_data_value_reason() -> Bool {
   test.claim.native_typed_bar_controls.ntb_data_value_row(module: ^p, name: ^counter, src: test.claim.native_typed_bar_controls.ntb_alias_of_alias_noncallable_call_source())
+}
+
+test fn a_call_of_a_data_of_an_alias_whose_parameter_carries_a_kernel_value_type_symbol_with_a_function_argument_is_accepted_by_typing() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_no_callee_finding_in(o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_kernel_symbol_named_parameter_function_argument_source())))
+}
+
+test fn a_call_of_a_data_of_an_alias_whose_parameter_carries_a_kernel_value_type_symbol_with_a_plain_value_refuses_at_typing_with_the_data_value_reason() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_data_value_row(module: ^p, name: ^counter, src: test.claim.native_typed_bar_controls.ntb_kernel_symbol_named_parameter_plain_argument_source())
 }
 
 data ntb_m_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
