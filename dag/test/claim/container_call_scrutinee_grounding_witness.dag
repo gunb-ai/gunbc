@@ -1,0 +1,92 @@
+module test.claim.container_call_scrutinee_grounding_witness
+
+
+data sum_source: String = "module armground.sum\ntype Job = Job { name: std.types.NonEmptyStr }\ntype Holder<T> = Holder { value: T }\ntype Decision<T> = Permitted { payload: T } | Refused { cause: String }\nfn authorize<T>(auth: Holder<T>) -> Decision<T> {\n  Permitted { payload: auth.value }\n}\n"
+
+data reader_label_source: String = "module armground.read\nfn label(h: armground.sum.Holder<armground.sum.Job>) -> String {\n  match armground.sum.authorize(auth: h) {\n    armground.sum.Permitted { payload: p } => p.name as String\n    armground.sum.Refused { cause: _ } => \"no\"\n  }\n}\n"
+
+data reader_bound_source: String = "module armground.read\nfn label_bound(h: armground.sum.Holder<armground.sum.Job>) -> String {\n  let d = armground.sum.authorize(auth: h)\n  match d {\n    armground.sum.Permitted { payload: p } => p.name as String\n    armground.sum.Refused { cause: _ } => \"no\"\n  }\n}\n"
+
+data reader_annotated_source: String = "module armground.read\nfn label_annotated(h: armground.sum.Holder<armground.sum.Job>) -> String {\n  let d: armground.sum.Decision<armground.sum.Job> = armground.sum.authorize(auth: h)\n  match d {\n    armground.sum.Permitted { payload: p } => p.name as String\n    armground.sum.Refused { cause: _ } => \"no\"\n  }\n}\n"
+
+data reader_open_source: String = "module armground.read\nfn pick_open<T>(h: armground.sum.Holder<T>) -> String {\n  match armground.sum.authorize(auth: h) {\n    armground.sum.Permitted { payload: p } => p as String\n    armground.sum.Refused { cause: _ } => \"no\"\n  }\n}\n"
+
+data picks_source: String = "module armground.picks\nfn first_word(s: std.types.String) -> std.types.NonEmptyStr {\n  match std.algebra.split(s: s, delimiter: \" \") {\n    std.algebra.Cons { head: w, tail: _ } => w as std.types.NonEmptyStr\n    _ => \"x\" as std.types.NonEmptyStr\n  }\n}\n"
+
+data maps_source: String = "module armground.maps\nfn words(s: std.types.String) -> List<std.types.NonEmptyStr> {\n  map(split(s: s, delimiter: \" \"), w => w as std.types.NonEmptyStr)\n}\n"
+
+fn reader_fixture(reader_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "armground/sum.dag",
+        content: sum_source
+      ),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "armground/read.dag",
+        content: reader_source
+      )
+    ],
+    entry: "armground/read.dag"
+  )
+}
+
+fn single_fixture(content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: content)
+  )
+}
+
+test fn cross_module_qualified_arm_grounds_the_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: reader_fixture(reader_label_source)
+  )
+}
+
+test fn let_bound_call_result_arm_grounds_the_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: reader_fixture(reader_bound_source)
+  )
+}
+
+test fn written_scrutinee_annotation_still_grounds_the_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: reader_fixture(reader_annotated_source)
+  )
+}
+
+test fn open_generic_scrutinee_still_refuses_the_ungrounded_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: reader_fixture(reader_open_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn open_generic_cast_still_refuses_by_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: reader_fixture(reader_open_source),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "CastRealizationRefused"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "no declared conversion route from T to String"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+    ),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  )
+}
+
+test fn container_call_arm_grounds_the_head() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: single_fixture(picks_source)
+  )
+}
+
+test fn container_call_in_map_grounds_the_operand() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: single_fixture(maps_source)
+  )
+}

@@ -120,29 +120,54 @@ fn expand_scrut_from_type_name(scrut_node: v1.std.core.Node, env: v1.compiler.in
   }
 }
 
+data arm_grounding_settled_read_wall_note: String = "WALL (gunbc.design_argument::fail_closed) — the coproduct an arm belongs to is asked of the scrutinee SETTLED declaration, never of the outer type name resolving in the caller scope. Two classes fell through the old reading and silently bound the arm variable to the declaration open parameters: a kernel container node, whose kernel reference names the container alias (List) rather than the coproduct the arms live under (FreeMonoid), and a call result whose nominal was authored in the callee module (a cross-module generic call carries Decision, spelled bare where it was written, into the caller). v1.compiler.infer_env::settled_type walks the node own declaration reference, or the declaration authoring its name in its authoring module, and opens parameterized aliases, so both reach their coproduct declaration with the scrutinee own type arguments beside it. The node own declaration reading stays as the fallback for subjects the settled reading does not classify. The silent fallback to the declared open variant now refuses when the scrutinee is grounded: an arm variable with an open parameter is never right for a grounded scrutinee."
+
+fn arm_grounding_subject(scrut_node: v1.std.core.Node) -> v1.std.core.Node {
+  let unwrapped = v1.compiler.infer_types.resolved_type(n: scrut_node)
+  if unwrapped.connective == v1.std.core.NoConnective && (unwrapped.children |> count) > 0 { unwrapped } else { scrut_node }
+}
+
+fn arm_subject_own_declaration(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node? {
+  match scrut_node.declaration {
+    Present { value: d } => v1.compiler.infer_env.declaration_node_of_ref(d: d, env: env)
+    Absent => none
+  }
+}
+
+fn arm_subject_settled_declaration(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+
+  match v1.compiler.infer_env.settled_type(n: scrut_node, source_indices: source_indices, env: env, fuel: 16) {
+    Present { value: settled } =>
+      match v1.compiler.infer_env.declaration_node_of_ref(d: settled.head, env: env) {
+        Present { value: node } =>
+          if node.connective == v1.std.core.Disj { Present { value: node } }
+          else { arm_subject_own_declaration(scrut_node: scrut_node, env: env) }
+        Absent => arm_subject_own_declaration(scrut_node: scrut_node, env: env)
+      }
+    Absent => arm_subject_own_declaration(scrut_node: scrut_node, env: env)
+  }
+}
+
 fn instantiate_qualified_arm_from_use_site(scrut_node: v1.std.core.Node, variant_name: String, env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
-  if scrut_node.connective != v1.std.core.NoConnective || (scrut_node.children |> count) == 0 { none }
+  let subject = arm_grounding_subject(scrut_node: scrut_node)
+  if subject.connective != v1.std.core.NoConnective || (subject.children |> count) == 0 { none }
   else {
-    match scrut_node.declaration {
-      Present { value: d } =>
-        match v1.compiler.infer_env.declaration_node_of_ref(d: d, env: env) {
-          Present { value: decl } =>
-            if decl.connective == v1.std.core.Disj
-              && (decl.params |> count) == (scrut_node.children |> count)
-              && (decl.params |> count) > 0
-              && (decl.children |> count) > 0 {
-              let resolved_args = scrut_node.children |> map(fn(arg) {
-                match arg.inferred {
-                  Present { value: v1.std.core.Resolved { node: target } } =>
-                    if (arg.children |> count) == 0 && arg.connective == v1.std.core.NoConnective { target } else { arg }
-                  _ => arg
-                }
-              })
-              let instantiated = expand_scrut_from_decl(decl: decl, scrut_node: v1.compiler.infer_env.node_with_children(n: scrut_node, children: resolved_args), name: v1.std.core.authored_name_at(source_indices: source_indices, node: decl), env: env)
-              find_variant_child_keyed(n: instantiated, variant_name: variant_name, source_indices: source_indices)
-            } else { none }
-          Absent => none
-        }
+    match arm_subject_settled_declaration(scrut_node: subject, env: env, source_indices: source_indices) {
+      Present { value: decl } =>
+        if decl.connective == v1.std.core.Disj
+          && (decl.params |> count) == (subject.children |> count)
+          && (decl.params |> count) > 0
+          && (decl.children |> count) > 0 {
+          let resolved_args = subject.children |> map(fn(arg) {
+            match arg.inferred {
+              Present { value: v1.std.core.Resolved { node: target } } =>
+                if (arg.children |> count) == 0 && arg.connective == v1.std.core.NoConnective { target } else { arg }
+              _ => arg
+            }
+          })
+          let instantiated = expand_scrut_from_decl(decl: decl, scrut_node: v1.compiler.infer_env.node_with_children(n: subject, children: resolved_args), name: v1.std.core.authored_name_at(source_indices: source_indices, node: decl), env: env)
+          find_variant_child_keyed(n: instantiated, variant_name: variant_name, source_indices: source_indices)
+        } else { none }
       Absent => none
     }
   }
@@ -383,7 +408,18 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
                         } else {
                           match instantiate_qualified_arm_from_use_site(scrut_node: scrut_node, variant_name: variant_name, env: env, source_indices: source_indices) {
                             Present { value: inst_child } => node_lookup_resolved(node: inst_child)
-                            Absent => node_lookup_resolved(node: variant_child)
+                            Absent =>
+                              let grounding_subject = arm_grounding_subject(scrut_node: scrut_node)
+                              let scrutinee_open = grounding_subject.children |> any(ch =>
+                                match ch.inferred {
+                                  Present { value: v1.std.core.TypeVariable { id: _ } } => true
+                                  _ => false
+                                })
+                              if grounding_subject.connective == v1.std.core.NoConnective && (grounding_subject.children |> count) > 0 && !scrutinee_open {
+                                variant_not_found_result(scrut: grounding_subject, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+                              } else {
+                                node_lookup_resolved(node: variant_child)
+                              }
                           }
                         }
                     }
