@@ -20,12 +20,15 @@ type InstallerUdevAnswerRefusal
   | AnswerDevicePathNamesAnotherDevice { device: std.types.NonEmptyStr, device_path: std.types.NonEmptyStr }
   | AnswerDeviceTypeMissing { device: std.types.NonEmptyStr }
   | AnswerDeviceTypeNotDisk { device: std.types.NonEmptyStr, device_type: String }
+  | AnswerDeviceNameIsNotANamespace { device: std.types.NonEmptyStr }
   | AnswerUdevVersionMissing { device: std.types.NonEmptyStr }
   | AnswerUdevVersionStandsTwice { device: std.types.NonEmptyStr }
   | AnswerUdevVersionLineNotLast { device: std.types.NonEmptyStr, version: String }
   | AnswerIdSerialOmitsShortSerial { device: std.types.NonEmptyStr, id_serial: String, id_serial_short: String }
   | AnswerNvmeModelMissing { device: std.types.NonEmptyStr }
   | AnswerNvmeShortSerialMissing { device: std.types.NonEmptyStr }
+  | AnswerNvmeNamespaceIdMissing { device: std.types.NonEmptyStr }
+  | AnswerNvmeNamespaceIdNotANumber { device: std.types.NonEmptyStr, id_nsid: String }
   | AnswerNvmeInputNeedsEscaping { device: std.types.NonEmptyStr, property: std.types.NonEmptyStr, character: String }
   | AnswerNvmeIdSerialIsNotTheConstructedOne { device: std.types.NonEmptyStr, id_serial: String, constructed: String }
 
@@ -214,24 +217,22 @@ fn installer_udev_nvme_namespace_tail(tail: String) -> Bool {
   }
 }
 
-fn installer_udev_device_is_nvme_namespace(name: std.types.NonEmptyStr) -> Bool =
+fn installer_udev_device_begins_with_nvme(name: std.types.NonEmptyStr) -> Bool =
   starts_with(s: name as String, prefix: "nvme")
+
+fn installer_udev_device_is_nvme_namespace(name: std.types.NonEmptyStr) -> Bool =
+  installer_udev_device_begins_with_nvme(name: name)
     && installer_udev_nvme_namespace_tail(
          tail: substring(s: name as String, start: 4, end: string_length(s: name as String))
        )
 
-fn installer_udev_nvme_id_serial(
-  model: String,
-  id_serial_short: String,
-  id_nsid: std.optional.Optional<String>
-) -> String {
-  let head = join(
-    [installer_udev_devnode_escape(value: model), "_", installer_udev_devnode_escape(value: id_serial_short)],
-    ""
-  )
-  match id_nsid {
-    std.optional.Absent => head
-    std.optional.Present { value: nsid } => join([head, "_", nsid], "")
+fn installer_udev_namespace_id_is_a_number(value: String) -> Bool {
+  let pieces = installer_udev_devnode_characters(value: value)
+  match std.algebra.list_at_optional(xs: pieces, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      first != "0"
+        && std.algebra.length(xs: filter(pieces, piece => installer_udev_digit(character: piece))) == std.algebra.length(xs: pieces)
   }
 }
 
@@ -240,9 +241,12 @@ fn installer_udev_nvme_composition_disagrees(
   id_serial: String,
   model: String,
   id_serial_short: String,
-  id_nsid: std.optional.Optional<String>
+  id_nsid: String
 ) -> std.optional.Optional<InstallerUdevAnswerRefusal> {
-  let composed = installer_udev_nvme_id_serial(model: model, id_serial_short: id_serial_short, id_nsid: id_nsid)
+  let composed = join(
+    [installer_udev_devnode_escape(value: model), "_", installer_udev_devnode_escape(value: id_serial_short), "_", id_nsid],
+    ""
+  )
   if composed != id_serial {
     std.optional.Present {
       value: AnswerNvmeIdSerialIsNotTheConstructedOne { device: device, id_serial: id_serial, constructed: composed }
@@ -276,19 +280,17 @@ fn installer_udev_nvme_relations(
                   }
                 std.optional.Absent =>
                   match installer_udev_stated_property(lines: lines, key: "ID_NSID") {
-                    std.optional.Absent => installer_udev_nvme_composition_disagrees(
-                      device: device, id_serial: id_serial, model: model,
-                      id_serial_short: id_serial_short, id_nsid: std.optional.Absent
-                    )
+                    std.optional.Absent =>
+                      std.optional.Present { value: AnswerNvmeNamespaceIdMissing { device: device } }
                     std.optional.Present { value: nsid } =>
-                      match installer_udev_devnode_unimitable_character(value: nsid) {
-                        std.optional.Present { value: character } =>
-                          std.optional.Present {
-                            value: AnswerNvmeInputNeedsEscaping { device: device, property: "ID_NSID" as std.types.NonEmptyStr, character: character },
-                          }
-                        std.optional.Absent => installer_udev_nvme_composition_disagrees(
+                      if !installer_udev_namespace_id_is_a_number(value: nsid) {
+                        std.optional.Present {
+                          value: AnswerNvmeNamespaceIdNotANumber { device: device, id_nsid: nsid },
+                        }
+                      } else {
+                        installer_udev_nvme_composition_disagrees(
                           device: device, id_serial: id_serial, model: model,
-                          id_serial_short: id_serial_short, id_nsid: std.optional.Present { value: nsid }
+                          id_serial_short: id_serial_short, id_nsid: nsid
                         )
                       }
                   }
@@ -305,8 +307,12 @@ fn installer_udev_serial_relations(
   match installer_udev_stated_property(lines: lines, key: "ID_SERIAL") {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: id_serial } =>
-      if installer_udev_device_is_nvme_namespace(name: device) {
-        installer_udev_nvme_relations(lines: lines, device: device, id_serial: id_serial)
+      if installer_udev_device_begins_with_nvme(name: device) {
+        if installer_udev_device_is_nvme_namespace(name: device) {
+          installer_udev_nvme_relations(lines: lines, device: device, id_serial: id_serial)
+        } else {
+          std.optional.Present { value: AnswerDeviceNameIsNotANamespace { device: device } }
+        }
       } else {
         match installer_udev_stated_property(lines: lines, key: "ID_SERIAL_SHORT") {
           std.optional.Absent => std.optional.Absent
@@ -436,8 +442,14 @@ fn installer_udev_answer_refusal_text(refusal: InstallerUdevAnswerRefusal) -> St
       join(["the udev answer for ", device as String, " is an NVMe namespace and records no ID_MODEL, so its ID_SERIAL cannot be checked against the name udev composes"], "")
     AnswerNvmeShortSerialMissing { device: device } =>
       join(["the udev answer for ", device as String, " is an NVMe namespace and records no ID_SERIAL_SHORT, so its ID_SERIAL cannot be checked against the name udev composes"], "")
+    AnswerNvmeNamespaceIdMissing { device: device } =>
+      join(["the udev answer for ", device as String, " is an NVMe namespace and records no ID_NSID, which the kernel prints for every namespace, so the answer is not complete"], "")
+    AnswerNvmeNamespaceIdNotANumber { device: device, id_nsid: id_nsid } =>
+      join(["the udev answer for ", device as String, " states ID_NSID ", id_nsid, ", which is not the decimal number the kernel prints for a namespace"], "")
+    AnswerDeviceNameIsNotANamespace { device: device } =>
+      join(["the answer was asked for ", device as String, ", an NVMe device that is not a namespace, so no namespace name of udev's can be checked against it"], "")
     AnswerNvmeInputNeedsEscaping { device: device, property: property, character: character } =>
-      join(["the udev answer for ", device as String, " states ", property as String, " with the character ", character, ", which the udev escape would rewrite; the composed name is not imitated for it"], "")
+      join(["the udev answer for ", device as String, " states ", property as String, " with the character ", character, ", which is outside the characters this check supports; the composed name is not imitated for it"], "")
     AnswerNvmeIdSerialIsNotTheConstructedOne { device: device, id_serial: id_serial, constructed: constructed } =>
       join(["the udev answer for ", device as String, " states ID_SERIAL ", id_serial, ", which is not the name udev composes for this namespace (", constructed, ")"], "")
   }
