@@ -152,13 +152,13 @@ fn head_of(repo: std.types.FilePath) -> String {
 }
 
 fn request_naming_a_source(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, source: String) -> String {
-  let doc = gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject, item_name: "fixture-item")
+  let doc = gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished)
   std.host_text.replace(s: doc, from: "{\"schema\":", to: join(["{\"worktree\":\"", source, "\",\"schema\":"], ""))
 }
 
 fn prepared_admitted(p: gunbc.roadmap.roadmap_publication_helper.PublicationHelperPrepared) -> Bool {
   match p {
-    gunbc.roadmap.roadmap_publication_helper.PreparedAdmitted { entry: _, subject: _, item_name: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.PreparedAdmitted { entry: _, subject: _, item_name: _, piece: _ } => true
     gunbc.roadmap.roadmap_publication_helper.PreparedOutcome { outcome: _ } => false
   }
 }
@@ -191,14 +191,14 @@ test fn the_helper_stages_from_the_declared_repository_and_not_from_a_source_the
 
 test fn a_request_under_the_retired_schema_is_refused_and_the_current_one_decodes() -> Bool {
   let subject = subject_at(node_id: "rn_n1", attempt_key: "a1", head: "1111111111111111111111111111111111111111")
-  let current = gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject, item_name: "fixture-item")
-  let retired_doc = std.host_text.replace(s: request_naming_a_source(subject: subject, source: "/tmp/wt"), from: "roadmap-publication-request/v4", to: "roadmap-publication-request/v3")
+  let current = gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished)
+  let retired_doc = std.host_text.replace(s: request_naming_a_source(subject: subject, source: "/tmp/wt"), from: "roadmap-publication-request/v5", to: "roadmap-publication-request/v4")
   let refused = match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: retired_doc) {
-    gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason } => std.algebra.string_contains(s: reason, pattern: "roadmap-publication-request/v3")
-    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason } => std.algebra.string_contains(s: reason, pattern: "roadmap-publication-request/v4")
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _, piece: _ } => false
   }
   let decoded = match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: current) {
-    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: s, item_name: _ } => s.node_id == "rn_n1"
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: s, item_name: _, piece: _ } => s.node_id == "rn_n1"
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason: _ } => false
   }
   std.algebra.string_contains(s: retired_doc, pattern: "\"worktree\":\"/tmp/wt\"") && refused && decoded
@@ -211,8 +211,8 @@ test fn a_paused_instance_refuses_a_request_outside_its_order_before_staging() -
   let unordered = subject_at(node_id: "rn_n-unordered", attempt_key: order_attempt(node_id: "rn_n-unordered"), head: "1111111111111111111111111111111111111111")
   let other_attempt = subject_at(node_id: ordered, attempt_key: "not-the-order", head: "2222222222222222222222222222222222222222")
   let ready = spool_made(instance: paused, started: true)
-    && enqueued(instance: paused, subject: unordered, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: unordered, item_name: "fixture-item"))
-    && enqueued(instance: paused, subject: other_attempt, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: other_attempt, item_name: "fixture-item"))
+    && enqueued(instance: paused, subject: unordered, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: unordered, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished))
+    && enqueued(instance: paused, subject: other_attempt, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: other_attempt, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished))
   let first = gunbc.roadmap.roadmap_publication_helper.publication_helper_prepare_entry(instance: paused, orders: orders, entry: entry_of(subject: unordered))
   let second = gunbc.roadmap.roadmap_publication_helper.publication_helper_prepare_entry(instance: paused, orders: orders, entry: entry_of(subject: other_attempt))
   let first_held = match prepared_withheld_cause(prepared: first) {
@@ -230,7 +230,7 @@ test fn a_paused_instance_refuses_a_request_outside_its_order_before_staging() -
     && match first { gunbc.roadmap.roadmap_publication_helper.PreparedOutcome { outcome: o } => gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: o) == "publication-withheld"  gunbc.roadmap.roadmap_publication_helper.PreparedAdmitted { entry: _, subject: _ } => false }
   let unpaused = helper_instance(tag: "nohold", mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady)
   let control = spool_made(instance: unpaused, started: true)
-    && enqueued(instance: unpaused, subject: unordered, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: unordered, item_name: "fixture-item"))
+    && enqueued(instance: unpaused, subject: unordered, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: unordered, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished))
     && reaches_staging_with(admitted: gunbc.roadmap.roadmap_publication_helper.publication_helper_admit_entry(instance: unpaused, orders: orders, entry: entry_of(subject: unordered)), subject: unordered)
   removed(instance: paused) && removed(instance: unpaused) && paused_observed && control
 }
@@ -242,15 +242,15 @@ test fn the_orders_own_request_reaches_staging_once_and_a_second_start_is_refuse
   let own = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "1111111111111111111111111111111111111111")
   let again = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "2222222222222222222222222222222222222222")
   let ready = spool_made(instance: instance, started: true)
-    && enqueued(instance: instance, subject: own, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item"))
-    && enqueued(instance: instance, subject: again, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: again, item_name: "fixture-item"))
+    && enqueued(instance: instance, subject: own, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished))
+    && enqueued(instance: instance, subject: again, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: again, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished))
   let started_path = gunbc.roadmap.roadmap_publication_helper.publication_started_path_for(instance_root: root_of(instance: instance), order_id: "order-1" as std.types.NonEmptyStr)
   let first = gunbc.roadmap.roadmap_publication_helper.publication_helper_admit_entry(instance: instance, orders: orders, entry: entry_of(subject: own))
   let recorded = extdeps.filesystem.filesystem_io.Filesystem.Read(path: started_path)
   let second = gunbc.roadmap.roadmap_publication_helper.publication_helper_admit_entry(instance: instance, orders: orders, entry: entry_of(subject: again))
   let observed = ready
     && reaches_staging_with(admitted: first, subject: own)
-    && recorded.success && recorded.content == gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item")
+    && recorded.success && recorded.content == gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished)
     && match withheld_cause(admitted: second) {
       std.optional.Present { value: c } => match c { gunbc.roadmap.roadmap_publication_helper.HoldOrderAlreadyStarted { order_id: o, path: p } => (o as String) == "order-1" && p == started_path  _ => false }
       std.optional.Absent => false
@@ -266,7 +266,7 @@ test fn an_order_start_that_cannot_be_recorded_is_refused_before_staging() -> Bo
   let orders = [order_for(instance: instance, order_id: "order-1", node_id: node)]
   let own = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "1111111111111111111111111111111111111111")
   let ready = spool_made(instance: instance, started: false)
-    && enqueued(instance: instance, subject: own, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item"))
+    && enqueued(instance: instance, subject: own, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished))
   let prepared = gunbc.roadmap.roadmap_publication_helper.publication_helper_prepare_entry(instance: instance, orders: orders, entry: entry_of(subject: own))
   let observed = ready
     && match prepared_withheld_cause(prepared: prepared) {
@@ -284,7 +284,7 @@ test fn two_orders_for_one_node_refuse_rather_than_pick_one() -> Bool {
   let orders = [order_for(instance: instance, order_id: "order-1", node_id: node), order_for(instance: instance, order_id: "order-2", node_id: node)]
   let own = subject_at(node_id: node, attempt_key: order_attempt(node_id: node), head: "1111111111111111111111111111111111111111")
   let ready = spool_made(instance: instance, started: true)
-    && enqueued(instance: instance, subject: own, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item"))
+    && enqueued(instance: instance, subject: own, text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: own, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished))
   let admitted = gunbc.roadmap.roadmap_publication_helper.publication_helper_admit_entry(instance: instance, orders: orders, entry: entry_of(subject: own))
   let observed = ready
     && match withheld_cause(admitted: admitted) {

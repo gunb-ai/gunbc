@@ -3,7 +3,9 @@ module gunbc.roadmap.roadmap_submission
 
 data submission_artifact_name: std.types.NonEmptyStr = ".gunbc-submission.json" as std.types.NonEmptyStr
 
-data submission_schema: std.types.NonEmptyStr = "roadmap-submission/v1" as std.types.NonEmptyStr
+data submission_schema: std.types.NonEmptyStr = "roadmap-submission/v2" as std.types.NonEmptyStr
+
+data submission_schema_without_piece_standing: std.types.NonEmptyStr = "roadmap-submission/v1" as std.types.NonEmptyStr
 
 data submission_capture_schema: std.types.NonEmptyStr = "roadmap-submission-capture/v2" as std.types.NonEmptyStr
 
@@ -16,8 +18,14 @@ type SubmissionReadiness
   | SubmissionBlocked
   | SubmissionNeedsContext
 
+type SubmittedPieceStanding
+  = PieceFinished
+  | PieceUnfinished
+  | PieceStandingUnstated
+
 type WorkerSubmission {
   readiness: SubmissionReadiness
+  piece: SubmittedPieceStanding
   explanation: String
   limitations: String
 }
@@ -68,13 +76,43 @@ fn submission_readiness_from_key(key: String) -> SubmissionReadiness? {
   }
 }
 
+fn submitted_piece_standing_key(s: SubmittedPieceStanding) -> String {
+  match s {
+    PieceFinished => "finished"
+    PieceUnfinished => "unfinished"
+    PieceStandingUnstated => "unstated"
+  }
+}
+
+fn submitted_piece_standing_from_key(key: String) -> SubmittedPieceStanding? {
+  (([PieceFinished, PieceUnfinished, PieceStandingUnstated] as std.types.List<SubmittedPieceStanding>) |> filter(s => submitted_piece_standing_key(s: s) == key)).first()
+}
+
+fn submission_schema_for(piece: SubmittedPieceStanding) -> std.types.NonEmptyStr {
+  match piece {
+    PieceFinished => submission_schema
+    PieceUnfinished => submission_schema
+    PieceStandingUnstated => submission_schema_without_piece_standing
+  }
+}
+
+fn submission_piece_members(piece: SubmittedPieceStanding) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  let stated = [extdeps.languages.json.emit.json_kv(key: "piece", value: extdeps.languages.json.emit.json_string(s: submitted_piece_standing_key(s: piece)))]
+  match piece {
+    PieceFinished => stated
+    PieceUnfinished => stated
+    PieceStandingUnstated => []
+  }
+}
+
 fn submission_json(submission: WorkerSubmission) -> extdeps.languages.json.emit.JsonValue {
-  extdeps.languages.json.emit.json_object(members: [
-    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: submission_schema as String)),
+  extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: submission_schema_for(piece: submission.piece) as String)),
     extdeps.languages.json.emit.json_kv(key: "readiness", value: extdeps.languages.json.emit.json_string(s: submission_readiness_key(r: submission.readiness))),
+  ], submission_piece_members(piece: submission.piece), [
     extdeps.languages.json.emit.json_kv(key: "explanation", value: extdeps.languages.json.emit.json_string(s: submission.explanation)),
     extdeps.languages.json.emit.json_kv(key: "limitations", value: extdeps.languages.json.emit.json_string(s: submission.limitations)),
-  ])
+  ]))
 }
 
 fn submission_text(submission: WorkerSubmission) -> String {
@@ -85,15 +123,37 @@ type SubmissionDecode
   = SubmissionDecoded { submission: WorkerSubmission }
   | SubmissionNotDecodable { reason: String }
 
+type SubmissionPieceRead
+  = SubmissionPieceReadAs { piece: SubmittedPieceStanding }
+  | SubmissionPieceRefused { reason: String }
+
+fn submission_piece_read(doc: extdeps.languages.json.emit.JsonValue, schema: String) -> SubmissionPieceRead {
+  if schema == (submission_schema_without_piece_standing as String) { SubmissionPieceReadAs { piece: PieceStandingUnstated } }
+  else {
+    match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "piece") {
+      gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => SubmissionPieceRefused { reason: join(["the submission does not say whether the piece is finished or unfinished: ", r], "") }
+      gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: key } =>
+        match submitted_piece_standing_from_key(key: key) {
+          Present { value: PieceFinished } => SubmissionPieceReadAs { piece: PieceFinished }
+          Present { value: PieceUnfinished } => SubmissionPieceReadAs { piece: PieceUnfinished }
+          _ => SubmissionPieceRefused { reason: join(["submission piece is ", key, ", which is not finished or unfinished"], "") }
+        }
+    }
+  }
+}
+
 fn submission_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> SubmissionDecode {
   match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "schema") {
     gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => SubmissionNotDecodable { reason: r }
     gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: schema } =>
-      if schema != (submission_schema as String) {
+      if schema != (submission_schema as String) && schema != (submission_schema_without_piece_standing as String) {
         SubmissionNotDecodable {
           reason: join(["submission schema is ", schema, ", not ", submission_schema as String], ""),
         }
       } else {
+        match submission_piece_read(doc: doc, schema: schema) {
+          SubmissionPieceRefused { reason } => SubmissionNotDecodable { reason: reason }
+          SubmissionPieceReadAs { piece } =>
         match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "readiness") {
           gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => SubmissionNotDecodable { reason: r }
           gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: readiness } =>
@@ -112,6 +172,7 @@ fn submission_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> Sub
                         SubmissionDecoded {
                           submission: WorkerSubmission {
                             readiness: r,
+                            piece: piece,
                             explanation: explanation,
                             limitations: limitations,
                           },
@@ -120,7 +181,21 @@ fn submission_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> Sub
                 }
             }
         }
+        }
       }
+  }
+}
+
+fn submission_declaration(decoded: SubmissionDecode) -> SubmissionDecode {
+  match decoded {
+    SubmissionNotDecodable { reason } => SubmissionNotDecodable { reason: reason }
+    SubmissionDecoded { submission } => match submission.piece {
+      PieceStandingUnstated => SubmissionNotDecodable {
+        reason: join(["submission schema is ", submission_schema_without_piece_standing as String, ", not ", submission_schema as String, ", so it does not say whether the piece is finished or unfinished"], ""),
+      }
+      PieceFinished => SubmissionDecoded { submission: submission }
+      PieceUnfinished => SubmissionDecoded { submission: submission }
+    }
   }
 }
 
@@ -130,13 +205,13 @@ fn submission_decode(text: String) -> SubmissionDecode {
       SubmissionNotDecodable {
         reason: concat("the submission artifact is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)),
       }
-    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => submission_decode_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => submission_declaration(decoded: submission_decode_document(doc: doc))
   }
 }
 
 fn submission_digest(submission: WorkerSubmission) -> String {
   std.content_hash.content_hash_atom(
-    value: join([submission_schema as String, "|", submission_text(submission: submission)], "") as std.types.NonEmptyStr,
+    value: join([submission_schema_for(piece: submission.piece) as String, "|", submission_text(submission: submission)], "") as std.types.NonEmptyStr,
   ).digest as String
 }
 

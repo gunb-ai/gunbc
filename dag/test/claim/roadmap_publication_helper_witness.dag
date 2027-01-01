@@ -100,9 +100,9 @@ test fn a_request_outside_the_capability_stops_the_line() -> Bool {
 }
 
 test fn a_request_decodes_back_to_the_subject_it_was_written_from() -> Bool {
-  match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "fixture-item")) {
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished)) {
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason: _ } => false
-    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject, item_name: _ } =>
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject, item_name: _, piece: _ } =>
       subject.node_id == ordinary_subject().node_id
       && subject.attempt_key == ordinary_subject().attempt_key
       && (subject.branch as String) == (ordinary_subject().branch as String)
@@ -118,27 +118,27 @@ test fn a_document_of_another_schema_is_refused_rather_than_read_as_a_request() 
     request: "{\"schema\":\"roadmap-publication-receipt/v2\",\"subject\":{}}",
   ) {
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason: _ } => true
-    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _, piece: _ } => false
   }
 }
 
 test fn a_document_that_is_not_json_is_refused_rather_than_read_as_a_request() -> Bool {
   match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: "not a document at all") {
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason: _ } => true
-    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _, piece: _ } => false
   }
 }
 
 test fn a_request_whose_subject_addresses_another_entry_is_refused_before_any_observation() -> Bool {
   match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
     entry: "some-rn_other-node.a1.2222222222222222222222222222222222222222.json",
-    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "fixture-item"),
+    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished),
   ) {
     gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail } =>
       string_contains(s: detail, pattern: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(
         key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: ordinary_subject()),
       ))
-    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _, piece: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
   }
@@ -150,7 +150,7 @@ test fn a_request_document_that_does_not_decode_is_refused_rather_than_skipped()
     request_text: "{}",
   ) {
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => true
-    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _, piece: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
   }
@@ -168,24 +168,24 @@ test fn the_three_terminal_refusals_are_distinguished_rather_than_collapsed() ->
     request_text: "{}",
   ) {
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => true
-    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _, piece: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
   }
   let outside = match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
     entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: foreign)),
-    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: foreign, item_name: "fixture-item"),
+    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: foreign, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished),
   ) {
     gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => true
-    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _, piece: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
   }
   let admitted = match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(
     entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: base)),
-    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: base, item_name: "fixture-item"),
+    request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: base, item_name: "fixture-item", piece: gunbc.roadmap.roadmap_submission.PieceFinished),
   ) {
-    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _ } => true
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name: _, piece: _ } => true
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
@@ -364,7 +364,7 @@ test fn the_witnessed_spool_roles_are_declared_for_roadmap_publication_helper_wi
 test fn the_pull_request_names_the_item_and_the_request_keys_by_identity() -> Bool {
   let subject = ordinary_subject()
   let title = gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_title(subject: subject, item_name: "readable-item-name") as String
-  let body = gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_body(subject: subject, item_name: "readable-item-name")
+  let body = gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_body(subject: subject, item_name: "readable-item-name", piece: gunbc.roadmap.roadmap_submission.PieceFinished)
   title == join(["dispatch: readable-item-name a", subject.attempt_key], "")
     && !string_contains(s: title, pattern: subject.node_id as String)
     && string_contains(s: body, pattern: "for item readable-item-name (")
@@ -373,8 +373,8 @@ test fn the_pull_request_names_the_item_and_the_request_keys_by_identity() -> Bo
 }
 
 fn admitted_at_the_subject_key_under(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, name: String) -> Bool {
-  match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: subject)), request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject, item_name: name as std.types.NonEmptyStr)) {
-    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name } => (item_name as String) == name
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_admission(entry: gunbc.roadmap.roadmap_publication_helper.publication_spool_entry_name(key: gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: subject)), request_text: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject, item_name: name as std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.PieceFinished)) {
+    gunbc.roadmap.roadmap_publication_helper.RequestAdmitted { subject: _, item_name, piece: _ } => (item_name as String) == name
     gunbc.roadmap.roadmap_publication_helper.RequestUndecodableDocument { reason: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestOutsideCapability { detail: _ } => false
     gunbc.roadmap.roadmap_publication_helper.RequestMisaddressed { detail: _ } => false
@@ -382,10 +382,10 @@ fn admitted_at_the_subject_key_under(subject: gunbc.roadmap.roadmap_publish.Road
 }
 
 test fn a_request_without_an_item_name_is_refused_rather_than_titled_by_its_key() -> Bool {
-  let doc = std.host_text.replace(s: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "x"), from: ", \"item_name\": \"x\"", to: "")
+  let doc = std.host_text.replace(s: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: ordinary_subject(), item_name: "x", piece: gunbc.roadmap.roadmap_submission.PieceFinished), from: ", \"item_name\": \"x\"", to: "")
   !string_contains(s: doc, pattern: "item_name")
     && match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: doc) {
       gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason } => string_contains(s: reason, pattern: "item_name")
-      gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _ } => false
+      gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: _, item_name: _, piece: _ } => false
     }
 }

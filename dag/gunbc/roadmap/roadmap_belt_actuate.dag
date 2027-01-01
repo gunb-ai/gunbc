@@ -14500,17 +14500,24 @@ fn belt_publish_attempt_for_instance(instance: gunbc.roadmap.roadmap_dashboard_i
   }
 }
 
+fn belt_publish_integration_stop(node_id: gunbc.planning.piece.MintedIdentity, step: BeltIntegrationCoreStep) -> BeltPublishOutcome? {
+  match step {
+    IntegrationCoreDeferred { reason } => Present { value: PublishDeferred { node_id: node_id, reason: reason } }
+    IntegrationCoreUnreadable { detail } => Present { value: PublishEvidenceUnreadable { node_id: node_id, detail: detail } }
+    IntegrationCoreBlocked { detail } =>
+      Present { value: PublishDeferred { node_id: node_id, reason: join(["blocked on integration: ", detail], "") } }
+    IntegrationCoreIntegrated { project_key: _ } => none
+  }
+}
+
 fn belt_publish_attempt_for_instance_bound(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, admitted: gunbc.roadmap.roadmap_work_gate_read.AdmittedAttemptStep,
   node_id: gunbc.planning.piece.MintedIdentity,
   attempt_key: String,
 ) -> BeltPublishOutcome {
-  match belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key) {
-    IntegrationCoreDeferred { reason } => PublishDeferred { node_id: node_id, reason: reason }
-    IntegrationCoreUnreadable { detail } => PublishEvidenceUnreadable { node_id: node_id, detail: detail }
-    IntegrationCoreBlocked { detail } =>
-      PublishDeferred { node_id: node_id, reason: join(["blocked on integration: ", detail], "") }
-    IntegrationCoreIntegrated { project_key: _ } => belt_publish_attempt_adjudicate(instance: instance, node_id: node_id, attempt_key: attempt_key)
+  match belt_publish_integration_stop(node_id: node_id, step: belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)) {
+    Present { value: stopped } => stopped
+    Absent => belt_publish_attempt_adjudicate(instance: instance, node_id: node_id, attempt_key: attempt_key)
   }
 }
 
@@ -14535,10 +14542,10 @@ type BeltPublicationAsk
   = BeltPublicationAsked { standing: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding }
   | BeltPublicationWithheld { withheld: gunbc.roadmap.roadmap_spawn_mode.WorkWithheld }
 
-fn belt_publication_answer_standing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr) -> BeltPublicationAsk {
+fn belt_publication_answer_standing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding) -> BeltPublicationAsk {
   match gunbc.roadmap.roadmap_work_gate_read.work_gate_for_instance(instance: instance, work: (gunbc.roadmap.roadmap_spawn_mode.PublicationRequest { node_id: subject.node_id as std.types.NonEmptyStr, attempt_key: subject.attempt_key as std.types.NonEmptyStr })) {
     gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => BeltPublicationWithheld { withheld: withheld }
-    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => BeltPublicationAsked { standing: gunbc.roadmap.roadmap_publication_helper.publication_answer_standing(instance_root: instance.instance_root as String, subject: subject, item_name: item_name) }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => BeltPublicationAsked { standing: gunbc.roadmap.roadmap_publication_helper.publication_answer_standing(instance_root: instance.instance_root as String, subject: subject, item_name: item_name, piece: piece) }
   }
 }
 
@@ -14622,10 +14629,24 @@ fn belt_publish_attempt_adjudicate(
             ) {
               PublishHalted { outcome } => outcome
               PublishProceed =>
+                match belt_integration_capture_gate(capture: belt_submission_capture_for_head(
+                  instance: instance,
+                  worktree: attempt_worktree,
+                  node_id: node_id,
+                  attempt_key: attempt_key,
+                  head_sha: subject.expected_head as String,
+                )) {
+                  IntegrationCaptureStops { step } =>
+                    match belt_publish_integration_stop(node_id: node_id, step: step) {
+                      Present { value: stopped } => stopped
+                      Absent => PublishEvidenceUnreadable { node_id: node_id, detail: "the submission for this head carries no candidate, so whether its piece is finished is unknown" }
+                    }
+                  IntegrationCaptureAdvances { capture } =>
                 match belt_publication_answer_standing(
                   instance: instance,
                   subject: subject,
                   item_name: node.node as String as std.types.NonEmptyStr,
+                  piece: capture.submission.piece,
                 ) {
                   BeltPublicationWithheld { withheld } =>
                     PublishDeferred { node_id: node_id, reason: gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld) }
@@ -14648,6 +14669,7 @@ fn belt_publish_attempt_adjudicate(
                   gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt } => {
                     belt_publish_attempt_receipt(instance: instance, node_id: node_id, attempt_key: attempt_key, subject: subject, receipt: receipt)
                   }
+                }
                 }
                 }
             }
