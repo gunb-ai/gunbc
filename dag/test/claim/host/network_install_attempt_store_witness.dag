@@ -18,14 +18,42 @@ fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_gra
   }
 }
 
+fn slot_file_prefix() -> String {
+  let key = gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit)
+  concat(concat(test.claim.host.network_install_attempt_store_witness.attempt_root as String, "/"), concat(key as String, "."))
+}
+
+fn sync_invocation_ok(prog: std.optional.Optional<String>, args: std.optional.Optional<std.types.List<String>>) -> Bool {
+  match prog {
+    std.optional.Present { value: p } => p == "sync"
+    std.optional.Absent => false
+  }
+    && match args {
+      std.optional.Present { value: a } =>
+        count(a) == 3
+          && match std.algebra.list_at_optional(xs: a, index: 0) { std.optional.Present { value: a0 } => a0 == "--" _ => false }
+          && match std.algebra.list_at_optional(xs: a, index: 2) { std.optional.Present { value: a2 } => a2 == test.claim.host.network_install_attempt_store_witness.attempt_root as String _ => false }
+          && match std.algebra.list_at_optional(xs: a, index: 1) { std.optional.Present { value: a1 } => starts_with(s: a1, prefix: test.claim.host.network_install_attempt_store_witness.slot_file_prefix()) _ => false }
+      std.optional.Absent => false
+    }
+}
+
 fn sync_binding_answer(answer: extdeps.transports.shell.ShellExchangeObservation) -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.operation_realization.OperationBinding {
     at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation
-    handler: fn(state, _call) {
-      v2.std.operation_realization.OperationObserved {
-        observation: v2.std.operation_realization.ShellObserved { observation: answer },
-        state: state,
-        elapsed: std.measure.second(count: 0),
+    handler: fn(state, call) {
+      let prog = v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "program")
+      let args = v2.std.operation_realization.operation_input_text_list(invocation: call.invocation, name: "arguments")
+      if test.claim.host.network_install_attempt_store_witness.sync_invocation_ok(prog: prog, args: args) {
+        v2.std.operation_realization.OperationObserved {
+          observation: v2.std.operation_realization.ShellObserved { observation: answer },
+          state: state,
+          elapsed: std.measure.second(count: 0),
+        }
+      } else {
+        v2.std.operation_realization.OperationHarnessFault {
+          reason: concat("sync was called with program ", match prog { std.optional.Present { value: p } => p std.optional.Absent => "<none>" }, " and arguments ", match args { std.optional.Present { value: a } => join(a, " ") std.optional.Absent => "<none>" }),
+        }
       }
     },
   }
