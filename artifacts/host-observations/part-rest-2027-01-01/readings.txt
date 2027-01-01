@@ -1,0 +1,21 @@
+Which low-power levels the cards, processors and memory of the machines have, and which one each holds without work. Read 2027-01-01, 20:55Z to 21:15Z, over ssh.
+
+levels.csv has one line per part. gunbc.fleet.part_rest_readings reads it.
+  cards: the levels are the memory clocks the driver lists, in MHz (nvidia-smi --query-supported-clocks=mem). The level held is the memory clock at 0 % busy with a model loaded. An awake T10 reports 6300 where the list says 6301. srv1's draws are the lowest samples at 405 MHz in ../card-heat-2026-12-27/srv1.csv: its cards reach that level about 15 to 20 s after their work ends.
+  processors: the levels are the idle states Linux lists (cpuidle). lionel's POLL is left out because it was never entered. The level held is the one that took the most time over 40 s. The draw is the mean over the same 40 s, of CPU plus IO power on the Altras, in light normal work, so it is not a draw at rest. On the EPYCs the cores and the remainder of the package are two parts: core 0 drew under 1 mW on john and ken stood near idle, while the package drew 71 W and 64 W (epyc-package-and-core.txt). Those two figures stand for the remainder, and include what the other cores drew. dan was at work and has no such figure. lionel has no working sensor.
+  memory: Linux shows no level for it. The draw is the mean of ../memory-heat-2026-12-27, in normal work.
+  what put it there: empty when nothing on the machine asked for the level.
+Not read: gpu-board-02 and gpu-board-03 (Radeon), which were at work; gpu-board-05 and gpu-board-18, the same model as their neighbours; memory outside srv1 to srv4.
+
+epyc-package-and-core.txt: the energy counters behind the two figures.
+processor-levels.txt: per machine, the share of time in each idle state in permille, then the mean draw in milliwatts.
+cards-one-minute.csv: machine, then nvidia-smi once a second for a minute, before the helper was installed on ken and dan.
+
+What was tried on dan's T10 (gpu-board-19), one change at a time, each put back:
+  the clock range 300 to 450 MHz lifted for 40 s (dan-clock-range-lifted.txt): still P0 at 6300 MHz, 46.5 to 47.4 W
+  the memory clock locked at 405 MHz with nvidia-smi: not supported for this card
+  P8 asked for through NvAPI, twice for 15 s: from 44.5 W to 19 W; the call took 8 to 14 ms
+A helper that asks for P8 was then installed on dan and ken, with a wait of 3 s and a look every 100 ms.
+  dan, four requests of 100 tokens each: 5.12 to 5.17 s without it, 5.16 to 5.20 s with it
+  ken, in real work (ken-at-work-with-the-helper.csv): of 304 samples at work, one found the card still at P8
+gunbc.fleet.part_rest_converge then replaced that helper on dan and ken, with the wait it derives, 5.7 s. ken's three cards without work at 21:25Z: P8 at 12.18, 13.65 and 11.99 W. These are ken's draws at the deepest level in levels.csv.

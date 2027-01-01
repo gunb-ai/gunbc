@@ -1,0 +1,76 @@
+module product.part_rest
+
+
+type PartLevels {
+  levels: std.types.List<String>
+  held: String
+  held_by: String?
+  draws_held: std.measure.Milliwatt?
+  draws_deepest: std.measure.Milliwatt?
+}
+
+type RestRequest {
+  looks_every: std.measure.Millisecond
+  takes: std.measure.Millisecond
+}
+
+type RestPlan
+  = RestsUnaided
+  | RestsWithHelp { by: String }
+  | NothingLowerOffered
+  | NothingToSave
+  | AskAfter { quiet: std.measure.Millisecond }
+  | HeldAwakeWithNoRequest
+  | LevelsUnread
+
+fn deepest_level(levels: std.types.List<String>) -> String? {
+  fold(levels, init: std.optional.Absent, f: (_higher, l) => std.optional.Present { value: l })
+}
+
+fn longest_wake(request: RestRequest) -> std.nat.Nat {
+  std.measure.millisecond_count(m: request.looks_every) + std.measure.millisecond_count(m: request.takes)
+}
+
+fn quiet_for_the_energy(part: PartLevels, wake: std.nat.Nat) -> std.nat.Nat? {
+  match part.draws_held {
+    std.optional.Absent => std.optional.Present { value: 0 }
+    std.optional.Present { value: held } => match part.draws_deepest {
+      std.optional.Absent => std.optional.Present { value: 0 }
+      std.optional.Present { value: deepest } => std.nat.nat_ceil_div(
+        a: wake * std.measure.milliwatt_count(w: held),
+        b: std.nat.nat_saturating_sub(a: std.measure.milliwatt_count(w: held), b: std.measure.milliwatt_count(w: deepest)),
+      )
+    }
+  }
+}
+
+fn asking(part: PartLevels, request: RestRequest, slower_by: std.measure.Permille) -> RestPlan {
+  let wake = longest_wake(request: request)
+  match quiet_for_the_energy(part: part, wake: wake) {
+    std.optional.Absent => NothingToSave
+    std.optional.Present { value: energy } => match std.nat.nat_ceil_div(a: wake * 1000, b: std.measure.permille_count(p: slower_by)) {
+      std.optional.Absent => HeldAwakeWithNoRequest
+      std.optional.Present { value: delay } => AskAfter { quiet: std.measure.millisecond(count: std.nat.nat_max(a: delay, b: energy)) }
+    }
+  }
+}
+
+fn rest_plan(part: PartLevels, request: RestRequest?, slower_by: std.measure.Permille) -> RestPlan {
+  match deepest_level(levels: part.levels) {
+    std.optional.Absent => LevelsUnread
+    std.optional.Present { value: deepest } =>
+      if !any(part.levels, l => l == part.held) { LevelsUnread }
+      else if part.levels.length() == 1 { NothingLowerOffered }
+      else if part.held == deepest {
+        match part.held_by {
+          std.optional.Present { value: by } => RestsWithHelp { by: by }
+          std.optional.Absent => RestsUnaided
+        }
+      } else {
+        match request {
+          std.optional.Absent => HeldAwakeWithNoRequest
+          std.optional.Present { value: r } => asking(part: part, request: r, slower_by: slower_by)
+        }
+      }
+  }
+}

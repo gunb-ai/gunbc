@@ -1,0 +1,219 @@
+module gunbc.fleet.part_rest_converge
+
+
+data slower_by_at_most: gunbc.fleet.power_rule_figures.RuleFigure<std.measure.Permille> = gunbc.fleet.power_rule_figures.RuleFigure {
+  figure: std.measure.permille(count: 20),
+  taken_from: "a choice: the most that waking may add to a card's time, counted as if work always came the moment the card rests" as std.types.NonEmptyStr,
+}
+
+data card_request: gunbc.fleet.power_rule_figures.RuleFigure<product.part_rest.RestRequest> = gunbc.fleet.power_rule_figures.RuleFigure {
+  figure: product.part_rest.RestRequest { looks_every: std.measure.millisecond(count: 100), takes: std.measure.millisecond(count: 14) },
+  taken_from: "looks_every is a choice. takes is the longest of four calls on dan's T10 (artifacts/host-observations/part-rest-2027-01-01/readings.txt)" as std.types.NonEmptyStr,
+}
+
+data rest_unit_name: std.types.NonEmptyStr = "gpu-rest.service" as std.types.NonEmptyStr
+data rest_script_path: std.types.NonEmptyStr = "/usr/local/sbin/gpu-rest.py" as std.types.NonEmptyStr
+
+type NvidiaBoard { part: String, uuid: std.types.NonEmptyStr }
+
+type PlannedRest { machine: String, part: String, read: product.part_rest.PartLevels, plan: product.part_rest.RestPlan }
+
+type CardToAsk { uuid: std.types.NonEmptyStr, quiet: std.measure.Millisecond }
+
+fn nvidia_boards() -> std.types.List<NvidiaBoard> {
+  flat_map(gunbc.fleet.gpu_device_observation.current_gpu_device_observations, o => match o {
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: b, gpu_uuid: std.optional.Present { value: u }, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit, read_on: _ } => [NvidiaBoard { part: b as String, uuid: u }]
+    _ => [] as std.types.List<NvidiaBoard>
+  })
+}
+
+fn request_for(part: String, boards: std.types.List<NvidiaBoard>) -> product.part_rest.RestRequest? {
+  if any(boards, b => b.part == part) { std.optional.Present { value: card_request.figure } } else { std.optional.Absent }
+}
+
+fn without_our_help(read: product.part_rest.PartLevels) -> product.part_rest.PartLevels {
+  let by_us = match read.held_by { std.optional.Absent => false  std.optional.Present { value: by } => by == rest_unit_name as String }
+  if !by_us { read } else {
+    match read.levels.first() {
+      std.optional.Absent => read
+      std.optional.Present { value: awake } => product.part_rest.PartLevels { levels: read.levels, held: awake, held_by: std.optional.Absent, draws_held: std.optional.Absent, draws_deepest: read.draws_deepest }
+    }
+  }
+}
+
+fn planned_rests(recorded: std.types.List<gunbc.fleet.part_rest_readings.RecordedLevels>, boards: std.types.List<NvidiaBoard>) -> std.types.List<PlannedRest> {
+  map(recorded, r => PlannedRest {
+    machine: r.machine, part: r.part, read: r.read,
+    plan: product.part_rest.rest_plan(part: without_our_help(read: r.read), request: request_for(part: r.part, boards: boards), slower_by: slower_by_at_most.figure),
+  })
+}
+
+fn cards_to_ask(machine: String, planned: std.types.List<PlannedRest>, boards: std.types.List<NvidiaBoard>) -> std.types.List<CardToAsk> {
+  flat_map(filter(planned, p => p.machine == machine), p => match p.plan {
+    product.part_rest.AskAfter { quiet: q } => map(filter(boards, b => b.part == p.part), b => CardToAsk { uuid: b.uuid, quiet: q })
+    _ => [] as std.types.List<CardToAsk>
+  })
+}
+
+fn longest_quiet(cards: std.types.List<CardToAsk>) -> std.nat.Nat {
+  fold(cards, init: 0, f: (longest, c) => std.nat.nat_max(a: longest, b: std.measure.millisecond_count(m: c.quiet)))
+}
+
+data rest_script: std.types.List<String> = [
+  "#!/usr/bin/python3 -I",
+  "import ctypes as C,os,signal,socket,sys,time",
+  "WAIT,TICK,UUIDS=int(sys.argv[1])/1000,int(sys.argv[2])/1000,sys.argv[3:]",
+  "U,V=C.c_uint,C.c_void_p",
+  "ver=open(\"/sys/module/nvidia/version\").read().strip()",
+  "paths=[\"/usr/lib/x86_64-linux-gnu/libnvidia-api.so.1\",\"/usr/local/lib/gunbc/libnvidia-api.so.\"+ver]",
+  "path=next((p for p in paths if os.path.exists(p)),None)",
+  "if not path: sys.exit(\"no NvAPI library for driver \"+ver)",
+  "lib=C.CDLL(path); ask=lib.nvapi_QueryInterface; ask.restype=V; ask.argtypes=[U]",
+  "def api(i,*a):",
+  "    p=ask(i)",
+  "    if not p: sys.exit(\"NvAPI lacks call %08x\"%i)",
+  "    return C.CFUNCTYPE(C.c_int,*a)(p)",
+  "def ok(r,what):",
+  "    if r: raise RuntimeError(\"%s returned %d\"%(what,r))",
+  "ok(api(0x0150e828)(),\"init\")",
+  "hs=(V*64)(); n=U(0)",
+  "ok(api(0xe5ac921f,C.POINTER(V),C.POINTER(U))(C.cast(hs,C.POINTER(V)),C.byref(n)),\"enumerate\")",
+  "bus_of=api(0x1be0b8e5,V,C.POINTER(U)); force=api(0x025bfb10,V,U,U); by_bus=\{\}",
+  "for i in range(n.value):",
+  "    b=U(0); ok(bus_of(hs[i],C.byref(b)),\"bus\")",
+  "    if b.value in by_bus: sys.exit(\"two cards on bus %d\"%b.value)",
+  "    by_bus[b.value]=hs[i]",
+  "ml=C.CDLL(\"libnvidia-ml.so.1\"); ok(ml.nvmlInit_v2(),\"nvml\")",
+  "class Pci(C.Structure): _fields_=[(\"old\",C.c_char*16),(\"domain\",U),(\"bus\",U),(\"device\",U),(\"ids\",U),(\"sub\",U),(\"id\",C.c_char*32)]",
+  "class Use(C.Structure): _fields_=[(\"gpu\",U),(\"mem\",U)]",
+  "cards=\{\}",
+  "for u in UUIDS:",
+  "    d,p=V(),Pci(); ok(ml.nvmlDeviceGetHandleByUUID(u.encode(),C.byref(d)),\"card \"+u); ok(ml.nvmlDeviceGetPciInfo_v3(d,C.byref(p)),\"pci \"+u)",
+  "    cards[u]=(d,by_bus[p.bus])",
+  "def busy(d):",
+  "    x=Use(); return ml.nvmlDeviceGetUtilizationRates(d,C.byref(x))!=0 or x.gpu>0",
+  "def stop(*a): sys.exit(0)",
+  "for g in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(g,stop)",
+  "def ready():",
+  "    at=os.environ.get(\"NOTIFY_SOCKET\")",
+  "    if at:",
+  "        with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as s: s.connect(\"\\0\"+at[1:] if at[0]==\"@\" else at); s.send(b\"READY=1\")",
+  "resting=\{u:False for u in cards\}; worked=\{u:time.monotonic() for u in cards\}",
+  "ready()",
+  "try:",
+  "    while True:",
+  "        for u,(d,h) in cards.items():",
+  "            now=time.monotonic()",
+  "            if busy(d): worked[u]=now",
+  "            want=now-worked[u]>=WAIT",
+  "            if want!=resting[u]: ok(force(h,8 if want else 16,0),\"power state\"); resting[u]=want",
+  "        time.sleep(TICK)",
+  "finally:",
+  "    for u,(d,h) in cards.items(): print(u,\"back to automatic:\",force(h,16,0),flush=True)",
+]
+
+fn rest_command(cards: std.types.List<CardToAsk>) -> std.types.NonEmptyStr {
+  join(concat([
+    rest_script_path as String,
+    std.nat.nat_to_decimal_string(value: longest_quiet(cards: cards)),
+    std.nat.nat_to_decimal_string(value: std.measure.millisecond_count(m: card_request.figure.looks_every)),
+  ], map(cards, c => c.uuid as String)), " ") as std.types.NonEmptyStr
+}
+
+fn rest_unit(cards: std.types.List<CardToAsk>) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: "Rest cards that have no work (gunbc.fleet.part_rest_converge)" as std.types.NonEmptyStr }],
+    service: [
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.NotifyMode },
+      extdeps.systemd.unit_file.ExecStart { command: rest_command(cards: cards) },
+      extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.RestartSec { duration: "30" as std.types.NonEmptyStr },
+    ],
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
+  }
+}
+
+fn rest_files(cards: std.types.List<CardToAsk>) -> gunbc.fleet.host_boot_script_step.BootScriptFiles {
+  gunbc.fleet.host_boot_script_step.BootScriptFiles {
+    script: gunbc.fleet.host_boot_script_step.root_script_file(subject: "the script that rests cards" as std.types.NonEmptyStr, path: rest_script_path, content: concat(join(rest_script, "\n"), "\n")),
+    unit: gunbc.fleet.host_boot_script_step.boot_unit_file(subject: "the unit that rests cards" as std.types.NonEmptyStr, path: concat("/etc/systemd/system/", rest_unit_name as String) as std.types.NonEmptyStr, unit: rest_unit(cards: cards)),
+    unit_name: rest_unit_name,
+  }
+}
+
+type RestLegs { files: gunbc.fleet.host_boot_script_step.BootScriptLegs, is_active: fn() -> gunbc.host_command_binding.HostLeg }
+
+fn rest_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, cards: std.types.List<CardToAsk>) -> RestLegs {
+  let files = gunbc.fleet.host_boot_script_step.boot_script_legs(subject: subject, context: context, files: rest_files(cards: cards))
+  RestLegs {
+    files: gunbc.fleet.host_boot_script_step.BootScriptLegs {
+      standing: files.standing, write_script: files.write_script, write_unit: files.write_unit, reload_manager: files.reload_manager, enable_unit: files.enable_unit,
+      run_script: fn() { gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_restart_argv(unit: rest_unit_name)) },
+    },
+    is_active: fn() { gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_is_active_argv(unit: rest_unit_name)) },
+  }
+}
+
+fn converge_rest(cards: std.types.List<CardToAsk>, legs: RestLegs) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  if cards.length() == 0 { gunbc.fleet.host_boot_script_step.HostStepReport { holds: true, text: "rest: no card here has to be asked" } } else {
+    let standing = legs.files.standing
+    let is_active = legs.is_active
+    let in_place = match standing() {
+      gunbc.fleet.host_boot_script_step.BootFilesInPlace => std.optional.optional_is_absent(opt: gunbc.fleet.host_boot_script_step.leg_stop(stage: "read the unit", leg: is_active()))
+      _ => false
+    }
+    let stopped = match gunbc.fleet.host_boot_script_step.boot_script_stop(legs: legs.files, in_place: in_place) {
+      std.optional.Present { value: stop } => std.optional.Present { value: stop }
+      std.optional.Absent => gunbc.fleet.host_boot_script_step.leg_stop(stage: "read the unit back", leg: is_active())
+    }
+    match stopped {
+      std.optional.Present { value: stop } => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: join(["rest: REFUSED at ", stop.stage, ": ", stop.cause], "") }
+      std.optional.Absent => gunbc.fleet.host_boot_script_step.HostStepReport { holds: true, text: join(["rest: ", to_string(cards.length()), " cards rest after ", to_string(longest_quiet(cards: cards)), " ms without work", if in_place { "; already so" } else { "; applied" }], "") }
+    }
+  }
+}
+
+fn fleet_rests() -> std.types.List<PlannedRest> { planned_rests(recorded: gunbc.fleet.part_rest_readings.recorded_levels(), boards: nvidia_boards()) }
+
+fn converge_rest_on(host: product.host_identity.HostIdentity, subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  let cards = cards_to_ask(machine: gunbc.fleet.power_rule_parts.machine_name(host: host), planned: fleet_rests(), boards: nvidia_boards())
+  converge_rest(cards: cards, legs: rest_legs(subject: subject, context: context, cards: cards))
+}
+
+fn watts_text(w: std.measure.Milliwatt?) -> String {
+  match w { std.optional.Absent => "unread"  std.optional.Present { value: x } => join([to_string(std.measure.milliwatt_count(w: x) / 1000), " W"], "") }
+}
+
+fn plan_text(plan: product.part_rest.RestPlan) -> String {
+  match plan {
+    product.part_rest.RestsUnaided => "rests by itself"
+    product.part_rest.RestsWithHelp { by: b } => concat("rests with the help of ", b)
+    product.part_rest.NothingLowerOffered => "NO LOWER LEVEL IS OFFERED"
+    product.part_rest.NothingToSave => "its lower level saves nothing"
+    product.part_rest.AskAfter { quiet: q } => join(["asked to rest after ", to_string(std.measure.millisecond_count(m: q)), " ms"], "")
+    product.part_rest.HeldAwakeWithNoRequest => "HELD AWAKE, and nothing can ask it to rest"
+    product.part_rest.LevelsUnread => "LEVELS NOT READ"
+  }
+}
+
+fn rest_line(p: PlannedRest) -> String {
+  join([p.machine, " ", p.part, ": ", plan_text(plan: p.plan), "; held ", p.read.held, " at ", watts_text(w: p.read.draws_held), ", deepest ", watts_text(w: p.read.draws_deepest)], "")
+}
+
+fn rest_report() -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "target/part-rest.txt", content: concat(join(map(fleet_rests(), p => rest_line(p: p)), "\n"), "\n"))
+  if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: w.error) }
+}
+
+fn converge_rest_cli(host: std.types.NonEmptyStr) -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.hostname_allocation.resolve_host_selector(selector: host as String) {
+    gunbc.hostname_allocation.HostSelectorResolved { host: identity } => match gunbc.fleet.host_boot_script_step.reach_host(host: identity, attempt: "part-rest-converge") {
+      gunbc.fleet.host_boot_script_step.HostNotReached { stage: s, cause: c } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: join(["not reached at ", s, ": ", c], "")) }
+      gunbc.fleet.host_boot_script_step.HostReached { subject: subject, context: context } => {
+        let done = converge_rest_on(host: identity, subject: subject, context: context)
+        gunbc.cli_wire.CliWirePrintable { bytes: concat(done.text, "\n"), exit: if done.holds { std.process.ExitSuccess } else { std.process.exit_failure(reason: done.text) } }
+      }
+    }
+    _ => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: concat("not one registered machine: ", host as String)) }
+  }
+}

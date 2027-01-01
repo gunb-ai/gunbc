@@ -1,0 +1,85 @@
+module test.claim.serving.gpu_low_power_rest_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn ms(n: std.nat.Nat) -> std.measure.Millisecond { std.measure.millisecond(count: n) }
+fn mw(n: std.nat.Nat) -> std.measure.Milliwatt? { std.optional.Present { value: std.measure.milliwatt(count: n) } }
+
+fn part(levels: std.types.List<String>, held: String, by: String?, awake: std.nat.Nat, deepest: std.nat.Nat) -> product.part_rest.PartLevels {
+  product.part_rest.PartLevels { levels: levels, held: held, held_by: by, draws_held: mw(n: awake), draws_deepest: mw(n: deepest) }
+}
+
+fn plan(p: product.part_rest.PartLevels, looks_every: std.nat.Nat, slower_by: std.nat.Nat) -> product.part_rest.RestPlan {
+  product.part_rest.rest_plan(part: p, request: std.optional.Present { value: product.part_rest.RestRequest { looks_every: ms(n: looks_every), takes: ms(n: 20) } }, slower_by: std.measure.permille(count: slower_by))
+}
+
+fn held_awake(deepest: std.nat.Nat) -> product.part_rest.PartLevels { part(levels: ["high", "low"], held: "high", by: none, awake: 40000, deepest: deepest) }
+
+test fn the_wait_follows_the_wake_and_the_slowdown_allowed() -> Bool {
+  plan(p: held_awake(deepest: 10000), looks_every: 80, slower_by: 20) == product.part_rest.AskAfter { quiet: ms(n: 5000) }
+    && plan(p: held_awake(deepest: 10000), looks_every: 80, slower_by: 40) == product.part_rest.AskAfter { quiet: ms(n: 2500) }
+    && plan(p: held_awake(deepest: 10000), looks_every: 180, slower_by: 20) == product.part_rest.AskAfter { quiet: ms(n: 10000) }
+}
+
+test fn a_small_saving_waits_until_it_pays_for_the_wake_and_none_is_not_asked_for() -> Bool {
+  plan(p: held_awake(deepest: 39500), looks_every: 80, slower_by: 20) == product.part_rest.AskAfter { quiet: ms(n: 8000) }
+    && plan(p: held_awake(deepest: 40000), looks_every: 80, slower_by: 20) == product.part_rest.NothingToSave
+}
+
+test fn only_a_part_held_above_a_lower_level_is_asked() -> Bool {
+  plan(p: part(levels: ["only"], held: "only", by: none, awake: 40000, deepest: 40000), looks_every: 80, slower_by: 20) == product.part_rest.NothingLowerOffered
+    && plan(p: part(levels: ["high", "low"], held: "low", by: none, awake: 10000, deepest: 10000), looks_every: 80, slower_by: 20) == product.part_rest.RestsUnaided
+    && plan(p: part(levels: ["high", "low"], held: "low", by: std.optional.Present { value: "another helper" }, awake: 10000, deepest: 10000), looks_every: 80, slower_by: 20) == product.part_rest.RestsWithHelp { by: "another helper" }
+    && plan(p: part(levels: ["high", "low"], held: "elsewhere", by: none, awake: 10000, deepest: 10000), looks_every: 80, slower_by: 20) == product.part_rest.LevelsUnread
+    && product.part_rest.rest_plan(part: held_awake(deepest: 10000), request: none, slower_by: std.measure.permille(count: 20)) == product.part_rest.HeldAwakeWithNoRequest
+}
+
+fn recorded(held: String, by: String) -> std.types.List<gunbc.fleet.part_rest_converge.CardToAsk> {
+  let boards = [gunbc.fleet.part_rest_converge.NvidiaBoard { part: "board", uuid: "GPU-board" as std.types.NonEmptyStr }]
+  let text = join(["a heading\n", "here,board,6301 405,", held, ",", by, ",44000,13000\n", "here,processor,C1 C2,C1,,70000,60000\n", "there,other,6301 405,6301,,44000,13000\n"], "")
+  gunbc.fleet.part_rest_converge.cards_to_ask(machine: "here", planned: gunbc.fleet.part_rest_converge.planned_rests(recorded: gunbc.fleet.part_rest_readings.recorded_levels_of(text: text), boards: boards), boards: boards)
+}
+
+test fn a_card_our_own_unit_rests_is_still_asked_and_one_another_unit_rests_is_not() -> Bool {
+  recorded(held: "6301", by: "").length() == 1
+    && recorded(held: "405", by: gunbc.fleet.part_rest_converge.rest_unit_name as String).length() == 1
+    && recorded(held: "405", by: "another.service").length() == 0
+    && recorded(held: "405", by: "").length() == 0
+}
+
+fn asked_on(machine: String) -> std.types.List<String> {
+  map(gunbc.fleet.part_rest_converge.cards_to_ask(machine: machine, planned: gunbc.fleet.part_rest_converge.fleet_rests(), boards: gunbc.fleet.part_rest_converge.nvidia_boards()), c => c.uuid as String)
+}
+
+test fn the_recording_asks_the_t10_of_ken_and_dan_and_no_card_that_rests_or_cannot() -> Bool {
+  asked_on(machine: "ken") == ["GPU-c4177907-3dc8-12be-4146-431ea120f818", "GPU-8327ce9a-6011-f8cf-0012-4af9596c3124", "GPU-a56f81eb-df65-ec75-e5ee-06c01ce8509e"]
+    && asked_on(machine: "dan") == ["GPU-c0409f0b-1f5f-7492-c389-004674f1d67e"]
+    && !any(["john", "srv1", "srv3", "srv4", "lionel"], m => asked_on(machine: m).length() > 0)
+}
+
+fn answered(code: Int) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: "", stderr: "" } }
+
+fn converged(standing: gunbc.fleet.host_boot_script_step.BootFilesStanding, starts: Int, active: Int) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  let written = fn() { gunbc.fleet.host_boot_script_step.FileAsWanted { written: true } }
+  gunbc.fleet.part_rest_converge.converge_rest(
+    cards: [gunbc.fleet.part_rest_converge.CardToAsk { uuid: "GPU-board" as std.types.NonEmptyStr, quiet: ms(n: 5700) }],
+    legs: gunbc.fleet.part_rest_converge.RestLegs {
+      files: gunbc.fleet.host_boot_script_step.BootScriptLegs { standing: fn() { standing }, write_script: written, write_unit: written, reload_manager: fn() { answered(code: 0) }, enable_unit: fn() { answered(code: 0) }, run_script: fn() { answered(code: starts) } },
+      is_active: fn() { answered(code: active) },
+    },
+  )
+}
+
+test fn files_in_place_do_not_hold_while_the_unit_is_down() -> Bool {
+  let differs = gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "the unit" }
+  converged(standing: differs, starts: 0, active: 0).holds
+    && converged(standing: gunbc.fleet.host_boot_script_step.BootFilesInPlace, starts: 1, active: 0).holds
+    && !converged(standing: differs, starts: 1, active: 0).holds
+    && !converged(standing: gunbc.fleet.host_boot_script_step.BootFilesInPlace, starts: 0, active: 3).holds
+}
+
+test fn the_unit_runs_the_script_with_the_derived_wait_and_the_card() -> Bool {
+  let cards = [gunbc.fleet.part_rest_converge.CardToAsk { uuid: "GPU-board" as std.types.NonEmptyStr, quiet: ms(n: 5700) }]
+  string_contains(s: gunbc.fleet.part_rest_converge.rest_files(cards: cards).unit.content, pattern: "ExecStart=/usr/local/sbin/gpu-rest.py 5700 100 GPU-board\n")
+}

@@ -1,0 +1,36 @@
+module gunbc.fleet.part_rest_readings
+
+
+data recorded_levels_path: std.types.NonEmptyStr = "artifacts/host-observations/part-rest-2027-01-01/levels.csv" as std.types.NonEmptyStr
+
+type RecordedLevels { machine: String, part: String, read: product.part_rest.PartLevels }
+
+fn said(text: String) -> String? { if text == "" { std.optional.Absent } else { std.optional.Present { value: text } } }
+
+fn milliwatts_at(fields: std.types.List<String>, at: std.nat.Nat) -> std.measure.Milliwatt? {
+  match gunbc.fleet.part_heat_recordings.number_at(fields: fields, at: at) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } => std.optional.Present { value: std.measure.milliwatt(count: n) }
+  }
+}
+
+fn levels_line(line: String) -> std.types.List<RecordedLevels> {
+  let f = split(line, separator: ",")
+  if f.length() != 7 { [] as std.types.List<RecordedLevels> } else {
+    [RecordedLevels {
+      machine: gunbc.fleet.part_heat_recordings.field(fields: f, at: 0),
+      part: gunbc.fleet.part_heat_recordings.field(fields: f, at: 1),
+      read: product.part_rest.PartLevels {
+        levels: filter(split(gunbc.fleet.part_heat_recordings.field(fields: f, at: 2), separator: " "), l => l != ""),
+        held: gunbc.fleet.part_heat_recordings.field(fields: f, at: 3),
+        held_by: said(text: gunbc.fleet.part_heat_recordings.field(fields: f, at: 4)),
+        draws_held: milliwatts_at(fields: f, at: 5),
+        draws_deepest: milliwatts_at(fields: f, at: 6),
+      },
+    }]
+  }
+}
+
+fn recorded_levels_of(text: String) -> std.types.List<RecordedLevels> { flat_map(split(text, separator: "\n").skip(n: 1), l => levels_line(line: l)) }
+
+fn recorded_levels() -> std.types.List<RecordedLevels> { recorded_levels_of(text: gunbc.fleet.part_heat_recordings.recorded_text(path: recorded_levels_path)) }

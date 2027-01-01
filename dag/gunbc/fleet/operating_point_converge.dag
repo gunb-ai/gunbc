@@ -72,7 +72,8 @@ fn converge_host(host: product.host_identity.HostIdentity) -> gunbc.fleet.host_b
     gunbc.fleet.host_boot_script_step.HostReached { subject: subject, context: context } => {
       let addressed = gunbc.fleet.card_limit_reading.expected_cards(host: host)
       let done = converge_point(point: gunbc.fleet.circuit_power_plan.host_point(host: host), on_record: gunbc.fleet.cpu_freq_cap_boot_state.host_clock_ceiling(host: host), addressed: addressed, legs: point_legs(host: host, addressed: addressed, subject: subject, context: context))
-      gunbc.fleet.host_boot_script_step.HostStepReport { holds: gunbc.fleet.cpu_clock_cap_converge.outcome_holds(o: done.outcome), text: gunbc.fleet.cpu_clock_cap_converge.run_text(r: done) }
+      let rest = gunbc.fleet.part_rest_converge.converge_rest_on(host: host, subject: subject, context: context)
+      gunbc.fleet.host_boot_script_step.HostStepReport { holds: gunbc.fleet.cpu_clock_cap_converge.outcome_holds(o: done.outcome) && rest.holds, text: join([gunbc.fleet.cpu_clock_cap_converge.run_text(r: done), rest.text], "\n") }
     }
   }
 }
