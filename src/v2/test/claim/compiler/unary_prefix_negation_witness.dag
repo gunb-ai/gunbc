@@ -1167,27 +1167,25 @@ test fn tn_number_after_a_let_under_a_name_of_the_number_token_is_the_number() -
   }
 }
 
-test fn tn_true_after_a_let_is_the_truth_value() -> Bool {
+test fn tn_undeclared_name_like_true_after_a_let_is_refused() -> Bool {
   match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
     param: ^n,
-    tail: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^dag_token_kw_true)
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_atom(id: ^dag_token_kw_true, n: 720)
   ) {
-    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
-      expr.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral
-        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_value_field_is(node: expr.node, id: ^target_value_expression_bool_true)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^target_value_expr_reason_body_scope_binding_invalid
   }
 }
 
-test fn tn_false_after_a_let_is_the_truth_value() -> Bool {
+test fn tn_undeclared_name_like_false_after_a_let_is_refused() -> Bool {
   match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
     param: ^n,
-    tail: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^dag_token_kw_false)
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_atom(id: ^dag_token_kw_false, n: 721)
   ) {
-    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
-      expr.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral
-        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_value_field_is(node: expr.node, id: ^target_value_expression_bool_false)
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^target_value_expr_reason_body_scope_binding_invalid
   }
 }
 
