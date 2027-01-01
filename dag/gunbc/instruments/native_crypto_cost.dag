@@ -133,10 +133,9 @@ fn piece_row(identity: String, held: Bool, t0: Int, t1: Int) -> CostRow {
 }
 
 fn add_scaled_row() -> CostRow {
-  let t = limb_run(w: 11)
-  let x = limb_run(w: 11)
+  let limbs = limb_run(w: 11)
   let t0 = observed_monotonic_nanos("add-scaled-start")
-  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(std.bignat.bignat_add_scaled(t: t, x: x, k: 16777000, carry: 0, acc: [])))
+  let n = fold(octet_run(n: 1000, acc: []), init: 0, f: (acc, _) => acc + count(std.bignat.bignat_add_scaled(t: limbs, x: limbs, k: 16777000, carry: 0, acc: [])))
   let t1 = observed_monotonic_nanos("add-scaled-end")
   piece_row(identity: "bignat_add_scaled_x1000", held: n >= 11000, t0: t0, t1: t1)
 }

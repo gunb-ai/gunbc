@@ -6,7 +6,7 @@ use v1_compiler::std_compiler_entry::{
     native_driver_exclusive_rows, NativeDriverCostAccounting, NativeDriverExclusiveRowKey,
 };
 use v1_compiler::std_measure::nanosecond;
-use v1_compiler::v1_compiler_emit_rust::emit_source_root_eval_driver_main_rs;
+use v1_compiler::v1_compiler_rust_render::emit_source_root_eval_driver_main_rs;
 
 fn driver_main() -> String {
     emit_source_root_eval_driver_main_rs(

@@ -26,8 +26,8 @@ fn ipmi_chassis_control_verb(action: IpmiChassisControlAction) -> std.types.NonE
 type ChassisPowerLine
   = ChassisPowerLineOn
   | ChassisPowerLineOff
-  | ChassisPowerLineUnrecognised { text: String }
-  | ChassisPowerLineMalformed { line: String }
+  | ChassisPowerLineUnrecognised
+  | ChassisPowerLineMalformed
   | ChassisPowerLineRepeated
   | ChassisPowerLineAbsent
 
@@ -37,7 +37,7 @@ fn chassis_power_line_value(v: String) -> ChassisPowerLine {
   } else if std.algebra.trim(v) == "off" {
     ChassisPowerLineOff
   } else {
-    ChassisPowerLineUnrecognised { text: v }
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerLineUnrecognised
   }
 }
 
@@ -46,8 +46,8 @@ fn chassis_power_line_seen(acc: ChassisPowerLine, value: ChassisPowerLine) -> Ch
     ChassisPowerLineAbsent => value
     ChassisPowerLineOn => ChassisPowerLineRepeated
     ChassisPowerLineOff => ChassisPowerLineRepeated
-    ChassisPowerLineUnrecognised { text: _ } => ChassisPowerLineRepeated
-    ChassisPowerLineMalformed { line: _ } => ChassisPowerLineRepeated
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerLineUnrecognised => extdeps.bmc.ipmi_chassis_control.ChassisPowerLineRepeated
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerLineMalformed => extdeps.bmc.ipmi_chassis_control.ChassisPowerLineRepeated
     ChassisPowerLineRepeated => ChassisPowerLineRepeated
   }
 }
@@ -60,11 +60,11 @@ fn chassis_power_line(stdout: String) -> ChassisPowerLine {
       Present { value: key } => if std.algebra.trim(key) == "System Power" {
         if fields.length() == 2 {
           match fields.skip(n: 1).first() {
-            Absent => chassis_power_line_seen(acc: acc, value: ChassisPowerLineMalformed { line: line })
+            Absent => extdeps.bmc.ipmi_chassis_control.chassis_power_line_seen(acc: acc, value: extdeps.bmc.ipmi_chassis_control.ChassisPowerLineMalformed)
             Present { value: v } => chassis_power_line_seen(acc: acc, value: chassis_power_line_value(v: v))
           }
         } else {
-          chassis_power_line_seen(acc: acc, value: ChassisPowerLineMalformed { line: line })
+          extdeps.bmc.ipmi_chassis_control.chassis_power_line_seen(acc: acc, value: extdeps.bmc.ipmi_chassis_control.ChassisPowerLineMalformed)
         }
       } else {
         acc
@@ -83,10 +83,10 @@ fn chassis_observation(success: Bool, stdout: String) -> ChassisPowerObservation
     match chassis_power_line(stdout: stdout) {
       ChassisPowerLineOn => ChassisPowerRead { power_on: true }
       ChassisPowerLineOff => ChassisPowerRead { power_on: false }
-      ChassisPowerLineUnrecognised { text: t } =>
-        ChassisStatusUndecodable { cause: join(["the System Power line carried a value this decoder does not recognise: ", t], "") as std.types.NonEmptyStr }
-      ChassisPowerLineMalformed { line: l } =>
-        ChassisStatusUndecodable { cause: join(["the System Power line is not exactly one key and one value: ", l], "") as std.types.NonEmptyStr }
+      extdeps.bmc.ipmi_chassis_control.ChassisPowerLineUnrecognised =>
+        extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "the System Power line carried a value this decoder does not recognise" as std.types.NonEmptyStr }
+      extdeps.bmc.ipmi_chassis_control.ChassisPowerLineMalformed =>
+        extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "the System Power line is not exactly one key and one value" as std.types.NonEmptyStr }
       ChassisPowerLineRepeated =>
         ChassisStatusUndecodable { cause: "the chassis status read printed more than one System Power line, so no single power state was reported" as std.types.NonEmptyStr }
       ChassisPowerLineAbsent =>

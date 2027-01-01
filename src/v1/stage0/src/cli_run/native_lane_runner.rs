@@ -555,7 +555,7 @@ fn prepare_native_program(
         let prepared = prepared
             .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
         let native_cli = prepared.resolved.graph.as_ref().is_some_and(|graph| {
-            crate::v1_compiler_emit_rust::native_cli_declared_at_entry(
+            crate::v1_compiler_rust_render::native_cli_declared_at_entry(
                 graph.modules.clone(),
                 entry.to_owned(),
             )
@@ -1345,40 +1345,21 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         at.get(name)
             .ok_or_else(|| format!("{variant} carries no {name}: {at}"))
     };
-    let numbered = |name: &str| -> Result<u64, String> {
-        match field(name)?.as_u64() {
-            Some(0) => Err(format!(
-                "{variant} field {name} is not a positive whole number"
-            )),
-            Some(n) => Ok(n),
-            None => Err(format!("{variant} field {name} is not a whole number")),
-        }
+    let branded = |name: &str| {
+        field(name)?
+            .get("value")
+            .ok_or_else(|| format!("{variant} field {name} carries no value"))
     };
-    let column = |name: &str| -> Result<u64, String> {
-        match field(name)?.get("value") {
-            None => Err(format!("{variant} field {name} carries no value")),
-            Some(value) => match value.as_u64() {
-                Some(0) => Err(format!(
-                    "{variant} field {name} value is not a positive whole number"
-                )),
-                Some(n) => Ok(n),
-                None => Err(format!(
-                    "{variant} field {name} value is not a whole number"
-                )),
-            },
-        }
+    let number = |name: &str, value: &serde_json::Value, positive: bool| match value.as_u64() {
+        Some(0) if positive => Err(format!(
+            "{variant} field {name} is not a positive whole number"
+        )),
+        Some(n) => Ok(n),
+        None => Err(format!("{variant} field {name} is not a whole number")),
     };
-    let counted = |name: &str| -> Result<u64, String> {
-        match field(name)?.get("value") {
-            None => Err(format!("{variant} field {name} carries no value")),
-            Some(value) => match value.as_u64() {
-                Some(n) => Ok(n),
-                None => Err(format!(
-                    "{variant} field {name} value is not a whole number"
-                )),
-            },
-        }
-    };
+    let line = || number("line", field("line")?, true);
+    let column = || number("byte_column value", branded("byte_column")?, true);
+    let occurrence = || number("occurrence value", branded("occurrence")?, false);
     let named = |name: &str, what: &str| -> Result<String, String> {
         let value = field(name)?;
         if value.is_string() {
@@ -1388,14 +1369,14 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         }
     };
     Ok(match variant {
-        "FileRefusalAtLine" => format!("{}:{}", numbered("line")?, column("byte_column")?),
+        "FileRefusalAtLine" => format!("{}:{}", line()?, column()?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
         "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "a file name")?),
         "FileRefusalAtOtherFileLine" => format!(
             "<other-file {} at {}:{}>",
             named("file", "a file name")?,
-            numbered("line")?,
-            column("byte_column")?
+            line()?,
+            column()?
         ),
         "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "a name")?),
         "FileRefusalAtDeclaration" => {
@@ -1414,14 +1395,14 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         }
         "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
         "FileRefusalAtOccurrenceUnowned" => {
-            format!("<occurrence-unowned {}>", counted("occurrence")?)
+            format!("<occurrence-unowned {}>", occurrence()?)
         }
         "FileRefusalAtFileNotAbsorbed" => {
             format!("<file-not-absorbed {}>", named("file", "a file name")?)
         }
         "FileRefusalAtSpanNotRecorded" => format!(
             "<span-not-recorded {} in {}>",
-            counted("occurrence")?,
+            occurrence()?,
             named("file", "a file name")?
         ),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
@@ -1429,21 +1410,22 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
     })
 }
 
-fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
-    // First-seen order, one map probe per refusal (gunbc.design_argument::how_to_work bare minimum cost: no linear
-    // scan per row, whatever the cause count is today).
-    let mut slot: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut by_cause: Vec<(&str, usize)> = Vec::new();
-    for refusal in refusals {
-        let cause = refusal.fatal_reason.as_str();
-        match slot.get(cause) {
-            Some(&i) => by_cause[i].1 += 1,
-            None => {
-                slot.insert(cause, by_cause.len());
-                by_cause.push((cause, 1));
-            }
-        }
+// The summaries list each reason at its first occurrence, in input order.
+fn reason_counts<'a>(reasons: impl Iterator<Item = &'a str>) -> Vec<(&'a str, usize)> {
+    let mut slots = std::collections::HashMap::new();
+    let mut counts = Vec::new();
+    for reason in reasons {
+        let i = slots.entry(reason).or_insert_with(|| {
+            counts.push((reason, 0));
+            counts.len() - 1
+        });
+        counts[*i].1 += 1;
     }
+    counts
+}
+
+fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
+    let by_cause = reason_counts(refusals.iter().map(|r| r.fatal_reason.as_str()));
     let mut out = format!(
         "v2-native-route: refused files={} distinct_fatal_causes={}",
         refusals.len(),
@@ -1478,21 +1460,13 @@ struct NativeFileAdvisoriesObserved {
 /// every module shows here as one reason whose count equals the number of advised files -- which
 /// is the measurement the advisory program's later steps are judged against.
 fn native_file_advisories_summary(advised: &[NativeFileAdvisoriesObserved]) -> String {
-    let mut slot: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut by_reason: Vec<(&str, usize)> = Vec::new();
-    let mut total = 0usize;
-    for file in advised {
-        for reason in &file.reasons {
-            total += 1;
-            match slot.get(reason.as_str()) {
-                Some(&i) => by_reason[i].1 += 1,
-                None => {
-                    slot.insert(reason.as_str(), by_reason.len());
-                    by_reason.push((reason.as_str(), 1));
-                }
-            }
-        }
-    }
+    let by_reason = reason_counts(
+        advised
+            .iter()
+            .flat_map(|file| &file.reasons)
+            .map(String::as_str),
+    );
+    let total: usize = by_reason.iter().map(|(_, count)| count).sum();
     let mut out = format!(
         "v2-native-route: accepted files with advisories={} advisories={} distinct_advisory_reasons={}",
         advised.len(),
@@ -3737,18 +3711,11 @@ impl NativeServeTimeouts for std::os::unix::net::UnixStream {
 /// host's own uid rather than any connection.
 fn native_serve_host_account() -> Result<String, String> {
     let uid = unsafe { libc::geteuid() };
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut buf = vec![0 as libc::c_char; 4096];
-    let mut result: *mut libc::passwd = std::ptr::null_mut();
-    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
-    if rc != 0 || result.is_null() {
-        return Err(format!(
+    super::http_ingress_host::account_name(uid).ok_or_else(|| {
+        format!(
             "NATIVE-SERVE REFUSAL cause=HostAccountUnresolved — uid {uid} resolves to no account"
-        ));
-    }
-    Ok(unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }
-        .to_string_lossy()
-        .into_owned())
+        )
+    })
 }
 
 /// EMIT, BUILD, START AND EXCHANGE WITH ONE `NativeIngressDriver` ENTRY. Preparation is the same
@@ -5202,259 +5169,201 @@ mod tests {
         assert!(file_refusal_at_text(&serde_json::json!({"_variant": "Somewhere"})).is_err());
     }
 
+    use serde_json::json;
+
+    fn refuses_locus(at: serde_json::Value, reason: &str) {
+        let refusal = file_refusal_at_text(&at).unwrap_err();
+        assert!(
+            refusal.contains(reason),
+            "{at}: expected {reason:?} in {refusal:?}"
+        );
+    }
+
+    fn renders_locus(at: serde_json::Value, expected: &str) {
+        assert_eq!(file_refusal_at_text(&at).unwrap(), expected, "{at}");
+    }
+
     #[test]
     fn file_refusal_at_text_renders_other_file_line_with_its_column() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": 7,
-            "byte_column": { "value": 3 }
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the owner's line"),
-            "<other-file \"b.dag\" at 7:3>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": 7, "byte_column": {"value": 3}}),
+            "<other-file \"b.dag\" at 7:3>",
         );
-        let bare = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": 7,
-            "byte_column": 3
-        });
-        assert!(file_refusal_at_text(&bare)
-            .unwrap_err()
-            .contains("byte_column carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": 7, "byte_column": 3}),
+            "byte_column carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_synthetic_occurrence_and_refuses_a_nearer_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtOccurrenceSynthetic" });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the synthetic answer"),
-            "<occurrence-synthetic>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceSynthetic"}),
+            "<occurrence-synthetic>",
         );
-        let near = serde_json::json!({ "_variant": "FileRefusalAtSynthetic" });
-        assert!(file_refusal_at_text(&near)
-            .unwrap_err()
-            .contains("unknown file refusal locus variant"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSynthetic"}),
+            "unknown file refusal locus variant",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_unowned_occurrence_by_its_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": { "value": 7 }
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the occurrence"),
-            "<occurrence-unowned 7>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": {"value": 7}}),
+            "<occurrence-unowned 7>",
         );
-        let unbranded = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": 7
-        });
-        assert!(file_refusal_at_text(&unbranded)
-            .unwrap_err()
-            .contains("occurrence carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": 7}),
+            "occurrence carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_file_not_absorbed_and_refuses_without_its_file() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag" });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the unread file"),
-            "<file-not-absorbed \"b.dag\">"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag"}),
+            "<file-not-absorbed \"b.dag\">",
         );
-        let nameless = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed" });
-        assert!(file_refusal_at_text(&nameless)
-            .unwrap_err()
-            .contains("carries no file"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed"}),
+            "carries no file",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_names_the_occurrence_and_the_file_whose_table_lacks_it() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": { "value": 4 },
-            "file": "b.dag"
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence and its file"),
-            "<span-not-recorded 4 in \"b.dag\">"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded",
+                   "occurrence": {"value": 4}, "file": "b.dag"}),
+            "<span-not-recorded 4 in \"b.dag\">",
         );
-        let nameless = serde_json::json!({ "_variant": "FileRefusalAtSpanNotRecorded" });
-        assert!(file_refusal_at_text(&nameless)
-            .unwrap_err()
-            .contains("carries no occurrence"));
-        let fileless = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": { "value": 4 }
-        });
-        assert!(file_refusal_at_text(&fileless)
-            .unwrap_err()
-            .contains("carries no file"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded"}),
+            "carries no occurrence",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded", "occurrence": {"value": 4}}),
+            "carries no file",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_line_that_is_not_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": "7",
-            "byte_column": { "value": 3 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": "7", "byte_column": {"value": 3}}),
+            "field line is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_column_whose_value_is_not_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 7,
-            "byte_column": { "value": "x" }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field byte_column value is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 7, "byte_column": {"value": "x"}}),
+            "field byte_column value is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_file_that_is_not_a_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtOtherFile", "file": false });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field file is not a file name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFile", "file": false}),
+            "field file is not a file name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_other_file_line_without_a_numbered_line() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": null,
-            "byte_column": { "value": 3 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": null, "byte_column": {"value": 3}}),
+            "field line is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_unowned_occurrence_without_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": { "value": "x" }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field occurrence value is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": {"value": "x"}}),
+            "field occurrence value is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_not_absorbed_place_without_a_file_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": 5 });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field file is not a file name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed", "file": 5}),
+            "field file is not a file name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_span_not_recorded_without_a_recorded_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": 4,
-            "file": "b.dag"
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field occurrence carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded", "occurrence": 4, "file": "b.dag"}),
+            "field occurrence carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_line_of_zero() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 0,
-            "byte_column": { "value": 1 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a positive whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 0, "byte_column": {"value": 1}}),
+            "field line is not a positive whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_column_of_zero() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 1,
-            "byte_column": { "value": 0 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field byte_column value is not a positive whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 1, "byte_column": {"value": 0}}),
+            "field byte_column value is not a positive whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_invariant_that_is_not_a_name() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtInvariant",
-            "invariant": false
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field invariant is not a name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtInvariant", "invariant": false}),
+            "field invariant is not a name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_declaration_that_is_not_a_qualified_name() {
-        let number = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": 5
-        });
-        assert!(file_refusal_at_text(&number)
-            .unwrap_err()
-            .contains("field declaration is not a qualified name"));
-        let record = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": {}
-        });
-        assert!(file_refusal_at_text(&record)
-            .unwrap_err()
-            .contains("field declaration is not a qualified name"));
-        let unnamed = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": [5]
-        });
-        assert!(file_refusal_at_text(&unnamed)
-            .unwrap_err()
-            .contains("carries a part that is not a name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": 5}),
+            "field declaration is not a qualified name",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": {}}),
+            "field declaration is not a qualified name",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": [5]}),
+            "carries a part that is not a name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_a_declaration_by_its_parts() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": ["T", "A"]
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the qualified name"),
-            "<declaration [\"T\",\"A\"]>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": ["T", "A"]}),
+            "<declaration [\"T\",\"A\"]>",
         );
-        let missing = serde_json::json!({ "_variant": "FileRefusalAtDeclaration" });
-        assert!(file_refusal_at_text(&missing)
-            .unwrap_err()
-            .contains("carries no declaration"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration"}),
+            "carries no declaration",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_an_empty_qualified_name() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": []
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("the empty list is writable as std.algebra.Empty"),
-            "<declaration []>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": []}),
+            "<declaration []>",
         );
     }
 
@@ -5778,7 +5687,7 @@ mod cli_emit_probe_tests {
     /// write can drift from the fold that decides the text.
     #[test]
     fn the_cli_main_writes_the_fold_text_once_before_the_status_dispatch() {
-        let main = crate::v1_compiler_emit_rust::emit_native_cli_driver_main_rs(
+        let main = crate::v1_compiler_rust_render::emit_native_cli_driver_main_rs(
             "crate_x".to_string(),
             "pipeline_x".to_string(),
             std::rc::Rc::new(im::Vector::new()),
@@ -6176,61 +6085,36 @@ mod native_hit_evidence_tests {
         std::fs::write(path, bytes).expect("write fixture file");
     }
 
-    fn observed_build() -> EmittedBuildObserved {
-        EmittedBuildObserved {
-            cargo_argv: vec![],
-            rustflags: "-D warnings".to_string(),
-            compiler_path: "rustc".to_string(),
-            rustc_identity: "rustc 1".to_string(),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-        }
-    }
-
-    /// A binary alone has neither emitted inputs nor a derived parse identity.
-    fn restored_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
-        let bin = dir.join(name);
-        write_file(&bin, bytes);
-        let prep = EmittedPreparation {
-            binary_path: bin.clone(),
-            binary_identity: "verified-binary-sha".to_string(),
-            closure_identity: "closure".to_string(),
-            parse_compiler_identity: String::new(),
-            seed_identity: "seed".to_string(),
-            build: observed_build(),
-            _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
-            emitted_workspace: None,
-            restored: true,
-        };
-        (bin, prep)
-    }
-
-    /// A fresh preparation as this run builds it: a real executable, a NON-EMPTY parse identity derived this
-    /// run, and the emitted workspace it built (`emitted_workspace: Some`).
-    fn fresh_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
-        let bin = dir.join(name);
-        write_file(&bin, bytes);
+    fn fresh_preparation(dir: &Path) -> EmittedPreparation {
+        let binary_path = dir.join("driver");
+        write_file(&binary_path, b"binary");
         let crate_dir = dir.join("emitted_crate");
         std::fs::create_dir_all(&crate_dir).expect("create emitted crate dir");
-        let prep = EmittedPreparation {
-            binary_path: bin.clone(),
+        EmittedPreparation {
+            binary_path,
             binary_identity: "verified-binary-sha".to_string(),
             closure_identity: "closure".to_string(),
             parse_compiler_identity: "identity-this-run-derived".to_string(),
             seed_identity: "seed".to_string(),
-            build: observed_build(),
+            build: EmittedBuildObserved {
+                cargo_argv: vec![],
+                rustflags: "-D warnings".to_string(),
+                compiler_path: "rustc".to_string(),
+                rustc_identity: "rustc 1".to_string(),
+                exit_status: 0,
+                warning_count: 0,
+                warning_headers: vec![],
+            },
             _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
             emitted_workspace: Some((crate_dir, vec!["fx_z".into(), "fx_a".into()])),
             restored: false,
-        };
-        (bin, prep)
+        }
     }
 
     #[test]
     fn the_frontier_reports_linked_modules_across_partitions() {
         let dir = crate::cli_run::test_directory();
-        let (_, prepared) = fresh_preparation(&dir, "driver", b"binary");
+        let mut prepared = fresh_preparation(&dir);
         let root = dir.join("emitted_crate");
         for name in ["lib", "main", "emitted_population", "unlinked"] {
             write_file(&root.join(format!("src/{name}.rs")), b"");
@@ -6245,95 +6129,12 @@ mod native_hit_evidence_tests {
             self_host_frontier_verdict(&prepared, false).unwrap().1,
             "controls-not-passed\nfx_a\nfx_z\n"
         );
-        let (_, bare) = restored_preparation(&dir, "bare", b"binary");
-        assert!(self_host_frontier_verdict(&bare, true)
+        prepared.restored = true;
+        prepared.emitted_workspace = None;
+        assert!(self_host_frontier_verdict(&prepared, true)
             .unwrap_err()
             .contains("cause=SelfHostFrontierNoWorkspace"));
     }
-
-    #[test]
-    fn a_bare_binary_cannot_publish_a_parse_identity() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
-            .expect("a binary alone carries no verifiable parse identity");
-        assert!(r.contains("cli_door_live_gate"), "{r}");
-        assert!(r.contains("requires a fresh product"), "{r}");
-    }
-
-    #[test]
-    fn a_fresh_cli_product_is_admitted_to_its_live_door() {
-        // The fresh counterpart reaches its live check unchanged: this run derived its own identity, so the
-        // publishing operation's decision is None (no restored candidate to refuse).
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep),
-            None
-        );
-    }
-
-    #[test]
-    fn a_restored_cli_candidate_with_no_binary_is_refused_before_the_identity() {
-        let dir = crate::cli_run::test_directory();
-        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        std::fs::remove_file(&bin).expect("remove the restored binary");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
-            .expect("a product with no binary is refused");
-        assert!(r.contains("missing=binary_absent"), "{r}");
-    }
-
-    // ---- OPERATION BINDING: the SAME restored preparation is refused by the publisher and admitted by the
-    // emit-only consumer. This is the control that the decision is bound to the OPERATION, not the entry. ----
-
-    #[test]
-    fn a_restored_cli_candidate_is_refused_to_publish_yet_admitted_to_run() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        // The identity-publishing operation refuses it...
-        assert!(
-            native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep).is_some(),
-            "the CLI-product operation must refuse an unverifiable restored hit"
-        );
-        // ...while the emit-only operation (run_v2_native_cli_emit) runs it, since it publishes no identity.
-        assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &prep),
-            None,
-            "the emit-only operation must stay usable on a restored candidate"
-        );
-    }
-
-    #[test]
-    fn the_emit_only_operation_is_refused_only_when_there_is_no_binary() {
-        let dir = crate::cli_run::test_directory();
-        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        std::fs::remove_file(&bin).expect("remove the restored binary");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &prep)
-            .expect("no executable to run is a refusal for the emit-only operation too");
-        assert!(r.contains("missing=binary_absent"), "{r}");
-    }
-
-    #[test]
-    fn a_bare_binary_cannot_run_calibration() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"compiler-A");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep)
-            .expect("a binary alone has no workspace to calibrate against");
-        assert!(r.contains("missing=calibration_evidence_absent"), "{r}");
-        assert!(r.contains("runtime_calibration_suite"), "{r}");
-    }
-
-    #[test]
-    fn a_fresh_self_host_product_is_admitted_to_its_suite() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
-        assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep),
-            None
-        );
-    }
-
-    // ---- P1-A: the restore installs the verified bytes EXECUTABLE and they SPAWN ------
 
     #[test]
     fn a_restored_executable_installs_executable_and_spawns() {
@@ -6400,28 +6201,38 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_verified_restore_supplies_independent_identity_and_workspace_evidence() {
+        use NativeProductConsumer::{CliProduct, NativeProgramRun, SelfHostCalibration};
         let dir = crate::cli_run::test_directory();
-        let (_bin, mut prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
-        prep.restored = true;
-        use NativeProductConsumer::{CliProduct, SelfHostCalibration};
-        assert_eq!(native_hit_consumer_refusal(CliProduct, &prep), None);
-        assert_eq!(
-            native_hit_consumer_refusal(SelfHostCalibration, &prep),
-            None
-        );
+        let mut prep = fresh_preparation(&dir);
+        let workspace = prep.emitted_workspace.take().unwrap();
 
-        let workspace = prep.emitted_workspace.take();
-        assert_eq!(native_hit_consumer_refusal(CliProduct, &prep), None);
-        assert!(native_hit_consumer_refusal(SelfHostCalibration, &prep).is_some());
-
-        prep.emitted_workspace = workspace;
-        prep.parse_compiler_identity.clear();
-        assert_eq!(
-            native_hit_consumer_refusal(SelfHostCalibration, &prep),
-            None
-        );
-        let denial = native_hit_consumer_refusal(CliProduct, &prep).expect("missing identity");
-        assert!(denial.contains("missing=parse_compiler_identity_absent_from_emitted_inputs"));
+        // Exercise the host observations independently. The modeled rule and
+        // its witness own the verdict and message for each consumer.
+        for (name, binary) in [
+            ("driver", true),
+            ("missing", false),
+            ("emitted_crate", false),
+        ] {
+            prep.binary_path = dir.join(name);
+            for (identity, id) in [(false, ""), (true, "verified")] {
+                prep.parse_compiler_identity = id.to_string();
+                for linked in [false, true] {
+                    prep.emitted_workspace = linked.then(|| workspace.clone());
+                    for consumer in [CliProduct, NativeProgramRun, SelfHostCalibration] {
+                        prep.restored = false;
+                        assert_eq!(native_hit_consumer_refusal(consumer, &prep), None);
+                        prep.restored = true;
+                        assert_eq!(
+                            native_hit_consumer_refusal(consumer, &prep),
+                            gunbc_native_hit_evidence::native_hit_consumer_refusal(
+                                consumer, binary, identity, linked,
+                            ),
+                            "{consumer:?} path={name} identity={identity} workspace={linked}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 

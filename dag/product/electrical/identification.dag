@@ -325,7 +325,8 @@ fn reading_disputes(relied: MarkingReading, other: MarkingReading) -> std.types.
 }
 
 fn duplicate_channel_claim(r: MarkingReading) -> Bool {
-  any_against(content_spans(r.content), content_spans(r.content))
+  let spans = content_spans(r.content)
+  any_against(spans, spans)
 }
 
 fn any_against(xs: std.types.List<MarkingSpan>, ys: std.types.List<MarkingSpan>) -> Bool {
@@ -828,9 +829,10 @@ fn one_printed_logo(beside: MarkingSpan, after: std.types.List<MarkingSpan>) -> 
 }
 
 fn marking_text(r: MarkingReading) -> String {
-  let glyphs = render_glyph_lines(gs: glyph_spans(r.content))
+  let spans = glyph_spans(r.content)
+  let glyphs = render_glyph_lines(gs: spans)
   let asides = render_asides(spans: content_spans(r.content))
-  if std.algebra.is_empty(xs: glyph_spans(r.content)) {
+  if std.algebra.is_empty(xs: spans) {
     join(["no glyphs read ", asides], "")
   } else if v2.std.text.string_eq(a: asides, b: "") {
     glyphs

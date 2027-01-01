@@ -48,9 +48,10 @@ fn workspace_capture_runtime_metrics(store: WorkspaceMetricsStore, reservation: 
               other => ""
             }
             let ready_at = gunbc.workspace_allocation_milestones.workspace_first_ready_at(store: gunbc.workspace_allocation_milestones.workspace_milestone_store(binding: store.binding), reservation: reservation)
+            let reservation_json = gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)
             let wire = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
               extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "workspace-runtime-metrics/1")),
-              extdeps.languages.json.emit.json_kv(key: "reservation", value: gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)),
+              extdeps.languages.json.emit.json_kv(key: "reservation", value: reservation_json),
               extdeps.languages.json.emit.json_kv(key: "attempt_invocation", value: extdeps.languages.json.emit.json_string(s: identity.invocation_id as String)),
               extdeps.languages.json.emit.json_kv(key: "systemd_invocation", value: extdeps.languages.json.emit.json_string(s: before as String)),
               extdeps.languages.json.emit.json_kv(key: "controller_invocation", value: controller_before),
@@ -63,7 +64,7 @@ fn workspace_capture_runtime_metrics(store: WorkspaceMetricsStore, reservation: 
               extdeps.languages.json.emit.json_kv(key: "controller", value: controller_sample),
               extdeps.languages.json.emit.json_kv(key: "controller_ancestor_slice", value: controller_slice),
             ])) as std.types.NonEmptyStr
-            let key = concat(concat(store.member as String, "-"), std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: concat(extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)), identity.invocation_id as String) as std.types.NonEmptyStr)) as String) as std.types.NonEmptyStr
+            let key = concat(concat(store.member as String, "-"), std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: concat(extdeps.languages.json.emit.serialize_json(v: reservation_json), identity.invocation_id as String) as std.types.NonEmptyStr)) as String) as std.types.NonEmptyStr
             match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: wire) {
               gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: proposed } => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
                 std.durable_compare_and_set.CasCommitted { committed: _ } => true

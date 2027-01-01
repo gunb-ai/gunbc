@@ -914,12 +914,13 @@ fn row_cases() -> std.types.List<FalsifierCase> {
   let body = v1_body(ds: rows())
   let passes = count(filter(body, d => is_pass(d: d)))
   let fixed = count(filter(body, d => is_fixed_pass(d: d)))
+  let text = emitted_text()
   [
     case_of(identity: "rows_router_location_proxies_only_to_the_authz_supplied_upstream", held: passes == 1 && fixed == 0, observed: concat(concat(to_string(passes), "/"), to_string(fixed))),
     case_of(identity: "rows_retries_and_buffering_are_off", held: count(filter(body, d => is_retry_off(d: d))) == 1 && count(filter(body, d => is_buffering_off(d: d))) == 2, observed: to_string(count(body))),
     case_of(identity: "rows_one_authz_hook_and_one_stream_end_hook", held: count(filter(body, d => is_access_hook(d: d))) == 1 && count(filter(body, d => is_log_hook(d: d))) == 1, observed: to_string(count(body))),
-    case_of(identity: "rows_rendering_follows_the_rows", held: emitted_text() != "" && emitted_text() == extdeps.proxy.openresty.render_nginx_directives(rows: rows()), observed: "rendered"),
-    case_of(identity: "rows_the_rendered_text_holds_the_expected_fragments", held: fragments_held(t: emitted_text()), observed: "fragments"),
+    case_of(identity: "rows_rendering_follows_the_rows", held: text != "" && text == extdeps.proxy.openresty.render_nginx_directives(rows: rows()), observed: "rendered"),
+    case_of(identity: "rows_the_rendered_text_holds_the_expected_fragments", held: fragments_held(t: text), observed: "fragments"),
     case_of(identity: "rows_red_unsafe_tokens_have_no_constructor_result", held: unsafe_tokens_are_absent(), observed: "tokens"),
     case_of(identity: "rows_pinned_a_forced_cast_bypasses_the_brand_and_renders_unescaped", held: forced_cast_renders_unescaped(), observed: "cast"),
     case_of(identity: "srv3_strata_upstream_address_is_its_machine_tailnet_name", held: srv3_strata_address_is_a_tailnet_name(), observed: "srv3-strata host"),
@@ -1125,11 +1126,13 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
   let legacy_stats_again = legacy_get(path: "/router/stats")
   let legacy_turn = curl(arguments: ["-k", "-sS", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: legacy-c", "-d", model_body(model: "m-c"), concat(concat("https://127.0.0.1:", to_string(gunbc.instruments.router_policy_cases.legacy_router().port)), "/v1/chat/completions")])
   let removed = remove_all()
-  concat(map(gunbc.instruments.router_policy_cases.policy_runs(), r => case_of(
-    identity: gunbc.instruments.router_policy_cases.run_identity(r: r),
-    held: gunbc.instruments.router_policy_cases.run_answers(output: policy_output, r: r) == r.answers,
-    observed: join(gunbc.instruments.router_policy_cases.run_answers(output: policy_output, r: r), "; "),
-  )), [
+  concat(map(gunbc.instruments.router_policy_cases.policy_runs(), r =>
+    let answers = gunbc.instruments.router_policy_cases.run_answers(output: policy_output, r: r)
+    case_of(
+      identity: gunbc.instruments.router_policy_cases.run_identity(r: r),
+      held: answers == r.answers,
+      observed: join(answers, "; "),
+    )), [
     case_of(identity: "policy_world_starts", held: policy_started == 0 && legacy_started == 0 && all(policy_ready, a => contains(s: a, p: "404")), observed: join(policy_ready, ",")),
     case_of(identity: "policy_every_rule_has_a_red", held: gunbc.instruments.router_policy_cases.every_rule_has_a_scenario(), observed: ""),
     case_of(identity: "policy_stats_state_each_figure_and_move", held: contains(s: policy_stats, p: "\"arbitrage_margin\":\{") && contains(s: policy_stats, p: "\"aa>ab\":1") && contains(s: policy_stats, p: "\"owned_slots\":["), observed: policy_stats),

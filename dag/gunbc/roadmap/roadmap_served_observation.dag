@@ -1191,6 +1191,26 @@ fn served_observation_freshness_for_read(read: ServedObservationRead, events: gu
   }
 }
 
+fn served_observation_freshness_at_tip(read: ServedObservationRead, tip: fn() -> String?, events: fn() -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> ServedObservationFreshness {
+  match read {
+    ServedObservationPresent { index } => {
+      let head = index.source.acceptance_log_head
+      let whole = head != "" && index.source.acceptance_log_refusal == "" && served_observation_admit_instant(text: index.observed_at) != Absent
+      if whole && tip() == (Present { value: head }) { ObservationCurrent }
+      else { served_observation_freshness_for_read(read: read, events: events()) }
+    }
+    ServedObservationAbsent => ObservationCurrent
+    ServedObservationUnreadable { reason: _ } => ObservationCurrent
+  }
+}
+
+fn served_observation_freshness_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, read: ServedObservationRead) -> ServedObservationFreshness {
+  served_observation_freshness_at_tip(
+    read: read,
+    tip: fn() { gunbc.roadmap.roadmap_event_carrier.roadmap_event_branch_tip(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)) },
+    events: fn() { served_observation_events_for_instance(instance: instance) })
+}
+
 fn served_observation_apply_freshness(response: extdeps.http.server.ServeHttpResponse, freshness: ServedObservationFreshness) -> extdeps.http.server.ServeHttpResponse {
   match freshness {
     ObservationCurrent => response
@@ -1484,7 +1504,7 @@ fn served_provenance_attach(response: extdeps.http.server.ServeHttpResponse, mar
 
 fn served_observation_surface_response_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, kind: ServedObservationKind) -> extdeps.http.server.ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
-  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
+  let freshness = served_observation_freshness_for_instance(instance: instance, read: read)
   served_observation_surface_response_over(
     instance: instance,
     kind: kind,
@@ -1594,7 +1614,7 @@ fn served_observation_standing_http_status(read: ServedObservationRead, freshnes
 
 fn served_observation_standing_response_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> extdeps.http.server.ServeHttpResponse {
   let read = served_observation_read_for_instance(instance: instance)
-  let freshness = served_observation_freshness_for_read(read: read, events: served_observation_events_for_instance(instance: instance))
+  let freshness = served_observation_freshness_for_instance(instance: instance, read: read)
   let now = extdeps.clock.clock_unix_millis_read()
   served_provenance_attach(
     response: extdeps.http.server.ServeHttpResponse {

@@ -39,14 +39,14 @@ use crate::v1_std_core::{
     field_access_field_at, field_binding_name_at, field_binding_pattern, field_init_node_name_at,
     field_init_node_value, find_property, foreach_body, foreach_collection, foreach_variable_at,
     if_condition, if_else_branch, if_then_branch, import_is_all, import_specific_names_at,
-    index_base, index_expr, is_file_transport, is_rest_transport, is_shell_transport, lambda_body,
-    lambda_param_names_at, let_binding_name_at, let_body, let_value, match_arm_nodes,
-    match_scrutinee, method_arg_nodes, method_receiver, param_node_default_value,
-    param_node_name_at, param_node_type_expr, qualified_last_segment, record_lit_type_name_at,
-    return_value, slice_base, slice_end, slice_start, transport_stdin, transport_wall_deadline,
-    type_name_compatible, unaryop_operand, Cardinality, Connective, ExprData, FieldAccessStyle,
-    FieldSummary, FieldValueShape, InferredNode, MatchPattern, MethodSemantics, NewlineIndex, Node,
-    StringPart, UnaryOpKind, VarBindingKind,
+    index_base, index_expr, inferred_to_node, is_file_transport, is_rest_transport,
+    is_shell_transport, lambda_body, lambda_param_names_at, let_binding_name_at, let_body,
+    let_value, match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
+    param_node_default_value, param_node_name_at, param_node_type_expr, qualified_last_segment,
+    record_lit_type_name_at, return_value, slice_base, slice_end, slice_start, transport_stdin,
+    transport_wall_deadline, type_name_compatible, unaryop_operand, Cardinality, Connective,
+    ExprData, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode, MatchPattern,
+    MethodSemantics, NewlineIndex, Node, StringPart, UnaryOpKind, VarBindingKind,
 };
 
 #[path = "bounded_shell_host_drain.rs"]
@@ -1343,13 +1343,18 @@ pub fn value_depth_guarded<R>(walk: impl FnOnce() -> R) -> R {
     stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, walk)
 }
 
+// Display and Debug must agree across processes even when the hash seeds differ.
+fn ordered_entries(
+    entries: &HamtMap<CanonKey, Value>,
+) -> Result<Vec<(&Value, &Value)>, fmt::Error> {
+    canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect()).map_err(|_| fmt::Error)
+}
+
 struct DebugEntries<'a>(Vec<(&'a Value, &'a Value)>);
 
 impl fmt::Debug for DebugEntries<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map()
-            .entries(self.0.iter().map(|(k, v)| (*k, *v)))
-            .finish()
+        f.debug_map().entries(self.0.iter().copied()).finish()
     }
 }
 
@@ -1363,10 +1368,7 @@ impl fmt::Debug for Value {
             Value::Str(s) => f.debug_tuple("Str").field(s).finish(),
             Value::List(items) => f.debug_tuple("List").field(items).finish(),
             Value::Map(entries) => {
-                // Debug renders in the same canonical order as Display: a debug dump that
-                // differs per process is a host-order path too.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
+                let ordered = ordered_entries(entries)?;
                 f.debug_tuple("Map").field(&DebugEntries(ordered)).finish()
             }
             Value::Set(members) => f.debug_tuple("Set").field(members).finish(),
@@ -1397,6 +1399,22 @@ impl fmt::Debug for Value {
     }
 }
 
+fn fmt_delimited<T>(
+    f: &mut fmt::Formatter<'_>,
+    [open, separator, close]: [&str; 3],
+    items: impl IntoIterator<Item = T>,
+    render: impl Fn(&mut fmt::Formatter<'_>, T) -> fmt::Result,
+) -> fmt::Result {
+    f.write_str(open)?;
+    for (i, item) in items.into_iter().enumerate() {
+        if i > 0 {
+            f.write_str(separator)?;
+        }
+        render(f, item)?;
+    }
+    f.write_str(close)
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         value_depth_guarded(|| match self {
@@ -1406,67 +1424,35 @@ impl fmt::Display for Value {
             Value::Float(n) => write!(f, "{}", n),
             Value::Str(s) => write!(f, "{}", s),
             Value::List(items) => {
-                write!(f, "[")?;
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", item)?;
-                }
-                write!(f, "]")
+                fmt_delimited(f, ["[", ", ", "]"], items.iter(), |f, v| write!(f, "{v}"))
             }
-            Value::Map(entries) => {
-                // Canonical content order, never `HamtMap` iteration order (which is
-                // per-process RandomState). Keys are reflexive, so no key holds a closure and
-                // the order is total over every renderable map.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
-                write!(f, "{{")?;
-                for (i, (k, v)) in ordered.into_iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}: {}", k, v)?;
-                }
-                write!(f, "}}")
+            Value::Set(items) => {
+                fmt_delimited(f, ["{", ", ", "}"], items.iter(), |f, v| write!(f, "{v}"))
             }
-            Value::Set(members) => {
-                write!(f, "{{")?;
-                for (i, k) in members.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{}", k)?;
-                }
-                write!(f, "}}")
-            }
-            Value::Record { type_name, fields } => {
-                write!(f, "{} {{", type_name.0)?;
-                for (i, (k, v)) in fields.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ",")?;
-                    }
-                    write!(f, " {}: {}", k.0, v)?;
-                }
-                write!(f, " }}")
-            }
+            Value::Map(entries) => fmt_delimited(
+                f,
+                ["{", ", ", "}"],
+                ordered_entries(entries)?,
+                |f, (k, v)| write!(f, "{k}: {v}"),
+            ),
             Value::Variant {
-                type_name: _,
                 variant_name,
                 fields,
+                ..
+            } if fields.is_empty() => f.write_str(variant_name.0),
+            Value::Record {
+                type_name: name,
+                fields,
+            }
+            | Value::Variant {
+                variant_name: name,
+                fields,
+                ..
             } => {
-                if fields.is_empty() {
-                    write!(f, "{}", variant_name.0)
-                } else {
-                    write!(f, "{} {{", variant_name.0)?;
-                    for (i, (k, v)) in fields.iter().enumerate() {
-                        if i > 0 {
-                            write!(f, ",")?;
-                        }
-                        write!(f, " {}: {}", k.0, v)?;
-                    }
-                    write!(f, " }}")
-                }
+                f.write_str(name.0)?;
+                fmt_delimited(f, [" {", ",", " }"], fields.iter(), |f, (k, v)| {
+                    write!(f, " {}: {v}", k.0)
+                })
             }
             Value::Closure { .. } => write!(f, "<closure>"),
             Value::Fn { node } => write!(f, "<fn {}>", node.name),
@@ -2755,51 +2741,42 @@ pub(crate) enum ContentKind {
     Function,
 }
 
-pub(crate) enum ContentView<'a, T> {
+pub(crate) enum ContentView<'a, T, L> {
     Null,
     Unit,
     Bool(bool),
     Int(i64),
     Float(f64),
     Str(&'a str),
-    List(Vec<&'a T>),
+    List(L),
     Map(Vec<(&'a T, &'a T)>),
-    Set(Vec<&'a str>),
-    Record {
-        type_name: &'static str,
-        fields: Vec<(&'static str, &'a T)>,
-    },
-    Variant {
-        type_name: &'static str,
-        variant_name: &'static str,
-        fields: Vec<(&'static str, &'a T)>,
-    },
+    Set(&'a OrdSet<String>),
+    Record(&'static str, &'a [(Symbol, T)]),
+    Variant(&'static str, &'static str, &'a [(Symbol, T)]),
     Function(&'a str),
 }
 
-impl<T> ContentView<'_, T> {
-    fn kind(&self) -> ContentKind {
-        match self {
-            ContentView::Null => ContentKind::Null,
-            ContentView::Unit => ContentKind::Unit,
-            ContentView::Bool(_) => ContentKind::Bool,
-            ContentView::Int(_) => ContentKind::Int,
-            ContentView::Float(_) => ContentKind::Float,
-            ContentView::Str(_) => ContentKind::Str,
-            ContentView::List(_) => ContentKind::List,
-            ContentView::Map(_) => ContentKind::Map,
-            ContentView::Set(_) => ContentKind::Set,
-            ContentView::Record { .. } => ContentKind::Record,
-            ContentView::Variant { .. } => ContentKind::Variant,
-            ContentView::Function(_) => ContentKind::Function,
-        }
+fn content_kind<T, L>(view: &ContentView<'_, T, L>) -> ContentKind {
+    match view {
+        ContentView::Null => ContentKind::Null,
+        ContentView::Unit => ContentKind::Unit,
+        ContentView::Bool(_) => ContentKind::Bool,
+        ContentView::Int(_) => ContentKind::Int,
+        ContentView::Float(_) => ContentKind::Float,
+        ContentView::Str(_) => ContentKind::Str,
+        ContentView::List(_) => ContentKind::List,
+        ContentView::Map(_) => ContentKind::Map,
+        ContentView::Set(_) => ContentKind::Set,
+        ContentView::Record(..) => ContentKind::Record,
+        ContentView::Variant(..) => ContentKind::Variant,
+        ContentView::Function(_) => ContentKind::Function,
     }
 }
 
 /// A carrier whose content the canonical order reads. `None` = the value has no content
 /// order (a closure), which every caller REFUSES rather than placing.
 pub(crate) trait CanonicalContent: Sized {
-    fn content_view(&self) -> Option<ContentView<'_, Self>>;
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2808,39 +2785,40 @@ pub(crate) struct NoContentOrder {
 }
 
 fn seq_cmp<T>(
-    xs: &[T],
-    ys: &[T],
-    cmp: impl Fn(&T, &T) -> Result<std::cmp::Ordering, NoContentOrder>,
+    xs: impl ExactSizeIterator<Item = T>,
+    ys: impl ExactSizeIterator<Item = T>,
+    cmp: impl Fn(T, T) -> Result<std::cmp::Ordering, NoContentOrder>,
 ) -> Result<std::cmp::Ordering, NoContentOrder> {
-    for (x, y) in xs.iter().zip(ys) {
-        let o = cmp(x, y)?;
-        if o != std::cmp::Ordering::Equal {
-            return Ok(o);
+    let lengths = xs.len().cmp(&ys.len());
+    for (x, y) in xs.zip(ys) {
+        let order = cmp(x, y)?;
+        if !order.is_eq() {
+            return Ok(order);
         }
     }
-    Ok(xs.len().cmp(&ys.len()))
+    Ok(lengths)
 }
 
-/// Map entries in canonical key order (then value): the one entry order rendering and
-/// encoding both use.
+fn canonical_entry_cmp<T: CanonicalContent>(
+    (k, v): (&T, &T),
+    (l, w): (&T, &T),
+) -> Result<std::cmp::Ordering, NoContentOrder> {
+    match canonical_content_cmp(k, l)? {
+        std::cmp::Ordering::Equal => canonical_content_cmp(v, w),
+        order => Ok(order),
+    }
+}
+
+/// Both sorting and comparing maps use the key first, then the value.
 pub(crate) fn canonical_entries<'a, T: CanonicalContent>(
     mut entries: Vec<(&'a T, &'a T)>,
 ) -> Result<Vec<(&'a T, &'a T)>, NoContentOrder> {
     let mut err = None;
-    entries.sort_by(|(k, v), (l, w)| {
-        match canonical_content_cmp(*k, *l).and_then(|o| {
-            if o == std::cmp::Ordering::Equal {
-                canonical_content_cmp(*v, *w)
-            } else {
-                Ok(o)
-            }
-        }) {
-            Ok(o) => o,
-            Err(e) => {
-                err.get_or_insert(e);
-                std::cmp::Ordering::Equal
-            }
-        }
+    entries.sort_by(|a, b| {
+        canonical_entry_cmp(*a, *b).unwrap_or_else(|e| {
+            err.get_or_insert(e);
+            std::cmp::Ordering::Equal
+        })
     });
     match err {
         Some(e) => Err(e),
@@ -2848,11 +2826,10 @@ pub(crate) fn canonical_entries<'a, T: CanonicalContent>(
     }
 }
 
-fn canonical_field_order<'a, T>(
-    mut fields: Vec<(&'static str, &'a T)>,
-) -> Vec<(&'static str, &'a T)> {
-    fields.sort_by(|a, b| a.0.cmp(b.0));
-    fields
+fn canonical_field_order<T>(fields: &[(Symbol, T)]) -> impl ExactSizeIterator<Item = &(Symbol, T)> {
+    let mut fields: Vec<_> = fields.iter().collect();
+    fields.sort_by_key(|(name, _)| name.0);
+    fields.into_iter()
 }
 
 pub(crate) fn canonical_content_cmp<T: CanonicalContent>(
@@ -2860,154 +2837,97 @@ pub(crate) fn canonical_content_cmp<T: CanonicalContent>(
     b: &T,
 ) -> Result<std::cmp::Ordering, NoContentOrder> {
     use std::cmp::Ordering;
+    use ContentView::*;
     value_depth_guarded(|| {
-        let (x, y) = match (a.content_view(), b.content_view()) {
-            (Some(x), Some(y)) => (x, y),
-            _ => {
-                return Err(NoContentOrder {
-                    kind_label: "closure",
-                })
-            }
+        let (Some(x), Some(y)) = (a.content_view(), b.content_view()) else {
+            return Err(NoContentOrder {
+                kind_label: "closure",
+            });
         };
-        let fields = |f: Vec<(&'static str, &T)>, g: Vec<(&'static str, &T)>| {
+        let kinds = content_kind(&x).cmp(&content_kind(&y));
+        if !kinds.is_eq() {
+            return Ok(kinds);
+        }
+        let fields = |f: &[(Symbol, T)], g: &[(Symbol, T)]| {
             seq_cmp(
-                &canonical_field_order(f),
-                &canonical_field_order(g),
-                |(n, v), (m, w)| {
-                    Ok(n.cmp(m)).and_then(|o| {
-                        if o == Ordering::Equal {
-                            canonical_content_cmp(*v, *w)
-                        } else {
-                            Ok(o)
-                        }
-                    })
+                canonical_field_order(f),
+                canonical_field_order(g),
+                |(n, v), (m, w)| match n.cmp(m) {
+                    Ordering::Equal => canonical_content_cmp(v, w),
+                    order => Ok(order),
                 },
             )
         };
-        let kx = x.kind();
-        let ky = y.kind();
-        if kx != ky {
-            return Ok(kx.cmp(&ky));
-        }
         match (x, y) {
-            (ContentView::Null, ContentView::Null) | (ContentView::Unit, ContentView::Unit) => {
-                Ok(Ordering::Equal)
-            }
-            (ContentView::Bool(p), ContentView::Bool(q)) => Ok(p.cmp(&q)),
-            (ContentView::Int(p), ContentView::Int(q)) => Ok(p.cmp(&q)),
-            (ContentView::Float(p), ContentView::Float(q)) => Ok(p.total_cmp(&q)),
-            (ContentView::Str(p), ContentView::Str(q)) => Ok(p.cmp(q)),
-            (ContentView::List(p), ContentView::List(q)) => {
-                seq_cmp(&p, &q, |v, w| canonical_content_cmp(*v, *w))
-            }
-            (ContentView::Map(p), ContentView::Map(q)) => {
-                let p = canonical_entries(p)?;
-                let q = canonical_entries(q)?;
-                seq_cmp(&p, &q, |(k, v), (l, w)| {
-                    canonical_content_cmp(*k, *l).and_then(|o| {
-                        if o == Ordering::Equal {
-                            canonical_content_cmp(*v, *w)
-                        } else {
-                            Ok(o)
-                        }
-                    })
-                })
-            }
-            (ContentView::Set(p), ContentView::Set(q)) => Ok(p.cmp(&q)),
-            (
-                ContentView::Record {
-                    type_name: t,
-                    fields: f,
-                },
-                ContentView::Record {
-                    type_name: u,
-                    fields: g,
-                },
-            ) => match t.cmp(u) {
+            (Null, Null) | (Unit, Unit) => Ok(Ordering::Equal),
+            (Bool(p), Bool(q)) => Ok(p.cmp(&q)),
+            (Int(p), Int(q)) => Ok(p.cmp(&q)),
+            (Float(p), Float(q)) => Ok(p.total_cmp(&q)),
+            (Str(p), Str(q)) | (Function(p), Function(q)) => Ok(p.cmp(q)),
+            (List(p), List(q)) => seq_cmp(p, q, canonical_content_cmp),
+            (Map(p), Map(q)) => seq_cmp(
+                canonical_entries(p)?.into_iter(),
+                canonical_entries(q)?.into_iter(),
+                canonical_entry_cmp,
+            ),
+            (Set(p), Set(q)) => Ok(p.cmp(q)),
+            (Record(t, f), Record(u, g)) => match t.cmp(u) {
                 Ordering::Equal => fields(f, g),
-                o => Ok(o),
+                order => Ok(order),
             },
-            (
-                ContentView::Variant {
-                    type_name: t,
-                    variant_name: v,
-                    fields: f,
-                },
-                ContentView::Variant {
-                    type_name: u,
-                    variant_name: w,
-                    fields: g,
-                },
-            ) => match t.cmp(u).then_with(|| v.cmp(w)) {
+            (Variant(t, v, f), Variant(u, w, g)) => match (t, v).cmp(&(u, w)) {
                 Ordering::Equal => fields(f, g),
-                o => Ok(o),
+                order => Ok(order),
             },
-            (ContentView::Function(p), ContentView::Function(q)) => Ok(p.cmp(q)),
             _ => unreachable!("kinds were compared equal above"),
         }
     })
 }
 
 impl CanonicalContent for PortableValue {
-    fn content_view(&self) -> Option<ContentView<'_, Self>> {
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>> {
+        use ContentView::*;
         Some(match self {
-            PortableValue::Null => ContentView::Null,
-            PortableValue::Unit => ContentView::Unit,
-            PortableValue::Bool(b) => ContentView::Bool(*b),
-            PortableValue::Int(n) => ContentView::Int(*n),
-            PortableValue::Float(f) => ContentView::Float(*f),
-            PortableValue::Str(s) => ContentView::Str(s),
-            PortableValue::List(items) => ContentView::List(items.iter().collect()),
-            PortableValue::Map(entries) => {
-                ContentView::Map(entries.iter().map(|(k, v)| (k, v)).collect())
-            }
-            PortableValue::Set(members) => {
-                ContentView::Set(members.iter().map(|m| m.as_str()).collect())
-            }
-            PortableValue::Record { type_name, fields } => ContentView::Record {
-                type_name: type_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            PortableValue::Variant {
+            Self::Null => Null,
+            Self::Unit => Unit,
+            Self::Bool(b) => Bool(*b),
+            Self::Int(n) => Int(*n),
+            Self::Float(f) => Float(*f),
+            Self::Str(s) => Str(s.as_ref()),
+            Self::List(items) => List(items.iter()),
+            Self::Map(m) => Map(m.iter().map(|(k, v)| (k, v)).collect()),
+            Self::Set(members) => Set(members),
+            Self::Record { type_name, fields } => Record(type_name.0, fields),
+            Self::Variant {
                 type_name,
                 variant_name,
                 fields,
-            } => ContentView::Variant {
-                type_name: type_name.0,
-                variant_name: variant_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
+            } => Variant(type_name.0, variant_name.0, fields),
         })
     }
 }
 
 impl CanonicalContent for Value {
-    fn content_view(&self) -> Option<ContentView<'_, Self>> {
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>> {
+        use ContentView::*;
         Some(match self {
-            Value::Null => ContentView::Null,
-            Value::Unit => ContentView::Unit,
-            Value::Bool(b) => ContentView::Bool(*b),
-            Value::Int(n) => ContentView::Int(*n),
-            Value::Float(f) => ContentView::Float(*f),
-            Value::Str(s) => ContentView::Str(s.as_ref()),
-            Value::List(items) => ContentView::List(items.iter().collect()),
-            Value::Map(m) => ContentView::Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
-            Value::Set(members) => ContentView::Set(members.iter().map(|m| m.as_str()).collect()),
-            Value::Record { type_name, fields } => ContentView::Record {
-                type_name: type_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            Value::Variant {
+            Self::Null => Null,
+            Self::Unit => Unit,
+            Self::Bool(b) => Bool(*b),
+            Self::Int(n) => Int(*n),
+            Self::Float(f) => Float(*f),
+            Self::Str(s) => Str(s.as_ref()),
+            Self::List(items) => List(items.iter()),
+            Self::Map(m) => Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
+            Self::Set(members) => Set(members),
+            Self::Record { type_name, fields } => Record(type_name.0, fields),
+            Self::Variant {
                 type_name,
                 variant_name,
                 fields,
-            } => ContentView::Variant {
-                type_name: type_name.0,
-                variant_name: variant_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            Value::Fn { node } => ContentView::Function(node.name.as_str()),
-            Value::Closure { .. } => return None,
+            } => Variant(type_name.0, variant_name.0, fields),
+            Self::Fn { node } => Function(node.name.as_str()),
+            Self::Closure { .. } => return None,
         })
     }
 }
@@ -3018,67 +2938,58 @@ fn portable_value_cmp(a: &PortableValue, b: &PortableValue) -> std::cmp::Orderin
     canonical_content_cmp(a, b).expect("PortableValue has no inhabitant without a content order")
 }
 
-/// Structural equality over portable values — the cross-claim tier's verification relation.
-/// `Fn` compares by shared-graph identity (the same relation the memo key uses); floats by
-/// bits, so a NaN-carrying argument row still verifies against itself.
+/// A memo hit requires the original field sequence and float bits, including NaN
+/// payloads and signed zero. The canonical sort order can tie reordered fields.
 fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
+    use PortableValue::*;
     value_depth_guarded(|| match (a, b) {
-        (PortableValue::Null, PortableValue::Null) | (PortableValue::Unit, PortableValue::Unit) => {
-            true
+        (Null, Null) | (Unit, Unit) => true,
+        (Bool(x), Bool(y)) => x == y,
+        (Int(x), Int(y)) => x == y,
+        (Float(x), Float(y)) => x.to_bits() == y.to_bits(),
+        (Str(x), Str(y)) => x == y,
+        (List(x), List(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| portable_value_eq(x, y))
         }
-        (PortableValue::Bool(x), PortableValue::Bool(y)) => x == y,
-        (PortableValue::Int(x), PortableValue::Int(y)) => x == y,
-        (PortableValue::Float(x), PortableValue::Float(y)) => x.to_bits() == y.to_bits(),
-        (PortableValue::Str(x), PortableValue::Str(y)) => x == y,
-        (PortableValue::List(xs), PortableValue::List(ys)) => {
-            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| portable_value_eq(x, y))
+        (Map(x), Map(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|((k, x), (l, y))| portable_value_eq(k, l) && portable_value_eq(x, y))
         }
-        (PortableValue::Map(xs), PortableValue::Map(ys)) => {
-            xs.len() == ys.len()
-                && xs.iter().zip(ys).all(|((xk, xv), (yk, yv))| {
-                    portable_value_eq(xk, yk) && portable_value_eq(xv, yv)
-                })
-        }
-        (PortableValue::Set(x), PortableValue::Set(y)) => x == y,
+        (Set(x), Set(y)) => x == y,
         (
-            PortableValue::Record {
-                type_name: tx,
-                fields: fx,
+            Record {
+                type_name: t,
+                fields: x,
             },
-            PortableValue::Record {
-                type_name: ty,
-                fields: fy,
+            Record {
+                type_name: u,
+                fields: y,
             },
-        ) => {
-            tx == ty
-                && fx.len() == fy.len()
-                && fx
-                    .iter()
-                    .zip(fy)
-                    .all(|((kx, vx), (ky, vy))| kx == ky && portable_value_eq(vx, vy))
-        }
+        ) => t == u && portable_entries_eq(x, y),
         (
-            PortableValue::Variant {
-                type_name: tx,
-                variant_name: vx,
-                fields: fx,
+            Variant {
+                type_name: t,
+                variant_name: v,
+                fields: x,
             },
-            PortableValue::Variant {
-                type_name: ty,
-                variant_name: vy,
-                fields: fy,
+            Variant {
+                type_name: u,
+                variant_name: w,
+                fields: y,
             },
-        ) => {
-            tx == ty
-                && vx == vy
-                && fx.len() == fy.len()
-                && fx
-                    .iter()
-                    .zip(fy)
-                    .all(|((kx, vxv), (ky, vyv))| kx == ky && portable_value_eq(vxv, vyv))
-        }
+        ) => t == u && v == w && portable_entries_eq(x, y),
         _ => false,
     })
+}
+
+// Field names and argument labels must also match in their original order.
+fn portable_entries_eq<K: PartialEq>(x: &[(K, PortableValue)], y: &[(K, PortableValue)]) -> bool {
+    x.len() == y.len()
+        && x.iter()
+            .zip(y)
+            .all(|((k, x), (l, y))| k == l && portable_value_eq(x, y))
 }
 
 /// The full argument row in portable form, or `None` when any argument is not portable —
@@ -3086,11 +2997,9 @@ fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
 fn portable_args_from_ctx(
     args: &[(Option<String>, Value)],
 ) -> Option<Vec<(Option<String>, PortableValue)>> {
-    let mut out = Vec::with_capacity(args.len());
-    for (name, value) in args {
-        out.push((name.clone(), portable_value_from_ctx(value)?));
-    }
-    Some(out)
+    args.iter()
+        .map(|(name, value)| Some((name.clone(), portable_value_from_ctx(value)?)))
+        .collect()
 }
 
 /// A typed reification refusal: the first non-portable child, named by its path into the
@@ -3303,14 +3212,12 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
                 // Symbols point into the process-wide canonical table. Their pointer-sized slots
                 // are already included in the enum/Vec allocation; no spelling allocation is
                 // retained per portable entry.
-                PortableValue::Record { fields, .. } => fields
-                    .iter()
-                    .map(|(_, f)| portable_value_size_bytes(f))
-                    .sum::<usize>(),
-                PortableValue::Variant { fields, .. } => fields
-                    .iter()
-                    .map(|(_, f)| portable_value_size_bytes(f))
-                    .sum::<usize>(),
+                PortableValue::Record { fields, .. } | PortableValue::Variant { fields, .. } => {
+                    fields
+                        .iter()
+                        .map(|(_, f)| portable_value_size_bytes(f))
+                        .sum::<usize>()
+                }
             }
     })
 }
@@ -3338,17 +3245,6 @@ pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
         let m = m.borrow();
         (m.map.len(), m.overflow)
     })
-}
-
-fn cross_claim_portable_args_match(
-    stored: &[(Option<String>, PortableValue)],
-    args: &[(Option<String>, PortableValue)],
-) -> bool {
-    stored.len() == args.len()
-        && stored
-            .iter()
-            .zip(args.iter())
-            .all(|((sn, sv), (an, av))| sn == an && portable_value_eq(sv, av))
 }
 
 const CROSS_CLAIM_PREPARED_GRAMMAR_MODULE: &str = "v2.compiler.parse";
@@ -3478,7 +3374,7 @@ fn try_cross_claim_pure_memo(
             .iter()
             .find(|entry| {
                 Rc::ptr_eq(&entry.producer, fn_node)
-                    && cross_claim_portable_args_match(&entry.args, &portable_args)
+                    && portable_entries_eq(&entry.args, &portable_args)
             })
             .map(|entry| entry.served.clone())
     });
@@ -3535,7 +3431,7 @@ fn store_cross_claim_pure_memo(
         if let Some(bucket) = m.map.get(&memo_key) {
             if bucket
                 .iter()
-                .any(|entry| cross_claim_portable_args_match(&entry.args, &portable_args))
+                .any(|entry| portable_entries_eq(&entry.args, &portable_args))
             {
                 return CrossClaimStoreOutcome::AlreadyPresent;
             }
@@ -8914,10 +8810,9 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
     if matches!(op, BinOp::Eq | BinOp::Ne) {
         let equal = left == right;
         if !equal {
-            if let Some(detail) = cross_representation_numeric_straddle(&left, &right) {
-                return Err(InterpError::CrossRepresentationEquality { detail });
-            }
-            if let Some(detail) = cross_family_content_hash_straddle(&left, &right) {
+            if let Some(detail) = cross_representation_numeric_straddle(&left, &right)
+                .or_else(|| cross_family_content_hash_straddle(&left, &right))
+            {
                 return Err(InterpError::CrossRepresentationEquality { detail });
             }
         }
@@ -8961,21 +8856,35 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
 }
 
 fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String> {
+    let refusal = |representations: &str| {
+        Some(format!(
+            "{} vs {} — {representations} are \
+             two representations of one value; Value::eq cannot decide them, so \
+             `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
+             Ground the primitive into its realization to compare \
+             (gunbc.design_argument::goal_safe_efficient_predictable, \
+             gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
+            describe_repr(a),
+            describe_repr(b),
+        ))
+    };
+    let scalar = |v: &Value| {
+        matches!(
+            v,
+            Value::Int(_)
+                | Value::Float(_)
+                | Value::Bool(_)
+                | Value::Null
+                | Value::Unit
+                | Value::Str(_)
+        )
+    };
     value_depth_guarded(|| match (a, b) {
         (Value::Int(_) | Value::Float(_), v @ Value::Variant { .. })
         | (v @ Value::Variant { .. }, Value::Int(_) | Value::Float(_))
             if free_monoid_to_vec(v).is_none() =>
         {
-            Some(format!(
-                "{} vs {} — a number and its coproduct (Nat Zero/Succ) encoding are \
-                 two representations of one value; Value::eq cannot decide them, so \
-                 `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
-                 Ground the primitive into its realization to compare \
-                 (gunbc.design_argument::goal_safe_efficient_predictable, \
-                 gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
-                describe_repr(a),
-                describe_repr(b),
-            ))
+            refusal("a number and its coproduct (Nat Zero/Succ) encoding")
         }
         (
             Value::Bool(_),
@@ -8992,30 +8901,10 @@ fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String>
                 ..
             },
             Value::Bool(_),
-        ) if fields.is_empty() && matches!(variant_name.0, "True" | "False") => Some(format!(
-            "{} vs {} — a native Bool and its True/False coproduct encoding are \
-                 two representations of one value; Value::eq cannot decide them, so \
-                 `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
-                 Ground the primitive into its realization to compare \
-                 (gunbc.design_argument::goal_safe_efficient_predictable, \
-                 gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
-            describe_repr(a),
-            describe_repr(b),
-        )),
-        (
-            Value::Int(_)
-            | Value::Float(_)
-            | Value::Bool(_)
-            | Value::Null
-            | Value::Unit
-            | Value::Str(_),
-            Value::Int(_)
-            | Value::Float(_)
-            | Value::Bool(_)
-            | Value::Null
-            | Value::Unit
-            | Value::Str(_),
-        ) => None,
+        ) if fields.is_empty() && matches!(variant_name.0, "True" | "False") => {
+            refusal("a native Bool and its True/False coproduct encoding")
+        }
+        _ if scalar(a) && scalar(b) => None,
         (
             Value::Variant {
                 variant_name: an,
@@ -9047,51 +8936,33 @@ fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String>
     })
 }
 
-fn is_content_hash_family_variant(name: &str) -> bool {
-    matches!(name, "Fnv1a64" | "Sha256Hash" | "Sha1Hash" | "Sha512Hash")
-}
-
-fn is_content_hash_value(v: &Value) -> bool {
-    match v {
+fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
+    let family = |v: &Value| match v {
         Value::Variant {
             type_name,
             variant_name,
             ..
-        } => type_name.0 == "ContentHash" && is_content_hash_family_variant(variant_name.0),
-        _ => false,
-    }
-}
-
-fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
-    match (a, b) {
-        (va, vb) if is_content_hash_value(va) && is_content_hash_value(vb) => {
-            let (an, bn) = match (va, vb) {
-                (
-                    Value::Variant {
-                        variant_name: an, ..
-                    },
-                    Value::Variant {
-                        variant_name: bn, ..
-                    },
-                ) => (an, bn),
-                _ => return None,
-            };
-            if an == bn {
-                None
-            } else {
-                Some(format!(
-                    "{} vs {} — ContentHash families are not comparable; bare `==` would \
-                     silently fabricate `false` whereas structural fnv1a64 and cited \
-                     SHA-256/SHA-1/SHA-512 digests are different kinds with different remedies \
-                     (gunbc.design_argument::fail_closed / feature:content-hash-family-grounded). Match on family \
-                     and use per-family eq, or admit_pin_integrity at union carriers.",
-                    describe_repr(a),
-                    describe_repr(b),
-                ))
-            }
+        } if type_name.0 == "ContentHash"
+            && matches!(
+                variant_name.0,
+                "Fnv1a64" | "Sha256Hash" | "Sha1Hash" | "Sha512Hash"
+            ) =>
+        {
+            Some(*variant_name)
         }
         _ => None,
-    }
+    };
+    (family(a)? != family(b)?).then(|| {
+        format!(
+            "{} vs {} — ContentHash families are not comparable; bare `==` would \
+             silently fabricate `false` whereas structural fnv1a64 and cited \
+             SHA-256/SHA-1/SHA-512 digests are different kinds with different remedies \
+             (gunbc.design_argument::fail_closed / feature:content-hash-family-grounded). Match on family \
+             and use per-family eq, or admit_pin_integrity at union carriers.",
+            describe_repr(a),
+            describe_repr(b),
+        )
+    })
 }
 
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
@@ -9113,55 +8984,18 @@ fn describe_repr(v: &Value) -> String {
 }
 
 fn eval_int_binop(op: &BinOp, a: i64, b: i64) -> InterpResult<Value> {
+    let checked = |op, result: Option<i64>| {
+        result
+            .map(Value::Int)
+            .ok_or(InterpError::IntegerOverflow { op, lhs: a, rhs: b })
+    };
     match op {
-        BinOp::Add => a
-            .checked_add(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "+",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Sub => a
-            .checked_sub(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "-",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Mul => a
-            .checked_mul(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "*",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Div => {
-            if b == 0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            a.checked_div(b)
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "/",
-                    lhs: a,
-                    rhs: b,
-                })
-        }
-        BinOp::Mod => {
-            if b == 0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            a.checked_rem(b)
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "%",
-                    lhs: a,
-                    rhs: b,
-                })
-        }
+        BinOp::Add => checked("+", a.checked_add(b)),
+        BinOp::Sub => checked("-", a.checked_sub(b)),
+        BinOp::Mul => checked("*", a.checked_mul(b)),
+        BinOp::Div | BinOp::Mod if b == 0 => Err(InterpError::DivisionByZero),
+        BinOp::Div => checked("/", a.checked_div(b)),
+        BinOp::Mod => checked("%", a.checked_rem(b)),
         BinOp::Lt => Ok(Value::Bool(a < b)),
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
@@ -9175,18 +9009,9 @@ fn eval_float_binop(op: &BinOp, a: f64, b: f64) -> InterpResult<Value> {
         BinOp::Add => Ok(Value::Float(a + b)),
         BinOp::Sub => Ok(Value::Float(a - b)),
         BinOp::Mul => Ok(Value::Float(a * b)),
-        BinOp::Div => {
-            if b == 0.0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            Ok(Value::Float(a / b))
-        }
-        BinOp::Mod => {
-            if b == 0.0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            Ok(Value::Float(a % b))
-        }
+        BinOp::Div | BinOp::Mod if b == 0.0 => Err(InterpError::DivisionByZero),
+        BinOp::Div => Ok(Value::Float(a / b)),
+        BinOp::Mod => Ok(Value::Float(a % b)),
         BinOp::Lt => Ok(Value::Bool(a < b)),
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
@@ -9199,14 +9024,7 @@ fn eval_unaryop(op: &UnaryOpKind, val: Value) -> InterpResult<Value> {
     match op {
         UnaryOpKind::Not => Ok(Value::Bool(!val.is_truthy())),
         UnaryOpKind::Neg => match val {
-            Value::Int(n) => n
-                .checked_neg()
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "-",
-                    lhs: 0,
-                    rhs: n,
-                }),
+            Value::Int(n) => eval_int_binop(&BinOp::Sub, 0, n),
             Value::Float(n) => Ok(Value::Float(-n)),
             _ => Err(type_error(format!("cannot negate {}", val.type_label()))),
         },
@@ -14254,10 +14072,7 @@ pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
     if let Some(rhs) = item.children.iter().next().cloned() {
         return Some(rhs);
     }
-    match item.inferred.as_deref() {
-        Some(InferredNode::Resolved { node }) => Some(node.clone()),
-        _ => None,
-    }
+    item.inferred.clone().and_then(inferred_to_node)
 }
 
 #[cfg(test)]
@@ -16451,50 +16266,20 @@ fn acquired_source_tokens_value(
         // Preserve v1.std.core.TokenShape constructor identities at this seed boundary.
         // shape_display_name is a diagnostic label, not this identity projection.
         // No wildcard: a changed constructor must stop compilation, never shrink a census.
-        let class = match token.shape {
-            crate::v1_std_core::TokenShape::ShKeyword => "ShKeyword",
-            crate::v1_std_core::TokenShape::ShLBrace => "ShLBrace",
-            crate::v1_std_core::TokenShape::ShRBrace => "ShRBrace",
-            crate::v1_std_core::TokenShape::ShLParen => "ShLParen",
-            crate::v1_std_core::TokenShape::ShRParen => "ShRParen",
-            crate::v1_std_core::TokenShape::ShLBracket => "ShLBracket",
-            crate::v1_std_core::TokenShape::ShRBracket => "ShRBracket",
-            crate::v1_std_core::TokenShape::ShLt => "ShLt",
-            crate::v1_std_core::TokenShape::ShGt => "ShGt",
-            crate::v1_std_core::TokenShape::ShLe => "ShLe",
-            crate::v1_std_core::TokenShape::ShGe => "ShGe",
-            crate::v1_std_core::TokenShape::ShFatArrow => "ShFatArrow",
-            crate::v1_std_core::TokenShape::ShArrow => "ShArrow",
-            crate::v1_std_core::TokenShape::ShColon => "ShColon",
-            crate::v1_std_core::TokenShape::ShComma => "ShComma",
-            crate::v1_std_core::TokenShape::ShDot => "ShDot",
-            crate::v1_std_core::TokenShape::ShDotDot => "ShDotDot",
-            crate::v1_std_core::TokenShape::ShEq => "ShEq",
-            crate::v1_std_core::TokenShape::ShEqEq => "ShEqEq",
-            crate::v1_std_core::TokenShape::ShNe => "ShNe",
-            crate::v1_std_core::TokenShape::ShPlus => "ShPlus",
-            crate::v1_std_core::TokenShape::ShMinus => "ShMinus",
-            crate::v1_std_core::TokenShape::ShStar => "ShStar",
-            crate::v1_std_core::TokenShape::ShSlash => "ShSlash",
-            crate::v1_std_core::TokenShape::ShPercent => "ShPercent",
-            crate::v1_std_core::TokenShape::ShBang => "ShBang",
-            crate::v1_std_core::TokenShape::ShAnd => "ShAnd",
-            crate::v1_std_core::TokenShape::ShOr => "ShOr",
-            crate::v1_std_core::TokenShape::ShQuestion => "ShQuestion",
-            crate::v1_std_core::TokenShape::ShNullCoalesce => "ShNullCoalesce",
-            crate::v1_std_core::TokenShape::ShCaret => "ShCaret",
-            crate::v1_std_core::TokenShape::ShPipe => "ShPipe",
-            crate::v1_std_core::TokenShape::ShPipeArrow => "ShPipeArrow",
-            crate::v1_std_core::TokenShape::ShLitStr => "ShLitStr",
-            crate::v1_std_core::TokenShape::ShLitInt => "ShLitInt",
-            crate::v1_std_core::TokenShape::ShLitFloat => "ShLitFloat",
-            crate::v1_std_core::TokenShape::ShIdent => "ShIdent",
-            crate::v1_std_core::TokenShape::ShStrBegin => "ShStrBegin",
-            crate::v1_std_core::TokenShape::ShStrMid => "ShStrMid",
-            crate::v1_std_core::TokenShape::ShStrEnd => "ShStrEnd",
-            crate::v1_std_core::TokenShape::ShNewline => "ShNewline",
-            crate::v1_std_core::TokenShape::ShEof => "ShEof",
-            crate::v1_std_core::TokenShape::ShUnknown => "ShUnknown",
+        macro_rules! token_class {
+            ($($shape:ident),+ $(,)?) => {
+                match token.shape {
+                    $(crate::v1_std_core::TokenShape::$shape => stringify!($shape),)+
+                }
+            };
+        }
+        let class = token_class! {
+            ShKeyword, ShLBrace, ShRBrace, ShLParen, ShRParen, ShLBracket, ShRBracket,
+            ShLt, ShGt, ShLe, ShGe, ShFatArrow, ShArrow, ShColon, ShComma, ShDot, ShDotDot,
+            ShEq, ShEqEq, ShNe, ShPlus, ShMinus, ShStar, ShSlash, ShPercent, ShBang,
+            ShAnd, ShOr, ShQuestion, ShNullCoalesce, ShCaret, ShPipe, ShPipeArrow,
+            ShLitStr, ShLitInt, ShLitFloat, ShIdent, ShStrBegin, ShStrMid, ShStrEnd,
+            ShNewline, ShEof, ShUnknown,
         };
         projected.push(record_value(
             ctx,
@@ -16624,49 +16409,22 @@ fn argv_materialization_value(
     }
 }
 
-/// SGR foreground parameters per `SemanticColor`, mirroring the `extdeps.render.ansi`
-/// authority (`ansi_mappings` in `dag/extdeps/render/ansi.dag`). Seed realization until the
-/// interpreter consumes that table directly; dissolution is the checkable receipt ROADMAP §1
-/// "interpreter terminal-output de-fork" (`dag/gunbc/roadmap/roadmap_authority.dag`).
-pub mod sgr {
-    pub const SUCCESS: &str = "38;5;34";
-    pub const ERROR: &str = "38;5;196";
-    pub const WARNING: &str = "38;5;208";
-    pub const INFO: &str = "38;5;39";
-    pub const DIM: &str = "2";
-}
-
 /// Whether the CLI should emit ANSI color, mirroring the `color` arm of
 /// `extdeps.render.terminal_capability.detect_capability`: NO_COLOR and TERM=dumb force it
 /// off; otherwise on for an interactive TTY or a CI log viewer (renders SGR). CI keeps color
 /// though it loses cursor addressing — the CI/interactive split this PR models.
-pub fn color_enabled() -> bool {
+fn color_enabled() -> bool {
     use std::io::IsTerminal;
     thread_local! {
-        static ENABLED: Cell<Option<bool>> = const { Cell::new(None) };
-    }
-    ENABLED.with(|c| match c.get() {
-        Some(b) => b,
-        None => {
+        static ENABLED: bool = {
             let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-            let dumb = std::env::var("TERM").map(|t| t == "dumb").unwrap_or(false);
+            let dumb = std::env::var("TERM").is_ok_and(|t| t == "dumb");
             let ci = std::env::var_os("CI").is_some_and(|v| v != "0" && !v.is_empty());
             let is_tty = std::io::stderr().is_terminal() || std::io::stdout().is_terminal();
-            let b = !no_color && !dumb && (is_tty || ci);
-            c.set(Some(b));
-            b
-        }
-    })
-}
-
-/// Wrap `text` in the given SGR parameters when color is enabled, else return it
-/// plain — the single funnel so a NO_COLOR/redirected run never leaks escapes.
-pub fn paint(text: &str, sgr_params: &str) -> String {
-    if color_enabled() {
-        format!("\x1b[{sgr_params}m{text}\x1b[0m")
-    } else {
-        text.to_string()
+            !no_color && !dumb && (is_tty || ci)
+        };
     }
+    ENABLED.with(|&enabled| enabled)
 }
 
 /// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
@@ -16997,7 +16755,9 @@ fn neutralize_workflow_commands(text: &str) -> String {
 fn trace_emit(channel: OutputChannel, line: &str) {
     match output_decision(channel) {
         OutputDecision::Suppressed => {}
-        OutputDecision::Condensed => eprintln!("{}", paint(&format!("  {line}"), sgr::DIM)),
+        // The condensed trace uses the dim style from extdeps.render.ansi.
+        OutputDecision::Condensed if color_enabled() => eprintln!("\x1b[2m  {line}\x1b[0m"),
+        OutputDecision::Condensed => eprintln!("  {line}"),
         OutputDecision::Full => eprintln!("{}", line),
     }
 }
@@ -19150,16 +18910,10 @@ fn transport_outcome_output_field(
     ctx: &InterpContext,
     outcome_type: &str,
 ) -> Option<String> {
-    let return_type = match op_node.inferred.as_deref()? {
-        InferredNode::Resolved { node } => node,
-        _ => return None,
-    };
-    return_type.children.iter().find_map(|field| {
-        let field_type = match field.inferred.as_deref()? {
-            InferredNode::Resolved { node } => node,
-            _ => return None,
-        };
-        let type_name = authored_name_at(ctx.si(), field_type.clone());
+    let output = op_node.inferred.clone().and_then(inferred_to_node)?;
+    output.children.iter().find_map(|field| {
+        let field_type = field.inferred.clone().and_then(inferred_to_node)?;
+        let type_name = authored_name_at(ctx.si(), field_type);
         (type_name.rsplit('.').next() == Some(outcome_type))
             .then(|| authored_name_at(ctx.si(), field.clone()))
     })
@@ -19609,26 +19363,9 @@ fn decide_rest_exchange(
     if !(200..300).contains(&status) {
         return refused(rest_status_refused_value(ctx, status, body));
     }
-    let mapped = if response_format == "Text" {
-        map_response_to_value(&body, op_node, ctx)
-    } else {
-        let json = match serde_json::from_str::<serde_json::Value>(&body) {
-            Ok(json) => json,
-            Err(_) => {
-                let cause = rest_body_not_json_cause(body.len());
-                return refused(rest_body_undecodable_value(ctx, status, cause));
-            }
-        };
-        match map_response_to_value_json(&json, op_node, ctx) {
-            Ok(mapped) => mapped,
-            Err(refusal) => {
-                return refused(rest_body_undecodable_value(
-                    ctx,
-                    status,
-                    rest_response_declared_cause(&refusal),
-                ));
-            }
-        }
+    let mapped = match map_response_to_value(&body, response_format, op_node, ctx) {
+        Ok(value) => value,
+        Err(cause) => return refused(rest_body_undecodable_value(ctx, status, cause)),
     };
     if let Some(missing) = rest_payload_null_fields(&mapped, op_node, ctx) {
         let cause = rest_body_null_members_cause(&missing);
@@ -20270,56 +20007,48 @@ fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> Int
     Ok(filled)
 }
 
-fn map_response_to_value(text: &str, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return str_value(text),
-    };
-    let children = &return_type.children;
-    if children.is_empty() {
-        return str_value(text);
-    }
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        fields.push((ctx.sym(&field_name), str_value(text)));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-    Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
-    }
-}
-
-fn rest_output_child_is_list(child: &Rc<Node>, ctx: &InterpContext) -> bool {
-    let Some(crate::v1_std_core::InferredNode::Resolved { node }) = child.inferred.as_deref()
+// A response without declared fields keeps its original carrier. With fields,
+// both formats use the same declared names and record order. Only JSON reads
+// the field mapping and decodes its declared type.
+fn map_response_to_value(
+    body: &str,
+    response_format: &str,
+    op_node: &Rc<Node>,
+    ctx: &InterpContext,
+) -> Result<Value, String> {
+    let json = (response_format != "Text")
+        .then(|| serde_json::from_str::<serde_json::Value>(body))
+        .transpose()
+        .map_err(|_| rest_body_not_json_cause(body.len()))?;
+    let Some(output) = op_node
+        .inferred
+        .clone()
+        .and_then(inferred_to_node)
+        .filter(|node| !node.children.is_empty())
     else {
-        return false;
+        return Ok(match json {
+            Some(value) => json_to_value(&value, ctx),
+            None => str_value(body),
+        });
     };
-    wire_container(node, ctx) == Some("List")
+    let mut fields = Vec::with_capacity(output.children.len());
+    for child in output.children.iter() {
+        let name = authored_name_at(ctx.si(), child.clone());
+        let value = match &json {
+            Some(json) => rest_json_output_field(json, child, &name, output.children.len(), ctx)
+                .map_err(|cause| rest_response_declared_cause(&cause))?,
+            None => str_value(body),
+        };
+        fields.push((ctx.sym(&name), value));
+    }
+    Ok(Value::Record {
+        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
+        fields: Rc::new(sorted_fields(fields)),
+    })
 }
 
 fn rest_output_child_is_optional(child: &Rc<Node>) -> bool {
     child.return_cardinality == Cardinality::CardOptional
-}
-
-fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> BTreeSet<String> {
-    op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node),
-            _ => None,
-        })
-        .map(|return_type| {
-            return_type
-                .children
-                .iter()
-                .filter(|child| rest_declared_member_is_nullable(child, ctx))
-                .map(|child| authored_name_at(ctx.si(), child.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// WHICH NAMES THESE ARE: the members of a response that were left uninhabited, and whether every one
@@ -20328,7 +20057,7 @@ fn rest_optional_output_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
 ///
 /// Names out of the declaration tree may be published on a credential path -- they are facts about this
 /// repository, the same class of fact `rest_response_declared_cause` already publishes as its located
-/// field. Names the RESPONSE presented may not, and `map_response_to_value_json` / `map_response_to_value`
+/// field. Names the RESPONSE presented may not, and `map_response_to_value` / `map_response_to_value`
 /// fall through to `json_to_value` when the output type resolves to no children at all, which puts the
 /// body's own keys into the record. Hence `declared`, computed once from the declaration here.
 pub struct RestNullMembers {
@@ -20356,25 +20085,7 @@ impl RestMemberPath {
     }
 }
 
-fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> BTreeSet<String> {
-    op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node),
-            _ => None,
-        })
-        .map(|return_type| {
-            return_type
-                .children
-                .iter()
-                .map(|child| authored_name_at(ctx.si(), child.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value_json` stores a declared field under its
+/// THE MEMBER LOOKUP BOTH DEPTHS USE. `map_response_to_value` stores a declared field under its
 /// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
 /// built, so the authored name the declaration carries is what finds the presented value at either
 /// depth.
@@ -20404,7 +20115,7 @@ fn rest_declared_member_is_nullable(field: &Rc<Node>, ctx: &InterpContext) -> bo
 }
 
 /// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES, for one presented value of one declared
-/// field. The authority and its bounds are documented on `rest_declared_uninhabited_member_paths`.
+/// field. The authority and its bounds are documented on `rest_payload_null_fields`.
 fn rest_declared_field_uninhabited_members(
     field: &Rc<Node>,
     value: &Value,
@@ -20547,183 +20258,101 @@ fn rest_declared_type_uninhabited_members(
     })
 }
 
-/// THE SAME ADMISSION AT EVERY DEPTH THE DECLARATION REACHES.
-///
-/// `rest_payload_null_fields` below is the ONE authority for which declared members a response left
-/// uninhabited, and `decide_rest_exchange` consults it for every observed body: the wet transport's
-/// real response and a witness frame's `RestReplayExchangeFound` observation are decided by the same
-/// call, so what is admitted here is admitted on both routes and nothing can be looser on replay
-/// than it is in production. It used to stop at the mapped ROOT, and the root was not the whole
-/// contract. The type-directed decode builds a nested record out of the members the BODY presented,
-/// so a required member of a nested declaration could be answered by OMITTING it; and it answers a
-/// JSON null with `Value::Null` before asking what the declared type was, so null could inhabit a
-/// member the declaration does not make optional. Both shapes were refused at the root and admitted
-/// one level down -- the failure `gunbc.recurring_failure_mode.rest_response_coproduct_decoded_type_blind`
-/// records ("a null admitted at a non-optional declared field"), at the depth its repair did not reach.
-///
-/// The walk reads the DECLARATION and never the body, so every name it emits is a declared member's
-/// authored name -- which is what lets the refusal publish it on a credential path. Where the
-/// declaration stops being a shape this authority can read -- an unresolved type, a coproduct, a
-/// `Set`, an `ExactDecimal`, an opaque scalar -- the walk STOPS rather than guesses, so it cannot
-/// refuse a shape it has not been told about.
-fn rest_declared_uninhabited_member_paths(
-    mapped: &Value,
-    op_node: &Rc<Node>,
-    ctx: &InterpContext,
-) -> Vec<RestMemberPath> {
-    let Some(return_type) = op_node
-        .inferred
-        .as_deref()
-        .and_then(|inferred| match inferred {
-            InferredNode::Resolved { node } => Some(node.clone()),
-            _ => None,
-        })
-    else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for child in return_type.children.iter() {
-        let member_name = authored_name_at(ctx.si(), child.clone());
-        // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
-        // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
-        let Some(presented) = mapped_member(mapped, &member_name) else {
-            continue;
-        };
-        if matches!(presented, Value::Null) {
-            continue;
-        }
-        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
-    }
-    out
-}
-
+/// Both live and replayed responses pass through this check. Root fields keep
+/// their mapped order, followed by nested paths in declaration order. Only
+/// declared names and indices computed by the interpreter may be published.
 fn rest_payload_null_fields(
     mapped: &Value,
     op_node: &Rc<Node>,
     ctx: &InterpContext,
 ) -> Option<RestNullMembers> {
-    let optional = rest_optional_output_field_names(op_node, ctx);
-    let declared = rest_output_declared_field_names(op_node, ctx);
-    match mapped {
-        Value::Record { fields, .. } => {
-            // Each root name carries WHO VOUCHEs FOR IT, decided where the name is built and never from
-            // how it reads. Today every name here is one `map_response_to_value_json` assembled from a
-            // declared child -- a body-shaped mapping arrives as `Value::Map`, which has no names to
-            // name -- but this is the one place a name could arrive from the body, so it is vouched for
-            // only by a lookup against the declared output field names. A key like `"a.b"` or
-            // `"weird[0]"` would be a key the response chose: punctuation is not a receipt, and it stays
-            // unpublished exactly as `"message"` does.
-            let mut paths: Vec<RestMemberPath> = fields
-                .iter()
-                .filter(|(name, value)| matches!(value, Value::Null) && !optional.contains(name.0))
-                .map(|(name, _)| name.0.to_owned())
-                .map(|name| {
-                    if declared.contains(&name) {
-                        RestMemberPath::Declared(name)
-                    } else {
-                        RestMemberPath::Presented(name)
-                    }
-                })
-                .collect();
-            // THE SAME TEST BELOW THE ROOT. The filter above names the declared members the mapped
-            // root left uninhabited; the walk below names the ones a NESTED declaration left
-            // uninhabited, by dotted path. One authority decides both, and `decide_rest_exchange`
-            // consults it for the real transport's body and for a witness frame's replayed body
-            // alike, so neither route can admit a shape the other refuses. The walk reads every name
-            // off the resolved declaration and computes its own indices, so what it returns is
-            // `Declared` by construction -- it is never re-checked against a spelling.
-            for nested in rest_declared_uninhabited_member_paths(mapped, op_node, ctx) {
-                if !paths.iter().any(|path| path.name() == nested.name()) {
-                    paths.push(nested);
-                }
-            }
-            if paths.is_empty() {
-                None
-            } else {
-                // Every name must be vouched for, not just most of them: one body-shaped record in a
-                // mixed set would put a presented key on the credential path beside the declared names,
-                // so a single `Presented` arm withholds the whole set.
-                Some(RestNullMembers {
-                    declared: paths
-                        .iter()
-                        .all(|path| matches!(path, RestMemberPath::Declared(_))),
-                    paths: paths.iter().map(|path| path.name().to_string()).collect(),
-                })
-            }
+    let fields = match mapped {
+        Value::Record { fields, .. } => fields,
+        Value::Null => {
+            return Some(RestNullMembers {
+                paths: vec!["<mapped-null>".to_string()],
+                declared: false,
+            })
         }
-        // No record at all: there is no name to vouch for, only the fact that one was expected.
-        Value::Null => Some(RestNullMembers {
-            paths: vec!["<mapped-null>".to_string()],
-            declared: false,
-        }),
-        _ => None,
+        _ => return None,
+    };
+
+    let mut declared = std::collections::BTreeMap::new();
+    let mut nested = Vec::new();
+    if let Some(output) = op_node.inferred.clone().and_then(inferred_to_node) {
+        for child in output.children.iter() {
+            let name = authored_name_at(ctx.si(), child.clone());
+            if let Some(value) = mapped_member(mapped, &name).filter(|v| !matches!(v, Value::Null))
+            {
+                rest_declared_field_uninhabited_members(child, value, &name, ctx, &mut nested);
+            }
+            // Preserve the optional set's union if a name occurs more than once.
+            *declared.entry(name).or_insert(false) |= rest_declared_member_is_nullable(child, ctx);
+        }
     }
+
+    let mut paths = Vec::new();
+    for (name, value) in fields.iter() {
+        if matches!(value, Value::Null) {
+            paths.push(match declared.get(name.0) {
+                Some(true) => continue,
+                Some(false) => RestMemberPath::Declared(name.0.to_owned()),
+                None => RestMemberPath::Presented(name.0.to_owned()),
+            });
+        }
+    }
+    // A matching spelling must never upgrade a presented name to a declared one.
+    for path in nested {
+        if !paths.iter().any(|p| p.name() == path.name()) {
+            paths.push(path);
+        }
+    }
+    (!paths.is_empty()).then(|| RestNullMembers {
+        declared: paths
+            .iter()
+            .all(|path| matches!(path, RestMemberPath::Declared(_))),
+        paths: paths
+            .into_iter()
+            .map(|p| match p {
+                RestMemberPath::Declared(name) | RestMemberPath::Presented(name) => name,
+            })
+            .collect(),
+    })
 }
 
-fn map_response_root_into_payload_field(
+fn rest_json_output_field(
     json: &serde_json::Value,
     child: &Rc<Node>,
+    name: &str,
+    payload_count: usize,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    if rest_output_child_is_list(child, ctx) {
-        if json.is_array() {
-            decode_json_by_declared_field(json, child, ctx)
-        } else {
-            Ok(Value::Null)
-        }
-    } else if json.is_array() {
-        Ok(Value::Null)
-    } else {
-        decode_json_by_declared_field(json, child, ctx)
-    }
-}
-
-fn map_response_to_value_json(
-    json: &serde_json::Value,
-    op_node: &Rc<Node>,
-    ctx: &InterpContext,
-) -> Result<Value, RestResponseDecodeRefusal> {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return Ok(json_to_value(json, ctx)),
+    let from = extract_from_key(child, ctx);
+    let member = match &from {
+        Some(path) => json.pointer(&format!("/{path}")),
+        None => json.get(name),
     };
-    let children = &return_type.children;
-    if children.is_empty() {
-        return Ok(json_to_value(json, ctx));
-    }
-
-    let payload_count = children.len();
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        let from_key = extract_from_key(child, ctx);
-        let val = match from_key {
-            Some(path) => {
-                let pointer = format!("/{}", path);
-                match json.pointer(&pointer) {
-                    Some(v) => decode_json_by_declared_field(v, child, ctx)?,
-                    None => Value::Null,
-                }
+    let value = match member {
+        Some(value) => decode_json_by_declared_field(value, child, ctx)?,
+        // An explicit mapping never falls back to the whole body. Only a
+        // single implicit field may consume it, with matching array shape.
+        None if from.is_none() && payload_count == 1 => {
+            let list = child
+                .inferred
+                .clone()
+                .and_then(inferred_to_node)
+                .is_some_and(|node| wire_container(&node, ctx) == Some("List"));
+            if list == json.is_array() {
+                decode_json_by_declared_field(json, child, ctx)?
+            } else {
+                Value::Null
             }
-            None => match json.get(&field_name) {
-                Some(v) => decode_json_by_declared_field(v, child, ctx)?,
-                None if payload_count == 1 => {
-                    map_response_root_into_payload_field(json, child, ctx)?
-                }
-                None => Value::Null,
-            },
-        };
-        let val = match val {
-            Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
-            val => declared_optional_field(child, val, ctx),
-        };
-        fields.push((ctx.sym(&field_name), val));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-
-    Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
+        }
+        None => Value::Null,
+    };
+    Ok(match value {
+        Value::Null if rest_declared_member_is_nullable(child, ctx) => optional_absent(ctx),
+        value => declared_optional_field(child, value, ctx),
     })
 }
 
@@ -20965,7 +20594,7 @@ fn decode_json_by_declared_field(
             Some(InferredNode::Resolved { .. })
         )
     {
-        // `map_response_to_value_json` decides by the declaration whether this is absence.
+        // `map_response_to_value` decides by the declaration whether this is absence.
         return Ok(Value::Null);
     }
     let path = authored_name_at(ctx.si(), field.clone());
@@ -25376,36 +25005,42 @@ mod wall_deadline_kill_tests {
     }
 
     #[cfg(target_os = "linux")]
+    fn assert_sleep_group(
+        ctx: &super::InterpContext,
+        ceiling: Option<std::time::Duration>,
+        own_group: bool,
+    ) {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("5");
+        configure_shell_process_group_for_wall_kill(&mut cmd, ctx, ceiling);
+        let mut child = cmd.spawn().expect("spawn sleep");
+        let pid = child.id();
+        let group = pgid_of(pid);
+        let expected = if own_group {
+            pid as i32
+        } else {
+            pgid_of(std::process::id())
+        };
+        // Reap the probe even if its group disagrees with the expectation.
+        if own_group && group == pid as i32 {
+            kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
+        } else {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+        assert_eq!(
+            group, expected,
+            "own group {own_group}, leg ceiling {ceiling:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn armed_wall_deadline_spawns_the_child_as_its_own_process_group_leader() {
         let armed = wet_ctx();
         let _scope = armed.enter_evaluation_budget("process-group", None, Some(60_000));
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &armed, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pid as i32,
-            "armed: the child must lead its own group"
-        );
-        kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
-        let _ = child.wait();
-
-        let unarmed = wet_ctx();
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &unarmed, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pgid_of(std::process::id()),
-            "unarmed: the child stays in our group"
-        );
-        let _ = child.kill();
-        let _ = child.wait();
+        assert_sleep_group(&armed, None, true);
+        assert_sleep_group(&wet_ctx(), None, false);
     }
 
     /// Review 96950: the process group exists only where a ceiling exists. Two cases, one
@@ -25424,46 +25059,14 @@ mod wall_deadline_kill_tests {
     #[test]
     fn group_is_armed_only_where_a_ceiling_exists() {
         // (a) no ceiling at all: the child must remain in OUR group.
-        let bare = wet_ctx();
-        assert!(
-            bare.witness_wall_deadline.get().is_none(),
-            "precondition: the outer witness budget is unarmed"
-        );
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(&mut cmd, &bare, None);
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pgid_of(std::process::id()),
-            "no ceiling armed: the child must stay in our foreground group so Ctrl-C reaches it"
-        );
-        let _ = child.kill();
-        let _ = child.wait();
-
-        // (b) per-leg ceiling only: the child must lead its own group.
-        let leg_only = wet_ctx();
-        assert!(
-            leg_only.witness_wall_deadline.get().is_none(),
-            "precondition: the outer witness budget is still unarmed"
-        );
-        let mut cmd = Command::new("sleep");
-        cmd.arg("5");
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &leg_only,
-            Some(std::time::Duration::from_secs(2)),
-        );
-        let mut child = cmd.spawn().expect("spawn sleep");
-        let pid = child.id();
-        assert_eq!(
-            pgid_of(pid),
-            pid as i32,
-            "a per-leg ceiling alone must arm the group so the per-leg kill is total"
-        );
-        kill_shell_process_group(pid).expect("a spawned child's pid is signalable");
-        let _ = child.wait();
+        for ceiling in [None, Some(std::time::Duration::from_secs(2))] {
+            let ctx = wet_ctx();
+            assert!(
+                ctx.witness_wall_deadline.get().is_none(),
+                "outer budget must be unarmed"
+            );
+            assert_sleep_group(&ctx, ceiling, ceiling.is_some());
+        }
     }
 
     #[test]
@@ -25540,18 +25143,21 @@ mod wall_deadline_kill_tests {
     /// Green control: a fast `echo` under a GENEROUS per-leg deadline is a normal completion —
     /// exit 0 and NOT an overrun. Without this the red test above would also pass against a sink
     /// that always reports overran, proving nothing.
-    #[test]
-    fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
+    fn green_leg(
+        text: &str,
+        stream: fn() -> Stdio,
+        arm_seconds: u64,
+    ) -> super::bounded_shell_host_drain::ShellCaptureResult {
         let ctx = wet_ctx();
         let mut cmd = Command::new("echo");
-        cmd.arg("green")
+        cmd.arg(text)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdout(stream())
+            .stderr(stream());
         configure_shell_process_group_for_wall_kill(
             &mut cmd,
             &ctx,
-            Some(std::time::Duration::from_secs(2)),
+            Some(std::time::Duration::from_secs(arm_seconds)),
         );
         let child = cmd.spawn().expect("spawn echo");
         let (output_opt, overran) = wait_child_honoring_wall_deadline(
@@ -25566,6 +25172,12 @@ mod wall_deadline_kill_tests {
         assert!(!overran, "a fast green leg must not report overran");
         let output = output_opt.expect("non-overrun wait always captures");
         assert!(output.exit_status.success(), "the green leg must exit 0");
+        output
+    }
+
+    #[test]
+    fn green_leg_under_per_leg_deadline_exits_zero_not_overran() {
+        green_leg("green", Stdio::null, 2);
     }
 
     /// Output-preservation control for the fleet leg's completion half (side-chat review of the
@@ -25579,35 +25191,9 @@ mod wall_deadline_kill_tests {
     /// above cannot notice.
     #[test]
     fn green_leg_under_per_leg_deadline_preserves_captured_output() {
-        let ctx = wet_ctx();
         let expected = "fleet-leg-output-preserved";
         let expected_bytes = format!("{expected}\n").into_bytes();
-        let mut cmd = Command::new("echo");
-        cmd.arg(expected)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &ctx,
-            Some(std::time::Duration::from_secs(30)),
-        );
-        let child = cmd.spawn().expect("spawn echo");
-        let (output_opt, overran) = wait_child_honoring_wall_deadline(
-            child,
-            &ctx,
-            "echo",
-            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
-            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-            Some(std::time::Duration::from_secs(30)),
-        )
-        .expect("a green leg under a generous deadline must succeed");
-        assert!(
-            !overran,
-            "a fast green leg must not report overran, or its output is not a completion's output"
-        );
-        let output = output_opt.expect("non-overrun wait always captures");
-        assert!(output.exit_status.success(), "the green leg must exit 0");
+        let output = green_leg(expected, Stdio::piped, 30);
         assert!(
             !output.stdout.truncated,
             "the leg's stdout must be retained whole, not truncated: {:?}",
@@ -27134,8 +26720,8 @@ mod the_emitted_listing_producer_refuses_too {
                 "fn main() {{\n    let file_path = std::env::args().nth(1).unwrap();\n    \
                  {}\n    \
                  let (file_success, file_content, file_error, file_byte_count, file_error_kind): (bool, String, String, i64, String) = {}\n{}\n}}\n",
-                crate::v1_compiler_emit_rust::file_io_error_kind_fn(),
-                crate::v1_compiler_emit_rust::file_list_match_expr(),
+                crate::v1_compiler_rust_render::file_io_error_kind_fn(),
+                crate::v1_compiler_rust_render::file_list_match_expr(),
                 expectations
             ),
         )
@@ -29057,7 +28643,7 @@ mod witness_carrier {
     /// named by `FILE_PATH` the same way. Nothing about what the witness measures, or the route
     /// it is driven through, depends on the location: the file is read from its path and resolved
     /// exactly as the CLI resolves an entry file.
-    pub(crate) fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
+    fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
         let manifest = env!("CARGO_MANIFEST_DIR");
         let ws = std::fs::canonicalize(format!("{manifest}/../../.."))
             .expect("the repository root anchors");
@@ -29080,14 +28666,14 @@ mod witness_carrier {
         graph
     }
 
-    pub(crate) fn run_witness(
-        ctx: &InterpContext,
-        function: &str,
-        args: &[(Option<String>, Value)],
-    ) -> InterpResult<Value> {
-        // The production host route: the entry is looked up in the resolved graph the
-        // production resolve route built, and the interpreter's own call path runs it.
-        run_in_context_with_args(ctx, function, args)
+    pub(super) fn witness_context(
+        graph: &crate::v1_compiler_infer_items::ResolvedGraph,
+    ) -> InterpContext {
+        crate::cli_run::make_eval_context(
+            graph,
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        )
     }
 }
 
@@ -29221,7 +28807,6 @@ mod derivation_rule_tests {
 mod key_evidence_producer_tests {
     use super::witness_carrier::*;
     use super::*;
-    use crate::cli_run::CliInterpreterContext;
 
     #[test]
     fn the_push_arms_carry_evidence_equal_to_a_fresh_derivation() {
@@ -29274,18 +28859,14 @@ mod key_evidence_producer_tests {
         // witness carrier's `tail_of` - deleting the extension from that match arm turns it
         // red.
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         // The gate is #12066's: the tail arm extends only a parent a key derivation already
         // paid for, so the control pays for the argument root first (as the walk's own key
         // path does at every step) and then demands the tail through the interpreter.
         let arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, arg.clone())]);
         reset_list_key_evidence_work();
-        let out = run_witness(&ctx, "tail_of", &[(None, arg)]).expect("tail_of");
+        let out = run_in_context_with_args(&ctx, "tail_of", &[(None, arg)]).expect("tail_of");
         assert_eq!(list_items(&out).len(), 2);
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[4, 7]);
         assert!(list_key_evidence_work().constructor_derivations >= 1);
@@ -29312,14 +28893,10 @@ mod key_evidence_producer_tests {
         // (`xs[lo..hi]`, ExprSlice -> eval_slice), so the production route is the carrier's
         // `ranged`, driven by the interpreter's own slice arm.
         let graph = witness_graph();
-        let rctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let rctx = witness_context(&graph);
         let wide = ints(&[3, 4, 5, 7, 11]);
         let _ = eval_recompute_key(&rctx, &node(), &[(None, wide.clone())]);
-        let ranged = run_witness(
+        let ranged = run_in_context_with_args(
             &rctx,
             "ranged",
             &[(None, wide), (None, Value::Int(1)), (None, Value::Int(4))],
@@ -29400,14 +28977,10 @@ mod key_evidence_producer_tests {
             eval_algebra_method_inner("take", trim_source, &[Value::Int(4)], &Env::empty(), &ctx)
                 .expect("take four");
         let graph = witness_graph();
-        let sctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let sctx = witness_context(&graph);
         let wide2 = ints(&[1, 3, 4, 5, 7, 8]);
         let _ = eval_recompute_key(&sctx, &node(), &[(None, wide2.clone())]);
-        let by_slice = run_witness(
+        let by_slice = run_in_context_with_args(
             &sctx,
             "ranged",
             &[(None, wide2), (None, Value::Int(1)), (None, Value::Int(5))],
@@ -29457,31 +29030,41 @@ mod key_evidence_producer_tests {
 mod suffix_witness_tests {
     use super::witness_carrier::*;
     use super::*;
-    use crate::cli_run::CliInterpreterContext;
 
     const N: i64 = 6528;
 
-    fn walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, (u64, u64, u64)) {
-        let xs = ints(&(0..scale).collect::<Vec<_>>());
-        let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
+    // Both walks must key at least n distinct demands. Test the absolute
+    // ceiling as well as the doubling bound so a cheap quadratic walk fails too.
+    fn walk_work(function: &str) -> [(ListKeyEvidenceWork, u64); 2] {
+        let samples = [N, 2 * N].map(|scale| {
+            let xs = ints(&(0..scale).collect::<Vec<_>>());
+            let graph = witness_graph();
+            let ctx = witness_context(&graph);
+            set_eval_call_memo_enabled(&ctx, true);
+            reset_list_key_evidence_work();
+            let (hits, misses) = eval_call_memo_counters(&ctx);
+            let out = run_in_context_with_args(&ctx, function, &[(None, xs)]).expect(function);
+            let (hits_after, misses_after) = eval_call_memo_counters(&ctx);
+            let work = list_key_evidence_work();
+            assert_eq!(int_value(&out), scale, "{function}");
+            assert!(
+                misses_after - misses >= scale as u64,
+                "{function} at {scale} skipped demands"
+            );
+            assert!(
+                work.total() <= 24 * scale as u64 + 4096,
+                "{function} at {scale} exceeded the linear ceiling. {work:?}"
+            );
+            (work, hits_after - hits)
+        });
+        // One tail and one push per suffix step cost about 20.5 units. A
+        // single 16-member RRB node's allowance (4096) covers fixed costs.
+        let [(n, _), (twice, _)] = &samples;
+        assert!(
+            twice.total() <= 2 * n.total() + 4096,
+            "{function} exceeded the doubling bound. n {n:?}, 2n {twice:?}"
         );
-        set_eval_call_memo_enabled(&ctx, true);
-        reset_list_key_evidence_work();
-        // THIS context's counters, not the process-wide ones: a parallel test must not be
-        // able to move the positive control.
-        let (hits0, misses0) = eval_call_memo_counters(&ctx);
-        let out = run_witness(&ctx, "suffix_sum_twice", &[(None, xs)])
-            .expect("suffix_sum_twice evaluates");
-        let (hits1, misses1) = eval_call_memo_counters(&ctx);
-        (
-            int_value(&out),
-            list_key_evidence_work(),
-            (hits1 - hits0, misses1 - misses0, 0),
-        )
+        samples
     }
 
     #[test]
@@ -29490,18 +29073,14 @@ mod suffix_witness_tests {
         // producer function returns the ordered contents the contract promises, and the
         // carried evidence equals the cold fold of the same contents.
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         let wide = ints(&[0, 3, 4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, wide.clone())]);
         // The tail through the carrier's `Cons` match, against an INDEPENDENT expectation
         // (the fold built by hand from the member hashes), not against the production fold.
         let tail_arg = ints(&[9, 4, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_arg.clone())]);
-        let out = run_witness(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
+        let out = run_in_context_with_args(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
         assert!(
             has_entry(&ctx, &out),
             "the Cons tail arm left no carried entry"
@@ -29513,21 +29092,21 @@ mod suffix_witness_tests {
             }
             ev.content_hash()
         });
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "dropped_front",
             &[(None, wide.clone()), (None, Value::Int(1))],
         )
         .expect("dropped_front");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[3, 4, 5, 7, 9]);
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "kept_front",
             &[(None, wide.clone()), (None, Value::Int(3))],
         )
         .expect("kept_front");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4]);
-        let out = run_witness(
+        let out = run_in_context_with_args(
             &ctx,
             "ranged",
             &[
@@ -29545,99 +29124,30 @@ mod suffix_witness_tests {
         let tail_half = ints(&[4, 5, 7, 9]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, head_half.clone())]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_half.clone())]);
-        let out =
-            run_witness(&ctx, "joined", &[(None, head_half), (None, tail_half)]).expect("joined");
+        let out = run_in_context_with_args(&ctx, "joined", &[(None, head_half), (None, tail_half)])
+            .expect("joined");
         assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4, 5, 7, 9]);
-        let _ = run_witness(&ctx, "tail_of", &[(None, wide)]).expect("tail_of wide");
-        let _ = run_witness(&ctx, "tail_of", &[(None, ints(&[]))]).expect("tail_of empty");
+        let _ = run_in_context_with_args(&ctx, "tail_of", &[(None, wide)]).expect("tail_of wide");
+        let _ =
+            run_in_context_with_args(&ctx, "tail_of", &[(None, ints(&[]))]).expect("tail_of empty");
     }
 
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn suffix_recursion_key_work_is_bounded_linearly_at_n_and_2n() {
-        // THE RED CONTROL. The witness walk (receipt #17505's shape) must pay, per step,
-        // O(1) key-evidence work: a bounded number of constructor derivations, member
-        // reads and mixes - never a re-derivation of the remaining suffix. The bound is
-        // stated as an absolute linear ceiling (with the per-step constants of the
-        // implementation: one tail derivation + one push derivation + their member reads
-        // + key-path reads), so it is NOT the ratio claim the old keying could fake by
-        // cheap constants: the quadratic witness at these sizes is orders above the
-        // ceiling. The same claim at 2n is what a restored-old-keying probe fails at with
-        // the quadratic count.
-        let (value_n, work_n, counters_n) = walk_work(N);
-        let (value_2n, work_2n, counters_2n) = walk_work(2 * N);
+        let [(work_n, hits_n), (work_2n, hits_2n)] = walk_work("suffix_sum_twice");
         eprintln!(
             "list-key-evidence work: n={N} total={:?}, 2n={} total={:?}",
             work_n.total(),
             2 * N,
             work_2n.total()
         );
-        assert_eq!(value_n, N, "the walk must count the even members, twice");
-        assert_eq!(
-            value_2n,
-            2 * N,
-            "the doubled walk must count the even members, twice"
-        );
-        // POSITIVE CONTROL: keys are still built and used - the walk keyed its calls
-        // (misses), repeated equal demands hit (hits), entries exist.
-        // POSITIVE CONTROL: keys are BUILT (the walk's n+1 distinct demands miss) and USED
-        // (the carrier's repeated equal demand hits, once per size).
+        // Both sizes must hit on the repeated equal demand.
         assert!(
-            counters_n.0 >= 1,
-            "the repeated equal demand must hit: {counters_n:?}"
-        );
-        assert!(
-            counters_n.1 >= N as u64,
-            "the walk's distinct demands must miss: {counters_n:?}"
-        );
-        assert!(
-            counters_2n.0 >= 1,
-            "the repeated equal demand must hit at 2n: {counters_2n:?}"
-        );
-        assert!(
-            counters_2n.1 >= 2 * (N as u64),
-            "the doubled walk's demands must miss: {counters_2n:?}"
+            hits_n > 0 && hits_2n > 0,
+            "hits at n and 2n were {hits_n} and {hits_2n}"
         );
         assert!(work_n.evidence_entries > 0 && work_2n.evidence_entries > 0);
-        // LINEAR CEILING at both sizes. The model per walk step is a constant amount of
-        // field arithmetic: one front-drop derivation (4 mixes) + one push derivation
-        // (3 mixes) + the member-hash reads those constructors need + the entries they
-        // publish + the key path's reads of the carried evidence, including the two finalizer
-        // mixes each content hash charges. That is what the measured 20.5 units per element
-        // at n = 6,528 (133,840 / 6,528) is made of, and the ceiling charges 24 units per
-        // element (measured plus ~17%) with a 4,096 constant for the walk's fixed-size setup.
-        // It is an ABSOLUTE bound, so a keying that folds each fresh suffix is refused by the
-        // count itself - not by a ratio the old keying could satisfy with cheap constants.
-        let ceiling = |scale: i64| 24 * scale + 4096;
-        assert!(
-            work_n.total() as i64 <= ceiling(N),
-            "key-evidence work at n exceeded the linear ceiling: {:?} > {}",
-            work_n.total(),
-            ceiling(N)
-        );
-        assert!(
-            work_2n.total() as i64 <= ceiling(2 * N),
-            "key-evidence work at 2n exceeded the linear ceiling: {:?} > {}",
-            work_2n.total(),
-            ceiling(2 * N)
-        );
-        // The doubling step cannot leave the linear band. This is an UPPER bound on W(2n)
-        // (a lower bound like `2 * W(n) <= 3 * W(2n) / 2 + c` is satisfied by a quadrupling,
-        // so it cannot be the contract). The work model is Theta(n): two linear families
-        // (n front-drop derivations + n push derivations, each a fixed number of member
-        // reads and field operations) plus per-finalization constant field arithmetic, so
-        // doubling may at most double W plus a per-element allowance for the fixed-size
-        // reads and constructor derivations the extra scale brings. 4,096 is one 16-member
-        // RRB node's worth of member reads: far above the real per-element constant
-        // (measured W(n) = 133,840 against W(2n) = 267,665 <= 271,776, i.e. 20.5 units per
-        // element), and orders of magnitude below any quadratic excess (the restored old
-        // keying at the same sizes: 80,127,113 and 320,089,003).
-        assert!(
-            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
-            "work did not scale like n: total(n)={}, total(2n)={}",
-            work_n.total(),
-            work_2n.total()
-        );
         // The odometer is not a constant: the walk really produced evidence.
         assert!(
             work_n.constructor_derivations >= N as u64,
@@ -29649,22 +29159,6 @@ mod suffix_witness_tests {
         );
     }
 
-    fn append_walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, u64) {
-        let xs = ints(&(0..scale).collect::<Vec<_>>());
-        let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
-        set_eval_call_memo_enabled(&ctx, true);
-        reset_list_key_evidence_work();
-        let (_, misses0) = eval_call_memo_counters(&ctx);
-        let out = run_witness(&ctx, "append_sum", &[(None, xs)]).expect("append_sum evaluates");
-        let (_, misses1) = eval_call_memo_counters(&ctx);
-        (int_value(&out), list_key_evidence_work(), misses1 - misses0)
-    }
-
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn an_accumulator_grown_by_append_of_a_fresh_literal_keys_linearly_at_n_and_2n() {
@@ -29674,49 +29168,19 @@ mod suffix_witness_tests {
         // the accumulator's evidence at every step and the next key cold-folded the whole
         // accumulator -- quadratic in n. With the unpaid side folded by the push rule the walk is
         // one carried-range derivation, one concat derivation and one member read per step.
-        let (value_n, work_n, misses_n) = append_walk_work(N);
-        let (value_2n, work_2n, misses_2n) = append_walk_work(2 * N);
+        let [(work_n, _), (work_2n, _)] = walk_work("append_sum");
         eprintln!(
             "append-walk key-evidence work: n={N} total={} {work_n:?}, 2n={} total={} {work_2n:?}",
             work_n.total(),
             2 * N,
             work_2n.total(),
         );
-        assert_eq!(value_n, N, "the walk keeps every member");
-        assert_eq!(value_2n, 2 * N, "the doubled walk keeps every member");
-        // POSITIVE CONTROL: the walk's calls really were keyed (each step is a distinct demand).
-        assert!(misses_n >= N as u64, "the walk's demands must be keyed");
-        assert!(
-            misses_2n >= 2 * (N as u64),
-            "the doubled walk's demands must be keyed"
-        );
-        // Every step but the first: the seed `[]` is shorter than the first `[h]`, so that one
-        // child is folded cold (one member) by the next key, and every later step carries it.
         assert!(
             work_n.constructor_derivations >= (N - 1) as u64,
             "the concat producer must derive the child's evidence at every step after the first"
         );
         // THE SAME ABSOLUTE CEILING AND DOUBLING BAND AS THE SUFFIX WALK. The quadratic arm at
         // these sizes cold-folds on the order of n^2 / 2 members, orders above both bounds.
-        let ceiling = |scale: i64| 24 * scale + 4096;
-        assert!(
-            work_n.total() as i64 <= ceiling(N),
-            "append-walk key-evidence work at n exceeded the linear ceiling: {} > {}",
-            work_n.total(),
-            ceiling(N)
-        );
-        assert!(
-            work_2n.total() as i64 <= ceiling(2 * N),
-            "append-walk key-evidence work at 2n exceeded the linear ceiling: {} > {}",
-            work_2n.total(),
-            ceiling(2 * N)
-        );
-        assert!(
-            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
-            "append-walk work did not scale like n: total(n)={}, total(2n)={}",
-            work_n.total(),
-            work_2n.total()
-        );
     }
 
     #[test]
@@ -29777,25 +29241,19 @@ mod suffix_witness_tests {
         // answer, no key use.
         let xs = ints(&(0..1024i64).collect::<Vec<_>>());
         let graph = witness_graph();
-        let ctx = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = witness_context(&graph);
         // The comparison arm is enabled EXPLICITLY (the default is an environment read, and
         // this test's claim is about the two realizations, not about a default).
         set_eval_call_memo_enabled(&ctx, true);
         let (on_hits0, on_misses0) = eval_call_memo_counters(&ctx);
-        let on = run_witness(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
+        let on =
+            run_in_context_with_args(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
         let (on_hits1, on_misses1) = eval_call_memo_counters(&ctx);
-        let ctx_off = InterpContext::new(
-            graph.as_ref(),
-            Rc::new(im::HashMap::new()),
-            ExecutionMode::Hermetic,
-        );
+        let ctx_off = witness_context(&graph);
         set_eval_call_memo_enabled(&ctx_off, false);
         let (hits0, misses0) = eval_call_memo_counters(&ctx_off);
-        let off = run_witness(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
+        let off =
+            run_in_context_with_args(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
         let (hits1, misses1) = eval_call_memo_counters(&ctx_off);
         assert_eq!(on, off, "memo state changed the value");
         assert_eq!(int_value(&on), 512);

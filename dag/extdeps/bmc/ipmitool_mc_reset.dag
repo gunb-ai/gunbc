@@ -24,28 +24,25 @@ data ipmitool_mc_reset_cold_sent_line: String = "Sent cold reset command to MC"
 
 type IpmitoolMcResetColdReply
   = McResetColdReportedSent
-  | McResetColdExitedNonzero { exit_code: Int, detail: std.types.NonEmptyStr }
-  | McResetColdUnrecognised { stdout: String }
+  | McResetColdExitedNonzero { exit_code: Int }
+  | McResetColdUnrecognised
 
-fn ipmitool_mc_reset_cold_reply_of(success: Bool, exit_code: Int, stdout: String, stderr: String) -> IpmitoolMcResetColdReply {
+fn ipmitool_mc_reset_cold_reply_of(success: Bool, exit_code: Int, stdout: String) -> extdeps.bmc.ipmitool_mc_reset.IpmitoolMcResetColdReply {
   if success {
     if std.algebra.string_contains(s: stdout, pattern: ipmitool_mc_reset_cold_sent_line) {
       McResetColdReportedSent
     } else {
-      McResetColdUnrecognised { stdout: stdout }
+      extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised
     }
   } else {
-    McResetColdExitedNonzero {
-      exit_code: exit_code,
-      detail: join(["ipmitool mc reset cold exited ", std.integer.int_to_decimal_string(value: exit_code), "; stderr: ", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr,
-    }
+    extdeps.bmc.ipmitool_mc_reset.McResetColdExitedNonzero { exit_code: exit_code }
   }
 }
 
 fn ipmitool_mc_reset_cold_reply_text(reply: IpmitoolMcResetColdReply) -> String {
   match reply {
     McResetColdReportedSent => "ipmitool reported sending (its sent line; not evidence the request reached the controller)"
-    McResetColdExitedNonzero { exit_code: _, detail: d } => concat("ipmitool exited nonzero, effect unknown: ", d as String)
-    McResetColdUnrecognised { stdout: s } => concat("ipmitool exited 0 without its sent line, effect unknown; stdout: ", std.algebra.trim(s: s))
+    extdeps.bmc.ipmitool_mc_reset.McResetColdExitedNonzero { exit_code: c } => join(["ipmitool exited ", std.integer.int_to_decimal_string(value: c), ", effect unknown"], "")
+    extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised => "ipmitool exited 0 without its sent line, effect unknown"
   }
 }
