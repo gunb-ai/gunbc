@@ -1,0 +1,715 @@
+module v1.compiler.infer_queries
+
+
+type InferScope {
+  type_env: v1.compiler.infer_env.TypeEnv
+  func_env: v1.compiler.infer_sigs.ResolvedFuncEnv
+  locals: Map<String, v1.compiler.infer_env.TypeBinding>
+  body_locals: Map<String, Bool>
+  match_bound_names: Map<String, Bool>
+  module_name: String
+  service_registry: Map<String, List<v1.compiler.infer_service.OpEntry>>
+  item_registry: Map<String, v1.compiler.infer_items.ItemInfo>
+  lambda_param_provenance: Map<String, std.induction.SubValueRelation>
+  caller_decl_name: String
+  in_flight_lambda_param_names: List<String>
+  enclosing_declared_type_param_names: List<String>
+}
+
+fn resource_declaration_identity(scope: InferScope, resource: v1.std.core.Node) -> std.decl_ref.DeclarationRef? {
+  let resolved = match resource.inferred {
+    Present { value: v1.std.core.Resolved { node: r } } => r
+    _ => resource
+  }
+  v1.compiler.infer_env.declaration_ref_of_type_node(rt: resolved, source_indices: scope.type_env.source_indices, env: scope.type_env)
+}
+
+fn established_resource_binding(scope: InferScope, required: v1.compiler.infer_items.ResourceRequirement, established: List<v1.compiler.infer_items.ResourceRequirement>) -> String? {
+  match resource_declaration_identity(scope: scope, resource: required.resource) {
+    Absent => none
+    Present { value: required_decl } =>
+      match established |> filter(e =>
+        match resource_declaration_identity(scope: scope, resource: e.resource) {
+          Present { value: e_decl } => e_decl == required_decl
+          Absent => false
+        }
+      ) |> first {
+        Present { value: e } => Present { value: e.binding_name }
+        Absent => none
+      }
+  }
+}
+
+fn caller_resource_requirements(scope: InferScope) -> List<v1.compiler.infer_items.ResourceRequirement> {
+  match map_get(scope.item_registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: scope.caller_decl_name }))) {
+    Present { value: info } => info.resource_requirements
+    Absent => []
+  }
+}
+
+fn declared_return_type_node(item: v1.std.core.Node) -> v1.std.core.Node {
+  v1.std.core.preserve_outer_optional_cardinality(outer: item, inner: v1.compiler.infer_types.resolved_type(n: item))
+}
+
+fn is_where_refinement_type(ty: v1.std.core.Node) -> Bool {
+  ty.connective == v1.std.core.Conj && ty.type_annotation != none && (ty.children |> count) == 1
+}
+
+fn match_unguarded_absent_arm_index(arm_nodes: List<v1.std.core.Node>) -> Int {
+  arm_nodes |> enumerate |> fold(init: -1, f: (acc, pair) =>
+    if acc >= 0 { acc }
+    else if v1.std.core.arm_guard(n: pair.second) == none && v1.compiler.infer_patterns.pattern_matches_constructor(p: v1.std.core.arm_pattern(n: pair.second), ctor: "Absent") { pair.first }
+    else { acc }
+  )
+}
+
+fn optional_match_arm_sees_present_value(scrutinee_type: v1.std.core.Node, arm_pattern: v1.std.core.MatchPattern, arm_index: Int, absent_arm_index: Int) -> Bool {
+  let pattern_sees_present = match arm_pattern {
+    v1.std.core.Bind { declaration: _ } => absent_arm_index >= 0 && arm_index > absent_arm_index
+    v1.std.core.LitPattern { value: v } => match v {
+      std.syntax.LitNull => false
+      _ => true
+    }
+    _ => false
+  }
+  pattern_sees_present && scrutinee_type.return_cardinality == v1.std.core.CardOptional
+}
+
+fn call_param_caller_labels(param_name: String) -> List<String> {
+  if param_name == "_" {
+    []
+  } else if string_length(s: param_name) >= 1
+      && substring(s: param_name, start: 0, end: 1) == "_" {
+    [param_name, substring(s: param_name, start: 1, end: string_length(s: param_name))]
+  } else {
+    [param_name]
+  }
+}
+
+fn is_type_variable(inferred: v1.std.core.InferredNode) -> Bool {
+  match inferred {
+    v1.std.core.TypeVariable { id: _ } => true
+    _ => false
+  }
+}
+
+fn build_params_scope(scope: InferScope, params: List<v1.std.core.Node>) -> InferScope {
+  let new_locals = fold(params, init: scope.locals, f: (acc, p) =>
+    map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), v1.compiler.infer_env.TypeBinding { name: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), resolved: v1.std.core.param_node_type_expr(n: p), provenance: std.induction.PreservedValue, alias_rhs: none })
+  )
+  let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
+    map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), true)
+  )
+  InferScope {
+    type_env: scope.type_env,
+    func_env: scope.func_env,
+    locals: new_locals,
+    body_locals: new_body_locals,
+    match_bound_names: scope.match_bound_names,
+    module_name: scope.module_name,
+    service_registry: scope.service_registry,
+    item_registry: scope.item_registry,
+    caller_decl_name: scope.caller_decl_name,
+    lambda_param_provenance: empty_map(),
+    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+  }
+}
+
+data rest_result_carrier_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.transports.rest", decl_name: "RestResult")
+
+fn rest_result_carrier_qualified_name() -> String {
+  concat(rest_result_carrier_declaration.module_path as String, concat(".", rest_result_carrier_declaration.decl_name as String))
+}
+
+fn rest_result_carrier_declaration_is_valid(decl: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  v1.compiler.infer_env.authored_name(env: env, node: decl) == "RestResult"
+    && decl.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
+    && decl.connective == v1.std.core.Disj
+    && (decl.params |> count) == 1
+    && (match map_get(env.symbol_index.file_modules, decl.span.file) {
+      Absent => false
+      Present { value: declaring_module } => declaring_module == (rest_result_carrier_declaration.module_path as String)
+    })
+}
+
+fn extend_scope(scope: InferScope, name: String, resolved: v1.std.core.Node, provenance: std.induction.SubValueRelation) -> InferScope {
+  InferScope {
+    type_env: scope.type_env,
+    func_env: scope.func_env,
+    locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
+    body_locals: map_insert(scope.body_locals, name, true),
+    match_bound_names: scope.match_bound_names,
+    module_name: scope.module_name,
+    service_registry: scope.service_registry,
+    item_registry: scope.item_registry,
+    caller_decl_name: scope.caller_decl_name,
+    lambda_param_provenance: scope.lambda_param_provenance,
+    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
+    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
+  }
+}
+
+fn descent_pattern_bound_names(pattern: v1.std.core.MatchPattern) -> List<String> {
+  match pattern {
+    v1.std.core.Bind { declaration: declaration } => [declaration.name]
+    v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: bindings, parent_identity: _ } =>
+      bindings |> flat_map(fb => descent_pattern_bound_names(pattern: v1.std.core.field_binding_pattern(n: fb)))
+    _ => []
+  }
+}
+
+fn is_lambda_expr(e: v1.std.core.Node) -> Bool {
+  match e.expr_data {
+    v1.std.core.ExprLambda => true
+    _ => false
+  }
+}
+
+fn is_unconstrained_type_variable_base(n: v1.std.core.Node) -> Bool {
+  match n.inferred {
+    Present { value: inf } => is_type_variable(inferred: inf)
+    Absent => false
+  }
+}
+
+fn is_deferred_field_access_base(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  if is_unconstrained_type_variable_base(n: n) { true }
+  else if n.connective == v1.std.core.NoConnective && n.children |> count == 0 && n.inferred == none {
+    let name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: n)
+    match v1.compiler.infer_env.lookup_type_by_name(env: env, name: name) {
+      Present { value: decl } => (decl.params |> count) > 0
+      Absent => false
+    }
+  } else { false }
+}
+
+fn needs_alias_field_expansion(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  if is_deferred_field_access_base(n: n, env: env) { false }
+  else if (n.connective == v1.std.core.Conj || n.connective == v1.std.core.Disj) {
+    false
+  } else if n.connective == v1.std.core.NoConnective && n.children |> count > 0 && n.inferred == none {
+    v1.compiler.infer_resolve.is_user_generic_use_site(n: n, env: env)
+  } else {
+    match v1.compiler.infer_env.lookup_type_for(env: env, node: n) {
+      Present { value: binding } =>
+        if (binding.connective == v1.std.core.Conj || binding.connective == v1.std.core.Disj) {
+          n.connective == v1.std.core.NoConnective && n.children |> count == 0
+        } else if binding.connective == v1.std.core.NoConnective && binding.children |> count == 0 && binding.inferred != none {
+          true
+        } else if binding.connective == v1.std.core.NoConnective && binding.children |> count > 0 {
+          v1.compiler.infer_resolve.is_user_generic_use_site(n: binding, env: env) || binding.inferred != none
+        } else {
+          false
+        }
+      Absent => false
+    }
+  }
+}
+
+fn peel_alias_once_for_field_access(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> v1.compiler.infer_resolve.NodeResolveResult {
+  let once = v1.compiler.infer_resolve.resolve_node_bounded(n: n, env: env, module_name: module_name, depth: 0, masked: false, binders: [])
+  let resolved_once = once.resolved
+  if (resolved_once.connective == v1.std.core.Conj || resolved_once.connective == v1.std.core.Disj) {
+    once
+  } else if resolved_once.connective == v1.std.core.NoConnective && resolved_once.children |> count > 0 && resolved_once.inferred == none {
+    if resolved_once == n { once }
+    else {
+      let rest = peel_alias_once_for_field_access(n: resolved_once, env: env, module_name: module_name)
+      v1.compiler.infer_resolve.NodeResolveResult { resolved: rest.resolved, diagnostics: concat(once.diagnostics, rest.diagnostics) }
+    }
+  } else {
+    once
+  }
+}
+
+fn structural_from_expanded_type(normed: v1.std.core.Node) -> v1.std.core.Node {
+  match normed.connective {
+    v1.std.core.Conj => normed
+    v1.std.core.Disj => normed
+    _ =>
+      match normed.inferred {
+        Present { value: v1.std.core.Resolved { node: target } } =>
+          match target.connective {
+            v1.std.core.Conj => target
+            v1.std.core.Disj => target
+            _ => normed
+          }
+        _ => normed
+      }
+  }
+}
+
+fn record_field_type_is_unresolved_param(field: v1.std.core.Node, param_names: List<String>, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  match v1.compiler.infer_lookup.product_field_result_type(field: field) {
+    Present { value: ft } =>
+      if ft.connective == v1.std.core.NoConnective && ft.children |> count == 0 {
+        match ft.inferred {
+          Present { value: inf } => is_type_variable(inferred: inf)
+          Absent =>
+            let fname = v1.std.core.authored_name_at(source_indices: env.source_indices, node: ft)
+            let in_params = param_names |> any(pn => pn == fname)
+            let conv = is_type_variable_name(name: fname)
+            in_params || conv
+        }
+      } else { false }
+    Absent => false
+  }
+}
+
+fn record_has_unresolved_param_field(record: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  let param_names = record.params |> map(p => v1.std.core.generic_param_name_at(n: p, source_indices: env.source_indices))
+  record.children |> any(f => record_field_type_is_unresolved_param(field: f, param_names: param_names, env: env))
+}
+
+fn alias_chain_generic_decl(env: v1.compiler.infer_env.TypeEnv, carrier: v1.std.core.Node, target: v1.std.core.Node) -> v1.std.core.Node {
+  if target.params |> count > 0 { target }
+  else { v1.compiler.infer_resolve.resolve_generic_use_decl(env: env, n: carrier) }
+}
+
+fn alias_chain_type_arg_arity_mismatch(carrier: v1.std.core.Node, decl: v1.std.core.Node, type_args: List<v1.std.core.Node>) -> Bool {
+  let declared = decl.params |> count
+  let supplied = type_args |> count
+  carrier.connective == v1.std.core.NoConnective && declared > 0 && supplied > 0 && declared != supplied
+}
+
+fn alias_chain_type_arg_subst(env: v1.compiler.infer_env.TypeEnv, carrier: v1.std.core.Node, target: v1.std.core.Node, type_args: List<v1.std.core.Node>) -> Map<String, v1.std.core.Node>? {
+  let decl = alias_chain_generic_decl(env: env, carrier: carrier, target: target)
+  if alias_chain_type_arg_arity_mismatch(carrier: carrier, decl: decl, type_args: type_args) { none }
+  else {
+    Present { value: fold(decl.params |> enumerate, init: empty_map(), f: (acc, pair) =>
+      let slot = v1.std.core.generic_param_name_at(n: pair.second, source_indices: env.source_indices)
+      match type_args |> skip(pair.first) |> first {
+        Present { value: arg } => map_insert(acc, slot, v1.compiler.infer_lookup.resolve_scrutinee_type_node(env: env, n: arg))
+        Absent => acc
+      }
+    ) }
+  }
+}
+
+fn alias_chain_arity_diagnostics(carrier: v1.std.core.Node, carrier_name: String, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> List<v1.std.core.ErrorNode> {
+  let type_args = carrier.children
+  if carrier_name == "" || (type_args |> count) == 0 || std.types.is_container_type(name: carrier_name) { [] }
+  else {
+    match v1.compiler.infer_env.lookup_type_by_name(env: env, name: carrier_name) {
+      Present { value: target } =>
+        let decl = alias_chain_generic_decl(env: env, carrier: carrier, target: target)
+        if alias_chain_type_arg_arity_mismatch(carrier: carrier, decl: decl, type_args: type_args) {
+          [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.TypeArgumentArityMismatch {
+              type_name: carrier_name,
+              supplied: type_args |> count,
+              declared: decl.params |> count,
+              span: carrier.span
+            },
+            module_name: module_name
+          )]
+        } else { [] }
+      Absent => []
+    }
+  }
+}
+
+fn alias_chain_target_after_args(target: v1.std.core.Node, carrier: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  let type_args = carrier.children
+  if type_args |> count == 0 { target }
+  else {
+    let decl = alias_chain_generic_decl(env: env, carrier: carrier, target: target)
+    match alias_chain_type_arg_subst(env: env, carrier: carrier, target: target, type_args: type_args) {
+      Absent => target
+      Present { value: subst } =>
+        let is_parameterized_alias = decl.inferred != none && decl.children |> count == 0 && decl.connective == v1.std.core.NoConnective
+        if is_parameterized_alias {
+          match decl.inferred {
+            Present { value: v1.std.core.Resolved { node: alias_body } } => substitute_generics(n: alias_body, subst: subst, source_indices: env.source_indices)
+            _ => target
+          }
+        } else {
+          substitute_generics(n: decl, subst: subst, source_indices: env.source_indices)
+        }
+    }
+  }
+}
+
+fn alias_chain_carrier(n: v1.std.core.Node) -> v1.std.core.Node {
+  if n.connective == v1.std.core.NoConnective && n.name != "" { n }
+  else { structural_from_expanded_type(normed: n) }
+}
+
+fn expand_alias_chain_for_field_access(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String, seen: Map<String, Bool>) -> v1.compiler.infer_resolve.NodeResolveResult {
+  let peel_result = if needs_alias_field_expansion(n: n, env: env) {
+    peel_alias_once_for_field_access(n: n, env: env, module_name: module_name)
+  } else {
+    v1.compiler.infer_resolve.NodeResolveResult { resolved: n, diagnostics: [] }
+  }
+  let peeled = peel_result.resolved
+  let carrier = alias_chain_carrier(n: peeled)
+  let carrier_name = if carrier.name != "" { carrier.name } else { v1.std.core.authored_name_at(source_indices: env.source_indices, node: carrier) }
+  let own_diags = concat(peel_result.diagnostics, alias_chain_arity_diagnostics(carrier: carrier, carrier_name: carrier_name, env: env, module_name: module_name))
+  let structural = structural_from_expanded_type(normed: v1.compiler.infer_lookup.resolve_scrutinee_type_node(env: env, n: peeled))
+  let is_record = structural.connective == v1.std.core.Conj || structural.connective == v1.std.core.Disj
+  if is_record {
+    let resolved_record = if record_has_unresolved_param_field(record: structural, env: env) && (carrier.children |> count) > 0 && carrier_name != "" {
+      match v1.compiler.infer_env.lookup_type_by_name(env: env, name: carrier_name) {
+        Present { value: target } =>
+          match alias_chain_type_arg_subst(env: env, carrier: carrier, target: target, type_args: carrier.children) {
+            Present { value: subst } => substitute_generics(n: structural, subst: subst, source_indices: env.source_indices)
+            Absent => structural
+          }
+        Absent => structural
+      }
+    } else { structural }
+    v1.compiler.infer_resolve.NodeResolveResult { resolved: resolved_record, diagnostics: own_diags }
+  } else {
+    let next_name = carrier_name
+
+    let is_optional = structural.return_cardinality == v1.std.core.CardOptional
+    if is_optional {
+      let expanded_inner = expand_alias_chain_for_field_access(n: v1.std.core.with_required_cardinality(n: structural), env: env, module_name: module_name, seen: seen)
+      v1.compiler.infer_resolve.NodeResolveResult {
+        resolved: v1.std.core.with_optional_cardinality(n: expanded_inner.resolved),
+        diagnostics: concat(own_diags, expanded_inner.diagnostics)
+      }
+    } else {
+    let stop = next_name == "" || v1.compiler.infer_types.emit_map_has(m: seen, key: next_name)
+    if stop {
+      v1.compiler.infer_resolve.NodeResolveResult { resolved: structural, diagnostics: own_diags }
+    } else {
+      match v1.compiler.infer_env.lookup_type_by_name(env: env, name: next_name) {
+        Present { value: target } =>
+          let next_seen = map_insert(seen, next_name, true)
+          let type_arg_count = carrier.children |> count
+          let next_n = if type_arg_count > 0 {
+            alias_chain_target_after_args(target: target, carrier: carrier, env: env)
+          } else { target }
+          let expanded_next = expand_alias_chain_for_field_access(n: next_n, env: env, module_name: module_name, seen: next_seen)
+          v1.compiler.infer_resolve.NodeResolveResult {
+            resolved: expanded_next.resolved,
+            diagnostics: concat(own_diags, expanded_next.diagnostics)
+          }
+        Absent => v1.compiler.infer_resolve.NodeResolveResult { resolved: structural, diagnostics: own_diags }
+      }
+    }
+    }
+  }
+}
+
+fn expand_type_for_field_access_with_seen(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String, seen: Map<String, Bool>) -> v1.compiler.infer_resolve.NodeResolveResult {
+  if is_deferred_field_access_base(n: n, env: env) {
+    v1.compiler.infer_resolve.NodeResolveResult { resolved: n, diagnostics: [] }
+  } else {
+    expand_alias_chain_for_field_access(n: n, env: env, module_name: module_name, seen: seen)
+  }
+}
+
+fn expand_type_for_field_access(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> v1.compiler.infer_resolve.NodeResolveResult {
+  expand_type_for_field_access_with_seen(n: n, env: env, module_name: module_name, seen: empty_map())
+}
+
+fn resolved_type_name(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  match n.inferred {
+    Present { value: v1.std.core.Resolved { node: rt } } => v1.std.core.authored_name_at(source_indices: source_indices, node: rt)
+    _ =>
+      match n.children |> first {
+        Present { value: c } => v1.std.core.authored_name_at(source_indices: source_indices, node: c)
+        Absent => ""
+      }
+  }
+}
+
+fn call_args_by_name(call: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, v1.std.core.Node> {
+  fold(call.children, init: empty_map(), f: (acc, arg_node) =>
+    match v1.std.core.arg_name_at(n: arg_node, source_indices: source_indices) {
+      Present { value: aname } => map_insert(acc, aname, v1.std.core.arg_value(n: arg_node))
+      Absent => acc
+    }
+  )
+}
+
+fn is_type_variable_name(name: String) -> Bool {
+  name == "T" || name == "K" || name == "V" || name == "MappedElement" || name == "FoldAccumulator"
+}
+
+fn type_node_label(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+  if authored != "" {
+    authored
+  } else {
+    match n.inferred {
+      Present { value: v1.std.core.TypeVariable { id: tv_id } } => tv_id
+      _ => n.name
+    }
+  }
+}
+
+fn substitute_generics(n: v1.std.core.Node, subst: Map<String, v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+
+  if map_is_empty(subst) { n }
+  else { substitute_generics_apply(n: n, subst: subst, source_indices: source_indices) }
+}
+
+fn substitute_generics_apply(n: v1.std.core.Node, subst: Map<String, v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  match n.inferred {
+    Present { value: v1.std.core.TypeVariable { id: tv_id } } =>
+      match map_get(subst, tv_id) {
+        Present { value: c } => if type_node_label(n: c, source_indices: source_indices) == tv_id { n } else { v1.std.core.preserve_outer_optional_cardinality(outer: n, inner: c) }
+        Absent => n
+      }
+    _ =>
+  let nm = type_node_label(n: n, source_indices: source_indices)
+  let is_bare = n.children |> count == 0 && n.connective == v1.std.core.NoConnective && n.params |> count == 0
+  if is_bare {
+    match map_get(subst, nm) {
+      Present { value: c } => v1.std.core.preserve_outer_optional_cardinality(outer: n, inner: c)
+      Absent => n
+    }
+  } else {
+
+    let new_children = n.children |> map(c => substitute_generics_apply(n: c, subst: subst, source_indices: source_indices))
+    let new_params = n.params |> map(p => substitute_generics_apply(n: p, subst: subst, source_indices: source_indices))
+    let new_inferred = match n.inferred {
+      Present { value: v1.std.core.Resolved { node: rt } } =>
+        let new_rt = substitute_generics_apply(n: rt, subst: subst, source_indices: source_indices)
+        if rc_ptr_eq(new_rt, rt) { n.inferred }
+        else { Present { value: v1.std.core.Resolved { node: new_rt } } }
+      _ => n.inferred
+    }
+    if rc_vec_ptr_eq(new_children, n.children) && rc_vec_ptr_eq(new_params, n.params) && new_inferred == n.inferred {
+      n
+    } else {
+      v1.std.core.Node {
+        ident: Absent,
+        occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, span: n.span, ident_span: n.ident_span,
+        children: new_children,
+        connective: n.connective,
+        params: new_params,
+        inferred: new_inferred,
+        return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+        properties: n.properties, type_annotation: n.type_annotation,
+        is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+        match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+      }
+    }
+  }
+  }
+}
+
+fn variant_has_positional_payload_shape(variant: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  variant.children |> count == 1 && match variant.children |> first {
+    Present { value: f } => v1.std.core.field_node_name_at(n: f, source_indices: source_indices) == "0"
+    Absent => false
+  }
+}
+
+type EnumVariantShapeSets {
+  fielded: Set<String>
+  positional_payload: Set<String>
+}
+
+fn enum_variant_shape_sets_for_item(acc: EnumVariantShapeSets, item: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex) -> EnumVariantShapeSets {
+  let item_name = v1.std.core.authored_name_at(source_indices: si, node: item)
+  if match v1.compiler.infer_emit_info.is_enum_in_summaries(type_summaries: type_summaries, type_name: item_name) {
+    v1.compiler.infer_emit_info.QuestionDecided { value: v } => v
+    _ => false
+  } {
+    item.children |> fold(init: acc, f: (vacc, variant) =>
+      let qualified = concat(item_name, "::", v1.std.core.authored_name_at(source_indices: si, node: variant))
+      let is_positional_payload = variant_has_positional_payload_shape(variant: variant, source_indices: si)
+      let has_fields = variant.children |> count > 0
+      if is_positional_payload {
+        EnumVariantShapeSets { fielded: vacc.fielded, positional_payload: set_insert(vacc.positional_payload, qualified) }
+      } else {
+        if has_fields {
+          EnumVariantShapeSets { fielded: set_insert(vacc.fielded, qualified), positional_payload: vacc.positional_payload }
+        } else { vacc }
+      }
+    )
+  } else { acc }
+}
+
+fn build_enum_variant_shape_sets(modules: List<v1.compiler.infer_items.TypedModule>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex) -> EnumVariantShapeSets {
+  modules |> fold(init: EnumVariantShapeSets { fielded: empty_set(), positional_payload: empty_set() }, f: (acc, m) =>
+    m.items |> fold(init: acc, f: (inner, item) =>
+      enum_variant_shape_sets_for_item(acc: inner, item: item, si: m.type_env.source_indices, type_summaries: type_summaries)
+    )
+  )
+}
+
+fn item_declares_kernel_grounded_carrier(item: v1.std.core.Node, module_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  if item.connective != v1.std.core.Disj {
+    false
+  } else {
+    let name = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+    if !(gunbc.structural_realization_bindings.kernel_grounding_rows |> any(r => (r.carrier.decl_name as String) == name)) {
+      false
+    } else {
+      match std.literal_elaboration.kernel_grounding_for(rows: gunbc.structural_realization_bindings.kernel_grounding_rows, source_kind: std.literal_elaboration.KernelIntLiteral, carrier: std.decl_ref.decl_ref(module_path: module_name, decl_name: name)) {
+        std.literal_elaboration.KernelGroundingFound { row: _ } => true
+        std.literal_elaboration.KernelGroundingAbsent => false
+        std.literal_elaboration.KernelGroundingAmbiguous { row_count: _ } => false
+      }
+    }
+  }
+}
+
+fn env_name_is_kernel_grounded_carrier(name: String, env: v1.compiler.infer_env.TypeEnv) -> Bool {
+  let leaf = v1.std.core.qualified_last_segment(name: name)
+  let rows = gunbc.structural_realization_bindings.kernel_grounding_rows |> filter(r => (r.carrier.decl_name as String) == leaf)
+  if (rows |> count) == 0 {
+    false
+  } else {
+    match v1.compiler.infer_env.lookup_type_by_name(env: env, name: name) {
+      Present { value: bound } =>
+        rows |> any(r =>
+          match v1.compiler.infer_env.declaration_node_of_ref(d: r.carrier, env: env) {
+            Present { value: carrier_decl } => same_declaration_site(a: bound, b: carrier_decl)
+            Absent => false
+          })
+      Absent => false
+    }
+  }
+}
+
+fn same_declaration_site(a: v1.std.core.Node, b: v1.std.core.Node) -> Bool {
+  match a.ident_span {
+    Present { value: sa } =>
+      match b.ident_span {
+        Present { value: sb } => sa.file == sb.file && sa.start == sb.start && sa.end == sb.end && sa.file != ""
+        Absent => false
+      }
+    Absent => false
+  }
+}
+
+fn bare_import_owner_index(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Map<String, Map<String, String>> {
+  modules |> fold(init: empty_map(), f: (acc, tm) =>
+    let si = tm.type_env.source_indices
+    let module_name = v1.std.core.authored_name_at(source_indices: si, node: tm.module)
+    let leaf_to_owner = v1.std.core.module_imports(n: tm.module) |> fold(init: empty_map(), f: (inner, imp) =>
+      let import_path = v1.std.core.authored_name_at(source_indices: si, node: imp)
+      v1.std.core.import_specific_names_at(n: imp, source_indices: si)
+        |> fold(init: inner, f: (inner_names, imported_name) =>
+          match map_get(inner_names, imported_name) {
+            Present { value: _ } => inner_names
+            Absent =>
+              if map_get(registry, v1.std.core.callable_identity(id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: import_path, decl_name: imported_name }))) != none {
+                map_insert(inner_names, imported_name, import_path)
+              } else {
+                inner_names
+              }
+          }
+        )
+    )
+    map_insert(acc, module_name, leaf_to_owner)
+  )
+}
+
+fn imported_owner_of_bare_ref(import_index: Map<String, Map<String, String>>, module_name: String, leaf: String) -> String? {
+  match map_get(import_index, module_name) {
+    Present { value: leaf_to_owner } => map_get(leaf_to_owner, leaf)
+    Absent => none
+  }
+}
+
+fn build_emit_declarations(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> v1.compiler.infer_emit_info.EmitDeclarations {
+  let qualified_names = match modules |> first {
+    Present { value: m } => m.type_env.symbol_index
+    Absent => v1.compiler.infer_env.empty_symbol_index()
+  }
+  let init = v1.compiler.infer_emit_info.EmitInfoBuildState {
+    type_summaries: v1.compiler.infer_emit_info.empty_type_summary_index(),
+    type_decl_items: v1.compiler.infer_emit_info.type_decl_index_with_qualified_names(index: v1.compiler.infer_emit_info.empty_type_decl_index(), qualified_names: qualified_names),
+    fn_decl_items: empty_map(),
+    fn_decl_identity_items: empty_map(),
+    fn_decl_leaf_identity: empty_map(),
+    structural_alias_fn_surface_names: empty_map(),
+    structural_alias_direct_fn_names: empty_set()
+  }
+  let built_raw = modules |> fold(init: init, f: (state, typed_module) =>
+    let module_name = v1.std.core.authored_name_at(source_indices: typed_module.type_env.source_indices, node: typed_module.module)
+    typed_module.items |> fold(init: state, f: (inner_state, item) =>
+      if item_declares_kernel_grounded_carrier(item: item, module_name: module_name, source_indices: typed_module.type_env.source_indices) {
+        inner_state
+      } else {
+        v1.compiler.infer_emit_info.add_emit_item_summary(state: inner_state, module_name: module_name, item: item, source_indices: typed_module.type_env.source_indices)
+      }
+    )
+  )
+  let summaries = v1.compiler.infer_emit_info.close_fn_fields(summaries: built_raw.type_summaries, structural_alias_fn_surface_names: built_raw.structural_alias_fn_surface_names, structural_alias_direct_fn_names: built_raw.structural_alias_direct_fn_names)
+  v1.compiler.infer_emit_info.EmitDeclarations {
+    value_refs: v1.compiler.infer_emit_info.ValueRefIndex {
+      item_leaf_owner_modules: v1.compiler.infer_items.leaf_owner_modules_from_registry(registry: registry),
+      bare_import_owner_index: bare_import_owner_index(modules: modules, registry: registry),
+      type_summaries: summaries,
+      variant_to_enum: v1.compiler.infer_emit_info.derive_variant_to_enum(type_summaries: summaries)
+    },
+    type_decl_items: built_raw.type_decl_items,
+    fn_decl_items: built_raw.fn_decl_items,
+    fn_decl_identity_items: built_raw.fn_decl_identity_items,
+    fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity
+  }
+}
+
+fn compute_emit_recursive_type_set(modules: List<v1.compiler.infer_items.TypedModule>) -> Set<String> {
+  modules |> fold(init: empty_set(), f: (acc, m) =>
+    fold(map_keys(m.type_env.recursive_type_set), init: acc, f: (inner, ident) =>
+      let recursive_name = v1.std.core.intern_str(table: m.type_env.intern_table, id: ident)
+      if env_name_is_kernel_grounded_carrier(name: recursive_name, env: m.type_env) {
+        inner
+      } else {
+        set_insert(inner, recursive_name)
+      }
+    )
+  )
+}
+
+fn build_emit_graph_info(modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> v1.compiler.infer_emit_info.EmitGraphInfo {
+  emit_graph_info_from_declarations(modules: modules, built: build_emit_declarations(modules: modules, registry: registry))
+}
+
+fn emit_graph_info_from_declarations(modules: List<v1.compiler.infer_items.TypedModule>, built: v1.compiler.infer_emit_info.EmitDeclarations) -> v1.compiler.infer_emit_info.EmitGraphInfo {
+  let all_recursive = compute_emit_recursive_type_set(modules: modules)
+  let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.value_refs.type_summaries)
+  v1.compiler.infer_emit_info.EmitGraphInfo {
+    value_refs: built.value_refs,
+    type_decl_items: built.type_decl_items,
+    fn_constructor_tag_bounds: empty_map(),
+    constructor_tag_impl_types: empty_set(),
+    constructor_tag_impl_refusals: [],
+    fn_constructor_tag_params: [],
+    fn_ctor_tag_operand_types: [],
+    fn_ctor_tag_operand_table: empty_map(),
+    data_variant_wire_spellings: empty_map(),
+    fn_decl_items: built.fn_decl_items,
+    fn_decl_identity_items: built.fn_decl_identity_items,
+    fn_decl_leaf_identity: built.fn_decl_leaf_identity,
+    fn_map_key_bounds: empty_map(),
+    fn_equality_bounds: empty_map(),
+    fn_call_forwarding: empty_map(),
+    fn_call_forwarding_sites: [],
+    recursive_type_set: all_recursive,
+    fielded_variants: variant_shapes.fielded,
+    positional_payload_variants: variant_shapes.positional_payload,
+    shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
+    ownership_index: empty_map(),
+    moved_argument_index: empty_map(),
+    movable: empty_set(),
+    local_names: empty_set(),
+    moved_argument_occurrences: empty_set(),
+    owned_bindings: empty_set(),
+    read_only_params_index: empty_map(),
+    read_only_params: empty_set(),
+    clone_bounded_type_params: empty_map(),
+    map_key_required_type_names: empty_set(),
+    clone_impl_required_type_params: empty_map(),
+    map_key_bounded_type_params: empty_map(),
+        fn_generic_param_names: [],
+    fn_type_env: v1.compiler.infer_env.empty_type_env(),
+    fn_return_type: none,
+    expected_type: none,
+    tco_cursor_params: [],
+    tco_cursor_tails: empty_map(),
+    trmc_out: false,
+    dying_base_sites: empty_map()
+  }
+}

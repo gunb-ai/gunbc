@@ -25,12 +25,8 @@ type FanGroupMembers
   | FanGroupMembersAssumed { members: std.types.List<FanGroupMember>, read_obligation: std.types.NonEmptyStr }
   | FanGroupModelUnknown { fan_count: Int, still_assumed: std.types.List<FanGroupMember>, seen_at: std.decl_ref.DeclarationRef, interim: InterimFanDuty, read_obligation: std.types.NonEmptyStr }
 
-type InterimDuty
-  = InterimDutyStated { duty: std.measure.Percent }
-  | InterimDutyIsTheOperatorsHold { holds: std.decl_ref.DeclarationRef }
-
 type InterimFanDuty {
-  duty: InterimDuty
+  holds: std.decl_ref.DeclarationRef
   rests_on: std.types.NonEmptyStr
   ends: std.dissolution.DissolutionCondition
 }
@@ -437,10 +433,6 @@ fn clock_cap_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolingSu
   }
 }
 
-type ChassisZoneAccelerators
-  = NoPassiveAcceleratorInZone
-  | PassiveAcceleratorsInZone { cards: std.types.NonEmptyStr }
-
 type ShapeAcousticCalibration
   = ShapeUncalibrated
   | ShapeCalibrated { correction: extdeps.units.iec_61672.AWeightedLevelDifference, instrument: std.types.NonEmptyStr, observed_on: std.types.NonEmptyStr }
@@ -450,7 +442,6 @@ type HostFanShape {
   cpu_headers: std.types.List<std.types.NonEmptyStr>
   chassis_headers: std.types.List<std.types.NonEmptyStr>
   chassis: FanGroupMembers
-  accelerators: ChassisZoneAccelerators
   calibration: ShapeAcousticCalibration
 }
 
@@ -463,7 +454,7 @@ data recorded_fan_speeds: std.decl_ref.DeclarationRef = std.decl_ref.Declaration
 data operators_fan_holds: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "gunbc.fleet.fleet_fan_tier_policy" as std.types.NonEmptyStr, decl_name: "operator_interim_fan_duty_holds" as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration }
 
 data srv1_interim_chassis_duty: InterimFanDuty = InterimFanDuty {
-  duty: InterimDutyIsTheOperatorsHold { holds: operators_fan_holds },
+  holds: operators_fan_holds,
   rests_on: "the operator's hold, and nothing known about the two 80 mm fans. They were taken for fans that turn 2000 rpm at full; on 2026-12-17, at full, two of the four case fans turned 2285 and 2290 rpm, so the 80 mm ones are not those fans and this group has no noise limit. That the two faster ones are the 80 mm fans is inferred. The other two turned 1196 and 1096 rpm, which does not disprove the 1200 rpm assumed for the 120 mm fans" as std.types.NonEmptyStr,
   ends: std.dissolution.unbound_dissolution(description: "dissolves when srv1's 80 mm fans are named, by the operator or from their labels, and their catalog row replaces FanGroupModelUnknown in fleet_fan_shapes, so that the group has a ceiling again; or when the selection of gunbc.plans.host_thermal_operating_point cut 1 gives srv1 its duties, which deletes the hold" as std.types.NonEmptyStr),
 }
@@ -485,16 +476,9 @@ data srv1_case_fans: FanGroupMembers = FanGroupModelUnknown {
   read_obligation: "Which two 80 mm case fans are in srv1?" as std.types.NonEmptyStr,
 }
 
-data butch_interim_chassis_duty: InterimFanDuty = InterimFanDuty {
-  duty: InterimDutyStated { duty: std.measure.percent(count: 79) },
-  rests_on: "nothing known about the fans. 79 is what this rule gave while it took them for three 120 mm fans that turn 1200 rpm at full. On 2026-12-17 they turned 2405 to 2484 rpm at 79, so they are not those fans, and 79 is no longer a noise limit. It stays because butch's board already runs it" as std.types.NonEmptyStr,
-  ends: std.dissolution.unbound_dissolution(description: "dissolves when butch's case fans are named, by the operator or from their labels, and their catalog row replaces FanGroupModelUnknown in fleet_fan_shapes, so that the duty is derived again; or when the selection of gunbc.plans.host_thermal_operating_point cut 1 gives butch its duties" as std.types.NonEmptyStr),
-}
-
-data bobo_interim_chassis_duty: InterimFanDuty = InterimFanDuty {
-  duty: InterimDutyStated { duty: std.measure.percent(count: 79) },
-  rests_on: "nothing known about the fans, as on butch: 79 is what this rule gave for the same three 1200 rpm fans, and bobo's were read at up to 2800 rpm on 2026-12-27. Nothing writes this duty to bobo, which has no gunbc.bmc.altrad8ud_fan_program FanHost row; on 2026-12-17 its board ran these fans at full (artifacts/host-observations/fleet-memory-and-fan-census-2026-12-17/census.json)" as std.types.NonEmptyStr,
-  ends: std.dissolution.unbound_dissolution(description: "dissolves when bobo's case fans are named, by the operator or from their labels, and their catalog row replaces FanGroupModelUnknown in fleet_fan_shapes, so that the duty is derived again; or when the selection of gunbc.plans.host_thermal_operating_point cut 1 gives bobo its duties" as std.types.NonEmptyStr),
+data arctic_80mm_case_fans_of_a_2u_machine: FanGroupMembers = FanGroupMembersAssumed {
+  members: [catalog_member(row: extdeps.fans.arctic.arctic_p8_pwm_pst_catalog, fan_count: 3)],
+  read_obligation: "the label on one of these fans. The operator names them as ARCTIC 80 mm fans, no model (gunbc.fleet.fleet_host_assembly two_unit_fan_statement); the P8 PWM PST is the only ARCTIC 80 mm fan on file. The speeds read fit a fan rated for 3000 rpm: 2995 and 3003 rpm at full on bobo (2026-12-30), 2405 to 2484 at 79 % on butch, 1479 to 1534 at 46 % on sam and john-tok" as std.types.NonEmptyStr,
 }
 
 data arctic_p8_three_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [catalog_member(row: extdeps.fans.arctic.arctic_p8_pwm_pst_catalog, fan_count: 3)] }
@@ -513,7 +497,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4", "FAN5"],
     chassis: srv1_case_fans,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -521,7 +504,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: [],
     chassis: FanGroupWithoutFans { evidence: gunbc.fleet.fleet_host_assembly.srv2_only_fan_statement },
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -529,7 +511,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN3", "FAN4", "FAN5"],
     chassis: arctic_p8_three_chassis_fans,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -537,23 +518,34 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
     chassis: arctic_p8_three_chassis_fans,
-    accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
     host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
-    chassis: FanGroupModelUnknown { fan_count: 3, still_assumed: [] as std.types.List<FanGroupMember>, seen_at: recorded_fan_speeds, interim: butch_interim_chassis_duty, read_obligation: "Which three case fans are in butch?" as std.types.NonEmptyStr },
-    accelerators: NoPassiveAcceleratorInZone,
+    chassis: arctic_80mm_case_fans_of_a_2u_machine,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
-    chassis: FanGroupModelUnknown { fan_count: 3, still_assumed: [] as std.types.List<FanGroupMember>, seen_at: recorded_fan_speeds, interim: bobo_interim_chassis_duty, read_obligation: "Which three case fans are in bobo?" as std.types.NonEmptyStr },
-    accelerators: NoPassiveAcceleratorInZone,
+    chassis: arctic_80mm_case_fans_of_a_2u_machine,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN4"],
+    chassis: arctic_80mm_case_fans_of_a_2u_machine,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN3", "FAN4"],
+    chassis: arctic_80mm_case_fans_of_a_2u_machine,
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -561,7 +553,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
     cpu_headers: ["FAN3"],
     chassis_headers: ["FANB"],
     chassis: dan_fanb_chassis_fans,
-    accelerators: PassiveAcceleratorsInZone { cards: "one NVIDIA T10 (passive)" },
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -572,7 +563,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
       members: [catalog_member(row: extdeps.fans.arctic.arctic_p12_pro_pst_catalog, fan_count: 3)],
       read_obligation: "ken's case fans are the ARCTIC P12 Pro PST (operator, 2026-12-27); three is assumed from the three front positions of its case: how many are fitted?" as std.types.NonEmptyStr,
     },
-    accelerators: PassiveAcceleratorsInZone { cards: "three NVIDIA T10 (passive)" },
     calibration: ShapeUncalibrated,
   },
   HostFanShape {
@@ -583,7 +573,6 @@ data fleet_fan_shapes: std.types.List<HostFanShape> = [
       members: [catalog_member(row: extdeps.fans.arctic.arctic_p12_pro_pst_catalog, fan_count: 3)],
       read_obligation: "john's case fans are the ARCTIC P12 Pro PST (operator, 2026-12-27, of all the machines in a 3U case); three is assumed: how many are fitted?" as std.types.NonEmptyStr,
     },
-    accelerators: PassiveAcceleratorsInZone { cards: "NVIDIA P100, V100 and M40 (passive)" },
     calibration: ShapeUncalibrated,
   },
 ]
@@ -605,7 +594,6 @@ type HostFanTierPolicy {
   cpu: FanGroupCeiling
   chassis_headers: std.types.List<std.types.NonEmptyStr>
   chassis: FanGroupCeiling
-  accelerators: ChassisZoneAccelerators
   host_level: extdeps.units.iec_61672.AWeightedSoundPressureLevel?
   clock_cap: CpuClockCap
 }
@@ -658,7 +646,6 @@ fn fan_tier_policy_for(shape: HostFanShape, budget: extdeps.units.iec_61672.AWei
     cpu: cpu,
     chassis_headers: shape.chassis_headers,
     chassis: chassis,
-    accelerators: shape.accelerators,
     host_level: host_level,
     clock_cap: match subject {
       std.optional.Absent => CpuClockCapRefused { cause: CapNoCoolingSubject }
@@ -715,6 +702,13 @@ data operator_interim_fan_duty_holds: std.types.List<FanGroupDutyHold> = [
   FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, cpu: std.optional.Absent, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
 ]
 
+fn group_is_held(host: product.host_identity.HostIdentity, group: FanGroupRole, holds: std.types.List<FanGroupDutyHold>) -> Bool {
+  any(filter(holds, h => product.host_identity.host_identity_eq(a: h.host, b: host)), h => match (match group { CpuCoolerFans => h.cpu  ChassisFans => h.chassis }) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  })
+}
+
 fn held_group_duty(ceiling: std.measure.Percent, hold: std.measure.Percent?) -> std.measure.Percent? {
   match hold {
     std.optional.Absent => std.optional.Present { value: ceiling }
@@ -738,11 +732,8 @@ fn group_duty_under(ceiling: FanGroupCeiling, hold: std.measure.Percent?) -> Fan
         std.optional.Absent => FanGroupDutyUnresolved
         std.optional.Present { value: d } => FanGroupDriven { duty: d }
       }
-    FanGroupInterimDuty { interim: i } =>
-      match match i.duty {
-        InterimDutyStated { duty: d } => held_group_duty(ceiling: d, hold: hold)
-        InterimDutyIsTheOperatorsHold { holds: _ } => hold
-      } {
+    FanGroupInterimDuty { interim: _ } =>
+      match hold {
         std.optional.Absent => FanGroupDutyUnresolved
         std.optional.Present { value: d } => FanGroupDriven { duty: d }
       }
@@ -796,8 +787,6 @@ fn host_selected_clock_cap(host: product.host_identity.HostIdentity) -> Selected
 }
 
 data cpu_clock_cap_desired_state_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking the host's selected clock cap as the desired figure -- since the 2026-12-07 freeze, the cap the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_selected_clock_cap; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
-
-data h11_zone_duty_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves when a modeled desired-state route for a Supermicro H11 board's fan zones -- write and readback -- reads the desired zone duties for dan, ken or john -- since the 2026-12-07 freeze, the duties the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_fan_group_duties; until then those hosts' duties are policy data that nothing writes")
 
 type FanGroupRole = CpuCoolerFans | ChassisFans
 

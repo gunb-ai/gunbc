@@ -1111,7 +1111,7 @@ mod tests {
             .iter()
             .map(|m| (m.to_string(), true))
             .collect();
-        crate::v1_compiler_emit_rust::emitted_inline_path_edges(
+        crate::v1_compiler_rust_render::emitted_inline_path_edges(
             text("src/fx_a.rs", content),
             Rc::new(modules),
         )

@@ -1,0 +1,54 @@
+module test.claim.expression_properties_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn value_demand_and_evaluation_order_are_independent() -> Bool {
+  let item = std.computation.input_expression(input: std.computation.InputWhole)
+  let field = std.computation.direct_projection(base: item)
+  let checked = std.computation.potentially_refusing(operands: field)
+  std.computation.can_skip_or_reorder(properties: item)
+    && !std.computation.can_inspect_input(properties: item)
+    && std.computation.can_inspect_input(properties: checked)
+    && !std.computation.can_skip_or_reorder(properties: checked)
+}
+
+test fn operand_requirements_accumulate_in_either_order() -> Bool {
+  let item = std.computation.input_expression(input: std.computation.InputWhole)
+  let field = std.computation.direct_projection(base: item)
+  let literal = std.computation.input_expression(input: std.computation.InputUnused)
+  let checked = std.computation.potentially_refusing(operands: field)
+  let captured = std.computation.combine_expressions(left: item, right: std.computation.captured_expression())
+  let combined = std.computation.combine_expressions(left: checked, right: captured)
+  std.computation.combine_expressions(left: field, right: literal) == field
+    && std.computation.combine_expressions(left: captured, right: checked) == combined
+    && !combined.total && !combined.closed_over_input && combined.effect_free
+    && combined.input == std.computation.InputWhole
+}
+
+test fn unproved_or_effectful_operands_cannot_be_skipped() -> Bool {
+  let field = std.computation.input_expression(input: std.computation.InputProjected)
+  let effect = std.computation.ExpressionProperties { input: field.input, closed_over_input: true, effect_free: false, total: true }
+  let unknown = std.computation.combine_expressions(left: field, right: std.computation.unknown_expression())
+  !std.computation.can_skip_or_reorder(properties: effect)
+    && !std.computation.can_inspect_input(properties: effect)
+    && !std.computation.can_skip_or_reorder(properties: unknown)
+    && !std.computation.can_inspect_input(properties: unknown)
+}
+
+test fn reader_summary_distinguishes_occurrences_claims_and_unknowns() -> Bool {
+  let whole = v2.workflow.floor_pure_producer_share.ClaimConsumerRead {
+    claim: "a", read: v2.workflow.floor_pure_producer_share.WholeValue
+  }
+  let projection = v2.workflow.floor_pure_producer_share.ClaimConsumerRead {
+    claim: "b", read: v2.workflow.floor_pure_producer_share.ProjectedField { field: "value" }
+  }
+  let unread = v2.workflow.floor_pure_producer_share.ClaimConsumerRead {
+    claim: "c", read: v2.workflow.floor_pure_producer_share.ConsumerReadUnobserved { cause: v2.workflow.floor_pure_producer_share.ProjectionBaseUnreadable }
+  }
+  let summary = v2.workflow.floor_pure_producer_share.whole_value_readers(reads: [whole, projection, unread, whole])
+  summary.occurrences == 2
+    && map_has(m: summary.claims, key: "a")
+    && !map_has(m: summary.claims, key: "b")
+    && !map_has(m: summary.claims, key: "c")
+    && summary.unread == [v2.workflow.floor_pure_producer_share.ProjectionBaseUnreadable]
+}

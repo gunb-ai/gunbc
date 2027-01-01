@@ -28,9 +28,9 @@ fn butch_run(dimms: std.types.List<gunbc.bmc.altrad8ud_rail_power.DimmTemperatur
 }
 
 test fn a_board_is_covered_only_by_exactly_its_populated_slots() -> Bool {
-  gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]), hosts: [gunbc.bmc.altrad8ud_fan_program.butch_fan_host])
-    && !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58)]), hosts: [gunbc.bmc.altrad8ud_fan_program.butch_fan_host])
-    && !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "C1", c: 40), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]), hosts: [gunbc.bmc.altrad8ud_fan_program.butch_fan_host])
+  gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]), hosts: [gunbc.fleet.fleet_host_identity.operator_host_3598aa])
+    && !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58)]), hosts: [gunbc.fleet.fleet_host_identity.operator_host_3598aa])
+    && !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "C1", c: 40), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]), hosts: [gunbc.fleet.fleet_host_identity.operator_host_3598aa])
 }
 
 test fn a_refused_or_missing_board_is_not_covered() -> Bool {
@@ -41,10 +41,17 @@ test fn a_refused_or_missing_board_is_not_covered() -> Bool {
     load: gunbc.fleet.altrad8ud_thermal_receipts.UnchosenLoadBaseline { load: "fixture" },
     observations: [gunbc.bmc.altrad8ud_rail_power.RailPowerRefused { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, sensor_path: "/xyz/openbmc_project/sensors/temperature/TEMP_DIMM_A1", reason: "fixture" }],
   }
-  !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: refused, hosts: [gunbc.bmc.altrad8ud_fan_program.butch_fan_host])
-    && !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_the_altrad8ud_fleet(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]))
+  !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: refused, hosts: [gunbc.fleet.fleet_host_identity.operator_host_3598aa])
+    && !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]), hosts: [gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_74c35a])
 }
 
-test fn the_recorded_run_covers_the_altrad8ud_fleet() -> Bool {
-  gunbc.fleet.altrad8ud_thermal_receipts.run_covers_the_altrad8ud_fleet(run: gunbc.fleet.altrad8ud_thermal_receipts.altrad8ud_thermal_run_2026_12_08)
+data hosts_read_on_2026_12_08: std.types.List<product.host_identity.HostIdentity> = [
+  gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+]
+
+test fn the_recorded_run_covers_the_five_boards_it_read_and_no_later_one() -> Bool {
+  let run = gunbc.fleet.altrad8ud_thermal_receipts.altrad8ud_thermal_run_2026_12_08
+  gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: run, hosts: hosts_read_on_2026_12_08)
+    && !gunbc.fleet.altrad8ud_thermal_receipts.run_covers_hosts(run: run, hosts: [gunbc.fleet.fleet_host_identity.operator_host_021171])
 }

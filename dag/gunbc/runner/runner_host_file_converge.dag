@@ -4027,9 +4027,10 @@ fn run_runner_host_files_admitted(
     ResidueUnobservable { cause: _ } => false
   })
   let early_population = observe_runner_slot_population(subject: subject, context: context, expect: early_expect)
+  let withdrawal = gunbc.runner.runner_host_withdraw_record.runner_host_withdrawal_standing_over(target: subject.target, context: context, host: subject.host)
   let cap_phase = match mode {
     FleetHostFilesObserveOnly => observe_runner_host_cap_phase(subject: subject, context: context, population: early_population)
-    FleetHostFilesApply => run_runner_host_cap_phase(subject: subject, context: context, mode: mode, privilege: privilege, population: early_population, trees: trees, withdrawal: gunbc.runner.runner_host_withdraw_record.runner_host_withdrawal_standing_over(target: subject.target, context: context, host: subject.host))
+    FleetHostFilesApply => run_runner_host_cap_phase(subject: subject, context: context, mode: mode, privilege: privilege, population: early_population, trees: trees, withdrawal: withdrawal)
   }
   let reload_barred = runner_host_cap_phase_bars_reload(phase: cap_phase)
   let unit_files = filter(files, f => (f.path as String) != (gunbc.host.host_converge.gunbc_runner_per_slot_cpu_dropin_path as String))
@@ -4053,7 +4054,7 @@ fn run_runner_host_files_admitted(
     }
   }
   let actuations = match admission {
-    ActuationAdmitted => runner_host_slot_actuations(subject: subject, context: context, mode: mode, privilege: privilege, trees: trees, population: early_population, retirement: retirement, withdrawal: gunbc.runner.runner_host_withdraw_record.runner_host_withdrawal_standing_over(target: subject.target, context: context, host: subject.host))
+    ActuationAdmitted => runner_host_slot_actuations(subject: subject, context: context, mode: mode, privilege: privilege, trees: trees, population: early_population, retirement: retirement, withdrawal: withdrawal)
     ActuationSkipped { cause: _ } => []
   }
   let gated = runner_host_cpu_dropin_gate(files: files, withheld: withheld, actuations: actuations, admission: admission)

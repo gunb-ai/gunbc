@@ -78,22 +78,94 @@ fn isolation_judgement(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDa
   }
 }
 
-fn isolation_in_scratch(scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+fn published_by_the_machine(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool {
+  let personal = all([["config", "author.email", "person@example.invalid"], ["config", "committer.email", "person@example.invalid"], ["config", "commit.gpgSign", "true"]],
+    a => gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: instance.repo_root as String, args: a)))
+  let appended = gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: first_event())
+  match appended.result {
+    gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: gunbc.roadmap.roadmap_event_carrier.Published { publication } } =>
+      match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: instance.repo_root as String, args: ["--git-dir", instance.local_origin_root as String, "log", "--format=%an|%ae|%cn|%ce", publication.commit as String]) {
+        gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => {
+          let commits = split(s: std.algebra.trim(s: stdout), delimiter: "\n")
+          personal && count(commits) == 2 && all(commits, c => c == "gunbc roadmap|roadmap@gunbc.invalid|gunbc roadmap|roadmap@gunbc.invalid")
+        }
+        gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr } => claim(stderr, false)
+      }
+    _ => false
+  }
+}
+
+fn isolation_in_scratch(scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch, judge: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool) -> Bool {
   let instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: scratch.path)
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step, detail } =>
       claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
-      isolation_judgement(instance: provisioned, layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: provisioned))
+      judge(provisioned, gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: provisioned))
   }
 }
 
-test fn a_dead_worktree_registration_in_the_shared_repository_does_not_break_the_event_log() -> Bool {
+fn on_a_scratch_ledger(judge: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> Bool) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
     template: "/tmp/gunbc_snapshot_isolation_witness.XXXXXX" as std.types.NonEmptyStr,
-    body: fn(scratch) { isolation_in_scratch(scratch: scratch) }) {
+    body: fn(scratch) { isolation_in_scratch(scratch: scratch, judge: judge) }) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail } => claim("the scratch ledger could not be minted: " + detail, false)
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } =>
       judged && claim("the scratch ledger was swept", torn_down)
   }
+}
+
+test fn a_dead_worktree_registration_in_the_shared_repository_does_not_break_the_event_log() -> Bool {
+  on_a_scratch_ledger(judge: (instance, layout) => isolation_judgement(instance: instance, layout: layout))
+}
+
+test fn a_published_record_names_the_machine_not_the_account_it_runs_under() -> Bool {
+  on_a_scratch_ledger(judge: (instance, layout) => published_by_the_machine(instance: instance, layout: layout))
+}
+
+fn for_one_worktree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, rewrite: String) -> std.types.List<std.types.List<String>> {
+  [["config", "extensions.worktreeConfig", "true"], ["config", "--worktree", rewrite, instance.local_origin_root as String]]
+}
+
+fn for_the_snapshots_folder(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, rewrite: String) -> std.types.List<std.types.List<String>> {
+  let settings = concat(instance.instance_root as String, "/snapshots.conf")
+  [["config", "includeIf.gitdir:/tmp/.path", settings], ["config", "-f", settings, rewrite, instance.local_origin_root as String]]
+}
+
+fn head_of_the_fetched_log(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout,
+  settings: fn(gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, String) -> std.types.List<std.types.List<String>>,
+) -> Bool {
+  let first = gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: first_event())
+  let origin = instance.local_origin_root as String
+  let mirror = concat(instance.instance_root as String, "/mirror.git")
+  let diverted = all(concat([["clone", "-q", "--mirror", origin, mirror]], settings(instance, join(["url.", mirror, ".insteadOf"], ""))),
+    a => gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: instance.repo_root as String, args: a)))
+  match first.result {
+    gunbc.roadmap.roadmap_event_carrier.EventAppended { id: first_id, published_as: _ } => {
+      let second = gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: second_event(parent: first_id))
+      match second.result {
+        gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: gunbc.roadmap.roadmap_event_carrier.Published { publication } } =>
+          diverted && gunbc.roadmap.roadmap_event_carrier.roadmap_event_branch_tip(layout: layout) == (Present { value: publication.commit as String })
+        _ => claim("the second append was not published", false)
+      }
+    }
+    _ => claim("the first append was not published", false)
+  }
+}
+
+test fn a_setting_of_one_worktree_does_not_divert_the_head_from_the_log() -> Bool {
+  on_a_scratch_ledger(judge: (instance, layout) => head_of_the_fetched_log(instance: instance, layout: layout, settings: for_one_worktree))
+}
+
+test fn a_setting_for_the_snapshots_folder_moves_the_head_with_the_log() -> Bool {
+  on_a_scratch_ledger(judge: (instance, layout) => head_of_the_fetched_log(instance: instance, layout: layout, settings: for_the_snapshots_folder))
+}
+
+test fn asking_for_the_head_of_a_missing_log_does_not_create_it() -> Bool {
+  on_a_scratch_ledger(judge: (instance, layout) => {
+    let asked = map(["first", "again"], turn => gunbc.roadmap.roadmap_event_carrier.roadmap_event_branch_tip(layout: layout))
+    claim(instance.instance_root as String, asked == [Absent, Absent])
+  })
 }

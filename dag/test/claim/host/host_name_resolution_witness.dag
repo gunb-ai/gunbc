@@ -1,6 +1,8 @@
 module test.claim.host.host_name_resolution_witness
 
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
 data srv2_lan_fqdn: String = "srv2.mynetworksettings.com"
 data srv2_lan_short: String = "srv2"
 data srv2_tailnet_fqdn: String = "srv2.tailecbe08.ts.net"
@@ -234,65 +236,51 @@ data forge_empty_resolver_hole_source: String = "module probe_forge_empty_resolv
 
 data forge_control_source: String = "module probe_forge_control\nimport extdeps.dns.resolver { ResolvableName, Resolver, ResolvableNameAdmitted, ResolvableNameRefused, resolvable_name_admit, resolver_admit }\nimport gunbc.host.host_name_resolution { Zone, ZoneAdmitted, ZoneRefused, zone_admit }\nimport std.algebra { non_empty_singleton }\nimport std.optional { Optional, Present, Absent }\nimport extdeps.network.ipv4 { ipv4_address }\nfn good_name() -> Optional<ResolvableName> {\n  match resolvable_name_admit(spelling: \"srv2.mynetworksettings.com\") {\n    ResolvableNameAdmitted { name: n } => Present { value: n }\n    ResolvableNameRefused { refusal: _ } => Absent\n  }\n}\nfn good_resolver() -> Resolver {\n  resolver_admit(servers: non_empty_singleton(item: ipv4_address(octet1: 198, octet2: 51, octet3: 100, octet4: 1)))\n}\nfn good_zone() -> Optional<Zone> {\n  match zone_admit(raw: \"mynetworksettings.com\") {\n    ZoneAdmitted { zone: z } => Present { value: z }\n    ZoneRefused { raw: _, cause: _ } => Absent\n  }\n}\n"
 
-test data a_host_row_forging_a_sealed_name_is_refused_at_compile_time: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test fn a_host_row_forging_a_sealed_name_is_refused_at_compile_time() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_resolvable_name_hole_source)),
-      classes: ["SoleConstructorViolation"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 1,
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_resolvable_name_hole_source)),
+      "src/probe_forge_resolvable_name.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "ResolvableName")],
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_single_label_row_hole_source)),
-      classes: ["SoleConstructorViolation"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 1,
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_single_label_row_hole_source)),
+      "src/probe_forge_single_label_row.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "ResolvableName")],
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_zone_hole_source)),
-      classes: ["SoleConstructorViolation"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 1,
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_zone_hole_source)),
+      "src/probe_forge_zone.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "Zone")],
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_control_source)),
-      classes: ["SoleConstructorViolation"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 0,
+      paths: ["src/probe_forge_control.rs"],
     ),
   ])
+}
 
-test data a_resolver_with_no_servers_is_not_a_type_at_all: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test fn a_resolver_with_no_servers_is_not_a_type_at_all() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
       gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: resolver_no_servers_source)),
-      gunbc.instruments.multi_module_compile_fixture.selector_located(
-        diagnostic_class: cardinality_refusal_class,
-        subject_name: cardinality_refusal_subject,
-        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      ),
-      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      1,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+      "src/probe_resolver_server_cardinality.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cardinality_refusal_class, subject: cardinality_refusal_subject)],
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: resolver_one_server_source)),
-      gunbc.instruments.multi_module_compile_fixture.selector_located(
-        diagnostic_class: cardinality_refusal_class,
-        subject_name: cardinality_refusal_subject,
-        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      ),
-      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      0,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: resolver_one_server_source)),
+      paths: ["src/probe_resolver_server_cardinality.rs"],
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_empty_resolver_hole_source)),
-      classes: ["SoleConstructorViolation"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 1,
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_empty_resolver_hole_source)),
+      "src/probe_forge_empty_resolver.rs",
+      [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "Resolver"),
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cardinality_refusal_class, subject: cardinality_refusal_subject),
+      ],
     ),
   ])
+}
 
 test fn a_share_whose_name_does_not_resolve_refuses_before_attach() -> Bool {
   match name_of(spelling: srv2_lan_fqdn) {
@@ -489,7 +477,7 @@ test fn the_rule_and_the_probe_rows_key_on_one_release() -> Bool {
 test fn the_boot_image_export_leg_names_its_host_and_holds_no_number() -> Bool {
   match gunbc.host.boot_medium.bmc_boot_image_export.target.address.host {
     extdeps.network.endpoint.HostByName { name: n } =>
-      (extdeps.network.endpoint.render_network_host(host: extdeps.network.endpoint.host_by_name(name: n)) as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+      (extdeps.network.endpoint.render_network_host(host: extdeps.network.endpoint.host_by_name(name: n)) as String) == "srv2"
     extdeps.network.endpoint.HostByAddress { address: _ } => false
   }
 }
@@ -758,7 +746,7 @@ test fn an_answer_with_addresses_is_resolved() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: n } =>
       match extdeps.dns.resolver.resolution_from_answer(name: n, answer: answered(addrs: one_address())) {
-        extdeps.dns.resolver.Resolved { name: _, addresses: a } => product.host_identity.host_identity_eq(a: "srv2", b: "srv2") && extdeps.network.ipv4.ipv4_address_eq(a: a.head, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
+        extdeps.dns.resolver.Resolved { name: resolved_name, addresses: a } => extdeps.dns.resolver.resolvable_name_wire(name: resolved_name) == extdeps.dns.resolver.resolvable_name_wire(name: n) && extdeps.network.ipv4.ipv4_address_eq(a: a.head, b: gunbc.fleet.fleet_reach.srv2_lan_ipv4)
         extdeps.dns.resolver.Unresolved { name: _, cause: _ } => false
       }
   }
@@ -1133,7 +1121,7 @@ test fn a_consumer_receipt_that_disagrees_with_the_reply_refuses_the_attach() ->
 test fn srv2_has_an_admitted_grounded_lan_name() -> Bool {
   match gunbc.host.host_name_resolution.srv2_lan_name() {
     gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: r } =>
-      product.host_identity.host_identity_eq(a: r.host, b: "srv2")
+      product.host_identity.host_identity_eq(a: r.host, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
         && extdeps.dns.resolver.resolvable_name_wire(name: r.name) == srv2_lan_fqdn
         && extdeps.dns.resolver.resolvable_name_label_count(name: r.name) == 3
     gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
@@ -1142,7 +1130,7 @@ test fn srv2_has_an_admitted_grounded_lan_name() -> Bool {
 
 test fn srv2_has_no_tailnet_row_and_the_refusal_names_the_missing_reader() -> Bool {
   match gunbc.host.host_name_resolution.srv2_tailnet_name_refused() {
-    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.NoReaderForSpace { space: _ } } => product.host_identity.host_identity_eq(a: h, b: "srv2")
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.NoReaderForSpace { space: _ } } => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
     gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
     gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
   }
@@ -1151,7 +1139,7 @@ test fn srv2_has_no_tailnet_row_and_the_refusal_names_the_missing_reader() -> Bo
 test fn a_zone_spelling_that_does_not_parse_refuses_with_the_spelling_it_failed() -> Bool {
   match gunbc.host.host_name_resolution.srv2_lan_name_under(zone_wire: "srv2_local.example") {
     gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.ZoneUnconfigured { zone_spelling: s } } =>
-      product.host_identity.host_identity_eq(a: h, b: "srv2")
+      product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
         && s == "srv2_local.example"
     gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
     gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
@@ -1168,7 +1156,7 @@ test fn a_zone_spelling_that_does_not_parse_refuses_with_the_spelling_it_failed(
 
 test fn an_unconfigured_tailnet_domain_refuses_with_no_spelling_to_misread() -> Bool {
   match gunbc.host.host_name_resolution.srv2_tailnet_name_refused_under(domain: std.optional.Absent) {
-    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.TailnetDomainUnconfigured } => product.host_identity.host_identity_eq(a: h, b: "srv2")
+    gunbc.host.host_name_resolution.HostNameResolutionRefused { host: h, refusal: gunbc.host.host_name_resolution.TailnetDomainUnconfigured } => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
     gunbc.host.host_name_resolution.HostNameResolutionRefused { host: _, refusal: _ } => false
     gunbc.host.host_name_resolution.HostNameResolutionAdmitted { resolution: _ } => false
   }

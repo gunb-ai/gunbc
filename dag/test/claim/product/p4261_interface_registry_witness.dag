@@ -51,3 +51,51 @@ test fn a_lost_or_invented_interface_is_reported() -> Bool {
   let invented = product.p4261.interface_registry.rows_not_admitted(rows: concat(product.p4261.interface_registry.p4261_e1_interfaces, [product.p4261.interface_registry.unread(name: "J999")]), receipts: product.p4261.e1_position_receipts.e1_position_receipts)
   count(lost) == 1 && any(lost, n => n == "J24") && count(invented) == 1
 }
+
+test fn one_k1_mating_report_guides_the_breakout_without_granting_an_e1_pinout() -> Bool {
+  let report = extdeps.nvidia.p4261_k1_chassis.k1_mcio_report
+  report.contacts == 74 && (report.standard as String) == "SFF-TA-1016"
+    && count(report.reported_sockets) == 2
+    && (extdeps.electronic_component.types.designator_text(designator: report.latch_observed_at.designator) as String) == "J13"
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i => product.p4261.interface_registry.interface_line(i: i).contains("latched on another K1"))
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J14"), i => product.p4261.interface_registry.interface_line(i: i).contains("Verify J14 fit"))
+    && !any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J7"), i => product.p4261.interface_registry.interface_line(i: i).contains("breakout"))
+    && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.BaseboardContactMap)
+    && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.SignallingVoltage)
+}
+
+test fn the_reported_mcio_sockets_ask_for_the_held_cables_wiring_table_and_not_its_label() -> Bool {
+  all(["J13", "J14"], n => all(test.claim.product.p4261_interface_registry_witness.rows_for(name: n), i =>
+    product.p4261.interface_registry.interface_line(i: i).contains("Owed before it serves as a breakout: its contact-to-contact wiring table, from its seller")
+      && product.p4261.interface_registry.interface_line(i: i).contains("one of the 2 cables, 60 cm each, of the CORGITECH LLC CRM82P116 riser kit")
+      && product.p4261.interface_registry.interface_line(i: i).contains("gives 39 contacts their own conductor")
+      && product.p4261.interface_registry.interface_line(i: i).contains("the riser's sockets J4 and J5 each define 74 contacts, the count reported for this socket")
+      && product.p4261.interface_registry.interface_line(i: i).contains("4 of the grounds (A10, A28, B10, B28) are at locations SFF-TA-1016 types as sideband, which SFF-9402 rev 1.1 grounds too.")
+      && product.p4261.interface_registry.interface_line(i: i).contains("the riser's assigned signal names are the far-end names of that table's root end under a mapping that keeps each contact's row and index. That compares assigned names and establishes no conductor of any cable.")
+      && product.p4261.interface_registry.interface_line(i: i).contains("which far contact each conductor lands on")
+      && product.p4261.interface_registry.interface_line(i: i).contains("that the contacts a cable ties to one ground are ground at this socket")
+      && !product.p4261.interface_registry.interface_line(i: i).contains("label")))
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i => product.p4261.interface_registry.interface_line(i: i).contains("Establish which contacts remain isolated before using any breakout."))
+    && all(["J13", "J14"], n => count(test.claim.product.p4261_interface_registry_witness.rows_for(name: n)) == 1)
+    && all(["J7", "J8"], n => all(test.claim.product.p4261_interface_registry_witness.rows_for(name: n), i =>
+      !product.p4261.interface_registry.interface_line(i: i).contains("ties to one ground")
+        && !product.p4261.interface_registry.interface_line(i: i).contains("wiring table")))
+}
+
+test fn the_layout_suggestion_leaves_standby_unplaced_and_never_identifies_a_contact() -> Bool {
+  let guess = extdeps.nvidia.p4261_k1_chassis.management_layout_guess
+  let j13 = product.p4261.interface_registry.management_candidate_words(d: extdeps.electronic_component.types.designator_of(verbatim: "J13"), guess: guess)
+  let j14 = product.p4261.interface_registry.management_candidate_words(d: extdeps.electronic_component.types.designator_of(verbatim: "J14"), guess: guess)
+  j13.contains("RUN_POWER_EN, RUN_POWER_PG, FPGA_READY, BMC_READY, resets, shutdown and thermal lines, console UART, SPI to the root of trust")
+    && j14.contains("I2C links and PCIe x1 to the FPGA")
+    && !j13.contains("I2C links") && !j14.contains("console UART")
+    && all([j13, j14], line => line.contains("owner estimate about 70%") && line.contains("unplaced on either socket are BB_PRSNT_L, STBY_POWER_EN, STBY_POWER_PG"))
+    && product.p4261.interface_registry.management_candidate_words(d: extdeps.electronic_component.types.designator_of(verbatim: "J7"), guess: guess) == ""
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i =>
+      product.p4261.interface_registry.interface_line(i: i).contains(j13)
+        && product.p4261.interface_registry.interface_line(i: i).contains("LetLinkSo")
+        && product.p4261.interface_registry.interface_line(i: i).contains("No baseboard contact was identified."))
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J14"), i =>
+      product.p4261.interface_registry.interface_line(i: i).contains(j14)
+        && !product.p4261.interface_registry.interface_line(i: i).contains("LetLinkSo"))
+}

@@ -1,0 +1,141 @@
+module test.claim.product.p4261_d1_spare_witness
+
+fn spare() -> product.p4261.d1_spare.ReceivedCarrier {
+  product.p4261.d1_spare.d1_spare
+}
+
+fn spare_as(revision: extdeps.nvidia.p4261.P4261AssemblyRevision, markings: std.types.List<product.p4261.carrier.BoardMarking>) -> product.p4261.d1_spare.ReceivedCarrier {
+  product.p4261.d1_spare.ReceivedCarrier { asset: spare().asset, revision: revision, markings: markings }
+}
+
+fn is_label(m: product.p4261.carrier.BoardMarking) -> Bool {
+  match m {
+    product.p4261.carrier.AssemblyLabel { model: _, part_number: _, revision: _, serial: _, evidence: _ } => true
+    _ => false
+  }
+}
+
+fn is_pcb_print(m: product.p4261.carrier.BoardMarking) -> Bool {
+  match m {
+    product.p4261.carrier.PcbCode { code: _, printed_beside: _, evidence: _ } => true
+    _ => false
+  }
+}
+
+fn without_the_pcb_print() -> std.types.List<product.p4261.carrier.BoardMarking> {
+  filter(spare().markings, m => !is_pcb_print(m: m))
+}
+
+fn without_the_label() -> std.types.List<product.p4261.carrier.BoardMarking> {
+  filter(spare().markings, m => !is_label(m: m))
+}
+
+fn standing_of(c: product.p4261.d1_spare.ReceivedCarrier) -> product.p4261.evidence.AssemblyRevisionStanding {
+  product.p4261.d1_spare.received_carrier_revision_standing(c: c)
+}
+
+fn read_on_board_as(s: product.p4261.evidence.AssemblyRevisionStanding, r: extdeps.nvidia.p4261.P4261AssemblyRevision) -> Bool {
+  match s {
+    product.p4261.evidence.RevisionReadOnBoard { revision } => extdeps.nvidia.p4261.p4261_revision_eq(a: revision, b: r)
+    _ => false
+  }
+}
+
+fn label_read_pcb_unread(s: product.p4261.evidence.AssemblyRevisionStanding) -> Bool {
+  match s {
+    product.p4261.evidence.RevisionLabelReadPcbUnread { revision: _ } => true
+    _ => false
+  }
+}
+
+fn pcb_read_label_unread(s: product.p4261.evidence.AssemblyRevisionStanding) -> Bool {
+  match s {
+    product.p4261.evidence.RevisionPcbReadLabelUnread { revision: _ } => true
+    _ => false
+  }
+}
+
+fn unread_on_board(s: product.p4261.evidence.AssemblyRevisionStanding) -> Bool {
+  match s {
+    product.p4261.evidence.RevisionUnreadOnBoard { revision: _ } => true
+    _ => false
+  }
+}
+
+fn contradicted_by_the_label(s: product.p4261.evidence.AssemblyRevisionStanding) -> Bool {
+  match s {
+    product.p4261.evidence.RevisionContradictedOnBoard { revision: _, marking } => is_label(m: marking)
+    _ => false
+  }
+}
+
+fn contradicted_by_the_pcb_print(s: product.p4261.evidence.AssemblyRevisionStanding) -> Bool {
+  match s {
+    product.p4261.evidence.RevisionContradictedOnBoard { revision: _, marking } => is_pcb_print(m: marking)
+    _ => false
+  }
+}
+
+test fn the_spare_d1s_label_and_pcb_print_are_both_read_and_agree_with_the_d1_revision_row() -> Bool {
+  read_on_board_as(s: standing_of(c: spare()), r: extdeps.nvidia.p4261.p4261_d1)
+    && count(filter(spare().markings, m => is_label(m: m))) == 1
+    && count(filter(spare().markings, m => is_pcb_print(m: m))) == 1
+}
+
+test fn the_revision_is_not_read_on_board_when_the_pcb_print_or_the_label_is_missing() -> Bool {
+  let d1 = extdeps.nvidia.p4261.p4261_d1
+  count(without_the_pcb_print()) == 2 && count(without_the_label()) == 2
+    && label_read_pcb_unread(s: standing_of(c: spare_as(revision: d1, markings: without_the_pcb_print())))
+    && !read_on_board_as(s: standing_of(c: spare_as(revision: d1, markings: without_the_pcb_print())), r: d1)
+    && pcb_read_label_unread(s: standing_of(c: spare_as(revision: d1, markings: without_the_label())))
+    && !read_on_board_as(s: standing_of(c: spare_as(revision: d1, markings: without_the_label())), r: d1)
+    && unread_on_board(s: standing_of(c: spare_as(revision: d1, markings: filter(spare().markings, m => !is_label(m: m) && !is_pcb_print(m: m)))))
+    && unread_on_board(s: standing_of(c: spare_as(revision: d1, markings: [])))
+}
+
+test fn the_spare_d1s_label_contradicts_the_e1_and_k1_revision_rows() -> Bool {
+  contradicted_by_the_label(s: standing_of(c: spare_as(revision: extdeps.nvidia.p4261.p4261_e1, markings: spare().markings)))
+    && contradicted_by_the_label(s: standing_of(c: spare_as(revision: extdeps.nvidia.p4261.p4261_k1, markings: spare().markings)))
+    && contradicted_by_the_label(s: standing_of(c: spare_as(revision: extdeps.nvidia.p4261.p4261_e1, markings: without_the_pcb_print())))
+}
+
+test fn the_pcb_print_alone_tells_the_d1_from_the_k1_and_not_from_the_e1() -> Bool {
+  pcb_read_label_unread(s: standing_of(c: spare_as(revision: extdeps.nvidia.p4261.p4261_e1, markings: without_the_label())))
+    && contradicted_by_the_pcb_print(s: standing_of(c: spare_as(revision: extdeps.nvidia.p4261.p4261_k1, markings: without_the_label())))
+}
+
+test fn the_spare_d1_carries_one_label_serial() -> Bool {
+  let serials = product.p4261.d1_spare.received_carrier_serials(c: product.p4261.d1_spare.d1_spare)
+  count(serials) == 1 && all(serials, s => (s as String) == "1582823810021")
+}
+
+fn d1_overview_photo(e: product.electrical.continuity.EvidenceRef, file: String) -> Bool {
+  match e {
+    product.electrical.continuity.OperatorPhotograph { citation } => match citation {
+      product.electrical.photograph.BytesNotInStore { taken_on, locator, obligation: _ } => (taken_on as String) == "2026-12-31" && (locator as String).contains(file)
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn both_d1_overviews_record_visible_condition_without_a_close_pad_or_joint_check() -> Bool {
+  let view = product.p4261.d1_spare.d1_spare_overview
+  product.placement_supply.physical_asset_identity_eq(a: view.asset, b: gunbc.fleet.fleet_asset_identity.p4261_d1_s1582823810021)
+    && d1_overview_photo(e: view.top, file: "p4261_d1_s1582823810021_top_whole_2026-12-31.jpg")
+    && d1_overview_photo(e: view.bottom, file: "p4261_d1_s1582823810021_bottom_whole_2026-12-31.jpg")
+    && view.u4_heatsink_visible && !view.lifting_visible && !view.burning_visible
+    && !view.pads_or_joints_examined_closely
+}
+
+test fn the_d1_shares_the_e1s_bare_board_and_not_the_k1s() -> Bool {
+  extdeps.nvidia.p4261.p4261_d1.pcb_code == extdeps.nvidia.p4261.p4261_e1.pcb_code
+    && !(extdeps.nvidia.p4261.p4261_d1.pcb_code == extdeps.nvidia.p4261.p4261_k1.pcb_code)
+    && !(extdeps.nvidia.p4261.p4261_d1.assembly_part_number == extdeps.nvidia.p4261.p4261_e1.assembly_part_number)
+}
+
+test fn the_spare_d1_is_none_of_the_other_carriers() -> Bool {
+  !product.placement_supply.physical_asset_identity_eq(a: product.p4261.d1_spare.d1_spare.asset, b: gunbc.fleet.fleet_asset_identity.p4261_k1_a)
+    && !product.placement_supply.physical_asset_identity_eq(a: product.p4261.d1_spare.d1_spare.asset, b: gunbc.fleet.fleet_asset_identity.p4261_e1_b)
+    && !product.placement_supply.physical_asset_identity_eq(a: product.p4261.d1_spare.d1_spare.asset, b: gunbc.fleet.fleet_asset_identity.p4261_e1_s1583323120218)
+}

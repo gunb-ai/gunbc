@@ -110,7 +110,7 @@ impl PartitionR4ValidityVerdict {
 
 pub fn list_unique_sorted_ids(items: Rc<Vec<NonEmptyStr>>) -> Rc<Vec<NonEmptyStr>> {
     Rc::new({
-        let mut __keyed: Vec<_> = items
+        let mut __keyed: std::vec::Vec<_> = items
             .iter()
             .cloned()
             .map(|__e: NonEmptyStr| {
@@ -144,7 +144,7 @@ pub struct PartitionPolicy {
 }
 
 pub fn crate_partition_declared_core_target() -> i64 {
-    7
+    17
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -257,7 +257,7 @@ pub struct EmittedEdgeMergeFold {
 }
 
 pub fn module_dag_edge_key(from: String, to: String) -> String {
-    v1_rt::concat(from.clone(), v1_rt::concat(" -> ".to_string(), to.clone()))
+    [(from).as_str(), ([" -> ", (to).as_str()].concat()).as_str()].concat()
 }
 
 pub fn string_member(set: Rc<HashMap<String, bool>>, key: String) -> bool {
@@ -551,7 +551,7 @@ pub struct PolicyPartitionFill {
 }
 
 pub fn policy_partition_unit_id(unit_index: i64) -> NonEmptyStr {
-    v1_rt::concat("policy-unit-".to_string(), (unit_index).to_string())
+    ["policy-unit-", ((unit_index).to_string()).as_str()].concat()
 }
 
 pub fn policy_partition_assignment_over(

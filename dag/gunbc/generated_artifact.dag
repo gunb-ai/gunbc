@@ -71,21 +71,6 @@ fn docs_projection_name(projection: DocsProjection) -> String {
   }
 }
 
-type RepoConsumer
-  = GitProtocol
-  | CargoToolchain
-  | GithubActionsWorkflow
-  | ProjectDocumentation
-  | HostReconciler
-  | CompilerRunInput
-  | CrossLanguageClientTest
-  | XcodeProjectGenerator
-  | SwiftCompiler
-
-type CommitPolicy
-  = CommitRequired { consumer: RepoConsumer }
-  | NotCommitted
-
 data runner_host_sudoers_artifact_name: String = "gunbc-ghrunner.sudoers"
 
 type ArtifactLocation {
@@ -168,68 +153,6 @@ fn artifact_path(a: GeneratedArtifact) -> String {
   if l.directory == "." { l.name } else { concat(concat(l.directory, "/"), l.name) }
 }
 
-fn artifact_commit_policy(a: GeneratedArtifact) -> CommitPolicy {
-  match a {
-    GitignoreArtifact => CommitRequired { consumer: GitProtocol }
-    GitattributesArtifact => CommitRequired { consumer: GitProtocol }
-    CargoConfigArtifact => CommitRequired { consumer: CargoToolchain }
-    GithooksPrePushArtifact => CommitRequired { consumer: GitProtocol }
-    GithooksPreCommitArtifact => CommitRequired { consumer: GitProtocol }
-    ReleaseBinsConsumerCheckScriptArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    GeneratedArtifactMergeDriverArtifact => CommitRequired { consumer: GitProtocol }
-    WitnessFloorYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    FleetConvergeYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    MicrovmShakedownYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    InstrumentDispatchYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    HealWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    DriftWatchWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    GunbAiPagesWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    BranchRunGrantBrokerWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    DesignArtifact => CommitRequired { consumer: ProjectDocumentation }
-    DocsArtifact { projection: _ } => NotCommitted
-    RunnerDeployArtifact => NotCommitted
-    CouponCadQueryProgramArtifact => NotCommitted
-    WholeCorpusCompileMeasuredRootDemandsArtifact => CommitRequired { consumer: CompilerRunInput }
-    ApprovalDeviceVectorsArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    ApproveIosProjectYmlArtifact => CommitRequired { consumer: XcodeProjectGenerator }
-    ApproveIosProtocolSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosWireSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosProtocolVectorTestsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosEnrolmentMachineSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosOperationErrorsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosEnrolmentMachineTestsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosOperationErrorsTestsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    RoadmapAuthorityAcceptedScenarioAcceptanceArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthoritySupersededScenarioAcceptanceArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthoritySupersededScenarioRevocationArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthoritySupersededScenarioRetiredArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthorityAbsentNodeAcceptanceArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    Stage0CrateLayoutGeneratedDagArtifact => CommitRequired { consumer: GitProtocol }
-    Stage0CratePartitionGeneratedDagArtifact => CommitRequired { consumer: GitProtocol }
-    Stage0ExecutableAssemblyGeneratedDagArtifact => CommitRequired { consumer: GitProtocol }
-    Stage0LinkedPartitionCratesArtifact => CommitRequired { consumer: GitProtocol }
-    V1InterpreterDispatchGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    EvaluationBudgetConsequenceGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    ReleaseLocusSeedConstantsGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    FileTransportRealizationGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    NativeRouteSeedBoundaryGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    CitationSiteRosterSeedProjectionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    SourceLayoutSeedProjectionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    RemoteClientAdmissionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    InstrumentRegistryGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    Fci1BoundedExecutionContextArtifact => CommitRequired { consumer: HostReconciler }
-    AutoinstallUserDataArtifact { spec: _ } => NotCommitted
-    RunnerHostSudoersArtifact { host: _ } => CommitRequired { consumer: HostReconciler }
-  }
-}
-
-fn artifact_is_committed(a: GeneratedArtifact) -> Bool {
-  match artifact_commit_policy(a: a) {
-    CommitRequired { consumer: _ } => true
-    NotCommitted => false
-  }
-}
-
 fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
   match a {
     DesignArtifact => true
@@ -283,23 +206,6 @@ fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
     RoadmapAuthoritySupersededScenarioRevocationArtifact => false
     RoadmapAuthoritySupersededScenarioRetiredArtifact => false
     RoadmapAuthorityAbsentNodeAcceptanceArtifact => false
-  }
-}
-
-fn artifact_is_commit_required_project_documentation(a: GeneratedArtifact) -> Bool {
-  match artifact_commit_policy(a: a) {
-    CommitRequired { consumer } => match consumer {
-      ProjectDocumentation => true
-      GitProtocol => false
-      CargoToolchain => false
-      GithubActionsWorkflow => false
-      HostReconciler => false
-      CompilerRunInput => false
-      CrossLanguageClientTest => false
-      XcodeProjectGenerator => false
-      SwiftCompiler => false
-    }
-    NotCommitted => false
   }
 }
 

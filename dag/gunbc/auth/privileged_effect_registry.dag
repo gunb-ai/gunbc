@@ -232,6 +232,19 @@ fn mtcollins1_host_key_mint_effect() -> gunbc.auth.authorization_pattern_selecti
   }
 }
 
+fn lionel_host_key_mint_effect() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: "as the fleet identity at main, generate the stable ed25519 host keypair for lionel in a create-only tmpfs directory and add its private half as a version of lionel-ssh-host-key; the receipt names only the public key, its fingerprint and the version" as std.types.NonEmptyStr,
+    frequency: std.human_intervention.FleetOnce,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+    workload_identity: gunbc.auth.fleet_workload_identity.convergence_principal(),
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
+  }
+}
+
 fn accessor_grant(subject: std.types.NonEmptyStr) -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
     subject: subject,
@@ -440,9 +453,9 @@ data mtcollins1_hold_owning_roots: std.types.List<InterlockRoot> = [
   InterlockRoot {
     root: site(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_wet"),
     acquires_at: site(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_under_live_unit_hold"),
-    operations: ["SOL deactivate/activate" as std.types.NonEmptyStr, "virtual-media attach" as std.types.NonEmptyStr, "boot-device set" as std.types.NonEmptyStr, "power cycle" as std.types.NonEmptyStr],
+    operations: ["SOL deactivate/activate" as std.types.NonEmptyStr, "virtual-media attach" as std.types.NonEmptyStr, "fan duty set" as std.types.NonEmptyStr, "boot-device set" as std.types.NonEmptyStr, "power cycle" as std.types.NonEmptyStr],
     sealed_by: [
-      site(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_release"),
+      site(module_path: "gunbc.machine_intake.sol_capture", decl_name: "sol_release"),
       site(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_activate_held"),
       site(module_path: "gunbc.machine_intake.megarac_boot_media_attach", decl_name: "megarac_attach_boot_image"),
       site(module_path: "gunbc.machine_intake.megarac_media_attach", decl_name: "megarac_attach_remote_image"),
@@ -453,7 +466,7 @@ data mtcollins1_hold_owning_roots: std.types.List<InterlockRoot> = [
   InterlockRoot {
     root: site(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_wet"),
     acquires_at: site(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_wet"),
-    operations: ["boot-device set" as std.types.NonEmptyStr, "power cycle" as std.types.NonEmptyStr],
+    operations: ["fan duty set" as std.types.NonEmptyStr, "boot-device set" as std.types.NonEmptyStr, "power cycle" as std.types.NonEmptyStr],
     sealed_by: [
       site(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_boot_handoff"),
       site(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_power_cycle_after_confirmed_selection"),
@@ -505,7 +518,7 @@ data privileged_effect_interlocks: std.types.List<PrivilegedEffectInterlock> = [
       InterlockRoot {
         root: site(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
         acquires_at: site(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
-        operations: ["boot-device set" as std.types.NonEmptyStr, "power cycle" as std.types.NonEmptyStr],
+        operations: ["fan duty set" as std.types.NonEmptyStr, "boot-device set" as std.types.NonEmptyStr, "power cycle" as std.types.NonEmptyStr],
         sealed_by: [
           site(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_boot_handoff"),
           site(module_path: "gunbc.host.managed_host_unit_hold", decl_name: "boot_run_acquire_unit_hold"),
@@ -767,13 +780,13 @@ fn ruling_discharge_for(scope: OperatorScopeRuling, site_ref: std.decl_ref.Decla
 }
 
 data instance_move_operator_sudo_beside_the_instance_confined_route: DivergenceReason = DivergenceReason {
-  statement: "an operator-admitted pair move runs its root legs (helper snapshot install under /opt/gunbc/attempt-system-unit-helpers, the launcher drop-ins and drain unit under /etc/systemd/system, daemon-reload, trigger stop/start and unit restarts) under the instance operator's own sudo; for a TestRisk instance the selection derives no approval witness because every leg's reach is confined to the instance, so the grant that authorizes the effect is the account, not a credential naming it; a ProdRisk instance refuses at admission and names the host provisioning route frontier" as std.types.NonEmptyStr,
-  dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the move's root legs run under a per-instance grant that names exactly those argv and paths (gunbc.auth.authorization_pattern_selection selects it for MintsInstanceConfinedReach) and is read back before the first root leg, so the operator's whole sudo is no longer the authority; for ProdRisk, the host-side approval filing route gunbc.live_deploy.provisioned_host_fact live_deploy_host_provisioning_route_frontier lands and the move files and redeems its witness through it" as std.types.NonEmptyStr),
+  statement: "an operator-admitted pair move runs its root legs (helper snapshot install under /opt/gunbc/attempt-system-unit-helpers, the launcher drop-ins and drain unit under /etc/systemd/system, daemon-reload, trigger stop/start and unit restarts, and its install phase's owed owned-artifact legs selected by gunbc.live_deploy.apply_legs deploy_apply_leg_selection with host provisioning read back) under the instance operator's own sudo; for a TestRisk instance the selection derives no approval witness because every leg's reach is confined to the instance, so the grant that authorizes the effect is the account, not a credential naming it; a ProdRisk instance selects the operator-approved capability: the move files one access request with the approval broker from the host (gunbc.live_deploy.instance_move_approval instance_move_acquire_capability over gunbc.auth.approval_gate approval_file_stored_request_on_host), waits a bounded time for the device-redeemed decision, runs only the steps that approval names, and reads it back before each batch of root legs; its one-time bootstrap is the human root step the pattern selection requires" as std.types.NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the move's root legs run under a per-instance grant that names exactly those argv and paths (gunbc.auth.authorization_pattern_selection selects it for MintsInstanceConfinedReach) and is read back before the first root leg, so the operator's whole sudo is no longer the authority" as std.types.NonEmptyStr),
 }
 
 data interim_job_user_whole_binary_grants: DivergenceReason = DivergenceReason {
   statement: "the effect runs under the CI job user's path-only whole-binary sudo grant, which is root-equivalent and held by the account every srv1 job runs as, so the effect is authorized by no credential that names it (rung drop the_job_user_holds_a_path_unrestricted_root_grant)" as std.types.NonEmptyStr,
-  dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the srv1 deploy's host-root effects run inside the attempt that claimed the operator's approval of the srv1 root-mutation job, under the grant gunbc.fleet.srv1_root_mutation_approval_run admits for that job, each effect's scopes admitted with std.scoped_authorization authorize before writing and reads it back (operator ruling 2026-10-25, gunbc.design_ruling the_initial_convergence_is_the_only_approval), and the whole-binary rows are deleted from ci_runner_sudo_binaries. SUFFICIENT FOR overlaying the host-root rows as RealizedUnderApprovedConvergence and the argv-pinned per-unit rows as RealizedFederatedGrant. Their lineage root, srv1_root_mutation_approval_row, realizes RealizedApprovalCapability (operator ruling 2026-10-26, gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job), so what remains is the per-effect authorize inside the job and the deletion of the whole-binary rows" as std.types.NonEmptyStr),
+  dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the srv1 deploy's host-root effects run inside the attempt that claimed the operator's approval of the srv1 root-mutation job, under the grant gunbc.fleet.srv1_root_mutation_approval_run admits for that job, each effect's scopes admitted with std.scoped_authorization authorize before writing and reads it back (operator ruling 2026-10-25, gunbc.design_ruling.the_initial_convergence_is_the_only_approval), and the whole-binary rows are deleted from ci_runner_sudo_binaries. SUFFICIENT FOR overlaying the host-root rows as RealizedUnderApprovedConvergence and the argv-pinned per-unit rows as RealizedFederatedGrant. Their lineage root, srv1_root_mutation_approval_row, realizes RealizedApprovalCapability (operator ruling 2026-10-26, gunbc.design_ruling.srv1_root_mutation_approval_is_filed_by_the_job), so what remains is the per-effect authorize inside the job and the deletion of the whole-binary rows" as std.types.NonEmptyStr),
 }
 
 data srv1_root_mutation_approval_row: PrivilegedEffectSite = PrivilegedEffectSite {
@@ -842,6 +855,11 @@ fn manual_srv1_root_effect(subject: std.types.NonEmptyStr, step: std.human_inter
 data fleet_host_file_converge_edge_beside_the_broker_route: DivergenceReason = DivergenceReason {
   statement: "the fleet host file converge writes root-evaluated files and masks, restarts and re-admits runner slots as the administrator over the fleet SSH edge, under a key released only to a main-pinned dispatch; every instance is a dispatch in which the operator names the host, so a human attends it, and the operator ruling of 2026-10-22 names the approval broker route as the only approval for attendable host-root reach. No authority adapter requests a capability for this mode, so the dispatch click and the merge to main are its only consent" as std.types.NonEmptyStr,
   dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: the runner_host_file_converge mode files an access_request (gunbc.auth.access_request) for its re-derived per-host write and actuation set and executes them only on a redeemed ApprovalCapability (gunbc.auth.approval_device_redemption redeem_device_over_store), with the existing post-apply readback. NOT satisfied by a GitHub environment reviewer gate or by the administrator edge alone. A converge that stops being operator-dispatched and runs unattended on every provision is a different effect: its frequency changes, the selection re-derives the edge, and this reason no longer applies" as std.types.NonEmptyStr),
+}
+
+data held_fan_setting_edge_beside_the_broker_route: DivergenceReason = DivergenceReason {
+  statement: "the held fan setting is written as the administrator over the fleet SSH edge; an operator starts every instance, and the operator ruling of 2026-10-22 names the approval broker route as the only approval for attendable host-root reach. No authority adapter requests a capability for it, so the start of the entry and the merge to main are its only consent" as std.types.NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: gunbc.host.ipmi_held_bytes hold_apply files an access_request (gunbc.auth.access_request) for the script, the units and the units it removes on one machine, and runs only on a redeemed ApprovalCapability (gunbc.auth.approval_device_redemption redeem_device_over_store), with its readback of every held byte unchanged" as std.types.NonEmptyStr),
 }
 
 data site_pxe_edge_converge_edge_beside_the_broker_route: DivergenceReason = DivergenceReason {
@@ -988,6 +1006,12 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
     divergence_reason: Present { value: fleet_host_file_converge_edge_beside_the_broker_route },
   },
   PrivilegedEffectSite {
+    site: site(module_path: "gunbc.host.ipmi_held_bytes", decl_name: "on_the_machine"),
+    effect: fleet_host_root_effect_on_dispatch(subject: "when an operator starts the fan apply entry of a board, as the administrator over the fleet SSH edge on each machine of that board: write the script and the unit that hold its fan setting through the management controller, daemon-reload, enable and start them, read every held byte back, then disable and remove the unit installed by hand and read every byte back again" as std.types.NonEmptyStr),
+    realized: RealizedAdministratorEdge,
+    divergence_reason: Present { value: held_fan_setting_edge_beside_the_broker_route },
+  },
+  PrivilegedEffectSite {
     site: site(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "site_pxe_edge_converge_ci_wet"),
     effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming srv4, as the administrator over the fleet SSH edge: install dnsmasq-base if absent; when the x86 chain is withheld only on its members, fetch the chain's amd64 ISO from Canonical into a staging directory beside the HTTP root, verify it there against the SHA256SUMS digest (removing it on disagreement), publish it by hard link and rename over the served name only once it agrees, loop-mount it read-only, unpack the pool .debs after verifying them against Packages, and install and re-verify each pinned member under the TFTP root (removing any that disagree); write what differs among the edge's ProxyDHCP config and unit, the rendered loader configuration in the TFTP root, each admitted install binding's grub.cfg-01-<mac> and NoCloud seed, and the HTTP unit bound to srv4's onboarding address; daemon-reload, enable and restart both units; read back files, served digests and the listening socket" as std.types.NonEmptyStr),
     realized: RealizedAdministratorEdge,
@@ -998,6 +1022,18 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
     effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming one target host and an observer, as the administrator over the fleet SSH edge from the observer: write cloud-init's network switch and the staged netplan population with owner and mode readback, then replace /etc/netplan inside a netplan try that is confirmed only by a fresh-connection readback and otherwise reverts" as std.types.NonEmptyStr),
     realized: RealizedAdministratorEdge,
     divergence_reason: Present { value: host_primary_network_converge_edge_beside_the_broker_route },
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.fleet.operating_point_converge", decl_name: "operating_point_converge_ci_wet"),
+    effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming one fleet host, on one operator approval that names the host, its boot, its present clock, the wanted clock and the digests of both files, as the administrator over the fleet SSH edge: where the power plan gives the processor another clock or its boot files differ, write the script that sets it and its boot unit, reload systemd, enable the unit for the next boot, run the script once and read every cpufreq policy back; a higher clock also needs every circuit above the host to allow a raise and every card's power limit read and standing as planned; it starts and restarts no unit" as std.types.NonEmptyStr),
+    realized: RealizedApprovalCapability,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.host.administrator_access_step", decl_name: "administrator_access_converge_ci_wet"),
+    effect: fleet_host_root_effect_on_dispatch(subject: "on a dispatch naming one fleet host, on one operator approval that names the host, the account, the principals added, the digests of its authorized_keys before and after and whether password login is turned off, as the administrator over the fleet SSH edge: append the granted keys the account lacks, write an sshd_config.d drop-in that turns password login off for every account, validate it, reload ssh, prove a fresh administrator login and otherwise take the drop-in back out; it removes no key and creates no account" as std.types.NonEmptyStr),
+    realized: RealizedApprovalCapability,
+    divergence_reason: none,
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.runner.runner_host_file_converge", decl_name: "runner_host_cap_release_ci_wet"),
@@ -1043,6 +1079,15 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
     ),
     realized: RealizedUnauthorized,
     divergence_reason: Present { value: instance_move_operator_sudo_beside_the_instance_confined_route },
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.live_deploy.instance_move_approval", decl_name: "instance_move_acquire_capability"),
+    effect: gunbc.live_deploy.instance_release_move.instance_move_privileged_effect(
+      row: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
+      legs: [],
+    ),
+    realized: RealizedApprovalCapability,
+    divergence_reason: none,
   },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.live_deploy.operations", decl_name: "systemctl_restart_command"),
@@ -1485,6 +1530,51 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
     realized: RealizedOperatorSession { arm: OperatorTokenFile },
     divergence_reason: Present { value: approval_bootstrap_circularity },
   },
+  gunbc.auth.privileged_effect_registry.PrivilegedEffectSite {
+    site: gunbc.auth.privileged_effect_registry.site(module_path: "gunbc.fleet.host_credential_custody_converge", decl_name: "deliver_operator_custody_credential"),
+    effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+      subject: "read one credential that only the operator's own login may read, and place it on the one host its row names" as std.types.NonEmptyStr,
+      frequency: std.human_intervention.DeviceOnce,
+      reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+      surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+      workload_identity: gunbc.auth.privileged_effect_registry.grant_administrator_unbindable,
+      minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+      billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+      witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
+    },
+    realized: gunbc.auth.privileged_effect_registry.RealizedOperatorSession { arm: gunbc.auth.privileged_effect_registry.OperatorTokenFile },
+    divergence_reason: std.optional.Present { value: gunbc.auth.privileged_effect_registry.interim_gcp_iam_adapter_unlanded },
+  },
+  gunbc.auth.privileged_effect_registry.PrivilegedEffectSite {
+    site: gunbc.auth.privileged_effect_registry.site(module_path: "gunbc.fleet.site_router_password", decl_name: "mint_named_site_router_password"),
+    effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+      subject: "add a drawn admin password as the next version of one site router's stored password" as std.types.NonEmptyStr,
+      frequency: std.human_intervention.DeviceOnce,
+      reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+      surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+      workload_identity: gunbc.auth.privileged_effect_registry.grant_administrator_unbindable,
+      minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+      billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+      witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
+    },
+    realized: gunbc.auth.privileged_effect_registry.RealizedOperatorSession { arm: gunbc.auth.privileged_effect_registry.OperatorTokenFile },
+    divergence_reason: std.optional.Present { value: gunbc.auth.privileged_effect_registry.interim_gcp_iam_adapter_unlanded },
+  },
+  gunbc.auth.privileged_effect_registry.PrivilegedEffectSite {
+    site: gunbc.auth.privileged_effect_registry.site(module_path: "gunbc.fleet.site_router_join_key", decl_name: "mint_named_site_router_join_key"),
+    effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+      subject: "make one one-time auth key tagged tag:site-router with the join key OAuth client, and store it as one site router's secret" as std.types.NonEmptyStr,
+      frequency: std.human_intervention.DeviceOnce,
+      reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+      surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+      workload_identity: gunbc.auth.privileged_effect_registry.grant_administrator_unbindable,
+      minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+      billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+      witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
+    },
+    realized: gunbc.auth.privileged_effect_registry.RealizedOperatorSession { arm: gunbc.auth.privileged_effect_registry.OperatorTokenFile },
+    divergence_reason: std.optional.Present { value: gunbc.auth.privileged_effect_registry.interim_gcp_iam_adapter_unlanded },
+  },
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.fleet.printer_credential_migration_run", decl_name: "run"),
     effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
@@ -1847,6 +1937,12 @@ data privileged_effect_registry: std.types.List<PrivilegedEffectSite> = [
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.host.mtcollins1_ssh_host_key_mint", decl_name: "mtcollins1_host_key_mint_wet"),
     effect: mtcollins1_host_key_mint_effect(),
+    realized: RealizedFederatedGrant,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.host.lionel_ssh_host_key_mint", decl_name: "lionel_host_key_mint_wet"),
+    effect: lionel_host_key_mint_effect(),
     realized: RealizedFederatedGrant,
     divergence_reason: none,
   },

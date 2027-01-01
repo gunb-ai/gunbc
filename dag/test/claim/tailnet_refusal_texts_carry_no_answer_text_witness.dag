@@ -133,7 +133,7 @@ test fn a_failed_policy_receipt_holds_the_refusal_line_and_never_the_plan() -> B
   let refused = gunbc.tailscale_tailnet_converge.tailnet_policy_apply_receipt(
     plan: test.claim.tailnet_refusal_texts_carry_no_answer_text_witness.rtn_policy_plan(),
     shape: gunbc.tailscale_tailnet_converge.TailnetPolicyApplyNotApproved {
-      cause: gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(
+      cause: gunbc.auth.approval_gate.approval_gate_refusal_public_text(
         cause: gunbc.auth.approval_gate.ApprovalDenied { reason: "DENIED-REASON-MARKER-2b48" as std.types.NonEmptyStr },
       ),
     },
@@ -428,40 +428,40 @@ test fn the_approved_policy_apply_receipt_holds_the_approval_line_in_the_plan_on
 }
 
 test fn the_approval_refusals_that_carry_an_answer_s_text_print_one_fixed_sentence_each() -> Bool {
-  (gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(
+  (gunbc.auth.approval_gate.approval_gate_refusal_public_text(
     cause: gunbc.auth.approval_gate.ApprovalDenied { reason: "DENY-REASON-MARKER-1a9c" as std.types.NonEmptyStr },
   ) == "the operator denied the request; the reason is not shown")
-    && (gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(
+    && (gunbc.auth.approval_gate.approval_gate_refusal_public_text(
       cause: gunbc.auth.approval_gate.ApprovalIntentMismatch {
         requested_revision: "REQUESTED-MARKER-2b8d" as std.types.NonEmptyStr,
         decided_revision: "DECIDED-MARKER-3c7e" as std.types.NonEmptyStr,
       },
     ) == "the approval was not admitted; its cause is not shown")
-    && (gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(
+    && (gunbc.auth.approval_gate.approval_gate_refusal_public_text(
       cause: gunbc.auth.approval_gate.ApprovalStoreUnreadable { detail: "STORE-DETAIL-MARKER-4d6f" as std.types.NonEmptyStr },
     ) == "the approval was not admitted; its cause is not shown")
-    && (gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(
+    && (gunbc.auth.approval_gate.approval_gate_refusal_public_text(
       cause: gunbc.auth.approval_gate.ApprovalAuthorizeRefused { detail: "AUTHORIZE-DETAIL-MARKER-5e5a" as std.types.NonEmptyStr },
     ) == "the approval was not admitted; its cause is not shown")
-    && (gunbc.tailscale_tailnet_converge.tailnet_authorization_refusal_line(
+    && (gunbc.auth.approval_gate.approval_authorization_refusal_public_text(
       cause: std.scoped_authorization.AuthorizationEscalationMismatch {
         requested: "REQUESTED-ESCALATION-MARKER-6f4b" as std.types.NonEmptyStr,
         granted: "GRANTED-ESCALATION-MARKER-7a3c" as std.types.NonEmptyStr,
       },
     ) == "the authorization does not permit this write; its cause is not shown")
-    && (gunbc.tailscale_tailnet_converge.tailnet_approval_filing_refusal_line(
+    && (gunbc.auth.approval_gate.approval_filing_refusal_public_text(
       reason: "POST /approvals refused: FILING-REASON-MARKER-8b2d",
     ) == "the approval request was not filed; the approval route's message is not shown")
 }
 
 test fn the_approval_refusals_that_are_ours_keep_their_sentence() -> Bool {
-  (gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(
+  (gunbc.auth.approval_gate.approval_gate_refusal_public_text(
     cause: gunbc.auth.approval_gate.ApprovalPending { escalation_id: "ESC-7f2a" as std.types.NonEmptyStr },
   ) == "escalation ESC-7f2a is still pending the operator's decision")
-    && (gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(
+    && (gunbc.auth.approval_gate.approval_gate_refusal_public_text(
       cause: gunbc.auth.approval_gate.ApprovalNotFiled { escalation_id: "ESC-7f2a" as std.types.NonEmptyStr },
     ) == "escalation ESC-7f2a is not filed with the approval broker")
-    && (gunbc.tailscale_tailnet_converge.tailnet_gate_refusal_line(cause: gunbc.auth.approval_gate.ApprovalExpired) == "the approval window expired before a decision")
+    && (gunbc.auth.approval_gate.approval_gate_refusal_public_text(cause: gunbc.auth.approval_gate.ApprovalExpired) == "the approval window expired before a decision")
 }
 
 data rtn_effect_matches_line: String = "tailnet-tags-apply host=host-ab7230 written readback=matches"

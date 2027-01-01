@@ -1,0 +1,20 @@
+module gunbc.compute.build_seat_power
+
+
+type BuildSeatWattsEstimate {
+  per_busy_core: std.measure.Milliwatt
+  busy_cores_per_seat_centi: std.nat.Nat
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data altra_build_seat_watts_estimate_2026_12_27: BuildSeatWattsEstimate = BuildSeatWattsEstimate {
+  per_busy_core: std.measure.milliwatt(count: 500),
+  busy_cores_per_seat_centi: 380,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "an estimate, not a reading: the per-core figure is CPU package power read on the hosts plus an assumed 25 W board and 90% supply efficiency, relayed 2026-12-27; the busy cores are CPU time over wall time of 72 h of gunbc-compile@ units on sam, john-tok and bobo. A wall meter on the 20 A breaker, read idle and again under a counted number of builds, grounds it" as std.types.NonEmptyStr,
+  },
+}
+
+fn build_seat_watts_estimate_milliwatts(e: BuildSeatWattsEstimate) -> std.nat.Nat {
+  std.measure.milliwatt_count(w: e.per_busy_core) * e.busy_cores_per_seat_centi / 100
+}

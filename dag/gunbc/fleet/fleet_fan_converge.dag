@@ -18,6 +18,7 @@ type FleetFanObserved sole_constructor {
 
 fn fleet_fan_observed(subject: gunbc.machine_intake.fan_observe.FanObserveHost, receipt: FleetFanReadReceipt, reading: FleetFanReading) -> FleetFanObserved
   admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_megarac_reader", decl_name: "megarac_fan_observation_read"),
     std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "read"),
   ]
 {
@@ -26,6 +27,7 @@ fn fleet_fan_observed(subject: gunbc.machine_intake.fan_observe.FanObserveHost, 
 
 type FleetFanOutcome
   = FleetFanNoop { deciding: FleetFanReadReceipt }
+  | FleetFanApply { deciding: FleetFanReadReceipt }
   | FleetFanRefuse { cause: std.types.NonEmptyStr }
 
 type FleetFanDecision sole_constructor {
@@ -42,7 +44,7 @@ type FleetFanConvergedEvidence sole_constructor {
 
 fn fleet_fan_converged_evidence(host: product.host_identity.HostIdentity, control: product.fleet_fan_policy.FleetFanControl, readback: FleetFanReadReceipt) -> FleetFanConvergedEvidence
   admit_callers: [
-    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge", decl_name: "fleet_fan_standing"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge", decl_name: "fleet_fan_standing_after"),
   ]
 {
   FleetFanConvergedEvidence { host: host, control: control, readback: readback }
@@ -81,11 +83,21 @@ fn fleet_fan_same_subject(a: gunbc.machine_intake.fan_observe.FanObserveHost, b:
     && fleet_fan_family_of(subject: a) == fleet_fan_family_of(subject: b)
 }
 
-fn fleet_fan_no_projection(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.NonEmptyStr {
-  match gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: family) {
-    product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: o } => o
-    product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } =>
-      "no projection from FleetFanControl to the family writer target exists yet" as std.types.NonEmptyStr
+fn fleet_fan_route_obligation(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_fan_converge_routes.host_fan_control(host: host) {
+    std.optional.Absent => std.optional.Present { value: "no board_fan_controls row names this machine's board" as std.types.NonEmptyStr }
+    std.optional.Present { value: control } => product.fan_policy_standing.converge_route_obligation(route: control.route)
+  }
+}
+
+fn fleet_fan_write_obligation(subject: gunbc.machine_intake.fan_observe.FanObserveHost) -> std.types.NonEmptyStr? {
+  match fleet_fan_route_obligation(host: subject.host) {
+    std.optional.Present { value: owed } => std.optional.Present { value: owed }
+    std.optional.Absent => match fleet_fan_family_of(subject: subject) {
+      extdeps.bmc.endpoint.AmiMegaRac => std.optional.Absent
+      extdeps.bmc.endpoint.OpenBmc => std.optional.Present { value: "this controller takes a whole fan program, not one duty" as std.types.NonEmptyStr }
+      extdeps.bmc.endpoint.SupermicroAten => std.optional.Present { value: "this controller takes a mode and one duty per zone, not one duty" as std.types.NonEmptyStr }
+    }
   }
 }
 
@@ -102,7 +114,10 @@ fn fleet_fan_outcome(policy: product.fleet_fan_policy.FleetFanPolicy, subject: g
             if seen == policy.control {
               FleetFanNoop { deciding: observed.receipt }
             } else {
-              FleetFanRefuse { cause: fleet_fan_no_projection(family: fleet_fan_family_of(subject: subject)) }
+              match fleet_fan_write_obligation(subject: subject) {
+                std.optional.Present { value: owed } => FleetFanRefuse { cause: owed }
+                std.optional.Absent => FleetFanApply { deciding: observed.receipt }
+              }
             }
         }
       }
@@ -121,34 +136,28 @@ fn fleet_fan_refusal_standing(decision: FleetFanDecision, cause: std.types.NonEm
   FleetFanRefused { host: decision.subject.host, cause: cause }
 }
 
-fn fleet_fan_standing(decision: FleetFanDecision, readback: FleetFanObserved) -> FleetFanConvergenceStanding {
-  match decision.outcome {
-    FleetFanRefuse { cause: why } => fleet_fan_refusal_standing(decision: decision, cause: why)
-    FleetFanNoop { deciding: deciding } =>
-      if !fleet_fan_same_subject(a: decision.subject, b: readback.subject) {
-        fleet_fan_refusal_standing(decision: decision, cause: "readback is for a different host, controller or family than the decision" as std.types.NonEmptyStr)
-      } else {
-        if readback.receipt.attempt <= deciding.attempt {
-          fleet_fan_refusal_standing(decision: decision, cause: "readback is not a later read than the deciding observation" as std.types.NonEmptyStr)
+fn fleet_fan_standing_after(decision: FleetFanDecision, deciding: FleetFanReadReceipt, readback: FleetFanObserved) -> FleetFanConvergenceStanding {
+  if !fleet_fan_same_subject(a: decision.subject, b: readback.subject) {
+    fleet_fan_refusal_standing(decision: decision, cause: "readback is for a different host, controller or family than the decision" as std.types.NonEmptyStr)
+  } else if readback.receipt.attempt <= deciding.attempt {
+    fleet_fan_refusal_standing(decision: decision, cause: "readback is not a later read than the deciding observation" as std.types.NonEmptyStr)
+  } else {
+    match readback.reading {
+      FleetFanControlUnobservable { cause: c } => FleetFanUnobservable { host: decision.subject.host, cause: c }
+      FleetFanControlObserved { control: seen } =>
+        if seen == decision.desired {
+          FleetFanConverged { evidence: fleet_fan_converged_evidence(host: decision.subject.host, control: decision.desired, readback: readback.receipt) }
         } else {
-          match readback.reading {
-            FleetFanControlUnobservable { cause: c } => FleetFanUnobservable { host: decision.subject.host, cause: c }
-            FleetFanControlObserved { control: seen } =>
-              if seen == decision.desired {
-                FleetFanConverged { evidence: fleet_fan_converged_evidence(host: decision.subject.host, control: decision.desired, readback: readback.receipt) }
-              } else {
-                FleetFanDiverged { host: decision.subject.host, observed: seen }
-              }
-          }
+          FleetFanDiverged { host: decision.subject.host, observed: seen }
         }
-      }
+    }
   }
 }
 
-data fleet_fan_boot_gate_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_boot_gate", decl_name: "fleet_fan_boot_admission")
-
-data fleet_fan_wire_read_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_megarac_reader", decl_name: "megarac_fan_observation_read")
-
-data fleet_fan_boot_gate_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(ref: fleet_fan_boot_gate_ref)
-
-data fleet_fan_wire_read_adapter_frontier: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(ref: fleet_fan_wire_read_ref)
+fn fleet_fan_standing(decision: FleetFanDecision, readback: FleetFanObserved) -> FleetFanConvergenceStanding {
+  match decision.outcome {
+    FleetFanRefuse { cause: why } => fleet_fan_refusal_standing(decision: decision, cause: why)
+    FleetFanNoop { deciding: deciding } => fleet_fan_standing_after(decision: decision, deciding: deciding, readback: readback)
+    FleetFanApply { deciding: deciding } => fleet_fan_standing_after(decision: decision, deciding: deciding, readback: readback)
+  }
+}

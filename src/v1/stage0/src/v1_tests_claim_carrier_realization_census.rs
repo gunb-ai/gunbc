@@ -14,11 +14,6 @@ pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_compile::SourceFile;
-use crate::v1_compiler_emit_rust::NativeIngressArgumentKind::*;
-use crate::v1_compiler_emit_rust::NativeIngressRequestShape::*;
-pub use crate::v1_compiler_emit_rust::{
-    NativeIngressArgumentKind, NativeIngressProgramResolved, NativeIngressRequestShape,
-};
 pub use crate::v1_compiler_infer_emit_info::TypeDeclIndex;
 use crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::*;
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::*;
@@ -26,6 +21,11 @@ pub use crate::v1_compiler_infer_env::{
     TypeEnv, TypeNodeUnidentifiedCause, TypeReferenceDeclarationReading,
 };
 pub use crate::v1_compiler_infer_items::TypedModule;
+use crate::v1_compiler_rust_render::NativeIngressArgumentKind::*;
+use crate::v1_compiler_rust_render::NativeIngressRequestShape::*;
+pub use crate::v1_compiler_rust_render::{
+    NativeIngressArgumentKind, NativeIngressProgramResolved, NativeIngressRequestShape,
+};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::{NewlineIndex, Node};
@@ -167,7 +167,7 @@ pub fn identity_query_provenance(
 }
 
 pub fn legacy_claims_text(n: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> bool {
-    crate::v1_compiler_emit_rust::is_host_text_carrier_type(n, si)
+    crate::v1_compiler_rust_render::is_host_text_carrier_type(n, si)
 }
 
 pub fn authority_realizes(name: String, provenance: Rc<TypeDeclarationProvenance>) -> bool {
@@ -185,7 +185,7 @@ pub fn authority_realizes(name: String, provenance: Rc<TypeDeclarationProvenance
 }
 
 pub fn legacy_base_label(n: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> String {
-    if crate::v1_compiler_emit_rust::is_host_text_carrier_type(n, si) {
+    if crate::v1_compiler_rust_render::is_host_text_carrier_type(n, si) {
         "String".to_string()
     } else {
         "<not-short-circuited>".to_string()
@@ -303,7 +303,7 @@ pub fn typed_occurrence_rows(
                             typed_occurrence_rows(
                                 module_file.clone(),
                                 enclosing.clone(),
-                                v1_rt::concat(position_kind.clone(), "/fn_type_param".to_string()),
+                                [(position_kind).as_str(), "/fn_type_param"].concat(),
                                 crate::v1_std_core::param_node_type_expr(p.clone()),
                                 env.clone(),
                                 type_decls.clone(),
@@ -317,7 +317,7 @@ pub fn typed_occurrence_rows(
                         typed_occurrence_rows(
                             module_file.clone(),
                             enclosing.clone(),
-                            v1_rt::concat(position_kind.clone(), "/fn_type_return".to_string()),
+                            [(position_kind).as_str(), "/fn_type_return"].concat(),
                             rt.clone(),
                             env.clone(),
                             type_decls.clone(),
@@ -357,7 +357,7 @@ pub fn typed_occurrence_rows(
                             typed_occurrence_rows(
                                 module_file.clone(),
                                 enclosing.clone(),
-                                v1_rt::concat(position_kind.clone(), "/type_arg".to_string()),
+                                [(position_kind).as_str(), "/type_arg"].concat(),
                                 a.clone(),
                                 env.clone(),
                                 type_decls.clone(),
@@ -484,7 +484,7 @@ pub fn typed_item_rows(
                 module_file.clone(),
                 enclosing.clone(),
                 "fn_signature_return".to_string(),
-                crate::v1_compiler_infer::declared_return_type_node(item.clone()),
+                crate::v1_compiler_infer_queries::declared_return_type_node(item.clone()),
                 env.clone(),
                 type_decls.clone(),
                 si.clone(),
@@ -537,15 +537,15 @@ pub fn identity_file_label(o: Rc<DeclarationIdentityObservation>) -> String {
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromInference { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityFromEnvironment { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesAgree { provenance: d, .. } => crate::v1_std_core::provenance_reported_file(d.clone()),
-    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesDisagree { inferred: i, environment: e, .. } => v1_rt::concat(v1_rt::concat(i.clone(), " != ".to_string()), e.clone()),
+    crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentitiesDisagree { inferred: i, environment: e, .. } => [([(i).as_str(), " != "].concat()).as_str(), (e).as_str()].concat(),
     crate::v1_tests_claim_carrier_realization_census::DeclarationIdentityObservation::IdentityUnavailableBoth => "".to_string(),
 }
 }
 
 pub fn legacy_label(l: Rc<LegacyKeyObservation>) -> String {
     match (*l.clone()).clone() {
-    crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyFallbackUsed { reference_file: f, .. } => v1_rt::concat("FALLBACK:".to_string(), f.clone()),
-    crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyKeyResolved { decl_file: d, .. } => v1_rt::concat("resolved:".to_string(), d.clone()),
+    crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyFallbackUsed { reference_file: f, .. } => ["FALLBACK:", (f).as_str()].concat(),
+    crate::v1_tests_claim_carrier_realization_census::LegacyKeyObservation::LegacyKeyResolved { decl_file: d, .. } => ["resolved:", (d).as_str()].concat(),
 }
 }
 
@@ -568,25 +568,27 @@ pub fn split_label(i: Rc<TypeReferenceIdentity>) -> String {
         crate::std_coercion::TypeReferenceIdentity::ReferenceResolvedToDeclaration {
             provenance: p,
             ..
-        } => v1_rt::concat(
-            "ResolvedToDeclaration:".to_string(),
-            crate::v1_std_core::provenance_reported_file(p.clone()),
-        ),
+        } => [
+            "ResolvedToDeclaration:",
+            (crate::v1_std_core::provenance_reported_file(p.clone())).as_str(),
+        ]
+        .concat(),
         crate::std_coercion::TypeReferenceIdentity::ReferenceIsTheDeclaration {
             provenance: p,
             ..
-        } => v1_rt::concat(
-            "IsTheDeclaration:".to_string(),
-            crate::v1_std_core::provenance_reported_file(p.clone()),
-        ),
+        } => [
+            "IsTheDeclaration:",
+            (crate::v1_std_core::provenance_reported_file(p.clone())).as_str(),
+        ]
+        .concat(),
         crate::std_coercion::TypeReferenceIdentity::ReferenceIsTypeVariableBinder {
             binder_name: b,
             ..
-        } => v1_rt::concat("TypeVariableBinder:".to_string(), b.clone()),
+        } => ["TypeVariableBinder:", (b).as_str()].concat(),
         crate::std_coercion::TypeReferenceIdentity::ReferenceIdentityUnavailable {
             cause: c,
             ..
-        } => v1_rt::concat("Unavailable:".to_string(), split_cause_label(c.clone())),
+        } => ["Unavailable:", (split_cause_label(c.clone())).as_str()].concat(),
     }
 }
 
@@ -602,22 +604,23 @@ pub fn unidentified_cause_label(c: Rc<TypeNodeUnidentifiedCause>) -> String {
 
 pub fn decl_identity_label(r: Rc<TypeReferenceDeclarationReading>) -> String {
     match (*r.clone()).clone() {
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => v1_rt::concat("Declaration:".to_string(), crate::std_decl_ref::declaration_ref_display_key(d.clone())),
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => v1_rt::concat("Kernel:".to_string(), k.clone()),
-    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: v, .. } => v1_rt::concat("TypeVariable:".to_string(), v.clone()),
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceNamesDeclaration { declaration: d, .. } => ["Declaration:", (crate::std_decl_ref::declaration_ref_display_key(d.clone())).as_str()].concat(),
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name: k, .. } => ["Kernel:", (k).as_str()].concat(),
+    crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: v, .. } => ["TypeVariable:", (v).as_str()].concat(),
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceUnidentified { authored: a, resolved: r2, .. } => match r2.clone() {
-    Some(rc) => v1_rt::concat(v1_rt::concat(v1_rt::concat("Unidentified:".to_string(), unidentified_cause_label(a.clone())), "/resolved:".to_string()), unidentified_cause_label(rc.clone())),
-    std::option::Option::None => v1_rt::concat(v1_rt::concat("Unidentified:".to_string(), unidentified_cause_label(a.clone())), "/resolved:none".to_string()),
+    Some(rc) => [([(["Unidentified:", (unidentified_cause_label(a.clone())).as_str()].concat()).as_str(), "/resolved:"].concat()).as_str(), (unidentified_cause_label(rc.clone())).as_str()].concat(),
+    std::option::Option::None => [(["Unidentified:", (unidentified_cause_label(a.clone())).as_str()].concat()).as_str(), "/resolved:none"].concat(),
 },
 }
 }
 
 pub fn recorded_declaration_label(d: Option<Rc<DeclarationRef>>) -> String {
     match d.clone() {
-        Some(r) => v1_rt::concat(
-            "Declaration:".to_string(),
-            crate::std_decl_ref::declaration_ref_display_key(r.clone()),
-        ),
+        Some(r) => [
+            "Declaration:",
+            (crate::std_decl_ref::declaration_ref_display_key(r.clone())).as_str(),
+        ]
+        .concat(),
         std::option::Option::None => "none".to_string(),
     }
 }
@@ -666,10 +669,11 @@ pub fn typed_census_tsv(rows: Rc<Vec<Rc<TypedCarrierRow>>>) -> String {
     rows.iter().cloned().fold(
         typed_census_header(),
         |acc: String, r: Rc<TypedCarrierRow>| {
-            v1_rt::concat(
-                v1_rt::concat(acc, "\n".to_string()),
-                typed_row_tsv(r.clone()),
-            )
+            [
+                ([(acc).as_str(), "\n"].concat()).as_str(),
+                (typed_row_tsv(r.clone())).as_str(),
+            ]
+            .concat()
         },
     )
 }
@@ -682,7 +686,7 @@ pub fn typed_census_from_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> String {
                 "REFUSED\tcompile_to_resolved produced no graph".to_string()
             }
             Some(g) => {
-                let type_decls = crate::v1_compiler_infer::build_emit_graph_info(
+                let type_decls = crate::v1_compiler_infer_queries::build_emit_graph_info(
                     g.modules.clone(),
                     g.item_registry.clone(),
                 )
@@ -708,56 +712,58 @@ pub fn typed_census_from_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> String {
 }
 
 pub fn crc_ingress_program(startup: bool) -> Rc<NativeIngressProgramResolved> {
-    Rc::new(crate::v1_compiler_emit_rust::NativeIngressProgramResolved {
-        program: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
-            module_path: "p".to_string(),
-            decl_name: "prog".to_string(),
-        }),
-        binding: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
-            module_path: "m".to_string(),
-            decl_name: "ctor".to_string(),
-        }),
-        binding_parameters: Rc::new(vec![
-            Rc::new(crate::v1_compiler_emit_rust::NativeIngressParameter {
-                name: "listener".to_string(),
-                kind: NativeIngressArgumentKind::NativeIngressTextArgument,
+    Rc::new(
+        crate::v1_compiler_rust_render::NativeIngressProgramResolved {
+            program: Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
+                module_path: "p".to_string(),
+                decl_name: "prog".to_string(),
             }),
-            Rc::new(crate::v1_compiler_emit_rust::NativeIngressParameter {
-                name: "cpu_limit_ms".to_string(),
-                kind: NativeIngressArgumentKind::NativeIngressIntArgument,
+            binding: Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
+                module_path: "m".to_string(),
+                decl_name: "ctor".to_string(),
             }),
-        ]),
-        handler: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
-            module_path: "h".to_string(),
-            decl_name: "handle".to_string(),
-        }),
-        request_parameters: Rc::new(vec![
-            Rc::new(
-                crate::v1_compiler_emit_rust::NativeIngressRequestParameter {
-                    name: "path".to_string(),
-                    shape: NativeIngressRequestShape::NativeIngressTextShape,
-                },
-            ),
-            Rc::new(
-                crate::v1_compiler_emit_rust::NativeIngressRequestParameter {
-                    name: "request_headers".to_string(),
-                    shape: NativeIngressRequestShape::NativeIngressHeadersShape,
-                },
-            ),
-        ]),
-        startup: if startup.clone() {
-            Some(Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
+            binding_parameters: Rc::new(vec![
+                Rc::new(crate::v1_compiler_rust_render::NativeIngressParameter {
+                    name: "listener".to_string(),
+                    kind: NativeIngressArgumentKind::NativeIngressTextArgument,
+                }),
+                Rc::new(crate::v1_compiler_rust_render::NativeIngressParameter {
+                    name: "cpu_limit_ms".to_string(),
+                    kind: NativeIngressArgumentKind::NativeIngressIntArgument,
+                }),
+            ]),
+            handler: Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
                 module_path: "h".to_string(),
-                decl_name: "boot".to_string(),
-            }))
-        } else {
-            std::option::Option::None
+                decl_name: "handle".to_string(),
+            }),
+            request_parameters: Rc::new(vec![
+                Rc::new(
+                    crate::v1_compiler_rust_render::NativeIngressRequestParameter {
+                        name: "path".to_string(),
+                        shape: NativeIngressRequestShape::NativeIngressTextShape,
+                    },
+                ),
+                Rc::new(
+                    crate::v1_compiler_rust_render::NativeIngressRequestParameter {
+                        name: "request_headers".to_string(),
+                        shape: NativeIngressRequestShape::NativeIngressHeadersShape,
+                    },
+                ),
+            ]),
+            startup: if startup.clone() {
+                Some(Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
+                    module_path: "h".to_string(),
+                    decl_name: "boot".to_string(),
+                }))
+            } else {
+                std::option::Option::None
+            },
         },
-    })
+    )
 }
 
 pub fn crc_ingress_main(startup: bool) -> String {
-    crate::v1_compiler_emit_rust::emit_native_ingress_driver_main_rs(
+    crate::v1_compiler_rust_render::emit_native_ingress_driver_main_rs(
         "c".to_string(),
         crc_ingress_program(startup),
         Rc::new(vec![]),
@@ -897,7 +903,7 @@ pub fn rc_route_rows(receipt: String, enclosing: String) -> Rc<Vec<String>> {
                     && (rc_nth(cols.clone(), 1) == enclosing.clone()))
                     && (rc_nth(cols.clone(), 2) == "declaration_field".to_string()))
                 {
-                    v1_rt::concat(acc.clone(), Rc::new(vec![rc_nth(cols.clone(), 13)]))
+                    v1_rt::rc_list_push(acc.clone(), rc_nth(cols.clone(), 13))
                 } else {
                     acc.clone()
                 }

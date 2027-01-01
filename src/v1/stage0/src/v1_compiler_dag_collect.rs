@@ -46,27 +46,28 @@ pub fn is_module_shell_node(n: Rc<Node>) -> bool {
 
 pub fn dag_node_key(node: Rc<Node>) -> String {
     if ((node.span.start.clone() == 0) && (node.span.end.clone() == 0)) {
-        v1_rt::concat(
-            ":0..0:".to_string(),
-            crate::v1_compiler_dag_collect_support::dag_node_surface_fingerprint_memo(node.clone()),
-        )
+        [
+            ":0..0:",
+            (crate::v1_compiler_dag_collect_support::dag_node_surface_fingerprint_memo(
+                node.clone(),
+            ))
+            .as_str(),
+        ]
+        .concat()
     } else {
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(node.span.file.clone(), ":".to_string()),
-                        (node.span.start.clone()).to_string(),
-                    ),
-                    "..".to_string(),
-                ),
-                (node.span.end.clone()).to_string(),
-            ),
-            match node.ident.clone() {
-                Some(id) => v1_rt::concat(":".to_string(), (id.clone()).to_string()),
+        [
+            (node.span.file.clone()).as_str(),
+            ":",
+            ((node.span.start.clone()).to_string()).as_str(),
+            "..",
+            ((node.span.end.clone()).to_string()).as_str(),
+            (match node.ident.clone() {
+                Some(id) => [":", ((id.clone()).to_string()).as_str()].concat(),
                 std::option::Option::None => "".to_string(),
-            },
-        )
+            })
+            .as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -292,37 +293,33 @@ pub fn dag_node_id(node: Rc<Node>, ids: Rc<DagNodeIds>) -> Option<String> {
 
 pub fn build_dag_node_ids(order: Rc<Vec<Rc<Node>>>) -> Rc<DagNodeIds> {
     {
-        let buckets = Rc::new(
-            order
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            v1_rt::rc_empty_map::<String, Rc<Vec<Rc<DagNodeIdEntry>>>>(),
-            |acc: Rc<HashMap<String, Rc<Vec<Rc<DagNodeIdEntry>>>>>, pair: (i64, Rc<Node>)| {
-                let key = dag_node_key(pair.1.clone());
-                let entry = Rc::new(crate::v1_compiler_dag_collect_support::DagNodeIdEntry {
-                    node: pair.1.clone(),
-                    id: v1_rt::concat("n".to_string(), (pair.0.clone()).to_string()),
-                });
-                match v1_rt::map_get(&acc, key.clone()) {
-                    Some(entries) => v1_rt::rc_map_insert(
-                        acc.clone(),
-                        key.clone(),
-                        v1_rt::rc_list_push(entries.clone(), entry.clone()),
-                    ),
-                    std::option::Option::None => {
-                        v1_rt::rc_map_insert(acc.clone(), key.clone(), Rc::new(vec![entry.clone()]))
+        let buckets = order
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                v1_rt::rc_empty_map::<String, Rc<Vec<Rc<DagNodeIdEntry>>>>(),
+                |acc: Rc<HashMap<String, Rc<Vec<Rc<DagNodeIdEntry>>>>>, pair: (i64, Rc<Node>)| {
+                    let key = dag_node_key(pair.1.clone());
+                    let entry = Rc::new(crate::v1_compiler_dag_collect_support::DagNodeIdEntry {
+                        node: pair.1.clone(),
+                        id: ["n", ((pair.0.clone()).to_string()).as_str()].concat(),
+                    });
+                    match v1_rt::map_get(&acc, key.clone()) {
+                        Some(entries) => v1_rt::rc_map_insert(
+                            acc.clone(),
+                            key.clone(),
+                            v1_rt::rc_list_push(entries.clone(), entry.clone()),
+                        ),
+                        std::option::Option::None => v1_rt::rc_map_insert(
+                            acc.clone(),
+                            key.clone(),
+                            Rc::new(vec![entry.clone()]),
+                        ),
                     }
-                }
-            },
-        );
+                },
+            );
         Rc::new(crate::v1_compiler_dag_collect_support::DagNodeIds {
             buckets: buckets.clone(),
         })

@@ -382,37 +382,48 @@ pub fn semver_identifiers_label(ids: Rc<Vec<Rc<SemVerIdentifier>>>) -> String {
 
 pub fn semver_version_label(v: Rc<SemVerVersion>) -> String {
     {
-        let core = v1_rt::concat(
-            semver_label_from_code_points(v.major.digits()),
-            v1_rt::concat(
-                ".".to_string(),
-                v1_rt::concat(
-                    semver_label_from_code_points(v.minor.digits()),
-                    v1_rt::concat(
-                        ".".to_string(),
-                        semver_label_from_code_points(v.patch.digits()),
-                    ),
-                ),
-            ),
-        );
+        let core = [
+            (semver_label_from_code_points(v.major.digits())).as_str(),
+            ([
+                ".",
+                ([
+                    (semver_label_from_code_points(v.minor.digits())).as_str(),
+                    ([
+                        ".",
+                        (semver_label_from_code_points(v.patch.digits())).as_str(),
+                    ]
+                    .concat())
+                    .as_str(),
+                ]
+                .concat())
+                .as_str(),
+            ]
+            .concat())
+            .as_str(),
+        ]
+        .concat();
         let with_pre = if ((v.pre_release.clone().len() as i64) == 0) {
             core.clone()
         } else {
-            v1_rt::concat(
-                core.clone(),
-                v1_rt::concat(
-                    "-".to_string(),
-                    semver_identifiers_label(v.pre_release.clone()),
-                ),
-            )
+            [
+                (core).as_str(),
+                ([
+                    "-",
+                    (semver_identifiers_label(v.pre_release.clone())).as_str(),
+                ]
+                .concat())
+                .as_str(),
+            ]
+            .concat()
         };
         if ((v.build.clone().len() as i64) == 0) {
             with_pre.clone()
         } else {
-            v1_rt::concat(
-                with_pre.clone(),
-                v1_rt::concat("+".to_string(), semver_identifiers_label(v.build.clone())),
-            )
+            [
+                (with_pre).as_str(),
+                (["+", (semver_identifiers_label(v.build.clone())).as_str()].concat()).as_str(),
+            ]
+            .concat()
         }
     }
 }
@@ -501,9 +512,9 @@ pub fn semver_split_on(
                     let __tco_0 = cp;
                     let __tco_1 =
                         Rc::new(v1_rt::list_skip(&cps.clone(), v1_rt::int_add(i.clone(), 1)));
-                    let __tco_2 = v1_rt::concat(
+                    let __tco_2 = v1_rt::rc_list_push(
                         acc,
-                        Rc::new(vec![Rc::new(v1_rt::list_take(&cps.clone(), i.clone()))]),
+                        Rc::new(v1_rt::list_take(&cps.clone(), i.clone())),
                     );
                     __tco_loop_cp = __tco_0;
                     __tco_loop_cps = __tco_1;
@@ -511,7 +522,7 @@ pub fn semver_split_on(
                     continue;
                 }
                 std::option::Option::None => {
-                    break v1_rt::concat(acc.clone(), Rc::new(vec![cps.clone()]));
+                    break v1_rt::rc_list_push(acc.clone(), cps.clone());
                 }
             }
         }
@@ -664,7 +675,7 @@ pub fn semver_identifier_list_parse(
             std::option::Option::None => std::option::Option::None,
             Some(acc) => match semver_identifier_parse(seg.clone(), strict_numeric.clone()) {
                 std::option::Option::None => std::option::Option::None,
-                Some(id) => Some(v1_rt::concat(acc.clone(), Rc::new(vec![id.clone()]))),
+                Some(id) => Some(v1_rt::rc_list_push(acc.clone(), id.clone())),
             },
         },
     )

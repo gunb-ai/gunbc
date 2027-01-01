@@ -208,7 +208,7 @@ fn hedged_supply(host: product.host_identity.HostIdentity, psu: gunbc.fleet.host
   match psu {
     gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: _, rated_output: w, rating_basis: b, stated_by: _, efficiency_floor: _, model_read_obligation: o } => match b {
       gunbc.fleet.host_power_constraints.RatingHedgedByTheOperator { words: said } => [gunbc.fleet.fleet_power_circuit.CircuitAssumption {
-        assumed: join(["the supply of ", host as String, " is rated ", watts_text(w: w), ", which the operator said with a hedge (\"", said as String, "\")"], "") as std.types.NonEmptyStr,
+        assumed: join(["the supply of ", host as String, " ", gunbc.fleet.machine_supply.said_with_a_hedge(output: w, words: said)], "") as std.types.NonEmptyStr,
         read_obligation: o,
       }]
       gunbc.fleet.host_power_constraints.RatingInferred { from: _ } => [] as std.types.List<gunbc.fleet.fleet_power_circuit.CircuitAssumption>
@@ -387,7 +387,9 @@ fn resolve_circuit(inputs: CapDerivationInputs, c: gunbc.fleet.fleet_power_circu
     gunbc.fleet.fleet_power_circuit.RatingOperatorStated { stated_current: _, at: _, power_factor: _, stated_by: r } =>
       if gunbc.design_ruling.ruling_is_rostered(reference: r) { [] as std.types.List<HeadroomNeed> } else { [CircuitRatingUnreadNeed { circuit: c.identity, read_obligation: unrostered_statement_obligation(what: "the circuit's stated rating", r: r) }] }
   }
-  let fraction_needs = if standing_is_grounded(s: inputs.continuous_fraction.standing) { [] as std.types.List<HeadroomNeed> } else { [ContinuousFractionUngrounded { read_obligation: standing_obligation(s: inputs.continuous_fraction.standing, fallback: "unstated" as std.types.NonEmptyStr) }] }
+  let allowed = gunbc.fleet.circuit_allowable_load.allowable_load(rating: 100, installation: c.installation, code: inputs.continuous_fraction)
+  let share = std.measure.percent(count: allowed.limit)
+  let fraction_needs = if !gunbc.fleet.circuit_allowable_load.rests_on_the_rule(load: allowed) || standing_is_grounded(s: inputs.continuous_fraction.standing) { [] as std.types.List<HeadroomNeed> } else { [ContinuousFractionUngrounded { read_obligation: standing_obligation(s: inputs.continuous_fraction.standing, fallback: "unstated" as std.types.NonEmptyStr) }] }
   let resolutions = map(c.members, m => resolve_host_facts(inputs: inputs, host: m))
   let member_needs = flat_map(c.members, m => match resolve_host_facts(inputs: inputs, host: m) {
     HostFactsResolved { facts: _ } => [] as std.types.List<HeadroomNeed>
@@ -406,11 +408,11 @@ fn resolve_circuit(inputs: CapDerivationInputs, c: gunbc.fleet.fleet_power_circu
       std.optional.Present { value: limit } => {
         let lowest_floor = min_percent(fs: facts)
         let non_gpu = fold(facts, init: no_watts(), f: (acc, x) => acc + std.measure.watt_count(w: x.non_gpu))
-        let continuous_ac = std.measure.watt_count(w: limit) * std.measure.percent_count(p: inputs.continuous_fraction.fraction) / 100
+        let continuous_ac = std.measure.watt_count(w: limit) * std.measure.percent_count(p: share) / 100
         let supply = continuous_ac * lowest_floor / 100
         let every_target = flat_map(facts, x => derived_targets(ts: x.targets))
         let binding = CircuitContinuousAllowance {
-          circuit: c.identity, carry_limit: limit, continuous_fraction: inputs.continuous_fraction.fraction,
+          circuit: c.identity, carry_limit: limit, continuous_fraction: share,
           lowest_efficiency_floor: std.measure.percent(count: lowest_floor),
           members_non_gpu: std.measure.watt(count: non_gpu),
           assumptions: concat(gunbc.fleet.fleet_power_circuit.circuit_assumptions(c: c), flat_map(facts, x => x.supply_assumptions)),
@@ -1152,7 +1154,7 @@ fn host_relation_line(inputs: CapDerivationInputs, h: product.host_identity.Host
   let rows = filter(inputs.constraint_rows, r => product.host_identity.host_identity_eq(a: r.host, b: h))
   join([
     "| ", h as String,
-    " | ", match rows.first() { std.optional.Present { value: r } => psu_text(p: r.psu)  std.optional.Absent => "NO ROW" }, gunbc.fleet.host_power_operating_facts.provisional_supply_text(host: h),
+    " | ", match rows.first() { std.optional.Present { value: r } => psu_text(p: r.psu)  std.optional.Absent => "NO ROW" }, gunbc.fleet.machine_supply.provisional_supply_text(host: h),
     " | ", join(map(gunbc.fleet.host_power_constraints.host_board_of(host: h), b => board_text(b: b)), ", "),
     " | ", join(map(limits, c => c.identity.decl_name as String), ", "),
     " | ", match rows.first() {

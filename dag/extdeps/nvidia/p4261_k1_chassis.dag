@@ -51,3 +51,159 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
+
+type ReportedStandby {
+  input_volts: std.nat.Nat
+  external_enable_millivolts: std.nat.Nat
+  autonomous_start_seen: Bool
+  standby_with_external_enable_seen: Bool
+  observed_on: std.types.NonEmptyStr
+  module_present: Bool
+  factory_cables_connected: Bool
+  tray_supply_volts: std.nat.Nat
+  j20_supplied_separately: Bool
+  board_input_milliamps: std.nat.Nat
+  hsc_reported_milliwatts: std.nat.Nat
+  earlier_without_controller_milliamps: std.nat.Nat
+  standby_good_after_enable_about_seconds: std.nat.Nat
+  fpga_ready_after_standby_good_about_seconds: std.nat.Nat
+  controller_start_completed: Bool
+  standby_failure_without_enable_seconds: std.nat.Nat
+  run_requested_automatically: Bool
+  run_power_good_seen: Bool
+  run_good_low_about_seconds: std.nat.Nat
+  host_marked_quiesced: Bool
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data k1_standby_report: extdeps.nvidia.p4261_k1_chassis.ReportedStandby = extdeps.nvidia.p4261_k1_chassis.ReportedStandby {
+  input_volts: 12,
+  external_enable_millivolts: 3300,
+  autonomous_start_seen: false,
+  standby_with_external_enable_seen: true,
+  observed_on: "2026-12-14",
+  module_present: false,
+  factory_cables_connected: true,
+  tray_supply_volts: 48,
+  j20_supplied_separately: true,
+  board_input_milliamps: 265,
+  hsc_reported_milliwatts: 2570,
+  earlier_without_controller_milliamps: 40,
+  standby_good_after_enable_about_seconds: 1,
+  fpga_ready_after_standby_good_about_seconds: 8,
+  controller_start_completed: true,
+  standby_failure_without_enable_seconds: 25,
+  run_requested_automatically: true,
+  run_power_good_seen: false,
+  run_good_low_about_seconds: 120,
+  host_marked_quiesced: true,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}
+
+type McioReport {
+  standard: std.types.NonEmptyStr
+  contacts: std.nat.Nat
+  reported_sockets: std.types.List<extdeps.nvidia.p4261.population.P4261Position>
+  latch_observed_at: extdeps.nvidia.p4261.population.P4261Position
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data k1_mcio_report: extdeps.nvidia.p4261_k1_chassis.McioReport = extdeps.nvidia.p4261_k1_chassis.McioReport {
+  standard: "SFF-TA-1016",
+  contacts: 74,
+  reported_sockets: [
+    extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_k1, designator: "J13"),
+    extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_k1, designator: "J14"),
+  ],
+  latch_observed_at: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_k1, designator: "J13"),
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}
+
+type PairCountEnd
+  = CountedFromContactOne
+  | CountedFromOppositeEnd
+
+type FreePlugReading {
+  socket: extdeps.nvidia.p4261.population.P4261Position
+  sold_as: std.types.NonEmptyStr
+  part_number: std.types.NonEmptyStr?
+  latch_row: extdeps.snia.sff_ta_1016.ContactRow
+  one_at_right_nose_on_latch_up: Bool
+  rows_end_to_end: extdeps.snia.sff_9402.RowMapping?
+  counted_from: extdeps.nvidia.p4261_k1_chassis.PairCountEnd?
+  long_ground_stride: std.nat.Nat
+  grounded_indices_both_rows: std.types.List<std.nat.Nat>
+  observed_on: std.types.NonEmptyStr
+  input_millivolts: std.nat.Nat
+  standby_only: Bool
+  fpga_domain_on: Bool
+  latch_high_pads: std.nat.Nat
+  high_millivolts: std.nat.Nat
+  approximate_path_ohms: std.nat.Nat
+  adjacent_millivolts: std.nat.Nat
+  remaining_latch_millivolts: std.nat.Nat
+  open_face_pads: std.nat.Nat
+  open_face_millivolts: std.nat.Nat
+  change_seen_with_forced_levels: Bool
+  lanes_read: Bool
+  j14_read: Bool
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data k1_free_plug_reading: extdeps.nvidia.p4261_k1_chassis.FreePlugReading = extdeps.nvidia.p4261_k1_chassis.FreePlugReading {
+  socket: extdeps.nvidia.p4261_k1_chassis.k1_mcio_report.latch_observed_at,
+  sold_as: "LetLinkSo",
+  part_number: std.optional.Absent,
+  latch_row: extdeps.snia.sff_ta_1016.RowB,
+  one_at_right_nose_on_latch_up: true,
+  rows_end_to_end: std.optional.Absent,
+  counted_from: std.optional.Absent,
+  long_ground_stride: 3,
+  grounded_indices_both_rows: [10, 28],
+  observed_on: "2026-11-05",
+  input_millivolts: 12000,
+  standby_only: true,
+  fpga_domain_on: false,
+  latch_high_pads: 2,
+  high_millivolts: 3300,
+  approximate_path_ohms: 400000,
+  adjacent_millivolts: 130,
+  remaining_latch_millivolts: 0,
+  open_face_pads: 8,
+  open_face_millivolts: 0,
+  change_seen_with_forced_levels: false,
+  lanes_read: false,
+  j14_read: false,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}
+
+type ManagementLayoutGuess {
+  reported_confidence_percent: std.nat.Nat
+  control_candidate: extdeps.electronic_component.types.Designator
+  control_lines: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>
+  resets_shutdown_and_thermal: Bool
+  console_uart: Bool
+  spi_to_root_of_trust: Bool
+  bus_candidate: extdeps.electronic_component.types.Designator
+  i2c_links: Bool
+  pcie_lanes_to_fpga: std.nat.Nat
+  unplaced: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data management_layout_guess: extdeps.nvidia.p4261_k1_chassis.ManagementLayoutGuess = extdeps.nvidia.p4261_k1_chassis.ManagementLayoutGuess {
+  reported_confidence_percent: 70,
+  control_candidate: extdeps.electronic_component.types.designator_of(verbatim: "J13"),
+  control_lines: [
+    extdeps.nvidia.gracebmc_ranger.RunPowerEn, extdeps.nvidia.gracebmc_ranger.RunPowerPg,
+    extdeps.nvidia.gracebmc_ranger.FpgaReady, extdeps.nvidia.gracebmc_ranger.BmcReady,
+  ],
+  resets_shutdown_and_thermal: true,
+  console_uart: true,
+  spi_to_root_of_trust: true,
+  bus_candidate: extdeps.electronic_component.types.designator_of(verbatim: "J14"),
+  i2c_links: true,
+  pcie_lanes_to_fpga: 1,
+  unplaced: [extdeps.nvidia.gracebmc_ranger.BbPrsntL, extdeps.nvidia.gracebmc_ranger.StbyPowerEn, extdeps.nvidia.gracebmc_ranger.StbyPowerPg],
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}

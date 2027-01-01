@@ -1,0 +1,117 @@
+module test.claim.fleet.operating_point_converge_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data this_boot: String = "11111111-1111-4111-8111-111111111111"
+
+fn ok(stdout: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: stdout, stderr: "" } }
+
+fn mean(time: std.nat.Nat, highest: std.nat.Nat) -> product.peak_power.HighestMean {
+  product.peak_power.HighestMean { averaged_over: std.measure.millisecond(count: time), limit: test.fixture.power_machine.watts(n: 200), highest: test.fixture.power_machine.watts(n: highest) }
+}
+
+fn brief(highest: std.nat.Nat) -> std.types.List<product.peak_power.HighestMean> {
+  [mean(time: 3, highest: highest), mean(time: 100, highest: 160), mean(time: 1000, highest: 160)]
+}
+
+fn point(supply: std.nat.Nat, blue: std.types.List<product.peak_power.HighestMean>) -> gunbc.fleet.circuit_power_plan.HostPoint {
+  test.fixture.power_machine.point_of(parts: test.fixture.power_machine.a_machine(
+    host: test.fixture.power_machine.host_a(),
+    cards: [
+      test.fixture.power_machine.a_card_read(name: "red", reading: test.fixture.power_machine.cool(), peaks: brief(highest: 200)),
+      test.fixture.power_machine.a_card_read(name: "blue", reading: test.fixture.power_machine.cool(), peaks: blue),
+    ],
+    supply: supply,
+  ))
+}
+
+fn addressed() -> std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard> {
+  [
+    gunbc.fleet.card_limit_reading.ExpectedCard { name: "red", address: gunbc.fleet.card_limit_reading.AmdCard { pci: "0000:83:00.0" as extdeps.pci.identity.PciAddress, limit_file: "power1_cap" as std.types.NonEmptyStr }, approved: std.optional.Present { value: std.measure.watt(count: 200) } },
+    gunbc.fleet.card_limit_reading.ExpectedCard { name: "blue", address: gunbc.fleet.card_limit_reading.NvidiaCard { uuid: std.optional.Present { value: "GPU-blue" as std.types.NonEmptyStr }, pci: "0000:01:00.0" as extdeps.pci.identity.PciAddress }, approved: std.optional.Present { value: std.measure.watt(count: 200) } },
+  ]
+}
+
+fn clock_at(khz: String) -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs {
+  gunbc.fleet.cpu_clock_cap_converge.ClockLegs {
+    values: ok(stdout: join(["/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq:", khz, "\n", extdeps.linux.kernel_random.kernel_boot_id_path, ":", this_boot, "\n"], "")),
+    entries: ok(stdout: "/sys/devices/system/cpu/cpufreq/policy0\n"),
+  }
+}
+
+fn writes() -> gunbc.fleet.host_boot_script_step.BootScriptLegs {
+  let file = gunbc.fleet.host_boot_script_step.FileAsWanted { written: true }
+  gunbc.fleet.host_boot_script_step.BootScriptLegs {
+    standing: fn() { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "the script differs" } },
+    write_script: fn() { file },
+    write_unit: fn() { file },
+    reload_manager: fn() { ok(stdout: "") },
+    enable_unit: fn() { ok(stdout: "") },
+    run_script: fn() { ok(stdout: "") },
+  }
+}
+
+fn legs(before_khz: String, red_microwatts: String, blue_watts: String) -> gunbc.fleet.operating_point_converge.PointLegs {
+  gunbc.fleet.operating_point_converge.PointLegs {
+    read_card_limits: fn() { gunbc.fleet.card_limit_reading.CardLimitLegs {
+      nvidia: ok(stdout: join(["GPU-blue, 00000000:01:00.0, ", blue_watts, "\n"], "")),
+      amd: ok(stdout: join(["/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:", red_microwatts, "\n"], "")),
+    } },
+    read_clock: fn() { clock_at(khz: before_khz) },
+    approve: fn(change) { gunbc.fleet.cpu_clock_cap_converge.ClockChangeApproved { escalation: "ask-1" as std.types.NonEmptyStr, decided_by: "the operator" as std.types.NonEmptyStr } },
+    clock_script: fn(clock) { writes() },
+    read_clock_again: fn() { clock_at(khz: "2000000") },
+  }
+}
+
+fn said(point: gunbc.fleet.circuit_power_plan.HostPoint, legs: gunbc.fleet.operating_point_converge.PointLegs) -> String {
+  gunbc.fleet.cpu_clock_cap_converge.run_text(r: gunbc.fleet.operating_point_converge.converge_point(point: point, on_record: std.optional.Present { value: test.fixture.power_machine.mhz(n: 2000) }, addressed: addressed(), legs: legs))
+}
+
+fn has_all(text: String, words: std.types.List<String>) -> Bool { all(words, w => contains(text, w)) }
+
+data refused_a_raise: String = "REFUSED at check what a higher clock depends on"
+data applied: String = "APPLIED: 1 policies at 2000 MHz"
+
+test fn the_processor_clock_goes_up_once_the_card_limits_stand_and_the_peaks_fit() -> Bool {
+  starts_with(s: said(point: point(supply: 1000, blue: brief(highest: 300)), legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), prefix: applied)
+}
+
+test fn a_card_whose_short_peaks_are_an_estimate_keeps_the_clock_from_going_up_and_not_from_going_down() -> Bool {
+  let unread = point(supply: 1000, blue: [])
+  has_all(text: said(point: unread, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: [refused_a_raise, "short peaks fit, by estimate for blue; a higher processor clock waits for the operator's yes"])
+    && starts_with(s: said(point: unread, legs: legs(before_khz: "2400000", red_microwatts: "200000000", blue_watts: "200.00")), prefix: applied)
+}
+
+test fn a_card_that_lost_its_limit_keeps_the_clock_from_going_up() -> Bool {
+  has_all(text: said(point: point(supply: 1000, blue: brief(highest: 300)), legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "300.00")), words: [refused_a_raise, "card blue stands at 300 W, above the 200 W it should stand at"])
+}
+
+test fn a_small_supply_needs_lower_card_limits_and_while_one_of_them_is_missing_nothing_goes_up() -> Bool {
+  let small = point(supply: 500, blue: brief(highest: 200))
+  has_all(text: said(point: small, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: [refused_a_raise, "card red stands at 200 W, above the 160 W", "card blue stands at 200 W, above the 160 W"])
+    && has_all(text: said(point: small, legs: legs(before_khz: "1500000", red_microwatts: "160000000", blue_watts: "200.00")), words: [refused_a_raise, "card blue stands at 200 W, above the 160 W"])
+    && starts_with(s: said(point: small, legs: legs(before_khz: "1500000", red_microwatts: "160000000", blue_watts: "160.00")), prefix: applied)
+}
+
+test fn a_circuit_over_its_goal_keeps_the_clock_from_going_up_and_not_from_going_down() -> Bool {
+  match point(supply: 1000, blue: brief(highest: 300)) {
+    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: _ } => {
+      let over = gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: ["a strip: over its goal"] }
+      has_all(text: said(point: over, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: [refused_a_raise, "a strip: over its goal"])
+        && starts_with(s: said(point: over, legs: legs(before_khz: "2400000", red_microwatts: "200000000", blue_watts: "200.00")), prefix: applied)
+    }
+    _ => false
+  }
+}
+
+test fn a_machine_outside_the_plan_can_only_go_down_to_the_clock_on_record() -> Bool {
+  let outside = gunbc.fleet.circuit_power_plan.HostNotInThePlan
+  has_all(text: said(point: outside, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: [refused_a_raise, "there is no plan for this machine"])
+    && starts_with(s: said(point: outside, legs: legs(before_khz: "2400000", red_microwatts: "200000000", blue_watts: "200.00")), prefix: applied)
+}
+
+test fn a_machine_without_a_plan_gets_no_change() -> Bool {
+  has_all(text: said(point: gunbc.fleet.circuit_power_plan.PointRefused { cause: "no supply on record" }, legs: legs(before_khz: "1500000", red_microwatts: "200000000", blue_watts: "200.00")), words: ["REFUSED at choose a clock: no supply on record", "the clock was left at 1 policies at 1500 MHz"])
+}

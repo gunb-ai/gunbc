@@ -37,6 +37,7 @@ fn megarac_guard_component_ceiling(kind: product.fleet_fan_policy.ThermalGuardRo
     }
     product.fleet_fan_policy.DimmChannel => std.optional.Absent
     product.fleet_fan_policy.VoltageRegulator => std.optional.Absent
+    product.fleet_fan_policy.NetworkController => std.optional.Absent
     product.fleet_fan_policy.ChassisOutlet => std.optional.Absent
   }
 }
@@ -56,10 +57,9 @@ fn megarac_sensor_verdict(sensor: std.types.NonEmptyStr, temperature: std.measur
       reading: (std.optional.Present { value: temperature }),
     ) {
       product.fleet_fan_policy.GuardHolds => MegaRacSensorHolds
-      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardCeilingUnstated { role: _ } } => MegaRacSensorCeilingUnestablished
-      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardTripped { role: _, temperature: _ } } => MegaRacSensorTrips
-      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardSensorUnreadable { role: _ } } => MegaRacSensorTrips
-      product.fleet_fan_policy.GuardRestoreAutomatic { cause: product.fleet_fan_policy.GuardRunExited } => MegaRacSensorTrips
+      product.fleet_fan_policy.GuardActs { cause: product.fleet_fan_policy.GuardCeilingUnstated { role: _ } } => MegaRacSensorCeilingUnestablished
+      product.fleet_fan_policy.GuardActs { cause: product.fleet_fan_policy.GuardTripped { role: _, temperature: _ } } => MegaRacSensorTrips
+      product.fleet_fan_policy.GuardActs { cause: product.fleet_fan_policy.GuardSensorUnreadable { role: _ } } => MegaRacSensorTrips
     }
   }
 }
@@ -162,69 +162,28 @@ fn megarac_thermal_guard_verdict(readings: std.types.List<MegaRacTempReading>, c
   }
 }
 
-type MegaRacFanRestoreCause
-  = ThermalGuardTripped { sensor: std.types.NonEmptyStr, temperature: std.measure.Celsius }
-  | TemperatureUnreadable { sensor: std.types.NonEmptyStr }
-  | CeilingUnestablished { sensor: std.types.NonEmptyStr, model: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
-  | RunExited
-
-type MegaRacFanPolicyRestore
-  = ReEnableCoolingManager { cause: MegaRacFanRestoreCause }
-
-fn megarac_fan_exit_manager_readback_body() -> std.types.NonEmptyStr {
-  extdeps.bmc.megarac_fan_policy.megarac_set_manager_status_body(standing: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic)
-}
-
-fn megarac_fan_safety_restore(verdict: MegaRacThermalGuardVerdict) -> MegaRacFanPolicyRestore? {
+fn megarac_fan_control_after(policy: product.fleet_fan_policy.FleetFanPolicy, lost_temperature: product.fleet_fan_policy.LostReadingAnswer, verdict: MegaRacThermalGuardVerdict) -> product.fleet_fan_policy.FleetFanControlAfter {
   match verdict {
-    MegaRacThermalGuardHolds => std.optional.Absent
-    MegaRacThermalGuardTrip { sensor: s, temperature: t } =>
-      std.optional.Present {
-        value: ReEnableCoolingManager {
-          cause: ThermalGuardTripped { sensor: s, temperature: t },
-        },
-      }
-    MegaRacThermalGuardUnread { sensor: s } =>
-      std.optional.Present {
-        value: ReEnableCoolingManager {
-          cause: TemperatureUnreadable { sensor: s },
-        },
-      }
-    MegaRacThermalGuardCeilingUnestablished { sensor: s, model: m, read_obligation: o } =>
-      std.optional.Present {
-        value: ReEnableCoolingManager {
-          cause: CeilingUnestablished { sensor: s, model: m, read_obligation: o },
-        },
-      }
+    MegaRacThermalGuardHolds => product.fleet_fan_policy.FleetFanControlOrdered { control: policy.control }
+    MegaRacThermalGuardTrip { sensor: _, temperature: _ } => product.fleet_fan_policy.FleetFanControlOrdered { control: product.fleet_fan_policy.fleet_fan_full_cooling }
+    MegaRacThermalGuardUnread { sensor: _ } => product.fleet_fan_policy.fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
+    MegaRacThermalGuardCeilingUnestablished { sensor: _, model: _, read_obligation: _ } => product.fleet_fan_policy.fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
   }
 }
 
-fn megarac_fan_run_exit_restore() -> MegaRacFanPolicyRestore {
-  ReEnableCoolingManager { cause: RunExited }
-}
+type MegaRacFanWritePlan
+  = MegaRacFanWritesReady { manager_body: std.types.NonEmptyStr, pwm_body: std.types.NonEmptyStr? }
+  | MegaRacFanPwmRefused { duty: std.measure.Percent }
 
-type MegaRacFanPhaseWritePlan
-  = MegaRacFanPhaseWritesReady { manager_body: std.types.NonEmptyStr, pwm_body: std.types.NonEmptyStr? }
-  | MegaRacFanPhasePwmRefused { duty: std.measure.Percent }
-
-fn megarac_fan_phase_write_plan(desire: gunbc.machine_intake.megarac_fan_mode_observation.MegaRacFanPhaseDesire) -> MegaRacFanPhaseWritePlan {
-  let manager_body = extdeps.bmc.megarac_fan_policy.megarac_set_manager_status_body(standing: desire.manager)
-  match desire.manager {
-    extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic =>
-      MegaRacFanPhaseWritesReady { manager_body: manager_body, pwm_body: std.optional.Absent }
-    extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual => match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_of(duty: desire.manual_pwm_min) {
-      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllRefused { duty: d } => MegaRacFanPhasePwmRefused { duty: d }
-      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: w } => match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_body(
-        pwm: (extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: w }),
-      ) {
-        std.optional.Absent => MegaRacFanPhasePwmRefused { duty: desire.manual_pwm_min }
-        std.optional.Present { value: b } =>
-          MegaRacFanPhaseWritesReady { manager_body: manager_body, pwm_body: std.optional.Present { value: b } }
+fn megarac_fan_write_plan(control: product.fleet_fan_policy.FleetFanControl) -> MegaRacFanWritePlan {
+  match control {
+    product.fleet_fan_policy.FirmwareAutomatic =>
+      MegaRacFanWritesReady { manager_body: extdeps.bmc.megarac_fan_policy.megarac_set_manager_status_body(standing: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic), pwm_body: std.optional.Absent }
+    product.fleet_fan_policy.HeldAtDutyFloor { floor } =>
+      match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_body(pwm: extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_of(duty: floor)) {
+        std.optional.Absent => MegaRacFanPwmRefused { duty: floor }
+        std.optional.Present { value: body } =>
+          MegaRacFanWritesReady { manager_body: extdeps.bmc.megarac_fan_policy.megarac_set_manager_status_body(standing: extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual), pwm_body: std.optional.Present { value: body } }
       }
-    }
   }
-}
-
-fn megarac_fan_boot_phase_write_plan() -> MegaRacFanPhaseWritePlan {
-  megarac_fan_phase_write_plan(desire: gunbc.machine_intake.megarac_fan_mode_observation.megarac_fan_boot_phase_desire)
 }

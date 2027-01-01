@@ -1,17 +1,15 @@
 module gunbc.planning.piece.altrad8ud_fan_zones_and_failure_arms
 
 
-data altrad8ud_fan_zones_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.bmc.altrad8ud_fan_zones_witness")
-
 data altrad8ud_fan_zones_and_failure_arms: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
   id: gunbc.planning.piece.pid(s: "altrad8ud-fan-zones-and-failure-arms"),
   identity: gunbc.planning.piece.minted(s: "rn_Z7802JXNT9XXYFMCGS4BWMN2SA"),
   owner: gunbc.planning.piece.FleetOwner,
-  name: "ALTRAD8UD CPU fans run in their own zone on SoC temperature alone",
-  produces: [gunbc.planning.piece.changes(module_path: "gunbc.bmc.altrad8ud_fan_program", decl_name: "altrad8ud_fan_program_json"), gunbc.planning.piece.creates(module_path: altrad8ud_fan_zones_witness_module)],
+  name: "ALTRAD8UD CPU and case fans have a zone each, which fails to its own duty",
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.bmc.altrad8ud_fan_program", decl_name: "altrad8ud_fan_program_document")],
   delivers: [],
-  needs: [gunbc.planning.piece.altrad8ud_fan_program_converged.altrad8ud_fan_program_converged.id],
+  needs: [],
   checks: [
-    gunbc.planning.piece.owed_tests(module_path: altrad8ud_fan_zones_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.bmc.altrad8ud_fan_zones_witness", anchor: "w_every_zone_of_a_program_fails_to_its_own_duty"),
   ],
 }

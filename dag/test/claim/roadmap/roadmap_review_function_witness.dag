@@ -42,7 +42,7 @@ fn obs(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan, key: String, text
   gunbc.roadmap.roadmap_review_function.ReviewObservation { call_id: key, subject_id: gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan.subject), plan_revision: plan.revision, source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: text }, process: gunbc.worker_lifecycle.WorkerProcessAbsent }
 }
 
-fn approve_text() -> String { "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\"}" }
+fn approve_text() -> String { "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\",\"account\":[{\"inspected\":\"the whole diff\",\"decides_nothing_because\":\"it renames one test\"}]}" }
 
 fn changes_text(path: String, reason: String) -> String {
   join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"request_changes\",\"reasons\":[{\"path\":\"", path, "\",\"reason\":\"", reason, "\"}]}"], "")
@@ -62,8 +62,8 @@ test fn the_roster_is_derived_with_unique_identities_and_a_content_revision() ->
     && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) == gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria)
     && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: filter(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key != "fail-closed"))
     && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => match c.ground {
-      gunbc.roadmap.roadmap_review_criteria.GroundedOnDesignProposition { proposition_id } => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, question: c.question, tells: c.tells, proposition_id: proposition_id)
-      gunbc.roadmap.roadmap_review_criteria.GroundedOnTheNodeContract => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, question: c.question, tells: c.tells, proposition_id: "node-contract")
+      gunbc.roadmap.roadmap_review_criteria.GroundedOnDesignProposition { proposition_id } => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, answer: c.answer, question: c.question, tells: c.tells, proposition_id: proposition_id)
+      gunbc.roadmap.roadmap_review_criteria.GroundedOnTheNodeContract => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, answer: c.answer, question: c.question, tells: c.tells, proposition_id: "node-contract")
     }))
     && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria).length() == 16
 }
@@ -767,4 +767,13 @@ test fn control17_a_cannot_judge_verdict_is_a_located_gap_and_not_a_completion()
       && !gunbc.roadmap.roadmap_review_function.review_report_approved(report: gunbc.roadmap.roadmap_review_function.review_aggregate(plan: plan, observations: map(plan.calls, c => verdict_observation(plan: plan, key: c.id, text: cannot_judge_text(reason: "nothing could be established")))))
     std.optional.Absent => false
   }
+}
+
+fn bare_approval() -> String { "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\"}" }
+
+test fn one_bare_approval_on_the_cause_question_withholds_the_whole_review() -> Bool {
+  let p = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject())
+  let bare = map(p.calls, c => obs(plan: p, key: c.id, text: if c.id == "explicit-composition" { bare_approval() } else { approve_text() }))
+  gunbc.roadmap.roadmap_review_function.review_report_approved(report: gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: all_approved(plan: p)))
+    && !gunbc.roadmap.roadmap_review_function.review_report_approved(report: gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: bare))
 }

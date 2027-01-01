@@ -594,37 +594,37 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
 ) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
   match operator_child.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: op_sym } } =>
-      match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: op_sym, position: position) {
-        v2.std.diagnostic.Accepted { value: canonical_op, diagnostics: _ } =>
-          v2.std.compilers.target_model.target_project_transform_primitive_apply_in_arrow_scope(
-            arrow: arrow,
-            body: body,
-            canonical_op: canonical_op,
-            target: target
-          )
-
-        v2.std.diagnostic.Rejected { diagnostics: _ } =>
-          if v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: op_sym) {
-            v2.std.diagnostic.outcome_rejected(
-              d: v2.extdeps.languages.dag.dag_surface_operator_canonicalization_miss_diagnostic(surface_token: op_sym)
-            )
-          } else {
-            v2.std.compilers.target_model.target_project_transform_callable_apply_in_arrow_scope(
+      if v2.std.grammar.is_grammar_made_atom(head: operator_child) {
+        match v2.extdeps.languages.dag.dag_surface_operator_canonicalization_member(surface_token: op_sym, position: position) {
+          v2.std.diagnostic.Accepted { value: canonical_op, diagnostics: _ } =>
+            v2.std.compilers.target_model.target_project_transform_primitive_apply_in_arrow_scope(
               arrow: arrow,
               body: body,
-              target: target,
-              source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
-              handle_transform: fn(a, b, t) {
-                v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(
-                  arrow: a,
-                  body: b,
-                  target: t,
-                  resolved_declarations: resolved_declarations
-                )
-              },
-              declared_callee: std.optional.optional_absent()
+              canonical_op: canonical_op,
+              target: target
             )
-          }
+
+          v2.std.diagnostic.Rejected { diagnostics: _ } =>
+            if v2.extdeps.languages.dag.dag_surface_operator_sign_token(surface_token: op_sym) {
+              v2.std.diagnostic.outcome_rejected(
+                d: v2.extdeps.languages.dag.dag_surface_operator_canonicalization_miss_diagnostic(surface_token: op_sym)
+              )
+            } else {
+              v2.compiler.target_serialize.translate_written_name_callable_in_arrow_scope(
+                arrow: arrow,
+                body: body,
+                target: target,
+                resolved_declarations: resolved_declarations
+              )
+            }
+        }
+      } else {
+        v2.compiler.target_serialize.translate_written_name_callable_in_arrow_scope(
+          arrow: arrow,
+          body: body,
+          target: target,
+          resolved_declarations: resolved_declarations
+        )
       }
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match v2.std.qualified_name.declaration_reference_path_optional(node: operator_child) {
@@ -663,6 +663,29 @@ fn translate_project_transform_surface_or_callable_in_arrow_scope(
     v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
     v2.std.node.ComputationNode { behavior: _ } => v2.std.diagnostic.outcome_rejected(d: v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_transform_shape_invalid, node: operator_child))
   }
+}
+
+fn translate_written_name_callable_in_arrow_scope(
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  resolved_declarations: std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.compilers.target_model.target_project_transform_callable_apply_in_arrow_scope(
+    arrow: arrow,
+    body: body,
+    target: target,
+    source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+    handle_transform: fn(a, b, t) {
+      v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(
+        arrow: a,
+        body: b,
+        target: t,
+        resolved_declarations: resolved_declarations
+      )
+    },
+    declared_callee: std.optional.optional_absent()
+  )
 }
 
 fn translate_project_transform_in_arrow_scope(

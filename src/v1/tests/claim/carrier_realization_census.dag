@@ -77,7 +77,7 @@ fn identity_query_provenance(o: DeclarationIdentityObservation) -> std.coercion.
 }
 
 fn legacy_claims_text(n: v1.std.core.Node, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  v1.compiler.emit_rust.is_host_text_carrier_type(n: n, source_indices: si)
+  v1.compiler.rust_render.is_host_text_carrier_type(n: n, source_indices: si)
 }
 
 fn authority_realizes(name: String, provenance: std.coercion.TypeDeclarationProvenance) -> Bool {
@@ -89,7 +89,7 @@ fn authority_realizes(name: String, provenance: std.coercion.TypeDeclarationProv
 }
 
 fn legacy_base_label(n: v1.std.core.Node, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> String {
-  if v1.compiler.emit_rust.is_host_text_carrier_type(n: n, source_indices: si) { "String" } else { "<not-short-circuited>" }
+  if v1.compiler.rust_render.is_host_text_carrier_type(n: n, source_indices: si) { "String" } else { "<not-short-circuited>" }
 }
 
 fn authority_base_of(name: String, provenance: std.coercion.TypeDeclarationProvenance) -> String {
@@ -205,7 +205,7 @@ fn typed_item_rows(module_file: String, item: v1.std.core.Node, env: v1.compiler
     no_typed_rows()
   } else {
     typed_occurrence_rows(module_file: module_file, enclosing: enclosing, position_kind: "fn_signature_return",
-      n: v1.compiler.infer.declared_return_type_node(item: item), env: env, type_decls: type_decls, si: si)
+      n: v1.compiler.infer_queries.declared_return_type_node(item: item), env: env, type_decls: type_decls, si: si)
   }
   concat(concat(decl_rows, param_rows_t), return_rows)
 }
@@ -335,25 +335,25 @@ fn typed_census_from_sources(sources: std.types.List<v1.compiler.compile.SourceF
   match result.graph {
     Absent => "REFUSED\tcompile_to_resolved produced no graph"
     Present { value: g } =>
-      let type_decls = v1.compiler.infer.build_emit_graph_info(modules: g.modules, registry: g.item_registry).type_decl_items
+      let type_decls = v1.compiler.infer_queries.build_emit_graph_info(modules: g.modules, registry: g.item_registry).type_decl_items
       typed_census_tsv(rows: g.modules |> fold(init: no_typed_rows(), f: (acc, m) =>
         concat(acc, typed_module_rows(m: m, type_decls: type_decls, si: result.source_indices))))
   }
 }
 
-fn crc_ingress_program(startup: Bool) -> v1.compiler.emit_rust.NativeIngressProgramResolved {
-  v1.compiler.emit_rust.NativeIngressProgramResolved {
-    program: v1.compiler.emit_rust.NativeIngressRef { module_path: "p", decl_name: "prog" },
-    binding: v1.compiler.emit_rust.NativeIngressRef { module_path: "m", decl_name: "ctor" },
-    binding_parameters: [v1.compiler.emit_rust.NativeIngressParameter { name: "listener", kind: v1.compiler.emit_rust.NativeIngressTextArgument }, v1.compiler.emit_rust.NativeIngressParameter { name: "cpu_limit_ms", kind: v1.compiler.emit_rust.NativeIngressIntArgument }],
-    handler: v1.compiler.emit_rust.NativeIngressRef { module_path: "h", decl_name: "handle" },
-    request_parameters: [v1.compiler.emit_rust.NativeIngressRequestParameter { name: "path", shape: v1.compiler.emit_rust.NativeIngressTextShape }, v1.compiler.emit_rust.NativeIngressRequestParameter { name: "request_headers", shape: v1.compiler.emit_rust.NativeIngressHeadersShape }],
-    startup: if startup { Present { value: v1.compiler.emit_rust.NativeIngressRef { module_path: "h", decl_name: "boot" } } } else { none },
+fn crc_ingress_program(startup: Bool) -> v1.compiler.rust_render.NativeIngressProgramResolved {
+  v1.compiler.rust_render.NativeIngressProgramResolved {
+    program: v1.compiler.rust_render.NativeIngressRef { module_path: "p", decl_name: "prog" },
+    binding: v1.compiler.rust_render.NativeIngressRef { module_path: "m", decl_name: "ctor" },
+    binding_parameters: [v1.compiler.rust_render.NativeIngressParameter { name: "listener", kind: v1.compiler.rust_render.NativeIngressTextArgument }, v1.compiler.rust_render.NativeIngressParameter { name: "cpu_limit_ms", kind: v1.compiler.rust_render.NativeIngressIntArgument }],
+    handler: v1.compiler.rust_render.NativeIngressRef { module_path: "h", decl_name: "handle" },
+    request_parameters: [v1.compiler.rust_render.NativeIngressRequestParameter { name: "path", shape: v1.compiler.rust_render.NativeIngressTextShape }, v1.compiler.rust_render.NativeIngressRequestParameter { name: "request_headers", shape: v1.compiler.rust_render.NativeIngressHeadersShape }],
+    startup: if startup { Present { value: v1.compiler.rust_render.NativeIngressRef { module_path: "h", decl_name: "boot" } } } else { none },
   }
 }
 
 fn crc_ingress_main(startup: Bool) -> String {
-  v1.compiler.emit_rust.emit_native_ingress_driver_main_rs(crate_name: "c", program: crc_ingress_program(startup: startup), bindings: [], handler_effect_args: "", startup_effect_args: "", handler_effectful: false, startup_effectful: false).content
+  v1.compiler.rust_render.emit_native_ingress_driver_main_rs(crate_name: "c", program: crc_ingress_program(startup: startup), bindings: [], handler_effect_args: "", startup_effect_args: "", handler_effectful: false, startup_effectful: false).content
 }
 
 fn crc_serve_before_bind(startup: Bool) -> String {

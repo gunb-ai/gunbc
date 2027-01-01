@@ -1,0 +1,446 @@
+module gunbc.host.ipmi_held_bytes
+
+
+type ExpectedByte {
+  read: std.types.List<String>
+  byte: Int
+}
+
+type HeldByte {
+  name: std.types.NonEmptyStr
+  before: std.types.List<std.types.List<String>>
+  admitted_by: std.types.List<ExpectedByte>
+  holds: ExpectedByte
+  write: std.types.List<String>
+}
+
+type HoldSchedule
+  = HoldOncePerStart { pause_after_a_failure: std.measure.Second }
+  | HoldAtStartAndAfterEvery { pause: std.measure.Second }
+
+type IpmiHold {
+  unit: std.types.NonEmptyStr
+  description: std.types.NonEmptyStr
+  bytes: std.types.List<HeldByte>
+  at_the_end: std.types.List<std.types.List<String>>
+  agreeing_reads: Int
+  writes_tried: Int
+  schedule: HoldSchedule
+}
+
+fn byte_digits(byte: Int) -> std.types.List<String> {
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: byte) {
+    std.optional.Absent => []
+    std.optional.Present { value: t } => [substring(s: t, start: 2, end: 4)]
+  }
+}
+
+fn answer_of(read: std.types.List<String>) -> v2.std.node.Node {
+  let answer = v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_pipe(
+    left: gunbc.shell_command_text.shell_command_intent(words: read),
+    right: gunbc.shell_command_text.shell_command_intent(words: ["tr", "-d", "[:space:]"]),
+  ))
+  match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: [answer]) {
+    std.optional.Absent => answer
+    std.optional.Present { value: quoted } => quoted
+  }
+}
+
+fn answers(expected: ExpectedByte) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(
+    words: [
+      answer_of(read: expected.read),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "="),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: join(byte_digits(byte: expected.byte), "")),
+    ],
+    spelling: v2.extdeps.languages.bash_build.BracketQuoted,
+  )
+}
+
+fn quiet(argv: std.types.List<String>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: gunbc.shell_command_text.shell_command_intent(words: argv),
+    path: v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/dev/null"),
+  )
+}
+
+fn repeated(node: v2.std.node.Node, times: Int) -> std.types.List<v2.std.node.Node> {
+  if times <= 0 { [] } else { concat([node], repeated(node: node, times: times - 1)) }
+}
+
+fn all_of(first: v2.std.node.Node, rest: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  fold(rest, init: first, f: (acc, n) => v2.extdeps.languages.bash_build.bash_build_and_then(left: acc, right: n))
+}
+
+fn reading_statement(held: HeldByte) -> v2.std.node.Node {
+  match held.before.first() {
+    std.optional.Absent => answers(expected: held.holds)
+    std.optional.Present { value: b } => all_of(first: quiet(argv: b), rest: concat(map(held.before.skip(n: 1), x => quiet(argv: x)), [answers(expected: held.holds)]))
+  }
+}
+
+fn writing_statement(held: HeldByte) -> v2.std.node.Node {
+  all_of(
+    first: gunbc.shell_command_text.shell_command_intent(words: ["echo", held.name as String]),
+    rest: concat(concat(map(held.before, x => quiet(argv: x)), map(held.admitted_by, x => answers(expected: x))), [quiet(argv: held.write)]),
+  )
+}
+
+fn reads_agree(name: String, agreeing_reads: Int) -> v2.std.node.Node {
+  let read = gunbc.shell_command_text.shell_command_intent(words: [name])
+  all_of(first: read, rest: repeated(node: read, times: agreeing_reads - 1))
+}
+
+fn give_up(said: String, hold: IpmiHold) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_brace_group_from_stmts(stmts: concat(concat(
+    [v2.extdeps.languages.bash_build.bash_build_with_redir_stdout_to_stderr(inner: gunbc.shell_command_text.shell_command_intent(words: ["echo", said]))],
+    map(hold.at_the_end, a => quiet(argv: a))),
+    [v2.extdeps.languages.bash_build.bash_build_exit(code: "1")],
+  ))
+}
+
+fn hold_statement(held: HeldByte, reads: String, writes: String, hold: IpmiHold) -> v2.std.node.Node {
+  let agreed = reads_agree(name: reads, agreeing_reads: hold.agreeing_reads)
+  let write_and_read = v2.extdeps.languages.bash_build.bash_build_brace_group_from_stmts(stmts: [gunbc.shell_command_text.shell_command_intent(words: [writes]), agreed])
+  fold(concat(repeated(node: write_and_read, times: hold.writes_tried), [give_up(said: concat(held.name as String, " did not take"), hold: hold)]), init: agreed, f: (acc, n) => v2.extdeps.languages.bash_build.bash_build_or_else(left: acc, right: n))
+}
+
+fn read_name(number: Int) -> String {
+  concat("read_", to_string(number))
+}
+
+fn read_again_statement(number: Int, hold: IpmiHold) -> v2.std.node.Node {
+  let agreed = reads_agree(name: read_name(number: number), agreeing_reads: hold.agreeing_reads)
+  let once_more = v2.extdeps.languages.bash_build.bash_build_brace_group_from_stmts(stmts: [agreed])
+  fold(concat(repeated(node: once_more, times: hold.writes_tried), [give_up(said: "a byte changed again during this run", hold: hold)]), init: agreed, f: (acc, n) => v2.extdeps.languages.bash_build.bash_build_or_else(left: acc, right: n))
+}
+
+fn statements_for(held: HeldByte, number: Int, hold: IpmiHold) -> std.types.List<v2.std.node.Node> {
+  let reads = read_name(number: number)
+  let writes = concat("write_", to_string(number))
+  concat(
+    flat_map([
+      v2.extdeps.languages.bash_build.bash_build_function_def(name: reads, body: [reading_statement(held: held)]),
+      v2.extdeps.languages.bash_build.bash_build_function_def(name: writes, body: [writing_statement(held: held)]),
+    ], built => match built { std.optional.Absent => []  std.optional.Present { value: n } => [n] }),
+    [hold_statement(held: held, reads: reads, writes: writes, hold: hold)],
+  )
+}
+
+data statements_per_byte: Int = 3
+
+type NumberedStatements { bytes: Int, statements: std.types.List<v2.std.node.Node> }
+
+fn statements_by_byte(hold: IpmiHold, per_byte: fn(HeldByte, Int) -> std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  fold(hold.bytes, init: NumberedStatements { bytes: 0, statements: [] }, f: (acc, held) => NumberedStatements {
+    bytes: acc.bytes + 1,
+    statements: concat(acc.statements, per_byte(held, acc.bytes + 1)),
+  }).statements
+}
+
+fn unspellable_bytes(hold: IpmiHold) -> std.types.List<HeldByte> {
+  filter(hold.bytes, h => any(concat(h.admitted_by, [h.holds]), x => count(byte_digits(byte: x.byte)) != 1))
+}
+
+fn hold_statements(hold: IpmiHold) -> std.types.List<v2.std.node.Node>? {
+  if count(hold.bytes) == 0 || count(unspellable_bytes(hold: hold)) != 0 { std.optional.Absent } else {
+    let held = statements_by_byte(hold: hold, per_byte: fn(held, number) { statements_for(held: held, number: number, hold: hold) })
+    let read_again = statements_by_byte(hold: hold, per_byte: fn(_, number) { [read_again_statement(number: number, hold: hold)] })
+    if count(held) != statements_per_byte * count(hold.bytes) { std.optional.Absent } else {
+      std.optional.Present { value: concat(concat(held, read_again), map(hold.at_the_end, a => quiet(argv: a))) }
+    }
+  }
+}
+
+fn hold_script(hold: IpmiHold) -> String? {
+  match hold_statements(hold: hold) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: statements } => match v2.workflow.bash_emit.bash_emit_stmts(statements: statements, set_e: false) {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+      v2.std.diagnostic.Accepted { value: text, diagnostics: d } => match d {
+        v2.std.diagnostic.None => std.optional.Present { value: join(["#!/usr/bin/env bash", text], "\n") }
+        v2.std.diagnostic.Some { diagnostics: _ } => std.optional.Absent
+      }
+    }
+  }
+}
+
+fn hold_script_path(hold: IpmiHold) -> std.types.NonEmptyStr {
+  concat("/usr/local/sbin/", hold.unit as String) as std.types.NonEmptyStr
+}
+
+fn hold_service_name(hold: IpmiHold) -> std.types.NonEmptyStr {
+  concat(hold.unit as String, ".service") as std.types.NonEmptyStr
+}
+
+fn hold_timer_name(hold: IpmiHold) -> std.types.NonEmptyStr {
+  concat(hold.unit as String, ".timer") as std.types.NonEmptyStr
+}
+
+fn seconds_text(duration: std.measure.Second) -> std.types.NonEmptyStr {
+  to_string(std.measure.second_count(s: duration)) as std.types.NonEmptyStr
+}
+
+data ipmi_device_modules: std.types.List<std.types.NonEmptyStr> = ["ipmi_devintf", "ipmi_si"]
+
+data one_run_takes_at_most: std.measure.Second = std.measure.second(count: 60)
+
+fn hold_service_file(hold: IpmiHold) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  let once_per_start = match hold.schedule {
+    HoldOncePerStart { pause_after_a_failure } => [
+      extdeps.systemd.unit_file.RemainAfterExit { active: true },
+      extdeps.systemd.unit_file.Restart { policy: "on-failure" },
+      extdeps.systemd.unit_file.RestartSec { duration: seconds_text(duration: pause_after_a_failure) },
+    ]
+    HoldAtStartAndAfterEvery { pause: _ } => []
+  }
+  extdeps.systemd.unit_file.ServiceUnitFile {
+    unit: [
+      extdeps.systemd.unit_file.Description { text: hold.description },
+      extdeps.systemd.unit_file.After { target: "systemd-modules-load.service" },
+    ],
+    service: concat(
+      concat([
+        extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+        extdeps.systemd.unit_file.TimeoutStartSec { duration: seconds_text(duration: one_run_takes_at_most) },
+      ], once_per_start),
+      concat(
+        map(ipmi_device_modules, m => extdeps.systemd.unit_file.ExecStartPre { command: concat("-/sbin/modprobe ", m as String) as std.types.NonEmptyStr }),
+        [extdeps.systemd.unit_file.ExecStart { command: hold_script_path(hold: hold) }],
+      ),
+    ),
+    install: match hold.schedule {
+      HoldOncePerStart { pause_after_a_failure: _ } => extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" }] }
+      HoldAtStartAndAfterEvery { pause: _ } => extdeps.systemd.unit_file.NotInstallable
+    },
+  }
+}
+
+fn hold_timer_file(hold: IpmiHold, pause: std.measure.Second) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.TimerUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: hold.description }],
+    timer: [
+      extdeps.systemd.unit_file.TimerUnit { target: hold_service_name(hold: hold) },
+      extdeps.systemd.unit_file.OnBootSec { duration: "0" },
+      extdeps.systemd.unit_file.OnUnitInactiveSec { duration: seconds_text(duration: pause) },
+      extdeps.systemd.unit_file.AccuracySec { duration: "1" },
+    ],
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "timers.target" }] },
+  }
+}
+
+fn hold_unit_to_enable(hold: IpmiHold) -> std.types.NonEmptyStr {
+  match hold.schedule {
+    HoldOncePerStart { pause_after_a_failure: _ } => hold_service_name(hold: hold)
+    HoldAtStartAndAfterEvery { pause: _ } => hold_timer_name(hold: hold)
+  }
+}
+
+type HoldFile {
+  path: std.types.NonEmptyStr
+  content: String
+  executable: Bool
+}
+
+fn hold_unit_path(unit: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([extdeps.systemd.unit_file.systemd_system_unit_directory as String, "/", unit as String], "") as std.types.NonEmptyStr
+}
+
+fn hold_unit_files(hold: IpmiHold) -> std.types.List<HoldFile> {
+  concat(
+    [HoldFile { path: hold_unit_path(unit: hold_service_name(hold: hold)), content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: hold_service_file(hold: hold)), executable: false }],
+    match hold.schedule {
+      HoldOncePerStart { pause_after_a_failure: _ } => []
+      HoldAtStartAndAfterEvery { pause } => [HoldFile { path: hold_unit_path(unit: hold_timer_name(hold: hold)), content: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: hold_timer_file(hold: hold, pause: pause)), executable: false }]
+    },
+  )
+}
+
+type SupersededUnit {
+  unit: std.types.NonEmptyStr
+  files: std.types.List<std.types.NonEmptyStr>
+}
+
+type HoldPorts {
+  place: fn(HoldFile) -> Bool
+  run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg
+}
+
+type HoldStep {
+  name: std.types.NonEmptyStr
+  refusal: fn() -> String?
+}
+
+type HoldOutcome
+  = HoldInForce
+  | HoldRefused { step: std.types.NonEmptyStr, cause: String }
+
+fn hold_steps_run(steps: std.types.List<HoldStep>) -> HoldOutcome {
+  fold(steps, init: HoldInForce, f: (acc, step) => match acc {
+    HoldRefused { step: _, cause: _ } => acc
+    HoldInForce => {
+      let refusal = step.refusal
+      match refusal() {
+        std.optional.Absent => HoldInForce
+        std.optional.Present { value: cause } => HoldRefused { step: step.name, cause: cause }
+      }
+    }
+  })
+}
+
+fn leg_refusal(leg: gunbc.host_command_binding.HostLeg) -> String? {
+  match leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: _, stderr: _ } => if e == 0 { std.optional.Absent } else { std.optional.Present { value: gunbc.host.sshd_drop_in_converge.answer_text(a: leg) } }
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => std.optional.Present { value: gunbc.host.sshd_drop_in_converge.answer_text(a: leg) }
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => std.optional.Present { value: gunbc.host.sshd_drop_in_converge.answer_text(a: leg) }
+  }
+}
+
+fn command_step(ports: HoldPorts, argv: std.types.List<String>) -> HoldStep {
+  HoldStep { name: join(argv, " ") as std.types.NonEmptyStr, refusal: fn() {
+    let run = ports.run
+    leg_refusal(leg: run(argv))
+  } }
+}
+
+fn place_step(ports: HoldPorts, file: HoldFile) -> HoldStep {
+  HoldStep { name: file.path, refusal: fn() {
+    let place = ports.place
+    if place(file) { std.optional.Absent } else { std.optional.Present { value: "the file was not written and read back" } }
+  } }
+}
+
+fn answered_text(leg: gunbc.host_command_binding.HostLeg) -> String {
+  match leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: out, stderr: _ } => out
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => ""
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => ""
+  }
+}
+
+fn byte_refusal(leg: gunbc.host_command_binding.HostLeg, wanted: Int) -> String? {
+  match leg_refusal(leg: leg) {
+    std.optional.Present { value: cause } => std.optional.Present { value: cause }
+    std.optional.Absent => match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_reply_bytes(stdout: answered_text(leg: leg), expected: 1) {
+      std.optional.Absent => std.optional.Present { value: concat("not one byte: ", std.algebra.trim(s: answered_text(leg: leg))) }
+      std.optional.Present { value: bytes } => if all(bytes, b => b == wanted) { std.optional.Absent } else {
+        std.optional.Present { value: join(["reads ", join(map(bytes, b => extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_report(n: b)), " "), ", wanted ", extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_report(n: wanted)], "") }
+      }
+    }
+  }
+}
+
+fn readback_steps(ports: HoldPorts, hold: IpmiHold) -> std.types.List<HoldStep> {
+  concat(flat_map(hold.bytes, h => concat(
+    map(h.before, b => command_step(ports: ports, argv: b)),
+    [HoldStep { name: h.name, refusal: fn() {
+      let run = ports.run
+      byte_refusal(leg: run(h.holds.read), wanted: h.holds.byte)
+    } }],
+  )), map(hold.at_the_end, a => command_step(ports: ports, argv: a)))
+}
+
+fn unit_is_loaded(ports: HoldPorts, unit: std.types.NonEmptyStr) -> Bool? {
+  let run = ports.run
+  let leg = run(extdeps.systemd.systemctl.systemctl_show_load_state_argv(unit: unit))
+  match leg_refusal(leg: leg) {
+    std.optional.Present { value: _ } => std.optional.Absent
+    std.optional.Absent => std.optional.Present { value: std.algebra.trim(s: answered_text(leg: leg)) != "not-found" }
+  }
+}
+
+fn removal_steps(ports: HoldPorts, superseded: SupersededUnit) -> std.types.List<HoldStep> {
+  concat(
+    [HoldStep { name: superseded.unit, refusal: fn() {
+      match unit_is_loaded(ports: ports, unit: superseded.unit) {
+        std.optional.Absent => std.optional.Present { value: "whether this unit is on the machine could not be read" }
+        std.optional.Present { value: false } => std.optional.Absent
+        std.optional.Present { value: true } => {
+          let run = ports.run
+          leg_refusal(leg: run(extdeps.systemd.systemctl.systemctl_disable_now_argv(unit: superseded.unit)))
+        }
+      }
+    } }],
+    map(superseded.files, f => command_step(ports: ports, argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: f as String)))),
+  )
+}
+
+fn run_now_steps(ports: HoldPorts, hold: IpmiHold) -> std.types.List<HoldStep> {
+  concat([command_step(ports: ports, argv: extdeps.systemd.systemctl.systemctl_restart_argv(unit: hold_service_name(hold: hold)))], readback_steps(ports: ports, hold: hold))
+}
+
+fn hold_apply_steps(ports: HoldPorts, hold: IpmiHold, script: String?, superseded: std.types.List<SupersededUnit>) -> HoldOutcome {
+  match script {
+    std.optional.Absent => HoldRefused { step: hold.unit, cause: "no script could be made for this setting" }
+    std.optional.Present { value: text } => hold_steps_run(steps: concat(
+      concat(
+        map(concat([HoldFile { path: hold_script_path(hold: hold), content: text, executable: true }], hold_unit_files(hold: hold)), f => place_step(ports: ports, file: f)),
+        map([
+          extdeps.systemd.systemctl.systemctl_daemon_reload_argv(),
+          extdeps.systemd.systemctl.systemctl_enable_argv(unit: hold_unit_to_enable(hold: hold)),
+          extdeps.systemd.systemctl.systemctl_restart_argv(unit: hold_unit_to_enable(hold: hold)),
+        ], a => command_step(ports: ports, argv: a)),
+      ),
+      concat(
+        run_now_steps(ports: ports, hold: hold),
+        if count(superseded) == 0 { [] } else {
+          concat(
+            concat(flat_map(superseded, s => removal_steps(ports: ports, superseded: s)), [command_step(ports: ports, argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())]),
+            run_now_steps(ports: ports, hold: hold),
+          )
+        },
+      ),
+    ))
+  }
+}
+
+fn hold_apply(ports: HoldPorts, hold: IpmiHold, superseded: std.types.List<SupersededUnit>) -> HoldOutcome {
+  hold_apply_steps(ports: ports, hold: hold, script: hold_script(hold: hold), superseded: superseded)
+}
+
+fn hold_check(ports: HoldPorts, hold: IpmiHold) -> HoldOutcome {
+  hold_steps_run(steps: readback_steps(ports: ports, hold: hold))
+}
+
+fn hold_file_desired(file: HoldFile) -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+    subject: file.path,
+    path: file.path as std.types.FilePath,
+    scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
+    content: file.content,
+    mode: if file.executable { gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteExecuteWorldRead } else { gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead },
+    validation: gunbc.typed_remote_file_write.NoValidation,
+  }
+}
+
+data hold_attempt_raw: String = "ipmi-held-bytes"
+
+fn on_the_machine(host: product.host_identity.HostIdentity, act: fn(HoldPorts) -> HoldOutcome) -> HoldOutcome {
+  match gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => HoldRefused { step: "administrator login", cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
+      match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: hold_attempt_raw) {
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => HoldRefused { step: "administrator login", cause: c }
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
+          let subject = gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: host, target: t }
+          act(HoldPorts {
+            place: fn(file) { gunbc.host.sshd_drop_in_converge.file_converged(subject: subject, context: context, file: hold_file_desired(file: file)) },
+            run: fn(argv) { gunbc.host.sshd_drop_in_converge.elevated(subject: subject, context: context, argv: argv) },
+          })
+        }
+      }
+  }
+}
+
+type HostHold {
+  host: product.host_identity.HostIdentity
+  outcome: HoldOutcome
+}
+
+fn hold_exit_of_all(rows: std.types.List<HostHold>) -> std.process.ProcessExit {
+  let refusals = flat_map(rows, r => match r.outcome {
+    HoldInForce => []
+    HoldRefused { step: s, cause: c } => [join([r.host as String, ": ", s as String, ": ", c], "")]
+  })
+  if count(refusals) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(refusals, "\n")) }
+}

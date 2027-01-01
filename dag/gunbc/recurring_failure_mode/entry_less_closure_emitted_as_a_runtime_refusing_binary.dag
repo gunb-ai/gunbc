@@ -1,0 +1,33 @@
+module gunbc.recurring_failure_mode.entry_less_closure_emitted_as_a_runtime_refusing_binary
+
+
+data entry_less_closure_emitted_as_a_runtime_refusing_binary: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "entry_less_closure_emitted_as_a_runtime_refusing_binary" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "a declared crate-root mode on the Rust emission request that every entry-less consumer selects by name, with BinaryCrateRoot refusing an entry-less closure at emit",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a Rust emission of a closure that declares no compiler pipeline entry reports Completed with a main.rs whose body prints the entry-point-absent refusal and exits 2 (v1.compiler.emit_rust emit_entry_point_absent_main_rs, text from entry_point_absent_refusal_text, selected as EntryPointAbsentMain by select_pipeline_main). The crate builds, so neither the emit phase nor rustc refuses; the refusal is first observed when the binary runs. Whether the consumer wanted a binary or a library is not stated anywhere the emitter can read, so the emitter answers both with one artifact that is a library in content and a binary in form.",
+
+    "HARM: a consumer that asked for a binary is told nothing until run time, and a consumer that wanted a library is handed a binary target it must ignore. The default is lenient where the strict default -- refuse, and let a library consumer say so -- is available, which inverts the strict-first ordering.",
+
+    "WHY THIS IS NOT A REFUSAL TO FLIP TODAY: live consumers emit entry-less closures on purpose, so refusing them by default without a declared library mode would break each of them. POPULATION, measured 2026-12-27 on the branch that filed this row: (1) the fixture route -- cli_run::emit_host compile_fixture_rendering_only_what_is_read, StandaloneAssembly -- which serves every gunbc.instruments.multi_module_compile_fixture row, 437 claim modules under dag/test/claim and 2,702 row constructors, nearly all over library modules; (2) the emitted-closure cargo probe, emitted_closure_compile_host fixture-closure through write_probe_crate_files, WorkspaceFinalFiles, which cargo-builds an emitted library closure and today relies on the main.rs existing; (3) gunbc compile reached by argv, whose target defaults to Rust: gunbc.instruments.dag_compile_clean_transport and dag_compile_clean_seam_transport (the compile-clean gate over arbitrary entries), gunbc.instruments.emission_entry_instrument, gunbc.instruments.emit_copy_qualification_transport, gunbc.compute.work_provider_local compile entries (remote compile) and gunbc.harness.harness_tool's validate-worktree compile; (4) the seed's own controls, compiler_tests.rs's entry_point_absent fixture and test.claim.entry_authority_witness a_pure_library_emits_the_entry_point_absent_refusal, a_uses_requirement_does_not_create_an_entry and a_service_call_does_not_create_an_entry, which assert the current rendering.",
+
+    "RELATED, NOT THE SAME CLASS: gunbc.recurring_failure_mode.emission_completes_for_a_crate_whose_root_refuses_at_rustc covers crate roots that are a compile_error!, which the emitter itself decided; both of its instances now refuse at emit. This class differs in that the rendered root builds and in that the missing fact -- binary or library -- is the consumer's, not the corpus's.",
+
+    "RECOGNITION RULE: when an emitter renders a placeholder for something the request did not ask for -- a main for a library, a stub for an absent handler -- ask whose fact the choice is. If it is the consumer's, the request owes a field for it, and the lenient default is the absorbing arm.",
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "v1.compiler.rust_render", decl_name: "emit_entry_point_absent_main_rs"),
+    std.decl_ref.decl_ref(module_path: "v1.compiler.rust_render", decl_name: "select_pipeline_main"),
+  ],
+}

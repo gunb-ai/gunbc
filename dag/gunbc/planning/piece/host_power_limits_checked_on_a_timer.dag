@@ -1,0 +1,23 @@
+module gunbc.planning.piece.host_power_limits_checked_on_a_timer
+
+
+data host_power_limits_timer_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.fleet.host_power_limits_timer")
+
+data host_power_limits_timer_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.host_power_limits_timer_witness")
+
+data host_power_limits_checked_on_a_timer: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "host-power-limits-checked-on-a-timer"),
+  identity: gunbc.planning.piece.minted(s: "rn_5B9M7FPK87QYNFD8C3MVRQG1Z8"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A timer runs the power limits check on each host and restores a lost limit",
+  produces: [
+    gunbc.planning.piece.creates(module_path: host_power_limits_timer_module),
+    gunbc.planning.piece.creates(module_path: host_power_limits_timer_witness_module),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.circuit_budget_selects_each_hosts_power_point.circuit_budget_selects_each_hosts_power_point.id, gunbc.planning.piece.cpu_clock_cap_converged_with_readback.cpu_clock_cap_converged_with_readback.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: host_power_limits_timer_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.host_power_limits_check_witness", anchor: "a_missing_card_fails"),
+  ],
+}

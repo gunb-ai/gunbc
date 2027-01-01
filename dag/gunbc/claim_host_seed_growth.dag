@@ -1,0 +1,44 @@
+module gunbc.claim_host_seed_growth
+
+
+data witness_root_projection: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "witness_layer_roots", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "witness_layer_roots_from_source", field: std.decl_ref.WholeDeclaration }
+  ],
+  reason: "These two readers moved out of the deleted witness_gates module. The seed needs the candidate checkout's source roots before it can resolve an entry.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Remove both when claim invocation and regeneration receive the candidate's declared layer roots at startup.",
+  current_boundary: "Parse only the witness_layer_roots list from gunbc.ci.ci_layer_roots with the existing front end. Retain the projected list for this process."
+}
+
+data interpreter_node_storage: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "NodeCache", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "cached_node_fact", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "store_node_fact", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "node_fact_or_compute", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "record_reach", field: std.decl_ref.WholeDeclaration }
+  ],
+  reason: "The interpreter keys syntax facts by allocation address. One entry keeps each node alive with its fact, replacing seven separate vectors. Both data and call sharing now record a completed reach walk in one place.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Remove the caches when the seed stops interpreting these syntax nodes. Remove the reach recorder when the seed stops sharing values by demand.",
+  current_boundary: "A cached fact belongs to one node in one evaluation context. A walk that reaches an effect can refuse only its root. Only a completed pure walk admits every visited declaration."
+}
+
+data claim_host_controls: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.emitted_closure_compile_host.tests", decl_name: "PLANTED_LIB", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.emitted_closure_compile_host.tests", decl_name: "build_planted_crate", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "cached_facts_pin_only_their_own_syntax_nodes_until_the_cache_drops", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.witness_layer_roots_compile_clean_tests", decl_name: "assert_floor_readout", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.witness_layer_roots_compile_clean_tests", decl_name: "override_selects_the_policy_comparison_even_during_a_push", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter.cross_claim_memo_tests", decl_name: "measuring_a_claim_preserves_the_callers_deadlines", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter.cross_claim_memo_tests", decl_name: "shared_work_is_subtracted_independently_from_each_measurement", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "a_qualified_read_reaches_its_provider_with_or_without_path_data", field: std.decl_ref.WholeDeclaration }
+  ],
+  reason: "The tests read seed workflow answers, deadline ownership, receipt counters, syntax node lifetimes and the exact sources acquired by the entry loader. The build controls exercise fault injection and restoration with a real locked crate.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Retire each control with the seed route it observes or when a claim can observe the same workflow answers, clock state, receipt, node lifetime, selected sources or build results.",
+  current_boundary: "Test builds only. The crate fixture uses the production private probe directory. Workflow decisions come from v2.workflow.floor_diff_observe. The loader control checks the provider set and leaves effect classification to v2.lens.effect_reach."
+}

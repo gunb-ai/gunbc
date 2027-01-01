@@ -1,0 +1,95 @@
+module test.claim.fleet.fleet_fan_lost_readings_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn pairs_without_one_row(
+  pairs: std.types.List<gunbc.fleet.fleet_fan_lost_readings.BoardFanPair>,
+  rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>,
+) -> std.types.List<gunbc.fleet.fleet_fan_lost_readings.BoardFanPair> {
+  filter(pairs, p => count(gunbc.fleet.fleet_fan_lost_readings.rows_of(rows: rows, pair: p)) != 1)
+}
+
+test fn w_every_pair_of_board_and_fan_in_the_fleet_has_one_row() -> Bool {
+  let pairs = gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs()
+  count(pairs) > 0 && pairs_without_one_row(pairs: pairs, rows: gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows) == []
+}
+
+test fn w_every_row_is_about_a_fan_the_fleet_has() -> Bool {
+  let pairs = gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs()
+  all(gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows, r => any(pairs, p => p == r.pair))
+}
+
+test fn w_a_dropped_row_and_a_doubled_row_leave_their_pair_undefined() -> Bool {
+  let rows = gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows
+  match rows.first() {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => {
+      let dropped = filter(rows, r => r.pair != row.pair)
+      let doubled = concat(rows, [row])
+      let pairs = map(rows, r => r.pair)
+      pairs_without_one_row(pairs: pairs, rows: dropped) == [row.pair]
+        && pairs_without_one_row(pairs: pairs, rows: doubled) == [row.pair]
+        && all([dropped, doubled], t => all(gunbc.fleet.fleet_fan_lost_readings.both_answers(answers: gunbc.fleet.fleet_fan_lost_readings.answers_for(rows: t, pair: row.pair)), a => count(gunbc.fleet.fleet_fan_lost_readings.open_question(answer: a)) == 1))
+    }
+  }
+}
+
+fn both(response: product.fleet_fan_policy.LostReadingResponse) -> product.fleet_fan_policy.LostReadingAnswers {
+  let answer = product.fleet_fan_policy.LostReadingAnswered { response: response, because: "designed", ground: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy") }
+  product.fleet_fan_policy.LostReadingAnswers { fan_speed: answer, temperature: answer }
+}
+
+fn case_rows_of_bobo(answers: product.fleet_fan_policy.LostReadingAnswers) -> std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow> {
+  map(gunbc.fleet.fleet_fan_lost_readings.host_fan_pairs(host: gunbc.fleet.fleet_host_identity.operator_host_021171, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans), p => gunbc.fleet.fleet_fan_lost_readings.LostReadingRow { pair: p, answers: answers })
+}
+
+fn case_answer_of_bobo(rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow>) -> gunbc.fleet.fleet_fan_lost_readings.GroupLostReading {
+  gunbc.fleet.fleet_fan_lost_readings.group_lost_reading(rows: rows, host: gunbc.fleet.fleet_host_identity.operator_host_021171, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans)
+}
+
+fn has_no_one_answer(answer: gunbc.fleet.fleet_fan_lost_readings.GroupLostReading) -> Bool {
+  match answer {
+    gunbc.fleet.fleet_fan_lost_readings.NoOneAnswer { cause: _ } => true
+    gunbc.fleet.fleet_fan_lost_readings.OneAnswerForEachReading { fan_speed: _, temperature: _ } => false
+  }
+}
+
+fn each(fan_speed: product.fleet_fan_policy.LostReadingResponse, temperature: product.fleet_fan_policy.LostReadingResponse) -> gunbc.fleet.fleet_fan_lost_readings.GroupLostReading {
+  gunbc.fleet.fleet_fan_lost_readings.OneAnswerForEachReading { fan_speed: fan_speed, temperature: temperature }
+}
+
+test fn w_a_group_has_one_answer_for_each_of_the_two_readings() -> Bool {
+  let full = both(response: product.fleet_fan_policy.FullCoolingAndLessHeat)
+  let own = both(response: product.fleet_fan_policy.KeepTheFansOwnDuty)
+  let mixed = product.fleet_fan_policy.LostReadingAnswers { fan_speed: own.fan_speed, temperature: full.temperature }
+  count(case_rows_of_bobo(answers: own)) > 0
+    && case_answer_of_bobo(rows: case_rows_of_bobo(answers: own)) == each(fan_speed: product.fleet_fan_policy.KeepTheFansOwnDuty, temperature: product.fleet_fan_policy.KeepTheFansOwnDuty)
+    && case_answer_of_bobo(rows: case_rows_of_bobo(answers: mixed)) == each(fan_speed: product.fleet_fan_policy.KeepTheFansOwnDuty, temperature: product.fleet_fan_policy.FullCoolingAndLessHeat)
+    && has_no_one_answer(answer: case_answer_of_bobo(rows: []))
+}
+
+test fn w_fans_of_one_group_with_different_answers_have_no_one_answer() -> Bool {
+  let full = both(response: product.fleet_fan_policy.FullCoolingAndLessHeat).temperature
+  let own = both(response: product.fleet_fan_policy.KeepTheFansOwnDuty).temperature
+  gunbc.fleet.fleet_fan_lost_readings.same_answer(answers: [full, full]) == gunbc.fleet.fleet_fan_lost_readings.AllAnswer { response: product.fleet_fan_policy.FullCoolingAndLessHeat }
+    && match gunbc.fleet.fleet_fan_lost_readings.same_answer(answers: [full, own]) {
+      gunbc.fleet.fleet_fan_lost_readings.NotAllAnswerAlike { cause: _ } => true
+      gunbc.fleet.fleet_fan_lost_readings.AllAnswer { response: _ } => false
+    }
+}
+
+fn grounded_in_the_dropouts(row: gunbc.fleet.fleet_fan_lost_readings.LostReadingRow) -> Bool {
+  match row.answers.fan_speed {
+    product.fleet_fan_policy.LostReadingAnswered { response: _, because: _, ground } => std.decl_ref.declaration_ref_display_key(ref: ground) == std.decl_ref.declaration_ref_display_key(ref: gunbc.fleet.fleet_fan_lost_readings.dropouts_ground)
+    product.fleet_fan_policy.LostReadingNotDefined { read_obligation: _ } => false
+  }
+}
+
+test fn w_an_answer_from_the_event_logs_has_lost_readings_on_file_for_that_machine() -> Bool {
+  let grounded = filter(gunbc.fleet.fleet_fan_lost_readings.lost_reading_rows, r => grounded_in_the_dropouts(row: r))
+  count(grounded) > 0 && all(grounded, r => match r.pair.fan {
+    gunbc.fleet.fleet_fan_lost_readings.FansOfOneMachine { host: h, group: _ } => gunbc.fleet.fleet_fan_lost_readings.total_lost(rows: gunbc.fleet.fleet_fan_lost_readings.dropouts_on(host: h)) > 0
+    gunbc.fleet.fleet_fan_lost_readings.FanOfAModel { model: _ } => false
+  })
+}

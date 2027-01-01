@@ -2081,3 +2081,20 @@ test fn a_legacy_carry_over_a_seat_binding_a_different_attempt_refuses_and_write
            }
        }
 }
+
+test fn an_instance_without_a_records_folder_and_no_slot_reads_the_placement_absent_when_the_stores_are_handed_over() -> Bool {
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "norec")
+  match test.claim.roadmap.session_placement_wet_witness.stores_at(dir: dir) {
+    std.optional.Absent => false
+    std.optional.Present { value: stores } =>
+      match gunbc.roadmap.roadmap_session_placement.session_placement_observe_at(
+        stores: gunbc.roadmap.roadmap_session_placement.SessionPlacementStores { slots: stores.slots, records_dir: join([dir, "/no-such-records-folder"], ""), store: stores.store, partition: stores.partition, writers: stores.writers },
+        host: test.claim.roadmap.session_placement_wet_witness.host, node_id: test.claim.roadmap.session_placement_wet_witness.node_a, attempt_key: test.claim.roadmap.session_placement_wet_witness.key_a, ordinal: 0) {
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit } => unit == test.claim.roadmap.session_placement_wet_witness.unit_a()
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved { slot: _, grant: _, returned: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: _, detail: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: _, detail: _ } => false
+          gunbc.roadmap.roadmap_session_placement.SessionPlacementUnnameable { detail: _ } => false
+        }
+  }
+}

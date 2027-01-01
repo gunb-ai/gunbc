@@ -1,0 +1,23 @@
+module test.claim.source_offset_search
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn agrees(xs: std.types.List<Int>) -> Bool {
+  [0 - 1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 100].all(key =>
+    std.algebra.sorted_int_lower_bound(xs: xs, key: key) == std.algebra.count_where(xs: xs, predicate: x => x < key)
+  )
+}
+
+test fn lower_bound_counts_strictly_earlier_offsets() -> Bool {
+  agrees(xs: []) && agrees(xs: [0]) && agrees(xs: [0, 1, 2, 5])
+    && agrees(xs: [1, 2, 2, 2, 2, 4, 7, 9, 11])
+}
+
+test fn multibyte_columns_and_trailing_empty_lines_are_preserved() -> Bool {
+  let index = v2.std.source_position.source_position_index(text: "é\n\nz\n")
+  let newline = v2.std.source_position.source_line_col_in(index: index, offset: 2)
+  let empty = v2.std.source_position.source_line_col_in(index: index, offset: 3)
+  let end = v2.std.source_position.source_line_col_in(index: index, offset: 6)
+  index.line_count == 4 && newline.line == 1 && newline.byte_column.value == 3
+    && empty.line == 2 && empty.byte_column.value == 1 && end.line == 4 && end.byte_column.value == 1
+}

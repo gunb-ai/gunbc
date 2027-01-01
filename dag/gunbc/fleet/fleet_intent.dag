@@ -88,6 +88,16 @@ fn processor_rows_thread_total(rows: std.types.List<ProcessorKind>) -> std.measu
   ))
 }
 
+fn compute_host_gpu_count(host: ComputeHost) -> Int {
+  fold(host.processors, init: 0, f: (acc, kind) =>
+    match kind {
+      CpuProcessor { cpu: _ } => acc
+      GpuProcessor { gpu: _ } => acc + 1
+      AcceleratorProcessor { accelerator: _ } => acc
+    }
+  )
+}
+
 type PrimaryCpuStanding
   = PrimaryCpuMeasured { cpu: extdeps.cpu.types.CpuFacts }
   | PrimaryCpuAbsentFromSurvey { host: product.host_identity.HostIdentity }
@@ -460,7 +470,29 @@ data host_021171_nvme0: extdeps.storage.types.StorageDevice = extdeps.storage.ty
   persistence: extdeps.storage.types.Persistent,
 }
 
-data fleet_intent_supplied_hosts: std.types.List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host, sam_host, host_021171_host, john_tok_host])
+data lionel_host: ComputeHost = ComputeHost {
+  identity: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  baseboard: none,
+  processors: [CpuProcessor { cpu: lionel_cpu }, CpuProcessor { cpu: lionel_cpu }, GpuProcessor { gpu: lionel_t10 }, GpuProcessor { gpu: lionel_t10 }, GpuProcessor { gpu: lionel_t10 }],
+  memory: [],
+  storage: [],
+  network_interfaces: [],
+}
+
+data lionel_cpu: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
+  catalog: extdeps.cpu.amd.opteron_6376_catalog,
+  deployment: extdeps.cpu.types.CpuDeploymentFacts { sustained_per_thread_hz: std.measure.hertz(2300000000) },
+}
+
+data lionel_t10: extdeps.gpu.types.GpuFacts = extdeps.gpu.types.GpuFacts {
+  vendor: extdeps.gpu.nvidia_t10.nvidia_tesla_t10_catalog.vendor,
+  model: extdeps.gpu.nvidia_t10.nvidia_tesla_t10_catalog.model,
+  compute_capability: extdeps.gpu.nvidia_t10.nvidia_tesla_t10_catalog.compute_capability,
+  memory: extdeps.gpu.nvidia_t10.nvidia_tesla_t10_catalog.memory,
+  supported_runtimes: extdeps.gpu.nvidia_t10.nvidia_tesla_t10_catalog.supported_runtimes,
+}
+
+data fleet_intent_supplied_hosts: std.types.List<ComputeHost> = concat(fleet_intent_known_hosts, [supermicro_h11ssl_unit3_host, sam_host, host_021171_host, john_tok_host, lionel_host])
 
 fn fleet_container_engine_deployment() -> extdeps.container.engine.ContainerEngineDeployment? {
   match extdeps.container.engine.container_engine_deployment(engine: extdeps.container.docker_engine.docker_engine, privilege_mode: extdeps.container.engine.RootlessDaemon) {

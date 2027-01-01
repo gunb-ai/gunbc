@@ -1,0 +1,257 @@
+module gunbc.serving.serving_deployment
+
+
+type ServingMachine {
+  allocation: gunbc.hostname_allocation.HostnameAllocation
+  installed_as: String
+  principal: std.types.NonEmptyStr
+}
+
+type CardInstall {
+  user: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
+  python: std.types.NonEmptyStr
+  cuda_lib_dir: std.types.NonEmptyStr
+  read_on: std.types.NonEmptyStr
+}
+
+type ServedCertificate {
+  name: String
+  path: String
+}
+
+type InstalledUnit {
+  unit: String
+  launch: String
+  key_file: String
+  run_as: String?
+  certificate: ServedCertificate?
+}
+
+type EngineInstall
+  = UnitFromLayout { install: CardInstall }
+  | UnitByHand { installed: InstalledUnit }
+
+type KeptConversations
+  = AsManyAsRequests
+  | KeepsConversations { count: std.nat.Nat, read: std.types.NonEmptyStr }
+
+type Traffic
+  = TakesTraffic
+  | TrafficHeld { since: std.types.NonEmptyStr }
+  | NoRouterRow
+
+type ServingDeployment {
+  machine: ServingMachine
+  card: std.nat.Nat
+  boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>
+  setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
+  port: std.nat.Nat
+  install: EngineInstall
+  keeps: KeptConversations
+  retiring: std.types.List<String>
+  traffic: Traffic
+}
+
+fn ubuntu_machine(allocation: gunbc.hostname_allocation.HostnameAllocation, installed_as: String) -> ServingMachine {
+  ServingMachine { allocation: allocation, installed_as: installed_as, principal: "ubuntu" as std.types.NonEmptyStr }
+}
+
+data machine_dc8318: ServingMachine = ServingMachine { allocation: gunbc.hostname_allocation.fleet_machine_srv1, installed_as: "srv1", principal: "briansrls" as std.types.NonEmptyStr }
+data machine_74c35a: ServingMachine = ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_srv3, installed_as: "srv3")
+data machine_ab7230: ServingMachine = ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_srv4, installed_as: "srv4")
+data machine_6ce85c: ServingMachine = ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_dan, installed_as: "dan")
+data machine_e2d4b7: ServingMachine = ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_ken, installed_as: "ken")
+data machine_ba61f9: ServingMachine = ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_john, installed_as: "john")
+data machine_c33c42: ServingMachine = ubuntu_machine(allocation: gunbc.hostname_allocation.fleet_machine_lionel, installed_as: "lionel")
+
+fn machine_hostname(m: ServingMachine) -> String { gunbc.hostname_allocation.allocated_canonical_hostname(allocation: m.allocation) as String }
+
+fn machine_names(m: ServingMachine) -> gunbc.serving.strata_names.StrataNames { gunbc.serving.strata_names.installed_strata_names(machine: m.allocation, installed_as: m.installed_as) }
+
+fn host_of(d: ServingDeployment) -> product.host_identity.HostIdentity { d.machine.allocation.fleet_slot }
+
+fn deployment_name(d: ServingDeployment) -> String { gunbc.serving.serving_card_name.machine_card_name(machine: d.machine.allocation, card: d.card) as String }
+
+fn unit_from_layout(d: ServingDeployment) -> std.types.NonEmptyStr { gunbc.serving.strata_names.strata_card_deployment(names: machine_names(m: d.machine), card: d.card) }
+
+fn card_path(i: CardInstall, rel: String) -> String { concat(i.root as String, "/", rel) }
+
+fn card_key_file(i: CardInstall) -> String { card_path(i: i, rel: "api_key.env") }
+
+fn card_launch_file(i: CardInstall, unit: std.types.NonEmptyStr) -> String { card_path(i: i, rel: join(["run/", unit as String, ".json"], "")) }
+
+fn installed_unit(d: ServingDeployment) -> InstalledUnit {
+  match d.install {
+    UnitByHand { installed: i } => i
+    UnitFromLayout { install: i } => {
+      let unit = unit_from_layout(d: d)
+      InstalledUnit { unit: concat(unit as String, ".service"), launch: card_launch_file(i: i, unit: unit), key_file: card_key_file(i: i), run_as: std.optional.Absent, certificate: std.optional.Absent }
+    }
+  }
+}
+
+fn engine_access(d: ServingDeployment) -> gunbc.serving.benchmark_engine.EngineAccess {
+  let i = installed_unit(d: d)
+  let at = fn(scheme) { join([scheme, "://127.0.0.1:", to_string(d.port)], "") }
+  match i.certificate {
+    std.optional.Absent => gunbc.serving.benchmark_engine.EngineAccess { kind: d.setup.engine, url: at("http"), key_file: i.key_file, trust: gunbc.serving.benchmark_engine.PlainHttp, launch: i.launch }
+    std.optional.Present { value: c } => gunbc.serving.benchmark_engine.EngineAccess { kind: d.setup.engine, url: at("https"), key_file: i.key_file, trust: gunbc.serving.benchmark_engine.PinnedCertificate { path: c.path }, launch: i.launch }
+  }
+}
+
+fn earlier_names(d: ServingDeployment) -> std.types.List<String> {
+  let from_layout = match d.install { UnitFromLayout { install: _ } => [unit_from_layout(d: d) as String], UnitByHand { installed: _ } => [] }
+  let before_rename = if d.machine.installed_as == machine_hostname(m: d.machine) { [] } else { [gunbc.serving.serving_card_name.serving_card_name(hostname: d.machine.installed_as, card: d.card) as String] }
+  concat(concat(from_layout, d.retiring), before_rename)
+}
+
+fn served_variant(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.served_layers.ServedVariant {
+  gunbc.serving.served_layers.ServedVariant { family: setup.serves.family, weights: setup.serves.weights, kv_cache: std.optional.Present { value: setup.configuration.kv_cache as String } }
+}
+
+fn requests_routed(d: ServingDeployment) -> std.nat.Nat {
+  let settled = gunbc.serving.request_count.deployed(setup: d.setup)
+  if takes_traffic(d: d) { settled } else { std.nat.nat_max(a: 1, b: settled) }
+}
+
+fn conversations_kept(d: ServingDeployment) -> std.nat.Nat {
+  match d.keeps { KeepsConversations { count: n, read: _ } => n, AsManyAsRequests => requests_routed(d: d) }
+}
+
+fn has_router_row(d: ServingDeployment) -> Bool { d.traffic != NoRouterRow }
+
+fn takes_traffic(d: ServingDeployment) -> Bool { d.traffic == TakesTraffic }
+
+fn engine_runs(d: ServingDeployment) -> Bool { match d.traffic { TrafficHeld { since: _ } => false, _ => true } }
+
+fn stands_for(d: ServingDeployment) -> std.types.List<std.types.NonEmptyStr> {
+  concat(match d.keeps { KeepsConversations { count: _, read: r } => [r], AsManyAsRequests => [] }, match d.traffic { TrafficHeld { since: s } => [s], _ => [] })
+}
+
+type FoundBoard {
+  address: String
+  amd: Bool
+}
+
+fn found_boards(host: product.host_identity.HostIdentity, boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> std.types.List<FoundBoard> {
+  flat_map(boards, b => flat_map(seen, o => match o {
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: seen, gpu_uuid: _, pci_address: at, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: control, read_on: _ } =>
+      if product.host_identity.host_identity_eq(a: h, b: host) && (seen as String) == (b as String) {
+        [FoundBoard { address: at as String, amd: match control { gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit => false, gunbc.fleet.gpu_device_observation.AmdgpuHwmonPowerCap { attribute: _ } => true } }]
+      } else { [] }
+    gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => []
+  }))
+}
+
+fn board_uuid(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> std.types.NonEmptyStr? {
+  first(flat_map(seen, o => match o {
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: b, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
+      if product.host_identity.host_identity_eq(a: h, b: host) && (b as String) == (board as String) { match u { std.optional.Present { value: id } => [id], std.optional.Absent => [] } } else { [] }
+    gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => []
+  }))
+}
+
+fn board_catalog(board: product.placement_supply.PhysicalAssetIdentity, assets: std.types.List<product.placement_supply.PhysicalAsset>) -> std.decl_ref.DeclarationRef? {
+  first(map(filter(assets, a => (a.identity as String) == (board as String)), a => a.catalog))
+}
+
+fn by_hand(unit: String, launch: String, key_file: String, run_as: String?) -> EngineInstall {
+  UnitByHand { installed: InstalledUnit { unit: unit, launch: launch, key_file: key_file, run_as: run_as, certificate: std.optional.Absent } }
+}
+
+fn nobody() -> String? { std.optional.Absent }
+
+data install_74c35a: CardInstall = CardInstall {
+  user: "ubuntu" as std.types.NonEmptyStr,
+  root: "/home/ubuntu/qwen4-percard" as std.types.NonEmptyStr,
+  python: "/home/ubuntu/strata-test/strata/.venv/bin/python" as std.types.NonEmptyStr,
+  cuda_lib_dir: "/usr/local/cuda-13.0/lib64" as std.types.NonEmptyStr,
+  read_on: "the tree both cards ran from on 2026-12-19/20, listed over ssh 2026-12-20" as std.types.NonEmptyStr,
+}
+
+data install_ab7230: CardInstall = CardInstall {
+  user: "ubuntu" as std.types.NonEmptyStr,
+  root: "/home/ubuntu/qwen4-percard" as std.types.NonEmptyStr,
+  python: "/home/ubuntu/qwen4-percard/venv/bin/python" as std.types.NonEmptyStr,
+  cuda_lib_dir: "/home/ubuntu/qwen4-percard/lib" as std.types.NonEmptyStr,
+  read_on: "the tree card 0 ran from on 2026-12-20, listed over ssh 2026-12-20" as std.types.NonEmptyStr,
+}
+
+fn ada_card(machine: ServingMachine, install: CardInstall, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, retiring: std.types.List<String>) -> ServingDeployment {
+  ServingDeployment { machine: machine, card: card, boards: [board], setup: setup, port: 18080 + card, install: UnitFromLayout { install: install }, keeps: AsManyAsRequests, retiring: retiring, traffic: TakesTraffic }
+}
+
+data card_74c35a_0: ServingDeployment = ada_card(machine: machine_74c35a, install: install_74c35a, setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_17, retiring: ["srv3-strata", "h11-c1"])
+data card_74c35a_1: ServingDeployment = ada_card(machine: machine_74c35a, install: install_74c35a, setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_18, retiring: [])
+data card_ab7230_0: ServingDeployment = ada_card(machine: machine_ab7230, install: install_ab7230, setup: gunbc.serving.compute_benchmark_coverage.srv4_ada, card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_05, retiring: ["srv4-strata"])
+data card_ab7230_1: ServingDeployment = ada_card(machine: machine_ab7230, install: install_ab7230, setup: gunbc.serving.compute_benchmark_coverage.srv4_ada, card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_06, retiring: [])
+
+fn blackwell_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, retiring: String) -> ServingDeployment {
+  ServingDeployment {
+    machine: machine_dc8318, card: card, boards: [board], setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell, port: 18000 + card,
+    install: UnitByHand { installed: InstalledUnit {
+      unit: join(["lil-replica@", to_string(card), ".service"], ""), launch: "-", key_file: "/home/briansrls/lil/pool_key", run_as: std.optional.Absent,
+      certificate: std.optional.Present { value: ServedCertificate { name: "pool-card", path: "/home/briansrls/lil/serve/tls.crt" } },
+    } },
+    keeps: KeepsConversations { count: 28, read: "retain is the card's read cache capacity, set by hand 2026-11-25: 97-98% warm at 27-28 live conversations and 70% at 42; an instrument that reads the warm rate again is owed" as std.types.NonEmptyStr },
+    retiring: [retiring], traffic: TakesTraffic,
+  }
+}
+
+fn r9700_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, bus: String, port: std.nat.Nat, retiring: std.types.List<String>) -> ServingDeployment {
+  ServingDeployment {
+    machine: machine_6ce85c, card: card, boards: [board], setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, port: port,
+    install: by_hand(unit: join(["h11-strata@", bus, ".service"], ""), launch: join(["/home/briansrls/strata-pool/cfg-", bus, ".json"], ""), key_file: "/home/briansrls/strata-pool/api_key", run_as: std.optional.Present { value: "briansrls" }),
+    keeps: KeepsConversations { count: 4, read: "retain is the engine's --conversation-cache-slots 4: read it from the running engine" as std.types.NonEmptyStr },
+    retiring: retiring, traffic: TakesTraffic,
+  }
+}
+
+data held_for_heat: std.types.NonEmptyStr = "out of service since 2026-12-31T21:27Z: under steady work it reaches 83 C and falls to its lowest clocks for minutes, so its longest reply takes about 72 minutes and would be cut off; back only after gunbc.serving.card_admission admits what is measured on it" as std.types.NonEmptyStr
+
+fn lionel_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, port: std.nat.Nat, traffic: Traffic) -> ServingDeployment {
+  let c = to_string(card)
+  ServingDeployment {
+    machine: machine_c33c42, card: card, boards: [board], setup: gunbc.serving.compute_benchmark_coverage.lionel_t10, port: port,
+    install: by_hand(unit: join(["qwen4-t10-", c, ".service"], ""), launch: join(["/home/ubuntu/qwen4/run/card", c, ".json"], ""), key_file: "/home/ubuntu/qwen4/api_key", run_as: nobody()),
+    keeps: AsManyAsRequests, retiring: [concat("lionel-t10-", c)], traffic: traffic,
+  }
+}
+
+data cards_e2d4b7: ServingDeployment = ServingDeployment {
+  machine: machine_e2d4b7, card: 0, setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, port: 18081,
+  boards: [gunbc.fleet.fleet_asset_identity.gpu_board_11, gunbc.fleet.fleet_asset_identity.gpu_board_12, gunbc.fleet.fleet_asset_identity.gpu_board_13],
+  install: by_hand(unit: "ken-strata.service", launch: "/home/ubuntu/strata-pool/cfg-ken.json", key_file: "/home/ubuntu/strata-pool/api_key", run_as: nobody()),
+  keeps: KeepsConversations { count: 6, read: "retain is the engine's six conversation-cache slots, trimmed 2026-11-19: read it from the running engine" as std.types.NonEmptyStr },
+  retiring: ["ken"], traffic: TakesTraffic,
+}
+
+data cards_ba61f9: ServingDeployment = ServingDeployment {
+  machine: machine_ba61f9, card: 0, setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, port: 18081,
+  boards: [gunbc.fleet.fleet_asset_identity.gpu_board_14, gunbc.fleet.fleet_asset_identity.gpu_board_15, gunbc.fleet.fleet_asset_identity.gpu_board_16],
+  install: by_hand(unit: "john-strata.service", launch: "/home/ubuntu/strata-pool/cfg-john3.json", key_file: "/home/ubuntu/strata-pool/api_key", run_as: nobody()),
+  keeps: KeepsConversations { count: 6, read: "retain is set by hand, 2026-11-27: read it from the running engine" as std.types.NonEmptyStr },
+  retiring: ["john"], traffic: TakesTraffic,
+}
+
+data t10_6ce85c: ServingDeployment = ServingDeployment {
+  machine: machine_6ce85c, card: 2, boards: [gunbc.fleet.fleet_asset_identity.gpu_board_19], setup: gunbc.serving.compute_benchmark_coverage.dan_t10, port: 18083,
+  install: by_hand(unit: "qwen4-t10.service", launch: "/home/briansrls/qwen4/cfg-p2-c229376.json", key_file: "/home/briansrls/qwen4/api_key", run_as: std.optional.Present { value: "briansrls" }),
+  keeps: AsManyAsRequests, retiring: [], traffic: NoRouterRow,
+}
+
+data serving_deployments: std.types.List<ServingDeployment> = [
+  blackwell_card(card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_04, retiring: "srv1-vllm"),
+  blackwell_card(card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_01, retiring: "srv1-vllm-1"),
+  card_74c35a_0, card_74c35a_1,
+  card_ab7230_0, card_ab7230_1,
+  r9700_card(card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_02, bus: "83", port: 18082, retiring: ["dan-strata-0", "h11-83"]),
+  r9700_card(card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_03, bus: "c3", port: 18081, retiring: ["dan-strata-1", "h11-03"]),
+  t10_6ce85c,
+  cards_e2d4b7,
+  cards_ba61f9,
+  lionel_card(card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_20, port: 18083, traffic: TrafficHeld { since: held_for_heat }),
+  lionel_card(card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_21, port: 18081, traffic: TrafficHeld { since: held_for_heat }),
+  lionel_card(card: 2, board: gunbc.fleet.fleet_asset_identity.gpu_board_22, port: 18082, traffic: TrafficHeld { since: "out of service since 2026-12-27T18:22:39Z, when the machine's temperature guard stopped its engine at 90 C under real work with every fan at full speed: back only after a run under load that stays below that" as std.types.NonEmptyStr }),
+]

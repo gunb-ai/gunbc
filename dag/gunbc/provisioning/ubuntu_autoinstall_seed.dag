@@ -745,9 +745,7 @@ fn known_prompting_packages() -> std.types.List<KnownPromptingPackage> {
   ]
 }
 
-type ArchiveMirrorAuthority = | NamedMirrorAuthority { host: std.types.NonEmptyStr }
-
-type ArchiveMirror = std.optional.Optional<ArchiveMirrorAuthority>
+type ArchiveMirrorAuthority { host: std.types.NonEmptyStr }
 
 type SeedLocale = EnUsUtf8 | CUtf8
 
@@ -839,7 +837,7 @@ fn ceremonial_keyboard_layout_wire(layout: CeremonialKeyboardLayout) -> std.type
 type SeedNetworkPosture {
   addressing: SeedAddressing
   family: SeedAddressFamily
-  mirror: ArchiveMirror
+  mirror: ArchiveMirrorAuthority?
 }
 
 type SeedAddressing = InstallerManaged | SeededNetplan { source: std.types.NonEmptyStr }
@@ -864,14 +862,15 @@ fn disk_selection_provenance(
 ) -> DiskSelectionProvenance admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "select_target_disk")
 ] {
+  let matched = candidate_count(selector: selector, observed: observed)
   DiskSelectionProvenance {
     selector: selector,
     chosen: bound_disk_identity(
       device: admitted,
-      matched: candidate_count(selector: selector, observed: observed),
+      matched: matched,
       observed: std.algebra.length(xs: observed),
     ),
-    matched: candidate_count(selector: selector, observed: observed),
+    matched: matched,
     observed: std.algebra.length(xs: observed),
   }
 }
@@ -1365,7 +1364,7 @@ fn build_seed_for_control(
 ) -> std.optional.Optional<UbuntuAutoinstallSeed> admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "build_ubuntu_autoinstall_seed"),
   std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_with_modules"),
-  std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_under_rule"),
+  std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_fixtures", decl_name: "build_seed_fixture_under_rule"),
 ] {
   match target {
     TargetRefused { reason: _ } => std.optional.Absent
@@ -2175,9 +2174,9 @@ fn address_family_diagnostic(family: SeedAddressFamily) -> std.types.NonEmptyStr
   }
 }
 
-fn mirror_diagnostic(mirror: ArchiveMirror) -> std.types.NonEmptyStr {
+fn mirror_diagnostic(mirror: ArchiveMirrorAuthority?) -> std.types.NonEmptyStr {
   match mirror {
-    std.optional.Present { value: NamedMirrorAuthority { host: h } } => framed_field(label: "host", value: h)
+    std.optional.Present { value: authority } => framed_field(label: "host", value: authority.host)
     std.optional.Absent => "absent"
   }
 }

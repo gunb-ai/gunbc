@@ -1457,14 +1457,14 @@ fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOp
         } else {
           []
         }
-      let declarations = v1.compiler.infer.build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
-      let ambiguous_leaf_diags = v1.compiler.emit_rust.ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
+      let declarations = v1.compiler.infer_queries.build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
+      let ambiguous_leaf_diags = v1.compiler.rust_render.ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
         declarations: declarations,
         graph: typed,
         diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
-        provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.emit_rust.native_ingress_program_provider_demands(modules: typed.modules))),
+        provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.rust_render.native_ingress_program_provider_demands(modules: typed.modules))),
         source_indices: source_indices,
         complexity: complexity,
         ownership: ownership,

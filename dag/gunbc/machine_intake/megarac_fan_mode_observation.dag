@@ -274,15 +274,6 @@ fn megarac_duty_converge_verdict(
   }
 }
 
-fn megarac_fan_boot_pwm_admitted(duty: std.measure.Percent) -> Bool {
-  let n = std.measure.percent_count(p: duty) as Int
-  (n == 20 || n == 25 || n == 30)
-    && match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_of(duty: duty) {
-      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: _ } => true
-      extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllRefused { duty: _ } => false
-    }
-}
-
 data mtcollins1_megarac_tach_fidelity: MegaRacFanTachFidelity = MegaRacTachFidelityUnestablished {
   clears_when: "SDR FAN*_Speed tracks commanded duty across two PWM points whose operator-audible difference is already established (20 inaudible vs 40 audible, 2026-10-14 ~22:20Z)",
 }
@@ -293,29 +284,4 @@ data mtcollins1_megarac_thermal_snapshot_2026_10_14: MegaRacThermalSnapshot = Me
   outlet_max: std.measure.celsius(35),
   system_inlet: std.measure.celsius(2),
   system_inlet_suspect: true,
-}
-
-type FanPolicyPhase
-  = BootThroughTerminal
-  | HostBringupAndAfter
-
-type MegaRacFanPhaseDesire {
-  phase: FanPolicyPhase
-  manager: extdeps.bmc.megarac_fan_policy.MegaRacFanManagerStanding
-  manual_pwm_min: std.measure.Percent
-  manual_pwm_max: std.measure.Percent
-}
-
-data megarac_fan_boot_phase_desire: MegaRacFanPhaseDesire = MegaRacFanPhaseDesire {
-  phase: BootThroughTerminal,
-  manager: extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual,
-  manual_pwm_min: std.measure.percent(20),
-  manual_pwm_max: std.measure.percent(30),
-}
-
-data megarac_fan_bringup_phase_desire: MegaRacFanPhaseDesire = MegaRacFanPhaseDesire {
-  phase: HostBringupAndAfter,
-  manager: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic,
-  manual_pwm_min: std.measure.percent(20),
-  manual_pwm_max: std.measure.percent(30),
 }

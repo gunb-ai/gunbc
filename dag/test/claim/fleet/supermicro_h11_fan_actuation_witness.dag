@@ -1,0 +1,38 @@
+module test.claim.fleet.supermicro_h11_fan_actuation_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn percent_of(duty: std.measure.Percent?) -> Int {
+  match duty { std.optional.Absent => -1  std.optional.Present { value: d } => std.measure.percent_count(p: d) as Int }
+}
+
+test fn w_a_machine_whose_case_fans_cool_nothing_on_record_gets_no_setting() -> Bool {
+  percent_of(duty: gunbc.fleet.supermicro_h11_fan_actuation.h11_case_fan_duty(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == -1
+}
+
+test fn w_every_machine_with_this_board_runs_its_case_fans_at_full_because_they_follow_no_temperature() -> Bool {
+  let hosts = gunbc.fleet.supermicro_h11_fan_actuation.h11_fan_hosts
+  count(hosts) > 0 && all(hosts, h => percent_of(duty: gunbc.fleet.supermicro_h11_fan_actuation.h11_case_fan_duty(host: h)) == 100)
+}
+
+fn written_at(duty: Int) -> std.types.List<String> {
+  match gunbc.fleet.supermicro_h11_fan_actuation.h11_fan_hold(case_fans: std.measure.percent(count: duty)) {
+    std.optional.Absent => []
+    std.optional.Present { value: hold } => map(hold.bytes, b => join(b.write, " "))
+  }
+}
+
+test fn w_the_setting_writes_the_case_zone_and_never_the_full_mode_or_the_processor_zone() -> Bool {
+  written_at(duty: 100) == ["ipmitool raw 0x30 0x45 0x01 0x04", "ipmitool raw 0x30 0x70 0x66 0x01 0x01 0x64"]
+    && written_at(duty: 46) == ["ipmitool raw 0x30 0x45 0x01 0x04", "ipmitool raw 0x30 0x70 0x66 0x01 0x01 0x2e"]
+}
+
+test fn w_a_duty_over_one_hundred_makes_no_setting() -> Bool {
+  written_at(duty: 101) == []
+}
+
+test fn w_the_hand_installed_units_of_this_board_are_all_replaced() -> Bool {
+  let units = map(gunbc.fleet.supermicro_h11_fan_actuation.hand_installed_fan_units, u => u.unit as String)
+  all(["chassis-fan-full.timer", "chassis-fan-full.service", "chassis-fan-guard.service", "a16-fan.service"], wanted => any(units, u => u == wanted))
+}

@@ -1,0 +1,130 @@
+module test.claim.fleet.power_plan_conditions_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn supply_said(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.machine_supply.machine_supply(host: host) {
+    std.optional.Absent => "no supply"
+    std.optional.Present { value: s } => join(map(s.conditions, c => c as String), "; ")
+  }
+}
+
+test fn inferred_and_estimated_supply_ratings_are_conditions_and_the_others_are_not() -> Bool {
+  contains(supply_said(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), "the 750 W of its supply are inferred")
+    && all(gunbc.fleet.power_rule_figures.unnamed_supply_output.hosts, h => contains(supply_said(host: h), "the 500 W of its supply are an estimate and not a rating"))
+    && all([
+      gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+      gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_c33c42, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    ], h => supply_said(host: h) == "")
+}
+
+fn is_absent(r: gunbc.fleet.machine_supply.SupplyRating?) -> Bool { match r { std.optional.Absent => true  std.optional.Present { value: _ } => false } }
+
+test fn a_supply_that_was_neither_rated_nor_estimated_gets_no_watts() -> Bool {
+  let unread = gunbc.fleet.host_power_constraints.PsuUnread { component: std.optional.Absent, read_obligation: "read the label" as std.types.NonEmptyStr }
+  is_absent(r: gunbc.fleet.machine_supply.supply_rating_of(psu: unread, estimate: std.optional.Absent))
+    && !is_absent(r: gunbc.fleet.machine_supply.supply_rating_of(psu: unread, estimate: std.optional.Present { value: gunbc.fleet.power_rule_figures.unnamed_supply_output }))
+}
+
+test fn a_test_report_and_a_makers_claim_count_only_for_a_model_on_record() -> Bool {
+  let fitted = gunbc.fleet.machine_supply.fitted_rows(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let known = gunbc.fleet.machine_supply.supply_of(rating: gunbc.fleet.machine_supply.SupplyRating { output: std.measure.watt(count: 750), model_on_record: true, conditions: [] }, fitted: fitted)
+  let hedged = gunbc.fleet.machine_supply.supply_of(rating: gunbc.fleet.machine_supply.SupplyRating { output: std.measure.watt(count: 750), model_on_record: false, conditions: [] }, fitted: fitted)
+  known.tested && known.on_file_as_built_to_the_guide && !hedged.tested && !hedged.on_file_as_built_to_the_guide
+}
+
+fn uncited() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: "find the maker's sheet" as std.types.NonEmptyStr }
+}
+
+fn assumed_for_builds(conditions: std.types.List<std.types.NonEmptyStr>, design_power: extdeps.external_authority.CitedFigureStanding) -> String {
+  let circuit = test.fixture.power_machine.a_circuit(name: "a circuit", rated: 2400, members: [test.fixture.power_machine.host_a()])
+  let fleet = gunbc.fleet.circuit_power_plan.plan_of(parts: [test.fixture.power_machine.a_machine_with(
+    host: test.fixture.power_machine.host_a(), cards: [],
+    supply: std.optional.Present { value: test.fixture.power_machine.a_supply(output: 1000, conditions: conditions) },
+    processor: test.fixture.power_machine.a_processor(rated: 100, cooler: 250, design_power: design_power),
+  )], circuits: [circuit])
+  match gunbc.fleet.circuit_power_plan.watts_left_in(fleet: fleet, circuit: circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: _, assumes: a } => join(map(a, x => x as String), "\n")
+    _ => "no watts"
+  }
+}
+
+test fn the_watts_left_for_builds_name_the_supply_the_processor_and_the_work_they_do_not_count() -> Bool {
+  let bare = assumed_for_builds(conditions: [], design_power: test.fixture.power_machine.a_cited_design_power())
+  let conditional = assumed_for_builds(conditions: ["its supply was guessed" as std.types.NonEmptyStr], design_power: uncited())
+  all(["CI and other work on these machines is not counted", "with every card at its full limit and every processor at full load they draw 223 VA, and without builds 167 VA, for a goal of 1920 VA", "the same fixed 80 W"], w => contains(bare, w) && contains(conditional, w))
+    && all(["a machine: its supply was guessed", "a machine: the 100 W of its processor (processor) are not cited to the maker: find the maker's sheet"], w => contains(conditional, w) && !contains(bare, w))
+}
+
+fn uncited_processor_on(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.power_rule_parts.processor_part(host: host) {
+    std.optional.Absent => true
+    std.optional.Present { value: p } => gunbc.fleet.circuit_power_plan.design_power_conditions(processor: p).length() > 0
+  }
+}
+
+test fn the_opterons_of_lionel_are_the_only_processors_without_a_makers_design_power() -> Bool {
+  let hosts = map(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => r.host)
+  hosts.length() == 12 && map(filter(hosts, h => uncited_processor_on(host: h)), h => gunbc.fleet.power_rule_parts.machine_name(host: h)) == ["lionel"]
+}
+
+test fn every_machine_with_a_power_record_hangs_on_one_breaker_and_an_unplugged_one_on_none() -> Bool {
+  all(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => gunbc.fleet.fleet_power_circuit.circuits_carrying(host: r.host).length() == 1)
+    && all(gunbc.fleet.fleet_power_circuit.hosts_on_no_circuit, h => gunbc.fleet.fleet_power_circuit.limits_above(host: h.host).length() == 0)
+}
+
+test fn an_unplugged_machine_gets_no_operating_point_until_its_circuit_is_named() -> Bool {
+  let nobody = gunbc.fleet.circuit_power_plan.plan_of(parts: [], circuits: [])
+  (match gunbc.fleet.circuit_power_plan.point_in(fleet: nobody, host: gunbc.fleet.fleet_host_identity.operator_host_2de75a) {
+    gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => contains(c, "yussuf is on no circuit: it is not plugged in") && contains(c, "name its circuit")
+    _ => false
+  })
+    && (match gunbc.fleet.circuit_power_plan.point_in(fleet: nobody, host: test.fixture.power_machine.host_a()) {
+      gunbc.fleet.circuit_power_plan.HostNotInThePlan => true
+      _ => false
+    })
+}
+
+fn made_up_cards_on(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints> {
+  let row = gunbc.fleet.host_power_constraints.john_ba61f9_power_constraints
+  [gunbc.fleet.host_power_constraints.HostPowerConstraints { host: host, psu: row.psu, non_gpu_draw: row.non_gpu_draw, unidentified_gpus: [
+    gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
+      host: host, reported: "made-up card" as std.types.NonEmptyStr, count: 2, reading: "seen in the machine" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read it" as std.types.NonEmptyStr },
+      identity_obligation: "read serial and UUID" as std.types.NonEmptyStr,
+    },
+  ] }]
+}
+
+fn missing_on(host: product.host_identity.HostIdentity, constraints: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>) -> std.types.List<String> {
+  map(gunbc.fleet.power_rule_parts.machine_parts(host: host, recorded: gunbc.fleet.power_rule_parts.Recorded { machines: [], peaks: [] }, constraints: constraints).missing, m => m as String)
+}
+
+test fn a_card_known_to_be_fitted_but_without_an_identity_keeps_its_machine_from_being_planned() -> Bool {
+  let butch = gunbc.fleet.fleet_host_identity.operator_host_3598aa
+  missing_on(host: butch, constraints: made_up_cards_on(host: butch)) == ["2 x made-up card fitted without an identity, so no model and no limits: read serial and UUID"]
+    && missing_on(host: butch, constraints: made_up_cards_on(host: test.fixture.power_machine.host_b())).length() == 0
+}
+
+fn processor_cooling_said(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.power_rule_parts.processor_part(host: host) {
+    std.optional.Absent => "no processor"
+    std.optional.Present { value: p } => join(map(gunbc.fleet.circuit_power_plan.processor_conditions(processor: p), c => c as String), "\n")
+  }
+}
+
+test fn a_machine_whose_cooler_is_estimated_says_with_which_fan_and_a_rated_cooler_says_nothing() -> Bool {
+  let read_here = processor_cooling_said(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let read_elsewhere = processor_cooling_said(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+  contains(read_here, "with the cooler's fan held at 100 %") && !contains(read_here, "its own was read")
+    && contains(read_elsewhere, "with the cooler's fan held at 100 %; its own was read with the fan turning at 800 rpm")
+    && !contains(processor_cooling_said(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), "is an estimate from")
+}
+
+test fn a_lower_card_limit_names_the_clock_it_costs() -> Bool {
+  let part = test.fixture.power_machine.a_card(name: "a card", reading: test.fixture.power_machine.cool()).part
+  gunbc.fleet.circuit_power_table.limit_change_text(part: part, to: part.today) == "none in mixed work"
+    && contains(gunbc.fleet.circuit_power_table.limit_change_text(part: part, to: std.measure.milliwatt(count: std.measure.milliwatt_count(w: part.today) * 9 / 10)), "the clock in dense work goes from ")
+}

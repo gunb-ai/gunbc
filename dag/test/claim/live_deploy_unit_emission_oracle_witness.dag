@@ -435,15 +435,19 @@ test fn serve_unit_restarts_on_failure() -> Bool {
   service_has(file: serve_file(), target: extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr })
 }
 
+fn ingress_started_spec() -> gunbc.live_deploy.spec.DeploymentSpec {
+  test.claim.live_deploy.emit.ingress_started_production_spec()
+}
+
 test fn serve_unit_execstart_carries_admitted_entrypoint() -> Bool {
-  let svc = live_spec().service
+  let svc = ingress_started_spec().service
   let port = to_string(svc.listen.port)
   let host = svc.listen.host
   let rev = match live_revision() {
     gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: r } => r as String
     RevisionNotInstalled => ""
   }
-  service_has(file: serve_file(), target: extdeps.systemd.unit_file.ExecStart { command: join([
+  service_has(file: serve_file_of(spec: ingress_started_spec()), target: extdeps.systemd.unit_file.ExecStart { command: join([
     gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: svc.serve_binary),
     " run --source-root dag --source-root src/v2",
     " --entry dag/gunbc/roadmap/roadmap_ingress.dag --function roadmap_ingress",
@@ -783,7 +787,7 @@ test fn an_undeclared_serve_binary_source_refuses_the_serve_unit_typed() -> Bool
 
 test fn an_in_place_built_serve_binary_emits_the_same_grammar_at_its_own_path() -> Bool {
   let built_path = "/opt/gunbc/builds/7c0ffee5a5/gunbc" as std.types.NonEmptyStr
-  let spec = test.claim.live_deploy.serve_binary_spec_fixture.spec_with_serve_binary(base: live_spec(), binary: gunbc.live_deploy.serve_binary.admit_fixed_serve_path(
+  let spec = test.claim.live_deploy.serve_binary_spec_fixture.spec_with_serve_binary(base: ingress_started_spec(), binary: gunbc.live_deploy.serve_binary.admit_fixed_serve_path(
     path: built_path, source: gunbc.live_deploy.serve_binary.SeedBuiltAtRevision))
   let emitted = gunbc.live_deploy.emit.live_deploy_serve_unit_emission(
     spec: spec, revision: live_revision(), now_epoch: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec))

@@ -18,30 +18,9 @@
 #![deny(unreachable_patterns)]
 #![recursion_limit = "256"]
 
-pub use v1_stage0_extdeps_languages::*;
 pub use v1_stage0_runtime::*;
-pub use v1_stage0_std_core::*;
-pub use v1_stage0_std_surface::*;
-pub use v1_stage0_v1_artifact::*;
+pub use v1_stage0_v1_semantics::*;
 
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_rust_source_type_bindings.rs"]
-pub mod gunbc_rust_source_type_bindings;
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_structural_realization_bindings.rs"]
-pub mod gunbc_structural_realization_bindings;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_parse.rs"]
-pub mod v1_compiler_parse;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_coercion.rs"]
-pub mod v1_compiler_coercion;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_compiler_tests_rust.rs"]
-pub mod v1_compiler_compiler_tests_rust;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_resolve.rs"]
-pub mod v1_compiler_resolve;
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_infer.rs"]
 pub mod v1_compiler_infer;
@@ -52,53 +31,8 @@ pub mod v1_compiler_infer_access;
 #[path = "../../stage0/src/v1_compiler_infer_cycle.rs"]
 pub mod v1_compiler_infer_cycle;
 #[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_emit_info.rs"]
-pub mod v1_compiler_infer_emit_info;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_env.rs"]
-pub mod v1_compiler_infer_env;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_items.rs"]
-pub mod v1_compiler_infer_items;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_lookup.rs"]
-pub mod v1_compiler_infer_lookup;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_method.rs"]
-pub mod v1_compiler_infer_method;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_occurrence_binding.rs"]
-pub mod v1_compiler_infer_occurrence_binding;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_patterns.rs"]
-pub mod v1_compiler_infer_patterns;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_resolve.rs"]
-pub mod v1_compiler_infer_resolve;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_service.rs"]
-pub mod v1_compiler_infer_service;
-#[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_infer_demand_key.rs"]
 pub mod v1_compiler_infer_demand_key;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_sigs.rs"]
-pub mod v1_compiler_infer_sigs;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_infer_types.rs"]
-pub mod v1_compiler_infer_types;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_ownership.rs"]
-pub mod v1_compiler_ownership;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_emit_core_support.rs"]
-pub mod v1_compiler_emit_core_support;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_type_head_exposure.rs"]
-pub mod v1_compiler_type_head_exposure;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_rest_cause_text.rs"]
-pub mod v1_compiler_rest_cause_text;
 #[rustfmt::skip]
 #[path = "../../stage0/src/shared_codec.rs"]
 pub mod shared_codec;

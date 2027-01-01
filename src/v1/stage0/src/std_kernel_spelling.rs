@@ -211,60 +211,56 @@ pub fn kernel_declaration_home(kernel: Rc<KernelSpelling>) -> Rc<KernelDeclarati
 }
 
 pub fn is_kernel_spelling(name: String) -> bool {
-    ((Rc::new({
-        let mut __result = Vec::new();
+    ({
+        let mut __result = 0i64;
         for row in kernel_spelling_rows().iter().cloned() {
             if (row.spelling.clone() == name.clone()) {
-                __result.push(row);
+                let _ = row;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
-        > 0)
+    } > 0)
 }
 
 pub fn kernel_spelling_holds_home(module_path: String, decl_name: String) -> bool {
-    ((Rc::new({
-        let mut __result = Vec::new();
+    ({
+        let mut __result = 0i64;
         for row in kernel_spelling_rows().iter().cloned() {
-            if ((Rc::new({
-                let mut __result = Vec::new();
+            if ({
+                let mut __result = 0i64;
                 for d in row.declarations.clone().iter().cloned() {
                     if ((d.module_path.clone() == module_path.clone())
                         && (d.decl_name.clone() == decl_name.clone()))
                     {
-                        __result.push(d);
+                        let _ = d;
+                        __result += 1;
                     }
                 }
                 __result
-            })
-            .len() as i64)
-                > 0)
+            } > 0)
             {
-                __result.push(row);
+                let _ = row;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
-        > 0)
+    } > 0)
 }
 
 pub fn kernel_name_declaration_exemption_holds(module_path: String, decl_name: String) -> bool {
-    ((Rc::new({
-        let mut __result = Vec::new();
+    ({
+        let mut __result = 0i64;
         for d in kernel_name_declaration_exemptions().iter().cloned() {
             if ((d.module_path.clone() == module_path.clone())
                 && (d.decl_name.clone() == decl_name.clone()))
             {
-                __result.push(d);
+                let _ = d;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
-        > 0)
+    } > 0)
 }
 
 pub fn kernel_spelling_admission_optional(name: String) -> Option<Rc<KernelSpelling>> {

@@ -10,12 +10,12 @@ data amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs: gunbc.i
       std.decl_ref.decl_ref(module_path: "gunbc.serving.gpu_power_state_policy", decl_name: "h11_r9700_cap_decision"),
     ],
   },
-  question: "Is a clock ceiling on the R9700 required -- that is, are its 400-450 W two-second spikes what trips the strip -- and if so, who authorizes the kernel parameter and the reboot that would set the OverDrive bit?",
+  question: "Does dan ever need a clock ceiling on its R9700s, and if one other than 2350 MHz, who authorizes the kernel parameter and the reboot that would set the OverDrive bit?",
   kind: gunbc.integration_concern.SuspectedCapabilityGap {
     model: std.decl_ref.decl_ref(module_path: "extdeps.gpu.amd", decl_name: "amd_radeon_ai_pro_r9700_catalog"),
-    requirement: "A per-card SM clock ceiling for the Radeon AI PRO R9700 at host-6ce85c (h11-a16), the amdgpu counterpart of the `nvidia-smi -lgc` locks recorded on srv4 and ken. It cannot be expressed or applied today: the card's ppfeaturemask reads 0xfff7bfff and lacks the OverDrive bit the ceiling needs, so the route is a kernel parameter plus a reboot (operator's call, not taken), and neither the published-figure catalog nor any model of this host's kernel module parameters carries a feature mask or an amdgpu module parameter to record the finding or the change in.",
+    requirement: "A clock ceiling for the Radeon AI PRO R9700 at host-6ce85c, the amdgpu counterpart of the `nvidia-smi -lgc` locks recorded on srv4 and ken. The driver takes two levels without OverDrive, the lowest clock and the highest, 500 and 2350 MHz: at performance level `manual`, `0 1` in pp_dpm_sclk holds the card between them, `1` alone takes its rest away, and a reset of the card puts the level back to auto (artifacts/host-observations/r9700-clock-2026-12-28/trial.txt). Any other value goes through OverDrive (OD_SCLK_OFFSET in smu_v14_0_2_ppt.c), and the card's ppfeaturemask reads 0xfff7bfff, without the OverDrive bit, so it needs a kernel parameter plus a reboot. Nothing in this repository writes a clock to these cards.",
     standing: gunbc.integration_concern.RequirementUnestablished {
-      decided_by: "a reading that ties the R9700's 400-450 W two-second spikes to the surge-strip trips of 2026-11-24 (~09:19 and ~21:57 UTC): per-socket power on the strip, or the spike's timestamp against the trip's. If they coincide, the ceiling is required and the kernel parameter and reboot become the thing to schedule; if they do not, the operator's decision to leave this card unlocked at the 2026-11-24 pass stands and this row closes as distinct.",
+      decided_by: "a reading of the whole machine above what its supply gives for that long, or a card that its cooler cannot carry at 210 W. Neither stands today: gunbc.fleet.circuit_power_plan compares both cards' highest readings, by averaging time, with the supply and finds room at every one that was read. Peaks shorter than 3 ms were not seen. Nothing that was read ties these cards to the strip trips of 2026-11-24.",
     },
   },
   sightings: std.algebra.FreeSemigroup {
@@ -33,7 +33,17 @@ data amdgpu_ppfeaturemask_lacks_the_overdrive_bit_a_clock_ceiling_needs: gunbc.i
       },
       account: "The 2026-11-24 final-state pass found three card sets locked and this one not: srv4's Adas at 210-1500 MHz, ken's T10s at 300-1000 MHz (both chosen by a 150 s-per-level sweep under live traffic), srv1's RTX PRO 6000 left unlocked because it held 2.2-2.8 GHz without collapsing, and the R9700 left unlocked because it cannot be locked as the driver stands. The steady figures named here (~3.3 GHz at ~180 W, spikes to 400-450 W for two seconds) are single readings from that pass's ssh observations, not means, and they are carried with the standing extdeps.gpu.amd gives published R9700 figures -- TranscribedUncited, which is why the causal claim about the strip above is written as the thing to measure rather than as a finding.",
     },
-    tail: [],
+    tail: [gunbc.integration_concern.ConcernSighting {
+      revision: "f80a3d40a2fc6c853b25eac8bf91731a07c9867d" as std.types.CommitSha,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesArtifact {
+          label: "artifacts/host-observations/r9700-clock-2026-12-28/trial.txt, an eight-minute trial of a 2350 MHz limit on one of dan's cards" as std.types.NonEmptyStr,
+          sha256: std.content_hash.Sha256Digest { hex: "85bbb490d7fe9450e3d34feac326c17e679b6574eba27da11b07f219b44c119a" as std.content_hash.Sha256DigestHex },
+        },
+        tail: [],
+      },
+      account: "On 2026-12-28 a limit of 2350 MHz held on the card at c3:00.0 for eight minutes and was taken back. The 400 to 450 W for two seconds named above cannot be averages over seconds under a limit of 210 W: the sensor averages since it was last read, so a read soon after another shows a few milliseconds, and over a whole second neither card passed 217 W (artifacts/host-observations/r9700-clock-2026-12-28/readings.txt). The operator approved a limit of 2.35 GHz that day because the peaks were thought to pass the supply; they do not, so nothing was applied.",
+    }],
   },
   disposition: gunbc.integration_concern.Open,
 }

@@ -1,0 +1,185 @@
+module test.claim.fleet.power_plan_authority_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn watts_in(w: std.measure.Milliwatt) -> std.nat.Nat { std.measure.milliwatt_count(w: w) / 1000 }
+
+fn a_machine(host: product.host_identity.HostIdentity, name: String, today: std.nat.Nat, hottest: Int) -> gunbc.fleet.power_rule_parts.MachineParts {
+  test.fixture.power_machine.a_machine(host: host, cards: [test.fixture.power_machine.a_card_with(name: name, today: today, hottest: hottest)], supply: 1000)
+}
+
+fn shared(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  test.fixture.power_machine.a_circuit(name: "a breaker", rated: rated, members: [test.fixture.power_machine.host_a(), test.fixture.power_machine.host_b()])
+}
+
+fn strip(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  test.fixture.power_machine.a_circuit_of(installation: extdeps.standards.nfpa_70.CordConnectedProduct, name: "a strip", rated: rated, members: [test.fixture.power_machine.host_a()])
+}
+
+fn two_unlike_cards(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<std.nat.Nat> {
+  limits_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(parts: [
+    a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 100, hottest: 85),
+    a_machine(host: test.fixture.power_machine.host_b(), name: "two", today: 150, hottest: 85),
+  ], circuits: circuits))
+}
+
+fn limits_in(fleet: gunbc.fleet.circuit_power_plan.FleetPlan) -> std.types.List<std.nat.Nat> { flat_map(fleet.machines, m => map(m.cards, c => watts_in(w: c.work.limit))) }
+
+fn against(fleet: gunbc.fleet.circuit_power_plan.FleetPlan, host: product.host_identity.HostIdentity) -> std.nat.Nat {
+  match gunbc.fleet.circuit_power_plan.point_in(fleet: fleet, host: host) {
+    gunbc.fleet.circuit_power_plan.PointPlanned { machine: _, circuits_against_a_raise: xs } => xs.length()
+    _ => 0
+  }
+}
+
+test fn a_circuit_that_holds_only_while_its_cards_rest_admits_nothing_higher() -> Bool {
+  let fleet = gunbc.fleet.circuit_power_plan.plan_of(parts: [
+    a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 100, hottest: 40),
+    a_machine(host: test.fixture.power_machine.host_b(), name: "two", today: 100, hottest: 40),
+  ], circuits: [shared(rated: 660)])
+  limits_in(fleet: fleet) == [100, 100] && against(fleet: fleet, host: test.fixture.power_machine.host_a()) == 1 && against(fleet: fleet, host: test.fixture.power_machine.host_b()) == 1
+}
+
+test fn a_circuit_without_room_for_every_higher_limit_gives_none_of_its_cards_more_than_today() -> Bool { two_unlike_cards(circuits: [shared(rated: 820)]) == [100, 150] }
+
+test fn a_circuit_with_room_for_every_higher_limit_admits_them() -> Bool { two_unlike_cards(circuits: [shared(rated: 2400)]) == [200, 200] }
+
+test fn an_outer_circuit_that_refuses_holds_back_a_machine_whose_inner_one_admits() -> Bool {
+  two_unlike_cards(circuits: [strip(rated: 1000), shared(rated: 820)]) == [100, 150]
+    && two_unlike_cards(circuits: [strip(rated: 1000), shared(rated: 2400)]) == [200, 200]
+}
+
+fn alone(hosts: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<gunbc.fleet.circuit_power_plan.PlannedMachine> {
+  let parts = gunbc.fleet.power_rule_parts.parts_of(hosts: hosts)
+  let recorded = gunbc.fleet.circuit_power_plan.recorded_parts(machines: parts)
+  flat_map(parts, p => match gunbc.fleet.circuit_power_plan.planned_machine(parts: p, recorded: recorded, higher: gunbc.fleet.circuit_power_plan.HigherLimitsAllowed) {
+    gunbc.fleet.circuit_power_plan.MachinePlanned { machine: m } => [m]
+    gunbc.fleet.circuit_power_plan.MachineNotPlanned { host: _, name: _, cause: _ } => [] as std.types.List<gunbc.fleet.circuit_power_plan.PlannedMachine>
+  })
+}
+
+fn sheds(part: product.part_power_rule.Part, recorded: std.types.List<product.part_power_rule.Part>) -> std.nat.Nat {
+  match product.part_power_rule.heat_allowance(part: part, recorded: recorded, figures: gunbc.fleet.power_rule_figures.part_rule) {
+    std.optional.Present { value: a } => std.measure.milliwatt_count(w: a.watts)
+    std.optional.Absent => 0
+  }
+}
+
+test fn the_short_peaks_of_the_tightest_supply_are_not_called_a_fit() -> Bool {
+  let machines = alone(hosts: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c])
+  machines.length() == 1 && all(machines, m => match m.peaks.standing {
+    product.peak_power.PeaksFit => false
+    product.peak_power.PeaksFitByEstimate => false
+    _ => true
+  })
+}
+
+fn mean_with_12_watts_at_rest(work: product.part_power_rule.PartWork) -> std.nat.Nat {
+  12000 + std.nat.nat_saturating_sub(a: std.measure.milliwatt_count(w: work.limit), b: 12000) * std.measure.permille_count(p: work.at_work) / 1000
+}
+
+test fn a_card_that_draws_12_watts_at_rest_stays_on_average_within_what_it_sheds() -> Bool {
+  let machines = alone(hosts: [gunbc.fleet.fleet_host_identity.operator_host_c33c42])
+  let parts = flat_map(machines, m => map(m.cards, c => c.card.part))
+  parts.length() == 3 && all(flat_map(machines, m => m.cards), c => mean_with_12_watts_at_rest(work: c.work) <= sheds(part: c.card.part, recorded: parts))
+}
+
+test fn a_window_without_work_is_no_evidence_of_what_a_card_sheds() -> Bool {
+  let parts = filter(flat_map(alone(hosts: [gunbc.fleet.fleet_host_identity.operator_host_c33c42]), m => map(m.cards, c => c.card.part)), p => p.name != "gpu-board-21")
+  parts.length() == 2 && all(parts, p => sheds(part: p, recorded: []) == 0)
+}
+
+fn processors_shed(besides: std.types.List<product.host_identity.HostIdentity>) -> std.types.List<std.nat.Nat> {
+  let own = gunbc.fleet.power_rule_parts.parts_of(hosts: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9])
+  let recorded = gunbc.fleet.circuit_power_plan.recorded_parts(machines: concat(own, gunbc.fleet.power_rule_parts.parts_of(hosts: besides)))
+  flat_map(own, m => match m.processor { std.optional.Present { value: p } => [sheds(part: p.part, recorded: recorded)]  std.optional.Absent => [] as std.types.List<std.nat.Nat> })
+}
+
+test fn a_card_of_another_machine_says_nothing_about_a_processors_cooler() -> Bool {
+  let without = processors_shed(besides: [])
+  without.length() == 2 && all(without, w => w > 0) && processors_shed(besides: [gunbc.fleet.fleet_host_identity.operator_host_6ce85c]) == without
+}
+
+test fn no_card_gets_more_on_average_than_what_its_cooler_is_calculated_to_shed() -> Bool {
+  let machines = alone(hosts: [gunbc.fleet.fleet_host_identity.operator_host_dc8318])
+  let cards = flat_map(machines, m => m.cards)
+  cards.length() == 2 && all(cards, c => std.measure.milliwatt_count(w: c.work.mean) <= sheds(part: c.card.part, recorded: []))
+}
+
+fn left_is_derived_at(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.nat.Nat {
+  match gunbc.fleet.circuit_power_plan.watts_left_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(parts: [a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 200, hottest: 85)], circuits: [circuit]), circuit: circuit) {
+    gunbc.fleet.circuit_power_plan.BuildWattsLeftDerived { circuit: _, left: w, assumes: _ } => std.measure.watt_count(w: w)
+    _ => 0
+  }
+}
+
+test fn an_allocation_to_builds_is_never_returned_as_watts_that_were_derived() -> Bool {
+  let made_up = strip(rated: 1000)
+  let with_an_allocation = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }, identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
+  left_is_derived_at(circuit: with_an_allocation) == 0 && left_is_derived_at(circuit: made_up) > 0
+}
+
+fn with_an_unknown_card(m: gunbc.fleet.power_rule_parts.MachineParts) -> gunbc.fleet.power_rule_parts.MachineParts {
+  gunbc.fleet.power_rule_parts.MachineParts { host: m.host, name: m.name, cards: m.cards, processor: m.processor, memory: m.memory, supply: m.supply, peaks_of_any_card: m.peaks_of_any_card, missing: ["a card without a model" as std.types.NonEmptyStr] }
+}
+
+test fn a_circuit_with_an_unknown_card_is_not_calculated_from_the_rest_of_its_machines() -> Bool {
+  let known = a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 200, hottest: 85)
+  let unknown = with_an_unknown_card(m: a_machine(host: test.fixture.power_machine.host_b(), name: "two", today: 200, hottest: 85))
+  let fleet = gunbc.fleet.circuit_power_plan.plan_of(parts: [known, unknown], circuits: [shared(rated: 500)])
+  limits_in(fleet: fleet) == [200] && fleet.refused.length() == 1 && against(fleet: fleet, host: test.fixture.power_machine.host_a()) == 1
+}
+
+test fn a_limit_above_the_approved_one_goes_down_however_small_the_difference() -> Bool {
+  let circuit = strip(rated: 2400)
+  limits_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(parts: [a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 210, hottest: 85)], circuits: [circuit])) == [200]
+}
+
+fn goal(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.nat.Nat {
+  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: circuit) {
+    std.optional.Absent => 0
+    std.optional.Present { value: _ } => match gunbc.fleet.circuit_power_plan.rated_volt_amperes(c: circuit) {
+      std.optional.Absent => 0
+      std.optional.Present { value: r } => gunbc.fleet.circuit_power_plan.goal_of(rating: r, installation: circuit.installation)
+    }
+  }
+}
+
+test fn the_code_limits_the_buildings_wiring_and_a_strip_carries_its_marked_rating() -> Bool {
+  map(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), c => goal(circuit: c)) == [1920, 1920, 1440]
+    && goal(circuit: gunbc.fleet.fleet_power_circuit.surge_strip) == 1200
+}
+
+test fn the_same_load_and_rating_admit_a_higher_limit_only_where_the_code_leaves_room() -> Bool {
+  let asked = fn(installation) { limits_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(
+    parts: [a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 100, hottest: 85)],
+    circuits: [test.fixture.power_machine.a_circuit_of(installation: installation, name: "a circuit", rated: 500, members: [test.fixture.power_machine.host_a()])])) }
+  let code = extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }
+  let full = extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.power.eaton_ups_fundamentals.extdeps_external_authority_anchor } } }
+  let strip = extdeps.standards.nfpa_70.CordConnectedProduct
+  asked(code) == [100] && asked(strip) != [100] && asked(full) == asked(strip)
+}
+
+fn allowed(installation: extdeps.standards.nfpa_70.Installation, per_cent: std.nat.Nat) -> std.nat.Nat {
+  gunbc.fleet.circuit_allowable_load.allowable_load(rating: 2000, installation: installation, code: extdeps.standards.nfpa_70.ContinuousLoadFraction { fraction: std.measure.percent(count: per_cent), standing: extdeps.standards.nfpa_70.nec_continuous_load_fraction.standing }).limit
+}
+
+test fn the_limit_moves_with_the_rule_and_the_listing_and_not_with_the_name() -> Bool {
+  let standard = extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }
+  let named = fn(name) { test.fixture.power_machine.a_circuit_of(installation: standard, name: name, rated: 500, members: [test.fixture.power_machine.host_a()]) }
+  allowed(standard, 80) == 1600 && allowed(standard, 50) == 1000
+    && allowed(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.power.eaton_ups_fundamentals.extdeps_external_authority_anchor } } }, 50) == 2000 && allowed(extdeps.standards.nfpa_70.CordConnectedProduct, 50) == 2000
+    && goal(circuit: named("a strip")) == goal(circuit: named("a breaker")) && goal(circuit: named("a strip")) < goal(circuit: strip(rated: 500))
+}
+
+test fn a_rule_that_exempts_one_that_is_unread_and_one_that_is_missing_stay_apart() -> Bool {
+  let said = fn(installation) { gunbc.fleet.circuit_allowable_load.allowable_load(rating: 2000, installation: installation, code: extdeps.standards.nfpa_70.nec_continuous_load_fraction) }
+  let exempt = said(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.power.eaton_ups_fundamentals.extdeps_external_authority_anchor } } })
+  let unread = said(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListingUnread { read_obligation: "read the label" as std.types.NonEmptyStr } })
+  let claimed = said(extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListedForFullLoad { standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read the panel" as std.types.NonEmptyStr } } })
+  let missing = said(extdeps.standards.nfpa_70.CordConnectedProduct)
+  exempt.limit == 2000 && exempt.unsettled.length() == 0
+    && unread.limit == 1600 && any(unread.unsettled, u => (u.read_obligation as String) == "read the label") && claimed.limit == 1600 && any(claimed.unsettled, u => (u.read_obligation as String) == "read the panel")
+    && missing.limit == 2000 && any(missing.unsettled, u => contains(u.assumed as String, "no continuous-load rule is assumed to apply"))
+}

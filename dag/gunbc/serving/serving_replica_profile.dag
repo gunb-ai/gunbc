@@ -475,9 +475,10 @@ data qwen4_compact_artifact: gunbc.serving.serving_benchmark_run_receipt.Serving
 }
 
 fn qwen4_card_gpu_kv_pool() -> gunbc.serving.serving_capacity_anchor.ServingGpuKvPool {
-  gunbc.serving.serving_capacity_anchor.GpuKvPoolNotBinding {
-    reason: "the card's KV holds the one slot at the fleet context (the card class profile's device_min_elastic_vram), so the shape's turns are bounded by the one-slot device grant before the pool can bind" as std.types.NonEmptyStr,
-    trigger: "the card class launches more than one slot, or a context above serving_fleet_context_cap -- either makes the KV pool the binding term" as std.types.NonEmptyStr,
+  gunbc.serving.serving_capacity_anchor.GpuKvPoolRead {
+    tokens: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
+    standing: borrowed(o: "the slots share --max-ctx: read each engine's launch file"),
+    provenance: "the engine's --max-ctx" as std.types.NonEmptyStr,
   }
 }
 
@@ -491,76 +492,61 @@ fn qwen4_card_engine_memory(grant: gunbc.serving.serving_layout.ServingResourceG
   }
 }
 
-fn qwen4_card_profile_as(id: std.types.NonEmptyStr, host: product.host_identity.HostIdentity, names: gunbc.serving.strata_names.StrataNames, grant: gunbc.serving.serving_layout.ServingResourceGrant, layout: gunbc.serving.serving_layout.ServingLayoutResult, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
-  let group = gunbc.serving.strata_names.strata_card_group(names: names, bus: row.bus)
+fn setup_artifact(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.serving_benchmark_run_receipt.ServingArtifact {
+  match first(filter([qwen4_compact_artifact], a => any(a.files, f => (f.name as String) == (setup.configuration.model as String)))) {
+    std.optional.Present { value: a } => a
+    std.optional.Absent => gunbc.serving.serving_benchmark_run_receipt.ServingArtifact { name: setup.model, quantization: gunbc.serving.served_layers.served_weights_wire(weights: setup.serves.weights) as std.types.NonEmptyStr, files: [] }
+  }
+}
+
+fn planned_card_profile(id: std.types.NonEmptyStr, plan: gunbc.serving.serving_layout.CardPlan, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  let group = gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.serving_deployment.machine_names(m: plan.machine), bus: row.bus)
   ServingReplicaProfile {
     id: id,
-    host: host,
+    host: plan.grant.host,
     engine_kind: StrataEngine,
     gpu_kv_pool: qwen4_card_gpu_kv_pool(),
     model: StrataModel {
-      artifact: qwen4_compact_artifact,
+      artifact: setup_artifact(setup: plan.setup),
       artifact_standing: borrowed(o: "sha256 of each file computed on srv3 and on srv4 after download (2026-12-19/20), equal to the SHA256SUMS beside the files in the Hugging Face repository strata-engine/Qwen4-35B-A3B-Strata; cite that repository's revision before quoting the digests as upstream's"),
       flags: std.optional.Absent,
-      flags_standing: std.optional.Present { value: borrowed(o: "strata-q4-lite takes no StrataServeFlags: this replica's launch is its card class's StrataQ4LiteLaunch (gunbc.serving.serving_layout rtx_2000_ada_sm89_card_class), and no route renders a unit from it yet") },
+      flags_standing: std.optional.Present { value: borrowed(o: "strata-q4-lite takes no StrataServeFlags: this replica's launch is its card plan's (gunbc.serving.serving_layout CardPlan), which gunbc.serving.strata_card_unit renders") },
     },
-    gpu: [card_of(d: gunbc.serving.serving_layout.serving_card_device(class: class, row: row), host: host)],
+    gpu: [card_of(d: gunbc.serving.serving_layout.serving_card_device(class: plan.class, row: row), host: plan.grant.host)],
     parallelism: ReplicaOnOneDevice,
     context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
     figures: figures,
     warm_ladder: [],
-    grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: id as String, group: group),
-    engine_memory: qwen4_card_engine_memory(grant: grant, class: class, layout: layout, group: group),
+    grant: gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: plan.layout, deployment: id as String, group: group),
+    engine_memory: qwen4_card_engine_memory(grant: plan.grant, class: plan.class, layout: plan.layout, group: group),
     expert_artifact: std.optional.Absent,
     monthly_cost: std.optional.Absent,
     monthly_cost_standing: std.optional.Absent,
   }
 }
 
-fn qwen4_card_profile(host: product.host_identity.HostIdentity, names: gunbc.serving.strata_names.StrataNames, grant: gunbc.serving.serving_layout.ServingResourceGrant, layout: gunbc.serving.serving_layout.ServingLayoutResult, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
-  qwen4_card_profile_as(id: gunbc.serving.strata_names.strata_card_deployment(names: names, card: row.card), host: host, names: names, grant: grant, layout: layout, class: class, row: row, figures: figures)
+fn card_profile(plan: gunbc.serving.serving_layout.CardPlan, row: gunbc.serving.serving_layout.ServingCardRow, figures: ReplicaFigures) -> ServingReplicaProfile {
+  planned_card_profile(id: gunbc.serving.strata_names.strata_card_deployment(names: gunbc.serving.serving_deployment.machine_names(m: plan.machine), card: row.card), plan: plan, row: row, figures: figures)
 }
 
-data srv3_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
-  context: std.measure.token_count(count: 211447),
-  throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 30), at_concurrency: 1, standing: borrowed(o: "srv3 GPU0 at its 40 W cap, one turn with 211,447 prompt tokens: 30.18 tok/s warm decode (2026-12-19); the two cards decoding together at ~211K read ~30 tok/s each. One reading per card, not a run-to-run spread") },
-  cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 640) },
-  cold_prefill_standing: borrowed(o: "srv3 GPU0 cold prefill of the 211,447-token prompt, ~640-670 tok/s (2026-12-19)"),
+fn benchmarked_figures(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> ReplicaFigures {
+  match gunbc.serving.request_count.deployed_cell(setup: setup) {
+    std.optional.Absent => FiguresUnmeasured { obligation: join(["benchmark ", setup.name as String, " until its number of requests settles"], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: c } => {
+      let source = borrowed(o: join([setup.name as String, " in the benchmark of ", gunbc.serving.request_count.latest.date], ""))
+      FiguresOnRow {
+        context: c.prompt,
+        throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: std.measure.milli_tokens_per_second_count(r: gunbc.serving.decode_policy.each(p: c.sizing)) * c.sizing.requests / 1000), at_concurrency: c.sizing.requests, standing: source },
+        cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: std.measure.milli_tokens_per_second_count(r: c.cold) / 1000) },
+        cold_prefill_standing: source,
+      }
+    }
+  }
 }
 
-data srv4_qwen4_card_figures: ReplicaFigures = FiguresOnRow {
-  context: std.measure.token_count(count: 211420),
-  throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 13), at_concurrency: 1, standing: borrowed(o: "srv4 GPU0 at its 30 W cap, one turn with 211,420 prompt tokens: 13.90 tok/s warm decode over 2,400 completion tokens, power-throttled at 29.8 W average (2026-12-20T16:11-16:14Z); host memory flat across the decode window (5,612-5,618 MiB, 0 major faults) and PCIe RX averaging 1.6 MB/s, with 0 of the experts taken by the KV. One reading on one card, not a run-to-run spread") },
-  cold_prefill: std.optional.Present { value: std.measure.tokens_per_second(count: 363) },
-  cold_prefill_standing: borrowed(o: "srv4 GPU0 cold prefill of the 211,420-token prompt at its 30 W cap: TTFT 581.2 s, so ~364 tok/s (2026-12-20)"),
+fn plan_profiles(plan: gunbc.serving.serving_layout.CardPlan) -> std.types.List<ServingReplicaProfile> {
+  map(plan.cards, r => card_profile(plan: plan, row: r, figures: benchmarked_figures(setup: plan.setup)))
 }
-
-fn srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
-  qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, names: gunbc.serving.strata_names.srv3_strata_names, grant: gunbc.serving.serving_layout.srv3_grant, layout: gunbc.serving.serving_layout.srv3_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: row, figures: srv3_qwen4_card_figures)
-}
-
-fn srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
-  qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, names: gunbc.serving.strata_names.srv4_strata_names, grant: gunbc.serving.serving_layout.srv4_grant, layout: gunbc.serving.serving_layout.srv4_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: row, figures: srv4_qwen4_card_figures)
-}
-
-data srv3_qwen4_card_profiles: std.types.List<ServingReplicaProfile> = map(gunbc.serving.serving_layout.srv3_card_rows, r => srv3_qwen4_card_profile(row: r))
-
-data srv4_qwen4_card_profiles: std.types.List<ServingReplicaProfile> = map(gunbc.serving.serving_layout.srv4_card_rows, r => srv4_qwen4_card_profile(row: r))
-
-fn srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.ServingCardRow) -> ServingReplicaProfile {
-  qwen4_card_profile_as(
-    id: "srv-strata-unread" as std.types.NonEmptyStr,
-    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-    names: gunbc.serving.strata_names.srv4_strata_names,
-    grant: gunbc.serving.serving_layout.srv4_grant,
-    layout: gunbc.serving.serving_layout.srv4_layout,
-    class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class,
-    row: row,
-    figures: FiguresUnmeasured { obligation: "this host has joined the fleet; no engine log has been read, so its throughput is unmeasured -- read its engine log against the immutable model and quote the tok/s" as std.types.NonEmptyStr },
-  )
-}
-
-data srv_strata_profile_unread: ServingReplicaProfile = srv_strata_profile_unread_on(row: gunbc.serving.serving_layout.srv4_card_0)
 
 fn h11_strata_profile(bus: String) -> ServingReplicaProfile {
   let engine = gunbc.serving.serving_host_memory.host_6ce85c_engine_as_launched(bus: bus)
@@ -610,7 +596,7 @@ fn replicas_on_host(host: product.host_identity.HostIdentity) -> std.types.List<
 }
 
 data serving_replica_roster: std.types.List<ServingReplicaProfile> =
-  concat(concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile], concat(srv3_qwen4_card_profiles, srv4_qwen4_card_profiles)),
+  concat(concat([srv1_vllm_replica_0_profile, srv1_vllm_replica_1_profile], flat_map(gunbc.serving.serving_layout.card_plans, p => plan_profiles(plan: p))),
          map(gunbc.serving.serving_layout.host_6ce85c_a16_buses, b => h11_strata_profile(bus: b)))
 
 type StrataDeployedBuildObservation {

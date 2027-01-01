@@ -1,0 +1,40 @@
+module extdeps.linux.amdgpu_gpu_metrics
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/v6.14/drivers/gpu/drm/amd/include/kgd_pp_interface.h"
+  }
+}
+
+data throttler_bits_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/v6.14/drivers/gpu/drm/amd/pm/swsmu/inc/amdgpu_smu.h"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.linux.amdgpu_gpu_metrics",
+      decl_name: "gpu_metrics_v1_3_layout",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [throttler_bits_authority]
+}
+
+data gpu_metrics_v1_3_layout: String = "<HBB6H3HHQQ7H7HIHHHHII4HQ3HHQ"
+
+data power_and_current_bits: std.types.List<std.nat.Nat> = [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23]
+
+fn mask(bits: std.types.List<std.nat.Nat>) -> String { concat("sum(1<<b for b in [", concat(join(map(bits, b => to_string(b)), ","), "])")) }
+
+fn sampler_program() -> String {
+  join(["import struct,sys,time\npath,gpu,heat=sys.argv[1:4]\nleft=int(sys.argv[4]) if len(sys.argv)>4 else -1\nLAYOUT=\"", gpu_metrics_v1_3_layout, "\"\nPOWER=", mask(bits: power_and_current_bits), "\ng=open(gpu,\"w\",buffering=1)\nh=open(heat,\"w\",buffering=1)\nprint(\"#Date Time gpu pwr gtemp mtemp sm mem enc dec jpg ofa mclk pclk pviol tviol raw\",file=g)\nwhile left:\n    left-=1\n    b=open(path,\"rb\").read()\n    v=struct.unpack(LAYOUT,b)\n    assert v[:3]==(120,1,3),v[:3]\n    print(time.strftime(\"%Y%m%d %H:%M:%S\",time.gmtime()),0,v[12],v[4],v[5],v[9],v[10],0,0,0,0,v[17],v[15],100*bool(v[-1]&POWER),\"-\",hex(v[-1]),file=g)\n    print(\"[N/A]\",file=h)\n    time.sleep(1)\n"], "")
+}
+
+data power_cap_program: String = "import glob,sys\nfor p in glob.glob('/sys/bus/pci/devices/'+sys.argv[1]+'/hwmon/hwmon*/power1_cap'): print(int(open(p).read())/1e6,'W')\n"

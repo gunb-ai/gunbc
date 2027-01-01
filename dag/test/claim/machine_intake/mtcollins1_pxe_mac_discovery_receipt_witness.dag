@@ -37,15 +37,15 @@ test fn an_unset_run_identity_is_named_unset_not_blank() -> Bool {
 }
 
 test fn a_receipt_write_failure_keeps_a_failure_and_turns_a_success_into_one() -> Bool {
-  let kept = match gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.exit_failure(reason: "handoff failed"), write_ok: false, write_error: "disk full") {
+  let kept = match gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.ExitFailure { code: 3, reason: "handoff failed" }, write_ok: false) {
     std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "handoff failed") && std.algebra.string_contains(s: r, pattern: "disk full")
+    std.process.ExitFailure { code: c, reason: r } => c == 3 && (r as String) == "handoff failed; the typed receipt could not be written"
   }
-  let turned = match gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.ExitSuccess, write_ok: false, write_error: "disk full") {
+  let turned = match gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.ExitSuccess, write_ok: false) {
     std.process.ExitSuccess => false
-    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "disk full")
+    std.process.ExitFailure { code: _, reason: r } => (r as String) == "the typed receipt could not be written"
   }
-  let clean = match gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.ExitSuccess, write_ok: true, write_error: "") {
+  let clean = match gunbc.machine_intake.mtcollins1_pxe_mac_discovery.mtcollins1_pxe_mac_discovery_exit_after_receipt(exit: std.process.ExitSuccess, write_ok: true) {
     std.process.ExitSuccess => true
     std.process.ExitFailure { code: _, reason: _ } => false
   }

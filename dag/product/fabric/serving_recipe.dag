@@ -125,9 +125,9 @@ data serving_recipe_qwen3_8_27b_nvfp4_ninfer: ServingRecipe = ServingRecipe {
   start: StartFromPlacedWeights,
   throughput: product.fabric.serving_throughput.ThroughputUnread,
   settings: ServingSettingStandings {
-    disk: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
-    cache: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
-    port: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
+    disk: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling.flex_operator_template_v2", decl_name: "flex_operator_template_v2") },
+    cache: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling.flex_operator_template_v2", decl_name: "flex_operator_template_v2") },
+    port: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling.flex_operator_template_v2", decl_name: "flex_operator_template_v2") },
   },
 }
 
@@ -165,9 +165,9 @@ data serving_recipe_flash_next_lab_vllm: ServingRecipe = ServingRecipe {
     },
   },
   settings: ServingSettingStandings {
-    disk: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
-    cache: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
-    port: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2") },
+    disk: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling.flex_operator_template_v2", decl_name: "flex_operator_template_v2") },
+    cache: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling.flex_operator_template_v2", decl_name: "flex_operator_template_v2") },
+    port: SettingOperatorPolicy { ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling.flex_operator_template_v2", decl_name: "flex_operator_template_v2") },
   },
 }
 
@@ -265,9 +265,14 @@ type ServingDiskRate {
   rate: MoneyPerGibibyteHour
 }
 
+type ServingHostingRate {
+  rate: std.measure.MoneyPerHour
+  uncited: extdeps.external_authority.CitedFigureStanding?
+}
+
 type ServingCardSupply
   = RentedCardSupply { dph: std.measure.MoneyPerHour, disk_rate: ServingDiskRate }
-  | OwnedCardSupply { capital: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode, amortization: std.measure.Second }
+  | OwnedCardSupply { capital: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode, amortization: std.measure.Second, hosting: ServingHostingRate }
 
 type ServingHourlyCost
   = HourlyCostQuoted { rate: std.measure.MoneyPerHour }
@@ -304,16 +309,25 @@ fn serving_card_hourly(recipe: ServingRecipe, supply: ServingCardSupply) -> Serv
       } else {
         HourlyCostCurrencyMismatch
       }
-    OwnedCardSupply { capital: capital, currency: currency, amortization: amortization } =>
+    OwnedCardSupply { capital: capital, currency: currency, amortization: amortization, hosting: hosting } =>
       let seconds = std.measure.second_count(s: amortization)
       if seconds == 0 {
         HourlyCostUnamortizable
       } else {
-        HourlyCostQuoted {
-          rate: std.measure.MoneyPerHour {
-            amount: std.measure.money_amount_micro(count: (std.measure.money_amount_micro_count(m: capital) * 3600 + (seconds - 1)) / seconds),
+        if extdeps.currency.currency.currency_code_eq(a: currency, b: hosting.rate.currency) {
+          let rate = std.measure.MoneyPerHour {
+            amount: std.measure.money_amount_micro(
+              count: (std.measure.money_amount_micro_count(m: capital) * 3600 + (seconds - 1)) / seconds
+                + std.measure.money_per_hour_micros(q: hosting.rate),
+            ),
             currency: currency,
-          },
+          }
+          match hosting.uncited {
+            std.optional.Present { value: sd } => HourlyCostEstimated { rate: rate, standing: sd }
+            std.optional.Absent => HourlyCostQuoted { rate: rate }
+          }
+        } else {
+          HourlyCostCurrencyMismatch
         }
       }
   }

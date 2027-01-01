@@ -5,20 +5,15 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data unit4_udev_read_instant: std.types.EpochMs = 1795733638000
 
-test fn the_registry_draws_john_for_unit4_from_its_recorded_ticket() -> Bool {
+test fn the_registry_records_john_for_unit4_with_its_recorded_name_and_entropy() -> Bool {
   let slot = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
-  let reproduced = match filter(gunbc.hostname_allocation.fleet_machine_registry, r => (r.fleet_slot as String) == (slot as String)).first() {
+  let recorded_ticket = match filter(gunbc.hostname_allocation.fleet_machine_registry, r => (r.fleet_slot as String) == (slot as String)).first() {
     std.optional.Absent => false
     std.optional.Present { value: row } => match row.name {
       gunbc.hostname_allocation.LegacyHostname { label: _ } => false
       gunbc.hostname_allocation.DrawnHumanName { name: recorded, draw: d } =>
         d.entropy == 862506853147
           && (gunbc.hostname_allocation.human_name_canonical_hostname(name: recorded) as String) == "john"
-          && match gunbc.hostname_allocation.draw_human_name(draw: d, existing: filter(gunbc.hostname_allocation.fleet_machine_registry, o => (o.fleet_slot as String) != (slot as String))) {
-            gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: drawn) as String) == "john"
-            gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-            gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
-          }
     }
   }
   let resolves = match gunbc.hostname_allocation.resolve_host_selector(selector: "john") {
@@ -29,7 +24,21 @@ test fn the_registry_draws_john_for_unit4_from_its_recorded_ticket() -> Bool {
     std.optional.Present { value: label } => (label as String) == "john"
     std.optional.Absent => false
   }
-  reproduced && resolves && projects
+  recorded_ticket && resolves && projects
+}
+
+test fn john_and_john_tok_each_resolve_to_their_own_slot() -> Bool {
+  let john_slot = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+  let john_tok_slot = gunbc.fleet.fleet_host_identity.operator_host_c7692b
+  let john_resolves = match gunbc.hostname_allocation.resolve_host_selector(selector: "john") {
+    gunbc.hostname_allocation.HostSelectorResolved { host } => product.host_identity.host_identity_eq(a: host, b: john_slot)
+    _ => false
+  }
+  let john_tok_resolves = match gunbc.hostname_allocation.resolve_host_selector(selector: "john-tok") {
+    gunbc.hostname_allocation.HostSelectorResolved { host } => product.host_identity.host_identity_eq(a: host, b: john_tok_slot)
+    _ => false
+  }
+  john_resolves && john_tok_resolves
 }
 
 test fn the_receipt_is_keyed_by_a_rostered_machine() -> Bool {

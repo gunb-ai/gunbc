@@ -94,8 +94,8 @@ pub fn realization_refusal_label(cause: Rc<RealizationRefusalCause>) -> String {
     match (*cause.clone()).clone() {
     crate::std_coercion::RealizationRefusalCause::DeclarationIdentityUnavailable => "no declaration identity was supplied".to_string(),
     crate::std_coercion::RealizationRefusalCause::ExactSourceIdentityAbsent { detail: d, .. } => d.clone(),
-    crate::std_coercion::RealizationRefusalCause::BareRowMigratedToExactBinding { dag_name: n, .. } => v1_rt::concat(v1_rt::concat("declaration-keyed name `".to_string(), n.clone()), "` reached the spelling-keyed arm without a declaration: its bare row is migrated, answer from the exact binding".to_string()),
-    crate::std_coercion::RealizationRefusalCause::BoundRepresentationHasNoRealizationRow { decl_name: n, .. } => v1_rt::concat(v1_rt::concat("declaration `".to_string(), n.clone()), "` is bound to a target representation with no realization row".to_string()),
+    crate::std_coercion::RealizationRefusalCause::BareRowMigratedToExactBinding { dag_name: n, .. } => ["declaration-keyed name `", (n).as_str(), "` reached the spelling-keyed arm without a declaration: its bare row is migrated, answer from the exact binding"].concat(),
+    crate::std_coercion::RealizationRefusalCause::BoundRepresentationHasNoRealizationRow { decl_name: n, .. } => ["declaration `", (n).as_str(), "` is bound to a target representation with no realization row"].concat(),
     crate::std_coercion::RealizationRefusalCause::ExactBindingAmbiguousForOneDeclaration => "ambiguous exact binding: more than one row for one declaration".to_string(),
 }
 }
@@ -810,7 +810,7 @@ pub fn select_text_crossing_plan(
                         Rc::new(CrossingPlanSelection::CrossingPlanSeveral {
                             routes: Rc::new({
                                 let mut __result = Vec::new();
-                                for r in between.iter().cloned() {
+                                for r in between.iter() {
                                     __result.push(r.route.clone());
                                 }
                                 __result

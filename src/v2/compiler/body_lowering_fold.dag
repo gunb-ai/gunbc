@@ -1399,12 +1399,18 @@ fn body_lower_caret_symbol_literal_optional(captured: v2.std.node.Node) -> std.o
       ) {
         std.optional.Present { value: id } =>
           if id == ^dag_token_caret {
-            std.optional.optional_present(
-              value: body_lower_symbol_literal_at_caret(
-                caret: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: pair.left),
-                name: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: pair.right)
-              )
-            )
+            match v2.std.grammar.node_atom_identity_optional(
+              node: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: pair.right)
+            ) {
+              std.optional.Present { value: _ } =>
+                std.optional.optional_present(
+                  value: v2.compiler.body_lowering_fold.body_lower_symbol_literal_at_caret(
+                    caret: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: pair.left),
+                    name: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: pair.right)
+                  )
+                )
+              std.optional.Absent => std.optional.optional_absent()
+            }
           } else {
             std.optional.optional_absent()
           }

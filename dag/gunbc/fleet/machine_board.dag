@@ -86,6 +86,18 @@ data machine_board_rows: std.types.List<MachineBoardRow> = [
   uncatalogued(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, board: "Supermicro H8DG6-F", physical: SurveyInProgress { layout: extdeps.boards.h8dg6_layout.h8_physical_layout }),
 ]
 
+fn machine_board_label(board: MachineBoardStanding) -> std.types.NonEmptyStr? {
+  match board {
+    MachineBoardCatalogued { catalog, source: _ } => std.optional.Present { value: catalog.model_label }
+    MachineBoardUncatalogued { physical: _, board: label, rear_panel: _, obligation: _ } => std.optional.Present { value: label }
+    MachineBoardProviderOwned { provider: _ } => std.optional.Absent
+  }
+}
+
+fn hosts_on_board(board: std.types.NonEmptyStr) -> std.types.List<product.host_identity.HostIdentity> {
+  map(filter(machine_board_rows, r => machine_board_label(board: r.board) == std.optional.Present { value: board }), r => r.host)
+}
+
 fn machine_board_map_named(board: MachineBoardStanding) -> Bool {
   match board {
     MachineBoardProviderOwned { provider: _ } => true
