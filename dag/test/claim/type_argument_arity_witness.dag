@@ -7,33 +7,28 @@ data surplus_source: String = "module ta.entry\ntype TaBoxed<T> { item: T }\ntyp
 data deficit_source: String = "module ta.entry\ntype TaBoxed<T> { item: T }\ntype TaPair<A, B> { left: A, right: B }\nfn ta_deficit(p: TaPair<Int>) -> Int { p.left }\n"
 data green_source: String = "module ta.entry\ntype TaBoxed<T> { item: T }\ntype TaPair<A, B> { left: A, right: B }\nfn ta_one(b: TaBoxed<Int>) -> Int { b.item }\nfn ta_two(p: TaPair<Int, String>) -> Int { p.left }\n"
 
-fn arity_manifest(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ta/entry.dag", content: source)],
-    entry: "ta/entry.dag")
-}
-
-fn arity_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
-  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeArgumentArityMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
+fn arity_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
 test data surplus_type_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: arity_manifest(surplus_source),
-    selector: arity_selector(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.type_argument_arity_witness.arity_fixture(source: test.claim.type_argument_arity_witness.surplus_source),
+    rendered_path: "src/ta_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ArityMismatch", subject: "TaBoxed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentArityMismatch", subject: "TaBoxed")],
+  )
 
 test data deficit_type_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: arity_manifest(deficit_source),
-    selector: arity_selector(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.type_argument_arity_witness.arity_fixture(source: test.claim.type_argument_arity_witness.deficit_source),
+    rendered_path: "src/ta_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ArityMismatch", subject: "TaPair"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentArityMismatch", subject: "TaPair")],
+  )
 
 test data matched_type_argument_arity_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: arity_manifest(green_source)),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: arity_manifest(green_source),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: test.claim.type_argument_arity_witness.arity_fixture(source: test.claim.type_argument_arity_witness.green_source),
+    emitted_file: "src/ta_entry.rs",
+    includes: ["pub fn ta_one(b: Rc<TaBoxed<i64>>) -> i64 {\n    b.item.clone()\n}", "pub fn ta_two(p: Rc<TaPair<i64, String>>) -> i64 {\n    p.left.clone()\n}"],
+    excludes: ["compile_error!("],
+  )
