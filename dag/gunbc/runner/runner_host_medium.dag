@@ -342,28 +342,86 @@ type RunnerHostUpStages
   = RunnerHostUpStagesBuilt { stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> }
   | RunnerHostUpStagesRefused { path: String }
 
-fn runner_host_up_stages(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact, baked: RunnerHostBakedRelease) -> RunnerHostUpStages {
+type RunnerHostBakedReleaseChoice
+  = BakedReleaseIntoTheImage { bundled: RunnerHostBakedRelease }
+  | ReleaseNotBakedOnThisUnit
+
+fn runner_host_baked_release_row(baked: RunnerHostBakedRelease) -> RunnerHostBakedReleaseChoice {
+  BakedReleaseIntoTheImage { bundled: baked }
+}
+
+fn runner_host_baked_release_is_baked(baked: RunnerHostBakedReleaseChoice) -> Bool {
+  match baked {
+    BakedReleaseIntoTheImage { bundled: _ } => true
+    ReleaseNotBakedOnThisUnit => false
+  }
+}
+
+fn runner_host_up_release_stages_for(baked: RunnerHostBakedReleaseChoice) -> std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> {
+  match baked {
+    BakedReleaseIntoTheImage { bundled: r } => runner_host_up_release_stages(baked: r)
+    ReleaseNotBakedOnThisUnit => []
+  }
+}
+
+fn runner_host_up_section_names_for(baked: RunnerHostBakedReleaseChoice) -> std.types.List<std.types.NonEmptyStr> {
+  match baked {
+    BakedReleaseIntoTheImage { bundled: _ } => runner_host_up_section_names
+    ReleaseNotBakedOnThisUnit =>
+      filter(
+        runner_host_up_section_names,
+        n =>
+          (n as String) != (runner_host_section_release_dir as String)
+            && (n as String) != (runner_host_section_release_extract as String),
+      )
+  }
+}
+
+fn runner_host_up_baked_release_seed_artifacts(baked: RunnerHostBakedReleaseChoice, artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact) -> std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact> {
+  match baked {
+    BakedReleaseIntoTheImage { bundled: r } =>
+      [runner_host_medium_seed_artifact(artifact: artifact), runner_host_baked_release_seed_artifact(baked: r)]
+    ReleaseNotBakedOnThisUnit => [runner_host_medium_seed_artifact(artifact: artifact)]
+  }
+}
+
+fn runner_host_up_stages_before_release(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact, fleet_command: std.types.NonEmptyStr) -> std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> {
+[
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_boot_media, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: extdeps.systemd.udevd.udev_disk_by_label_dir)) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_tarball_digest, command: extdeps.exec.command.shell_command_render(command: extdeps.crypto.hash.sha256sum_file_command(path: runner_host_medium_tarball_on_medium(artifact: artifact))) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_clear, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: extdeps.github.actions_runner.actions_runner_base_dir)) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_dir, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: extdeps.github.actions_runner.actions_runner_base_dir)) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_extract, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.tar.tar_extract_command(archive: runner_host_medium_tarball_on_medium(artifact: artifact), into_directory: extdeps.github.actions_runner.actions_runner_base_dir, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir)) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_listener, command: extdeps.exec.command.shell_command_render(command: extdeps.posix.test_utility.test_executable_command(path: runner_host_listener_path())) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_account, command: gunbc.executor_privileged_operation.ensure_system_account_converge_command_as_root(login: runner_host_medium_runner_account, shell: gunbc.fleet.fleet_posix_accounts.fleet_posix_nologin_shell_path) },
+]
+}
+
+fn runner_host_up_stages_after_release(fleet_command: std.types.NonEmptyStr) -> std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> {
+[
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_gen, command: runner_host_key_gen_command() as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_pub, command: runner_host_key_pub_command() as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_fingerprint, command: runner_host_key_fingerprint_command() as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_fleet_authorized_keys, command: fleet_command },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_systemd, command: extdeps.exec.command.shell_command_render(command: extdeps.posix.test_utility.test_directory_command(path: extdeps.systemd.systemd_booted_runtime_dir)) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_meminfo, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcMeminfo) as String)) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_nproc, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.nproc_command()) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_machine, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.uname.uname_machine_command()) as std.types.NonEmptyStr },
+]
+}
+
+fn runner_host_up_release_stages(baked: RunnerHostBakedRelease) -> std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> {
+[
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_release_dir, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: runner_host_baked_release_locus(baked: baked))) as std.types.NonEmptyStr },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_release_extract, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.tar.tar_extract_command(archive: runner_host_baked_release_on_medium(baked: baked), into_directory: runner_host_baked_release_locus(baked: baked), strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir)) as std.types.NonEmptyStr },
+]
+}
+
+fn runner_host_up_stages(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact, baked: RunnerHostBakedReleaseChoice) -> RunnerHostUpStages {
   match runner_host_fleet_authorized_keys_stage_command(drop_in_path: runner_host_fleet_sshd_drop_in_path as String) {
     RunnerHostFleetBootRefused { path: p } => RunnerHostUpStagesRefused { path: p }
-    RunnerHostFleetBootBuilt { command: fleet_command } => RunnerHostUpStagesBuilt { stages: [
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_boot_media, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: extdeps.systemd.udevd.udev_disk_by_label_dir)) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_tarball_digest, command: extdeps.exec.command.shell_command_render(command: extdeps.crypto.hash.sha256sum_file_command(path: runner_host_medium_tarball_on_medium(artifact: artifact))) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_clear, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: extdeps.github.actions_runner.actions_runner_base_dir)) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_dir, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: extdeps.github.actions_runner.actions_runner_base_dir)) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_extract, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.tar.tar_extract_command(archive: runner_host_medium_tarball_on_medium(artifact: artifact), into_directory: extdeps.github.actions_runner.actions_runner_base_dir, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir)) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_listener, command: extdeps.exec.command.shell_command_render(command: extdeps.posix.test_utility.test_executable_command(path: runner_host_listener_path())) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_runner_account, command: gunbc.executor_privileged_operation.ensure_system_account_converge_command_as_root(login: runner_host_medium_runner_account, shell: gunbc.fleet.fleet_posix_accounts.fleet_posix_nologin_shell_path) },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_release_dir, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: runner_host_baked_release_locus(baked: baked))) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_release_extract, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.tar.tar_extract_command(archive: runner_host_baked_release_on_medium(baked: baked), into_directory: runner_host_baked_release_locus(baked: baked), strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir)) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_gen, command: runner_host_key_gen_command() as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_pub, command: runner_host_key_pub_command() as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_host_key_fingerprint, command: runner_host_key_fingerprint_command() as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_fleet_authorized_keys, command: fleet_command },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_systemd, command: extdeps.exec.command.shell_command_render(command: extdeps.posix.test_utility.test_directory_command(path: extdeps.systemd.systemd_booted_runtime_dir)) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_meminfo, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcMeminfo) as String)) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_nproc, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.gnu_coreutils.nproc_command()) as std.types.NonEmptyStr },
-    gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: runner_host_section_machine, command: extdeps.exec.command.shell_command_render(command: extdeps.tools.uname.uname_machine_command()) as std.types.NonEmptyStr },
-    ] }
+    RunnerHostFleetBootBuilt { command: fleet_command } =>
+      RunnerHostUpStagesBuilt { stages: concat(runner_host_up_stages_before_release(artifact: artifact, fleet_command: fleet_command), concat(runner_host_up_release_stages_for(baked: baked), runner_host_up_stages_after_release(fleet_command: fleet_command))) }
   }
 }
 
@@ -371,7 +429,7 @@ type RunnerHostProgramEnvelopes
   = RunnerHostProgramEnvelopesBuilt { envelopes: std.types.List<std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>> }
   | RunnerHostProgramEnvelopesRefused { path: String }
 
-fn runner_host_program_envelopes(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact, baked: RunnerHostBakedRelease) -> RunnerHostProgramEnvelopes {
+fn runner_host_program_envelopes(artifact: extdeps.github.actions_runner.ActionsRunnerBinaryArtifact, baked: RunnerHostBakedReleaseChoice) -> RunnerHostProgramEnvelopes {
   match runner_host_up_stages(artifact: artifact, baked: baked) {
     RunnerHostUpStagesRefused { path: p } => RunnerHostProgramEnvelopesRefused { path: p }
     RunnerHostUpStagesBuilt { stages: up } => match gunbc.runner.runner_host_disk_capture.runner_host_disk_stages() {
@@ -396,10 +454,19 @@ type RunnerHostMediumImage
   | RunnerHostMediumBaseMediaAbsent { architecture: extdeps.toolchain.types.Architecture }
   | RunnerHostMediumBakedReleaseArchitectureDiffers { host: extdeps.toolchain.types.Architecture, baked: extdeps.toolchain.types.Architecture }
 
-fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRelease) -> RunnerHostMediumImage {
-  if host.architecture != baked.architecture {
-    RunnerHostMediumBakedReleaseArchitectureDiffers { host: host.architecture, baked: baked.architecture }
-  } else {
+fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedReleaseChoice) -> RunnerHostMediumImage {
+  match baked {
+    BakedReleaseIntoTheImage { bundled: r } =>
+      if host.architecture != r.architecture {
+        RunnerHostMediumBakedReleaseArchitectureDiffers { host: host.architecture, baked: r.architecture }
+      } else {
+        runner_host_medium_image_derived(host: host, baked: baked)
+      }
+    ReleaseNotBakedOnThisUnit => runner_host_medium_image_derived(host: host, baked: baked)
+  }
+}
+
+fn runner_host_medium_image_derived(host: RunnerHostMediumHost, baked: RunnerHostBakedReleaseChoice) -> RunnerHostMediumImage {
   match extdeps.github.actions_runner.actions_runner_binary_artifact_for_arch(binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release, arch: host.architecture) {
     std.optional.Absent => RunnerHostMediumRunnerUnpublished { binary_release: gunbc.runner.runner_host_unit_slot.host_unit_slot_runner_release }
     std.optional.Present { value: artifact } =>
@@ -426,7 +493,7 @@ fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRe
                 ),
               },
             ],
-            seed_artifacts: [runner_host_medium_seed_artifact(artifact: artifact), runner_host_baked_release_seed_artifact(baked: baked)],
+            seed_artifacts: runner_host_up_baked_release_seed_artifacts(baked: baked, artifact: artifact),
             volume_id: runner_host_medium_volume_id,
             pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
             builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
@@ -437,7 +504,6 @@ fn runner_host_medium_image(host: RunnerHostMediumHost, baked: RunnerHostBakedRe
           }
           }
       }
-  }
   }
 }
 

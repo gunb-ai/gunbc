@@ -865,7 +865,7 @@ test fn the_not_built_sentence_is_written_once_in_the_text_function() -> Bool {
 }
 
 test fn a_unit_without_a_speed_stops_the_build_before_anything_else() -> Bool {
-  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: john_row(), baked: baked_for(architecture: extdeps.toolchain.types.X86_64), export: gunbc.host_command_binding.LocalCommandHost)
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: john_row(), baked: gunbc.runner.runner_host_medium.runner_host_baked_release_row(baked: baked_for(architecture: extdeps.toolchain.types.X86_64)), export: gunbc.host_command_binding.LocalCommandHost)
   match answer {
     gunbc.fleet.unit_live_image.BuildRefused { why: gunbc.fleet.unit_live_image.ConsoleSpeedNotOnTheRow } => true
     _ => false
@@ -876,7 +876,7 @@ test fn a_unit_without_a_speed_stops_the_build_before_anything_else() -> Bool {
 }
 
 test fn a_baked_release_of_another_architecture_refuses_the_build() -> Bool {
-  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: unit_with_speed(reading: recorded_sol_rates()), baked: baked_for(architecture: extdeps.toolchain.types.Aarch64), export: gunbc.host_command_binding.LocalCommandHost)
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: unit_with_speed(reading: recorded_sol_rates()), baked: gunbc.runner.runner_host_medium.runner_host_baked_release_row(baked: baked_for(architecture: extdeps.toolchain.types.Aarch64)), export: gunbc.host_command_binding.LocalCommandHost)
   match answer {
     gunbc.fleet.unit_live_image.BuildRefused {
       why: gunbc.fleet.unit_live_image.BakedReleaseArchitectureDiffers { host_architecture: extdeps.toolchain.types.X86_64, baked_architecture: extdeps.toolchain.types.Aarch64 },
