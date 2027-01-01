@@ -473,6 +473,16 @@ test fn an_open_row_with_a_bad_head_refuses_as_malformed() -> Bool {
   }
 }
 
+test fn an_open_row_naming_no_piece_is_listed() -> Bool {
+  let elements = [test.claim.roadmap.piece_inventory_windows_witness.row_doc_fault(number: 1, url: "https://github.com/gunb-ai/gunbc/pull/1", state: "OPEN", body: "no piece named here", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged_at: "", merge_oid: ""),
+    test.claim.roadmap.piece_inventory_windows_witness.row_doc_fault(number: 2, url: "https://github.com/gunb-ai/gunbc/pull/2", state: "OPEN", body: "no piece named here", head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", merged_at: "", merge_oid: ""),
+    test.claim.roadmap.piece_inventory_windows_witness.row_doc_fault(number: 3, url: "https://github.com/gunb-ai/gunbc/pull/3", state: "OPEN", body: "no piece named here", head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", merged_at: "", merge_oid: "")]
+  match test.claim.roadmap.piece_inventory_windows_witness.decide(elements: elements, asked: "OPEN") {
+    gunbc.roadmap.piece_store.ListingFailed { reason: _ } => false
+    gunbc.roadmap.piece_store.Listed { pulls } => count(pulls) == 3
+  }
+}
+
 test fn the_second_unlisted_commit_is_named_and_the_third_is_not() -> Bool {
   match gunbc.roadmap.piece_store.inventory_merge_completeness(
     commits: test.claim.roadmap.piece_inventory_windows_witness.commits(shas: ["c1", "c2", "c3"]),
