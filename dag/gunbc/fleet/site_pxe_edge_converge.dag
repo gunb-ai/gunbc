@@ -4035,25 +4035,46 @@ fn site_pxe_edge_cleanup_before_writes(
   site_pxe_edge_stale_run(reading: reading, mode: mode, desired_set: desired_set, remover: first, legs: legs)
 }
 
-fn site_pxe_edge_retirement(
-  before_writes: SitePxeEdgeStaleRun,
-  mode: SitePxeEdgeMode,
-  replacement_verified: Bool,
+fn site_pxe_edge_with_retirement(
+  run: SitePxeEdgeRun,
+  reading: SitePxeEdgeTreeReading,
+  root_absent: Bool,
   desired_set: SitePxeEdgeDesiredSet,
   remover: SitePxeEdgeRemover,
   legs: SitePxeEdgeStaleLegs,
-) -> SitePxeEdgeStaleRun {
+) -> SitePxeEdgeRun {
   match remover {
-    RemovesOwn { client: _ } => before_writes
-    RemovesNothing => before_writes
-    RemovesUnowned => match mode {
-      SitePxeEdgeObserveOnly => site_pxe_edge_stale_run(reading: before_writes.reading, mode: mode, desired_set: desired_set, remover: remover, legs: legs)
-      SitePxeEdgeApply =>
-        if replacement_verified {
-          site_pxe_edge_stale_run(reading: site_pxe_edge_tree_reading(legs: legs), mode: mode, desired_set: desired_set, remover: remover, legs: legs)
-        } else {
-          site_pxe_edge_stale_run(reading: before_writes.reading, mode: SitePxeEdgeObserveOnly, desired_set: desired_set, remover: remover, legs: legs)
-        }
+    RemovesOwn { client: _ } => run
+    RemovesNothing => run
+    RemovesUnowned => {
+      let replaced = match run.mode {
+        SitePxeEdgeObserveOnly => false
+        SitePxeEdgeApply => site_pxe_edge_run_succeeded(run: run)
+      }
+      let cleanup = if replaced {
+        site_pxe_edge_stale_run(reading: site_pxe_edge_tree_reading(legs: legs), mode: SitePxeEdgeApply, desired_set: desired_set, remover: remover, legs: legs)
+      } else {
+        site_pxe_edge_stale_run(reading: reading, mode: SitePxeEdgeObserveOnly, desired_set: desired_set, remover: remover, legs: legs)
+      }
+      let row = site_pxe_edge_serving_row(standing: cleanup.standing, root_absent: root_absent)
+      SitePxeEdgeRun {
+        mode: run.mode,
+        package: run.package,
+        chains: run.chains,
+        gate_causes: run.gate_causes,
+        installs: run.installs,
+        placement: run.placement,
+        files: run.files,
+        stale_install_files: cleanup.standing,
+        leftovers: site_pxe_edge_leftovers(reading: cleanup.reading, desired_set: desired_set, remover: remover),
+        serving: site_pxe_edge_serving_permissions(row: row),
+        serving_refusal: site_pxe_edge_serving_row_refusal(row: row),
+        activation: run.activation,
+        unit_active: run.unit_active,
+        post_activation: run.post_activation,
+        http: run.http,
+        live_evidence: run.live_evidence,
+      }
     }
   }
 }
@@ -4713,16 +4734,7 @@ fn run_site_pxe_edge(
         }
     }
   }
-  let retirement = site_pxe_edge_retirement(
-    before_writes: before_writes,
-    mode: mode,
-    replacement_verified: site_pxe_edge_replacement_verified(gate_open: gate_open, activation: activation, post: post_activation, http: http),
-    desired_set: desired_set,
-    remover: remover,
-    legs: stale_legs,
-  )
-  let final_row = site_pxe_edge_serving_row(standing: retirement.standing, root_absent: root_absent)
-  SitePxeEdgeRun {
+  let run = SitePxeEdgeRun {
     mode: mode,
     package: package,
     chains: standings,
@@ -4730,16 +4742,17 @@ fn run_site_pxe_edge(
     installs: installs,
     placement: placement,
     files: results,
-    stale_install_files: retirement.standing,
-    leftovers: site_pxe_edge_leftovers(reading: retirement.reading, desired_set: desired_set, remover: remover),
-    serving: site_pxe_edge_serving_permissions(row: final_row),
-    serving_refusal: site_pxe_edge_serving_row_refusal(row: final_row),
+    stale_install_files: before_writes.standing,
+    leftovers: site_pxe_edge_leftovers(reading: before_writes.reading, desired_set: desired_set, remover: remover),
+    serving: serving,
+    serving_refusal: site_pxe_edge_serving_row_refusal(row: serving_row),
     activation: activation,
     unit_active: unit_active,
     post_activation: post_activation,
     http: http,
     live_evidence: site_pxe_edge_live_readings(admissions: live_admissions),
   }
+  site_pxe_edge_with_retirement(run: run, reading: before_writes.reading, root_absent: root_absent, desired_set: desired_set, remover: remover, legs: stale_legs)
 }
 
 fn site_pxe_edge_listens_on_the_edge(listen: SitePxeEdgeHttpListenStanding) -> Bool {
@@ -4772,10 +4785,6 @@ fn site_pxe_edge_post_activation_held(post: SitePxeEdgePostActivation) -> Bool {
     PostActivationDigestDiffers { served_path: _, observed: _, pinned: _ } => false
     PostActivationUnobservable { reason: _ } => false
   }
-}
-
-fn site_pxe_edge_replacement_verified(gate_open: Bool, activation: SitePxeEdgeProbe, post: SitePxeEdgePostActivation, http: SitePxeEdgeHttpLeg) -> Bool {
-  gate_open && site_pxe_edge_probe_held(probe: activation) && site_pxe_edge_post_activation_held(post: post) && site_pxe_edge_http_leg_settled(http: http)
 }
 
 fn site_pxe_edge_run_succeeded(run: SitePxeEdgeRun) -> Bool {

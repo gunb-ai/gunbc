@@ -385,38 +385,31 @@ fn start_files_without(name: String) -> std.types.List<gunbc.fleet.site_pxe_edge
 }
 
 type TransitionEnd {
-  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun
   kept: std.types.List<String>
   route: std.types.List<String>
 }
 
-fn transition(
-  observations: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStartFileObservation>,
-  activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbe,
-  post: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePostActivation,
-  http: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeHttpLeg,
-  stop_before_writes: Bool,
-  name: String,
-) -> TransitionEnd? {
-  let apply = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply
-  let gate = map(permanent_causes(standings: loader_standing(change: "none"), observations: observations, other_macs: known_macs()), c => gunbc.fleet.site_pxe_edge_converge.PermanentStartUnverified { cause: c })
-  let remover = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, admitted: [], gate_causes: gate)
+type ServerAfterRun {
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun
+  reading: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading
+}
+
+fn transition(base: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun, stop_before_writes: Bool, name: String) -> TransitionEnd? {
+  let remover = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, admitted: [], gate_causes: base.gate_causes)
   let wanted = gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: permanent_files() }
   match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: stale_tree_frame(files_records: map(old_backup_files + filter(map(permanent_files(), f => f.path as String), p => starts_with(s: p, prefix: stale_edge_root)), p => stale_record(kind: "f", path: p)), dirs_records: [], appearing_records: [], raw_records: [], appearing_from_call: stale_tree_unreachable_call, unreadable_from_call: stale_tree_unreachable_call, name: name),
     subject: fn(_scope) {
       let legs = stale_tree_legs(file_answer: stale_removed_answer(), failing_file: std.optional.Absent, dir_answer: stale_removed_answer(), keep_files: [], keep_dirs: [], refused_dirs: [])
-      let before = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_cleanup_before_writes(reading: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_reading(legs: legs), mode: apply, desired_set: wanted, remover: remover, legs: legs)
-      let gate_open = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(mode: apply, gate_causes: gate, permissions: serving_of(standing: before.standing))
-      if stop_before_writes {
-        before
-      } else {
-        gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_retirement(before_writes: before, mode: apply, replacement_verified: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_replacement_verified(gate_open: gate_open, activation: activation, post: post, http: http), desired_set: wanted, remover: remover, legs: legs)
-      }
+      let before = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_cleanup_before_writes(reading: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_reading(legs: legs), mode: base.mode, desired_set: wanted, remover: remover, legs: legs)
+      let run = run_with_stale(base: base, standing: before.standing)
+      let ended = if stop_before_writes { run } else { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_with_retirement(run: run, reading: before.reading, root_absent: false, desired_set: wanted, remover: remover, legs: legs) }
+      ServerAfterRun { run: ended, reading: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_reading(legs: legs) }
     },
   ) {
     v2.std.witness_evaluation.WitnessReturned { value: value, route: route } => Present { value: TransitionEnd {
-      standing: value.standing,
+      run: value.run,
       kept: filter(old_backup_files, p => any(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_reading_entries(reading: value.reading), e => e.path == p)),
       route: live_read_route(route: route),
     } }
@@ -425,45 +418,85 @@ fn transition(
   }
 }
 
-fn served_well() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeHttpLeg { http_leg_serving(served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] }) }
+type RunFault
+  = NoFault
+  | FaultyGate
+  | FaultyPackage
+  | FaultyPlacement
+  | FaultyFile
+  | FaultyActivation
+  | UnitInactive
+  | UnitStateUnread
+  | FaultyMember
+  | FaultyServing
+
+fn run_with_fault(fault: RunFault) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+  let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
+  let held = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+    mode: base.mode,
+    package: if fault == FaultyPackage { gunbc.fleet.site_pxe_edge_converge.PackageUndecidable { reason: "dpkg-query exited 255" } } else { base.package },
+    chains: base.chains,
+    gate_causes: if fault == FaultyGate { gate_without_the_table() } else { [] },
+    installs: base.installs,
+    placement: if fault == FaultyPlacement { gunbc.fleet.site_pxe_edge_converge.PlacementRefused { step: "fetch", reason: "exit=100" } } else { base.placement },
+    files: map(permanent_files(), f => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult { file: f, before: gunbc.fleet.site_pxe_edge_converge.EdgeFileDiffers, outcome: if fault == FaultyFile { gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: "install", reason: "exit=1" } } else { gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack } }),
+    leftovers: [], stale_install_files: base.stale_install_files,
+    serving: base.serving,
+    serving_refusal: base.serving_refusal,
+    activation: if fault == FaultyActivation { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeObservedNegative { reason: "restart exit=1" } } else { held },
+    unit_active: if fault == UnitInactive { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeObservedNegative { reason: "ActiveState=failed" } } else if fault == UnitStateUnread { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeUnobservable { reason: "systemctl show ran past its limit" } } else { held },
+    post_activation: if fault == FaultyMember { gunbc.fleet.site_pxe_edge_converge.PostActivationUnobservable { reason: "timeout" } } else { base.post_activation },
+    http: http_leg_serving(served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: if fault == FaultyServing { [gunbc.fleet.site_pxe_edge_converge.ServedBytesUnread { uri: "http://192.168.1.196:8080/lionel-disk/table.cpio", reason: "curl exit=22" }] } else { [] } }),
+    live_evidence: base.live_evidence,
+  }
+}
+
+fn gate_without_the_table() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeGateCause> {
+  map(causes_without_the_table(), c => gunbc.fleet.site_pxe_edge_converge.PermanentStartUnverified { cause: c })
+}
+
+fn causes_without_the_table() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePermanentCause> {
+  permanent_causes(standings: loader_standing(change: "none"), observations: start_files_without(name: "lionel-disk/table.cpio"), other_macs: known_macs())
+}
 
 fn http_leg_serving(served: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedReading) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeHttpLeg {
   gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: served }
 }
 
-fn kept_every_backup(end: TransitionEnd?) -> Bool {
-  match end {
+fn keeps_every_backup(fault: RunFault, name: String) -> Bool {
+  match transition(base: run_with_fault(fault: fault), stop_before_writes: false, name: name) {
     Absent => false
-    Present { value: e } => e.kept == old_backup_files && !any(e.route, o => contains(o, "Delete"))
-      && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: run_with_stale(base: apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld), standing: e.standing))
+    Present { value: e } => e.kept == old_backup_files && !any(e.route, o => contains(o, "Delete")) && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: e.run)
   }
 }
 
 test fn a_missing_new_file_leaves_every_old_backup_file_and_changes_nothing() -> Bool {
-  let observations = start_files_without(name: "lionel-disk/table.cpio")
-  let causes = permanent_causes(standings: loader_standing(change: "none"), observations: observations, other_macs: known_macs())
-  causes.length() == 1
-    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_change_mode(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, permanent_causes: causes) == gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly
-    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_change_mode(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, permanent_causes: []) == gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply
-    && kept_every_backup(end: transition(observations: observations, activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld, http: served_well(), stop_before_writes: false, name: "transition-missing"))
+  let change_mode = causes => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_change_mode(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, permanent_causes: causes)
+  causes_without_the_table().length() == 1
+    && change_mode(causes_without_the_table()) == gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly
+    && change_mode([]) == gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply
+    && keeps_every_backup(fault: FaultyGate, name: "transition-gate")
 }
 
-test fn old_backup_files_outlive_a_replacement_that_is_not_verified() -> Bool {
-  let held = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld
-  let post = gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld
-  let unread = http_leg_serving(served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [gunbc.fleet.site_pxe_edge_converge.ServedBytesUnread { uri: "http://192.168.1.196:8080/lionel-disk/table.cpio", reason: "curl exit=22" }] })
-  kept_every_backup(end: transition(observations: good_observations(), activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeObservedNegative { reason: "restart exit=1" }, post: post, http: served_well(), stop_before_writes: false, name: "transition-inactive"))
-    && kept_every_backup(end: transition(observations: good_observations(), activation: held, post: gunbc.fleet.site_pxe_edge_converge.PostActivationUnobservable { reason: "timeout" }, http: served_well(), stop_before_writes: false, name: "transition-unread"))
-    && kept_every_backup(end: transition(observations: good_observations(), activation: held, post: post, http: unread, stop_before_writes: false, name: "transition-unserved"))
+test fn old_backup_files_stay_when_the_restarted_service_is_not_seen_running() -> Bool {
+  keeps_every_backup(fault: UnitInactive, name: "transition-inactive") && keeps_every_backup(fault: UnitStateUnread, name: "transition-state-unread")
+}
+
+test fn old_backup_files_stay_when_a_change_was_refused() -> Bool {
+  keeps_every_backup(fault: FaultyPackage, name: "transition-package") && keeps_every_backup(fault: FaultyPlacement, name: "transition-placement") && keeps_every_backup(fault: FaultyFile, name: "transition-file")
+}
+
+test fn old_backup_files_stay_when_the_replacement_is_not_served() -> Bool {
+  keeps_every_backup(fault: FaultyActivation, name: "transition-activation") && keeps_every_backup(fault: FaultyMember, name: "transition-member") && keeps_every_backup(fault: FaultyServing, name: "transition-serving")
 }
 
 test fn old_backup_files_go_only_after_the_replacement_is_verified() -> Bool {
-  let run = stop => transition(observations: good_observations(), activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld, http: served_well(), stop_before_writes: stop, name: "transition-complete")
-  (match run(true) { Absent => false Present { value: e } => e.kept == old_backup_files && !any(e.route, o => contains(o, "Delete")) })
-    && (match run(false) {
+  let end = stop => transition(base: run_with_fault(fault: NoFault), stop_before_writes: stop, name: "transition-complete")
+  (match end(true) { Absent => false Present { value: e } => e.kept == old_backup_files && !any(e.route, o => contains(o, "Delete")) })
+    && (match end(false) {
       Absent => false
-      Present { value: e } => e.kept == [] && filter(e.route, o => contains(o, "Delete")).length() >= old_backup_files.length()
-        && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: run_with_stale(base: apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld), standing: e.standing))
+      Present { value: e } => e.kept == [] && filter(e.route, o => contains(o, "Delete")).length() >= old_backup_files.length() && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: e.run)
     })
 }
 
