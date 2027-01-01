@@ -1,41 +1,60 @@
 module gunbc.serving.card_temperature
 
 
-type SetupPeaks { setup: std.types.NonEmptyStr, celsius: std.types.List<std.nat.Nat> }
+type BoardPeak { board: String, celsius: std.nat.Nat, busy_seconds: std.nat.Nat }
 
-type Sample { card: std.nat.Nat, celsius: std.nat.Nat }
+type CardPeak { celsius: std.nat.Nat, busy_seconds: std.nat.Nat }
+
+type Sample { card: std.nat.Nat, celsius: std.nat.Nat, busy: Bool }
 
 fn sample_of(cells: std.types.List<String>) -> std.types.List<Sample> {
   match gunbc.fleet.part_heat_recordings.number_at(fields: cells, at: 2) {
     std.optional.Absent => []
-    std.optional.Present { value: c } => match gunbc.fleet.part_heat_recordings.number_at(fields: cells, at: 4) { std.optional.Present { value: t } => if t > 0 { [Sample { card: c, celsius: t }] } else { [] }, std.optional.Absent => [] }
+    std.optional.Present { value: c } => match gunbc.fleet.part_heat_recordings.number_at(fields: cells, at: 4) {
+      std.optional.Present { value: t } => if t > 0 { [Sample { card: c, celsius: t, busy: gunbc.serving.compute_benchmark_records.reading(cells: cells, i: 6) >= 50 }] } else { [] }
+      std.optional.Absent => []
+    }
   }
 }
 
-fn whole_lines(rows: std.types.List<std.types.List<String>>) -> std.types.List<std.types.List<String>> {
-  let width = match first(rows) { std.optional.Present { value: r } => count(r), std.optional.Absent => 0 }
-  match last(rows) { std.optional.Present { value: r } => if count(r) < width { rows.take(n: std.nat.nat_saturating_sub(a: count(rows), b: 1)) } else { rows }, std.optional.Absent => rows }
+fn last_width(rows: std.types.List<std.types.List<String>>) -> std.nat.Nat { match last(rows) { std.optional.Present { value: r } => count(r), std.optional.Absent => 0 } }
+
+fn card_peak(samples: std.types.List<Sample>) -> CardPeak {
+  CardPeak { celsius: fold(samples, init: 0, f: (most, s) => std.nat.nat_max(a: most, b: s.celsius)), busy_seconds: count(filter(samples, s => s.busy)) }
 }
 
-fn peaks_of(dmon: String, cards: std.nat.Nat) -> std.types.List<std.nat.Nat>? {
-  let rows = whole_lines(rows: gunbc.serving.compute_benchmark_records.dmon_rows(text: dmon))
+fn peaks_of(dmon: String, cards: std.nat.Nat) -> std.types.List<CardPeak>? {
+  let all_rows = gunbc.serving.compute_benchmark_records.dmon_rows(text: dmon)
+  let width = last_width(rows: all_rows)
+  let rows = if width < 5 { all_rows.take(n: std.nat.nat_saturating_sub(a: count(all_rows), b: 1)) } else { all_rows }
   let samples = flat_map(rows, r => sample_of(cells: r))
   let seen = sort_by(gunbc.serving.compute_benchmark.distinct(xs: map(samples, s => s.card)), c => c)
   let each = map(seen, c => count(filter(samples, s => s.card == c)))
-  if count(rows) == 0 || count(samples) != count(rows) || count(seen) != cards || any(each, n => n + 1 < count(rows) / cards) { std.optional.Absent } else {
-    std.optional.Present { value: map(seen, c => gunbc.serving.compute_benchmark.at_percent(values: map(filter(samples, s => s.card == c), s => s.celsius), percent: 100)) }
+  let most = fold(each, init: 0, f: (m, n) => std.nat.nat_max(a: m, b: n))
+  if count(rows) == 0 || width == 5 || count(samples) != count(rows) || count(seen) != cards || any(each, n => n + 1 < most) { std.optional.Absent } else {
+    std.optional.Present { value: map(seen, c => card_peak(samples: filter(samples, s => s.card == c))) }
   }
 }
 
-fn higher(a: std.types.List<std.nat.Nat>, b: std.types.List<std.nat.Nat>) -> std.types.List<std.nat.Nat> {
-  if count(a) == 0 { b } else { std.algebra.zip_map(a, b, (x, y) => std.nat.nat_max(a: x, b: y)) }
+fn joined(a: std.types.List<CardPeak>, b: std.types.List<CardPeak>) -> std.types.List<CardPeak> {
+  if count(a) == 0 { b } else { std.algebra.zip_map(a, b, (x, y) => CardPeak { celsius: std.nat.nat_max(a: x.celsius, b: y.celsius), busy_seconds: x.busy_seconds + y.busy_seconds }) }
 }
 
-fn is_run_of(run: String, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Bool {
-  let named = concat(gunbc.serving.compute_benchmark_records.slug(setup: setup), "-p")
-  any(["", "compute-run-", "heat-run-"], p => starts_with(s: run, prefix: concat(p, named)))
+fn is_benchmarked(d: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
+  match first(filter(gunbc.serving.serving_deployment.serving_deployments, o => o.setup == d.setup)) { std.optional.Present { value: o } => o.boards == d.boards, std.optional.Absent => false }
 }
 
-fn peaks_text(date: String, peaks: std.types.List<SetupPeaks>) -> String {
-  join(["module gunbc.serving.card_temperature_", date, "\n\n\ndata peaks: std.types.List<gunbc.serving.card_temperature.SetupPeaks> = [\n", join(map(peaks, p => join(["  gunbc.serving.card_temperature.SetupPeaks { setup: \"", p.setup as String, "\" as std.types.NonEmptyStr, celsius: [", join(map(p.celsius, c => to_string(c)), ", "), "] },\n"], "")), ""), "]\n"], "")
+fn recording_name(deployment: String) -> String { join(["temperature-", deployment, ".txt"], "") }
+
+fn is_recording_of(run: String, d: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
+  let named = concat(gunbc.serving.compute_benchmark_records.slug(setup: d.setup), "-p")
+  run == recording_name(deployment: gunbc.serving.serving_deployment.deployment_name(d: d)) || any(["", "compute-run-", "heat-run-"], p => starts_with(s: run, prefix: concat(p, named))) && is_benchmarked(d: d)
+}
+
+fn board_peaks(d: gunbc.serving.serving_deployment.ServingDeployment, peaks: std.types.List<CardPeak>) -> std.types.List<BoardPeak> {
+  std.algebra.zip_map(d.boards, peaks, (b, p) => BoardPeak { board: b as String, celsius: p.celsius, busy_seconds: p.busy_seconds })
+}
+
+fn peaks_text(date: String, peaks: std.types.List<BoardPeak>) -> String {
+  join(["module gunbc.serving.card_temperature_", date, "\n\n\ndata peaks: std.types.List<gunbc.serving.card_temperature.BoardPeak> = [\n", join(map(peaks, p => join(["  gunbc.serving.card_temperature.BoardPeak { board: \"", p.board, "\", celsius: ", to_string(p.celsius), ", busy_seconds: ", to_string(p.busy_seconds), " },\n"], "")), ""), "]\n"], "")
 }

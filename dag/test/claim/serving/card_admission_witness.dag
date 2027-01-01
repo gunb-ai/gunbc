@@ -1,35 +1,61 @@
 module test.claim.serving.card_admission_witness
 
 
-fn refused(settled: std.nat.Nat, hottest: std.types.List<std.nat.Nat>, allowed: std.types.List<std.nat.Nat?>) -> std.nat.Nat {
-  count(gunbc.serving.card_admission.objections(r: gunbc.serving.card_admission.CardReading { settled: settled, hottest: hottest, allowed: allowed }))
+fn board(celsius: std.nat.Nat, busy: std.nat.Nat, allowed: std.nat.Nat) -> gunbc.serving.card_admission.BoardReading {
+  gunbc.serving.card_admission.BoardReading { peak: std.optional.Present { value: gunbc.serving.card_temperature.BoardPeak { board: "a board", celsius: celsius, busy_seconds: busy } }, allowed: std.optional.Present { value: allowed } }
 }
 
-data johns_limits: std.types.List<std.nat.Nat?> = [std.optional.Present { value: 83 }, std.optional.Present { value: 80 }, std.optional.Present { value: 83 }]
+fn refused(settled: std.nat.Nat, in_speed_table: std.nat.Nat, boards: std.types.List<gunbc.serving.card_admission.BoardReading>) -> std.nat.Nat {
+  count(gunbc.serving.card_admission.objections(r: gunbc.serving.card_admission.CardReading { settled: settled, in_speed_table: in_speed_table, boards: boards }))
+}
 
-test fn each_card_is_held_to_its_own_limit() -> Bool { refused(settled: 1, hottest: [83, 80, 83], allowed: johns_limits) == 0 && refused(settled: 1, hottest: [65, 81, 83], allowed: johns_limits) == 1 }
+fn of_john(p100: std.nat.Nat) -> std.types.List<gunbc.serving.card_admission.BoardReading> { [board(celsius: 65, busy: 300, allowed: 83), board(celsius: p100, busy: 300, allowed: 80), board(celsius: 83, busy: 300, allowed: 83)] }
 
-test fn a_card_without_a_settled_number_does_not_serve() -> Bool { refused(settled: 0, hottest: [60, 60, 60], allowed: johns_limits) == 1 }
+test fn each_card_is_held_to_its_own_limit() -> Bool { refused(settled: 1, in_speed_table: 83, boards: of_john(p100: 80)) == 0 && refused(settled: 1, in_speed_table: 83, boards: of_john(p100: 81)) == 1 }
 
-test fn an_unread_temperature_or_limit_does_not_pass() -> Bool {
-  refused(settled: 1, hottest: [], allowed: johns_limits) == 1 && refused(settled: 1, hottest: [60, 60], allowed: johns_limits) == 1 && refused(settled: 1, hottest: [60], allowed: [std.optional.Absent]) == 1
+test fn a_card_without_a_settled_number_does_not_serve() -> Bool { refused(settled: 0, in_speed_table: 0, boards: of_john(p100: 60)) == 1 }
+
+test fn an_unread_or_barely_worked_card_does_not_pass() -> Bool {
+  let unread = gunbc.serving.card_admission.BoardReading { peak: std.optional.Absent, allowed: std.optional.Present { value: 87 } }
+  let unlimited = gunbc.serving.card_admission.BoardReading { peak: board(celsius: 60, busy: 300, allowed: 87).peak, allowed: std.optional.Absent }
+  refused(settled: 1, in_speed_table: 0, boards: [unread]) == 1 && refused(settled: 1, in_speed_table: 0, boards: [unlimited]) == 1 && refused(settled: 1, in_speed_table: 0, boards: [board(celsius: 60, busy: 299, allowed: 87)]) == 1
+}
+
+test fn peaks_older_than_a_hotter_benchmark_do_not_pass() -> Bool { refused(settled: 1, in_speed_table: 84, boards: of_john(p100: 72)) == 1 }
+
+fn named(name: String) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> { filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.deployment_name(d: d) == name) }
+
+fn refused_without(board: String, name: String) -> Bool {
+  let peaks = filter(gunbc.serving.card_temperature_20261231.peaks, p => p.board != board)
+  any(named(name: name), d => count(gunbc.serving.card_admission.objections(r: gunbc.serving.card_admission.reading_from(d: d, peaks: peaks))) > 0)
+}
+
+test fn one_card_is_not_admitted_on_its_neighbours_reading() -> Bool {
+  refused_without(board: gunbc.fleet.fleet_asset_identity.gpu_board_18 as String, name: "srv3-1") && !refused_without(board: gunbc.fleet.fleet_asset_identity.gpu_board_18 as String, name: "srv3-0")
+}
+
+test fn a_recording_belongs_to_the_card_it_was_taken_on() -> Bool {
+  let of = fn(run, name) { any(named(name: name), d => gunbc.serving.card_temperature.is_recording_of(run: run, d: d)) }
+  of("srv3-RTX-2000-Ada-p6300-n1-d0.jsonl.gpu.txt", "srv3-0") && !of("srv3-RTX-2000-Ada-p6300-n1-d0.jsonl.gpu.txt", "srv3-1")
+    && of("temperature-srv3-1.txt", "srv3-1") && !of("temperature-srv3-1.txt", "srv3-0")
 }
 
 fn second(card: String, celsius: String, busy: String) -> String { join([" 20261231    11:22:22       ", card, "     48     ", celsius, "      -    ", busy, "     66      0      0      0      0    6300    645      0      0  12803      5      0"], "") }
 
-fn peaks(rows: std.types.List<String>, cards: std.nat.Nat) -> std.types.List<std.nat.Nat>? { gunbc.serving.card_temperature.peaks_of(dmon: join(concat(["#Date Time gpu"], rows), "\n"), cards: cards) }
-
-test fn the_peak_of_each_card_counts_busy_or_not() -> Bool {
-  peaks(rows: [second("0", "60", "100"), second("1", "70", "100"), second("0", "88", "31"), second("1", "71", "0")], cards: 2) == std.optional.Present { value: [88, 71] }
+fn peaks(rows: std.types.List<String>, cards: std.nat.Nat) -> std.types.List<std.nat.Nat> {
+  match gunbc.serving.card_temperature.peaks_of(dmon: join(concat(["#Date Time gpu"], rows), "\n"), cards: cards) { std.optional.Present { value: ps } => flat_map(ps, p => [p.celsius, p.busy_seconds]), std.optional.Absent => [] }
 }
+
+test fn the_peak_of_each_card_counts_busy_or_not() -> Bool { peaks(rows: [second("0", "60", "100"), second("1", "70", "100"), second("0", "88", "31"), second("1", "71", "0")], cards: 2) == [88, 1, 71, 1] }
 
 test fn a_recording_with_an_unread_or_missing_card_gives_no_peaks() -> Bool {
-  peaks(rows: [second("0", "60", "100"), second("1", "-", "100")], cards: 2) == std.optional.Absent && peaks(rows: [second("0", "60", "100")], cards: 2) == std.optional.Absent
-    && peaks(rows: [second("0", "60", "100"), second("0", "60", "100"), second("0", "60", "100"), second("0", "60", "100"), second("0", "60", "100"), second("1", "60", "100")], cards: 2) == std.optional.Absent
-    && peaks(rows: [], cards: 1) == std.optional.Absent && peaks(rows: [second("0", "0", "100")], cards: 1) == std.optional.Absent
+  let a = second("0", "60", "100")
+  let b = second("1", "60", "100")
+  peaks(rows: [a, second("1", "-", "100")], cards: 2) == [] && peaks(rows: [a], cards: 2) == [] && peaks(rows: [a, a, a, b], cards: 2) == []
+    && peaks(rows: [a, b, b, b, b, b, b, second("2", "60", "100")], cards: 3) == [] && peaks(rows: [], cards: 1) == [] && peaks(rows: [second("0", "0", "100")], cards: 1) == []
 }
 
-test fn only_a_cut_off_last_line_is_left_out() -> Bool {
-  peaks(rows: [second("0", "60", "100"), second("1", "70", "100"), " 20261231    11:22:23       0"], cards: 2) == std.optional.Present { value: [60, 70] }
-    && peaks(rows: [second("0", "60", "100"), " 20261231    11:22:23       1", second("1", "70", "100")], cards: 2) == std.optional.Absent
+test fn a_cut_off_last_line_counts_when_its_temperature_is_whole_and_refuses_when_that_is_unclear() -> Bool {
+  let ends = fn(line) { peaks(rows: [second("0", "60", "100"), second("1", "70", "100"), second("0", "61", "100"), line], cards: 2) }
+  ends(" 20261231 11:22:23 1 44 88 - 9") == [61, 2, 88, 1] && ends(" 20261231 11:22:23 1 44 8") == [] && ends(" 20261231 11:22:23 1 4") == [61, 2, 70, 1]
 }

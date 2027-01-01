@@ -184,7 +184,7 @@ fn router_steps(b: Bench, state: String) -> std.types.List<Step> { router_change
 fn router_change(b: Bench, change: std.types.List<String>) -> std.types.List<Step> { router_edit(b: b, change: change, wanted: live_words(change: change)) }
 
 fn router_edit(b: Bench, change: std.types.List<String>, wanted: std.types.List<String>) -> std.types.List<Step> {
-  if !b.admitted && any(change.take(n: 1), w => w == "in") { router_written(b: b, change: concat(["hold"], change.skip(n: 1)), wanted: ["withdrawn"]) } else { router_written(b: b, change: change, wanted: wanted) }
+  if !b.admitted && !any(change.take(n: 1), w => w == "out") { router_written(b: b, change: concat(["hold"], change.skip(n: 1)), wanted: ["withdrawn"]) } else { router_written(b: b, change: change, wanted: wanted) }
 }
 
 fn router_written(b: Bench, change: std.types.List<String>, wanted: std.types.List<String>) -> std.types.List<Step> {
@@ -769,11 +769,23 @@ fn for_deployment(deployment: String, run: fn(Bench) -> Outcome) -> std.process.
   }
 }
 
-fn sampler_check(b: Bench) -> Step {
+fn sampler_read(b: Bench, seconds: std.nat.Nat, heat: String) -> Step {
   match b.sampler {
-    NvidiaSampler { cards: cards } => command(login: b.login, argv: concat(["nvidia-smi", "dmon"], concat(cards, ["-s", "pucvm", "-c", "2", "-o", "DT"])))
-    AmdgpuSampler { bus: bus } => Step { login: b.login, argv: ["python3", "-I", "-", amdgpu_metrics_path(bus: bus), "/dev/stdout", "/dev/stdout", "2"], payload: extdeps.linux.amdgpu_gpu_metrics.sampler_program() }
+    NvidiaSampler { cards: cards } => command(login: b.login, argv: concat(["nvidia-smi", "dmon"], concat(cards, ["-s", "pucvm", "-c", to_string(seconds), "-o", "DT"])))
+    AmdgpuSampler { bus: bus } => Step { login: b.login, argv: ["python3", "-I", "-", amdgpu_metrics_path(bus: bus), "/dev/stdout", heat, to_string(seconds)], payload: extdeps.linux.amdgpu_gpu_metrics.sampler_program() }
     NoCardFound { deployment: d } => no_card(deployment: d)
+  }
+}
+
+fn sampler_check(b: Bench) -> Step { sampler_read(b: b, seconds: 2, heat: "/dev/stdout") }
+
+fn record_temperature(deployment: String, seconds: Int) -> std.process.ProcessExit {
+  match std.checked_arithmetic.checked_int_to_nat(n: seconds) {
+    std.optional.Absent => std.process.exit_failure(reason: "that is not a number of seconds")
+    std.optional.Present { value: n } => for_deployment(deployment: deployment, run: b => with_known_hosts(run: act => match act(sampler_read(b: b, seconds: n, heat: "/dev/null")) {
+      Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+      Done { output: card } => save(path: concat("target/", gunbc.serving.card_temperature.recording_name(deployment: deployment)), content: card)
+    }))
   }
 }
 
@@ -792,22 +804,26 @@ fn check_setup(setup: String) -> std.process.ProcessExit {
 
 fn restore_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => with_known_hosts(run: act => restore(act: act, b: b))) }
 
-fn peaks_from(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, paths: std.types.List<String>) -> gunbc.serving.card_temperature.SetupPeaks? {
-  let own = filter(paths, p => gunbc.serving.card_temperature.is_run_of(run: match last(split(p, separator: "/")) { std.optional.Present { value: n } => n, std.optional.Absent => p }, setup: setup))
-  let read = flat_map(own, p => match gunbc.serving.card_temperature.peaks_of(dmon: extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).content, cards: count(setup.power_limits)) { std.optional.Present { value: ts } => [ts], std.optional.Absent => [] })
-  if count(own) == 0 || count(read) != count(own) { std.optional.Absent } else {
-    std.optional.Present { value: gunbc.serving.card_temperature.SetupPeaks { setup: setup.key, celsius: fold(read, init: [] as std.types.List<std.nat.Nat>, f: (most, ts) => gunbc.serving.card_temperature.higher(a: most, b: ts)) } }
-  }
+type Recorded { deployment: gunbc.serving.serving_deployment.ServingDeployment, files: std.nat.Nat, peaks: std.types.List<gunbc.serving.card_temperature.BoardPeak> }
+
+fn recorded_of(d: gunbc.serving.serving_deployment.ServingDeployment, paths: std.types.List<String>) -> Recorded {
+  let own = filter(paths, p => gunbc.serving.card_temperature.is_recording_of(run: match last(split(p, separator: "/")) { std.optional.Present { value: n } => n, std.optional.Absent => p }, d: d))
+  let read = flat_map(own, p => match gunbc.serving.card_temperature.peaks_of(dmon: extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).content, cards: count(d.boards)) { std.optional.Present { value: ts } => [ts], std.optional.Absent => [] })
+  Recorded { deployment: d, files: count(own), peaks: if count(read) != count(own) { [] } else { gunbc.serving.card_temperature.board_peaks(d: d, peaks: fold(read, init: [] as std.types.List<gunbc.serving.card_temperature.CardPeak>, f: (most, ts) => gunbc.serving.card_temperature.joined(a: most, b: ts))) } }
+}
+
+fn unpublishable(r: Recorded) -> std.types.List<String> {
+  let named = gunbc.serving.serving_deployment.deployment_name(d: r.deployment)
+  if count(r.peaks) == 0 { if r.files > 0 || gunbc.serving.serving_deployment.takes_traffic(d: r.deployment) { [concat(named, ": no readable temperatures")] } else { [] } }
+  else { map(gunbc.serving.card_admission.behind_the_speed_table(r: gunbc.serving.card_admission.reading_from(d: r.deployment, peaks: r.peaks)), w => join([named, w], ": ")) }
 }
 
 fn publish_temperatures(date: String, runs: String) -> std.process.ProcessExit {
   let paths = split(runs, separator: ";")
-  let routed = filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d))
-  let setups = filter(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => any(routed, d => d.setup == s))
-  let peaks = flat_map(setups, s => match peaks_from(setup: s, paths: paths) { std.optional.Present { value: p } => [p], std.optional.Absent => [] })
-  let missing = filter(setups, s => !any(peaks, p => p.setup == s.key))
-  if count(missing) > 0 { std.process.exit_failure(reason: concat("no readable temperatures for ", join(map(missing, s => s.name as String), ", "))) } else {
-    exit_of(o: save(path: join(["dag/gunbc/serving/card_temperature_", date, ".dag"], ""), content: gunbc.serving.card_temperature.peaks_text(date: date, peaks: peaks)))
+  let recorded = map(filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d)), d => recorded_of(d: d, paths: paths))
+  let why = flat_map(recorded, r => unpublishable(r: r))
+  if count(why) > 0 { std.process.exit_failure(reason: join(why, "\n")) } else {
+    exit_of(o: save(path: join(["dag/gunbc/serving/card_temperature_", date, ".dag"], ""), content: gunbc.serving.card_temperature.peaks_text(date: date, peaks: flat_map(recorded, r => r.peaks))))
   }
 }
 

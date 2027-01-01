@@ -405,6 +405,12 @@ fn states_asked(b: gunbc.instruments.compute_benchmark_run.Bench) -> std.types.L
   concat(asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: "in")), asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.undo_steps(b: b, former: was(state: "in"))))
 }
 
+fn state_written(b: gunbc.instruments.compute_benchmark_run.Bench, state: String) -> std.types.List<String> { asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.router_edit(b: b, change: [state, "1", "1"], wanted: ["serving", "1"])) }
+
 test fn no_command_returns_a_refused_card_to_the_router() -> Bool { states_asked(b: card()) == ["in", "in"] && states_asked(b: refused_card()) == ["hold", "hold"] }
+
+test fn changing_only_its_limits_does_not_leave_a_refused_card_in() -> Bool {
+  state_written(b: card(), state: "keep") == ["keep"] && state_written(b: refused_card(), state: "keep") == ["hold"] && state_written(b: refused_card(), state: "out") == ["out"]
+}
 
 test fn an_engine_still_recovers_while_its_card_is_refused() -> Bool { touches_engine(steps: gunbc.instruments.compute_benchmark_run.undo_steps(b: refused_card(), former: was(state: "in")), b: refused_card()) }
