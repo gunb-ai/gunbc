@@ -18,3 +18,13 @@ test fn shell_quote_apostrophe_render_reopens_single_quote_context() -> Bool {
   string_contains(s: rendered, pattern: "'\\''")
     && !string_contains(s: rendered, pattern: "'o'brien'")
 }
+
+test fn sync_files_command_writes_end_of_options_then_every_path() -> Bool {
+  join(extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.sync_files_command(paths: ["/srv/network-install/attempt", "/srv/network-install"])), " ")
+    == "sync -- /srv/network-install/attempt /srv/network-install"
+}
+
+test fn sync_files_command_places_end_of_options_before_any_path() -> Bool {
+  join(extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.sync_files_command(paths: [])), " ")
+    == "sync --"
+}

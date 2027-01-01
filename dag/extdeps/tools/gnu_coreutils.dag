@@ -398,6 +398,16 @@ fn df_available_bytes_argv(path: String) -> std.types.List<String> {
   [df_program as String, "-B1", "--output=avail", path]
 }
 
+data sync_program: std.types.NonEmptyStr = "sync"
+
+data sync_end_of_options_operand: std.types.NonEmptyStr = "--"
+
+fn sync_program_identity() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: sync_program as String)
+
+fn sync_files_command(paths: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: sync_program_identity(), arguments: [sync_end_of_options_operand as String] + paths)
+}
+
 
 fn install_file_mode_command(source: String, destination: String, mode: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: install_program(), arguments: [coreutils_install_mode_flag as String, mode as String, source, destination])
