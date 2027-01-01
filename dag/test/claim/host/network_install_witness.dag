@@ -1321,6 +1321,9 @@ fn run_ports_answering(
     observe_install: _ => run_readings(),
     commit_completion: _ => commit_answer,
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
+    read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
+    record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
+    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
@@ -1581,6 +1584,9 @@ fn run_ports_answering_hold(
     observe_install: _ => run_readings(),
     commit_completion: _ => gunbc.host.network_install.JournalCommitted,
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
+    read_attempt: _ => gunbc.host.network_install_attempt.AttemptSlotAbsent,
+    record_attempt: _ => gunbc.host.network_install_attempt.AttemptNotRecorded { reason: "the attempt ports stand unused until the run records" as std.types.NonEmptyStr, standing: gunbc.host.network_install_attempt.SlotAbsent },
+    close_attempt: (_, _, _) => gunbc.host.network_install_attempt.AttemptCloseRefused { reason: "the attempt ports stand unused until the run closes" as std.types.NonEmptyStr },
   }
 }
 
