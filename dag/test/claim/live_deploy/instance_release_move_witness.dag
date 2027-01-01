@@ -440,6 +440,87 @@ test fn a_recovery_resumes_every_recorded_lab_trigger_the_release_keeps_the_acce
   }
 }
 
+fn lab_unit_running(unit: gunbc.live_deploy.served_ingress.ServedIngress, running: String) -> gunbc.live_deploy.instance_release_move.MoveUnitAnswer {
+  gunbc.live_deploy.instance_release_move.instance_move_unit_answer_of(unit: unit, run: if running == next {
+    gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: next as std.types.CommitSha } }
+  } else {
+    gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.Refused { cause: concat("the live invocation runs ", running) as std.types.NonEmptyStr } }
+  })
+}
+
+fn lab_loop_state() -> String? {
+  match gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_standing {
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns => std.optional.Present { value: "active" }
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff => std.optional.Present { value: "inactive" }
+  }
+}
+
+fn lab_loop_file() -> extdeps.systemd.systemctl.UnitFileState? {
+  match gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_standing {
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns => std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled }
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff => std.optional.Present { value: extdeps.systemd.systemctl.UnitDisabled }
+  }
+}
+
+fn lab_confirmation(answer: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> gunbc.live_deploy.instance_release_move.MoveUnitAnswer) -> gunbc.live_deploy.instance_release_move.MoveVerification {
+  gunbc.live_deploy.instance_release_move.instance_move_verification_of(answers: gunbc.live_deploy.instance_release_move.instance_move_answers(
+    row: lab(), release_unit: answer, state: fn(u) { lab_loop_state() }, file: fn(u) { lab_loop_file() },
+  ))
+}
+
+fn lab_serve_unit_credited() -> gunbc.live_deploy.release_pair_activation_exec.ContinuationRun {
+  let target = lab_target()
+  let root = lab().instance.instance_root as String
+  let never = extdeps.shell.exec.ProcessRefused { exit_code: 99, stderr: "MUST-NOT-RUN: a credited activation reaches no effect" }
+  let absent = gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: gunbc.live_deploy.release_pair_delivery.release_pair_selector_next_path(base_root: root) as std.types.NonEmptyStr }
+  gunbc.live_deploy.release_pair_activation_exec.exec_activate_admitted_at(
+    boundary: gunbc.live_deploy.release_pair_activation_exec.HostSupplied {
+      staging_first: absent, staging_create: never,
+      selector_at_switch: gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: target.locus as std.types.NonEmptyStr },
+      staging_at_switch: absent, rename: never, receipt_stage: never, receipt_rename: never,
+      activation: gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: next as std.types.CommitSha } },
+      restart: never,
+      post_restart: gunbc.live_deploy.release_pair_activation_exec.ActivationUnobservable { cause: "UNUSED: a credited activation never restarts" as std.types.NonEmptyStr },
+    },
+    base_root: root, head: target.head, expected_digest: target.digest,
+    restart_script: "MUST-NOT-RUN", serve_unit: lab().names.unit_name, port: lab().instance.listen_port as Int, credit_first: true,
+  )
+}
+
+fn finished_with(run: gunbc.live_deploy.release_pair_activation_exec.ContinuationRun, answer: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> gunbc.live_deploy.instance_release_move.MoveUnitAnswer, restart: fn(std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>) -> std.optional.Optional<String>) -> gunbc.live_deploy.instance_release_move.MoveStepResult {
+  gunbc.live_deploy.instance_release_move.instance_move_activation_finish(run: run, units: gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab()), answer: answer, restart: restart)
+}
+
+fn lab_door_at_a(u: gunbc.live_deploy.served_ingress.ServedIngress) -> gunbc.live_deploy.instance_release_move.MoveUnitAnswer {
+  lab_unit_running(unit: u, running: if (u.unit as String) == (lab().names.unit_name as String) { next } else { prior })
+}
+
+fn lab_all_at_b(u: gunbc.live_deploy.served_ingress.ServedIngress) -> gunbc.live_deploy.instance_release_move.MoveUnitAnswer {
+  lab_unit_running(unit: u, running: next)
+}
+
+fn restart_only(want: std.types.List<String>, picked: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>) -> std.optional.Optional<String> {
+  if map(picked, u => u.unit as String) == want { std.optional.Absent } else { std.optional.Present { value: concat("RESTARTED ", join(map(picked, u => u.unit as String), ",")) } }
+}
+
+test fn an_activation_credits_the_serve_unit_only_while_every_release_bound_unit_agrees_and_restarts_the_rest() -> Bool {
+  let units = gunbc.live_deploy.instance_release_move.instance_move_release_units(row: lab())
+  let serve = lab().names.unit_name as String
+  let others = filter(map(units, u => u.unit as String), u => u != serve)
+  let credited = lab_serve_unit_credited()
+  count(others) > 0 && any(units, u => (u.unit as String) == serve)
+    && credited == (gunbc.live_deploy.release_pair_activation_exec.ActivationEstablished { revision: next as std.types.CommitSha })
+    && lab_confirmation(answer: fn(u) { lab_door_at_a(u: u) }) != gunbc.live_deploy.instance_release_move.MoveVerified
+    && finished_with(run: credited, answer: fn(u) { lab_door_at_a(u: u) }, restart: fn(picked) { restart_only(want: others, picked: picked) }) == gunbc.live_deploy.instance_release_move.StepDone
+    && lab_confirmation(answer: fn(u) { lab_all_at_b(u: u) }) == gunbc.live_deploy.instance_release_move.MoveVerified
+    && finished_with(run: credited, answer: fn(u) { lab_all_at_b(u: u) }, restart: fn(picked) { std.optional.Present { value: "MUST-NOT-RESTART" } }) == gunbc.live_deploy.instance_release_move.StepDone
+    && finished_with(run: gunbc.live_deploy.release_pair_activation_exec.ActivationCredited { revision: next as std.types.CommitSha, restarted: true }, answer: fn(u) { lab_door_at_a(u: u) }, restart: fn(picked) { std.optional.Present { value: "MUST-NOT-RESTART" } }) == gunbc.live_deploy.instance_release_move.StepDone
+    && match finished_with(run: credited, answer: fn(u) { lab_door_at_a(u: u) }, restart: fn(picked) { std.optional.Present { value: "the restart leg failed" } }) {
+      gunbc.live_deploy.instance_release_move.StepFailed { why } => std.algebra.string_contains(s: why, pattern: join(others, ", ")) && std.algebra.string_contains(s: why, pattern: "the restart leg failed")
+      _ => false
+    }
+}
+
 test fn the_steps_classified_as_emitting_no_trigger_emit_no_path_or_timer_unit() -> Bool {
   let spec = lab_spec()
   let target = lab_target()

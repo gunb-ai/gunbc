@@ -189,7 +189,11 @@ fn instance_move_daemon_reload_leg() -> gunbc.live_deploy.apply_legs.DeployApply
 }
 
 fn instance_move_restart_legs(row: gunbc.live_deploy.desired.DesiredDeployment, revision: std.types.CommitSha) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
-  map(instance_move_release_units(row: row), u => gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: join([u.unit as String, "-restart"], ""), action: gunbc.live_deploy.apply_legs.Restart, unit: u.unit))
+  instance_move_restart_legs_of(units: instance_move_release_units(row: row))
+}
+
+fn instance_move_restart_legs_of(units: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  map(units, u => gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: join([u.unit as String, "-restart"], ""), action: gunbc.live_deploy.apply_legs.Restart, unit: u.unit))
 }
 
 type MoveTriggerUnits
@@ -851,8 +855,50 @@ fn instance_move_checkpoint_body(move: InstanceMove) -> String {
   join([move.current.head as String, move.current.digest as String, move.target.head as String, move.target.digest as String, ""], "\n")
 }
 
+fn instance_move_checkpoint_path(move: InstanceMove) -> String {
+  join([move.target.locus, "/", instance_move_checkpoint_name], "")
+}
+
+type MoveCheckpointStanding
+  = CheckpointNotOwed
+  | CheckpointUnwritten
+  | CheckpointAgrees
+  | CheckpointNamesAnother { predecessor: String }
+  | CheckpointUnread { cause: String }
+
+fn instance_move_checkpoint_standing_of(move: InstanceMove, read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> MoveCheckpointStanding {
+  if !instance_move_checkpoint_owed(move: move) { CheckpointNotOwed } else {
+    match read {
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } =>
+        if content == instance_move_checkpoint_body(move: move) { CheckpointAgrees }
+        else { CheckpointNamesAnother { predecessor: match first(split(s: content, delimiter: "\n")) { std.optional.Present { value } => value  std.optional.Absent => "" } } }
+      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => CheckpointUnwritten
+      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => CheckpointUnread { cause: error }
+      extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => CheckpointUnread { cause: error }
+    }
+  }
+}
+
+fn instance_move_checkpoint_standing(move: InstanceMove) -> MoveCheckpointStanding {
+  let path = instance_move_checkpoint_path(move: move)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  instance_move_checkpoint_standing_of(move: move, read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+}
+
+fn instance_move_checkpoint_refusal_of(move: InstanceMove, standing: MoveCheckpointStanding) -> std.optional.Optional<String> {
+  match standing {
+    CheckpointNamesAnother { predecessor } => std.optional.Present { value: join([
+      "the incoming release ", move.target.head as String, " already records its predecessor ", predecessor, " in ", instance_move_checkpoint_path(move: move),
+      "; a move from ", move.current.head as String, " cannot record its own, and the recorded one is kept, so this release is entered only from ", predecessor,
+      "; nothing was changed and any other move stays open",
+    ], "") }
+    CheckpointUnread { cause } => std.optional.Present { value: join(["the incoming release's rollback checkpoint at ", instance_move_checkpoint_path(move: move), " could not be read: ", cause, "; nothing was changed"], "") }
+    _ => std.optional.Absent
+  }
+}
+
 fn instance_move_checkpoint(move: InstanceMove, create: Bool) -> Bool {
-  let path = join([move.target.locus, "/", instance_move_checkpoint_name], "")
+  let path = instance_move_checkpoint_path(move: move)
   let body = instance_move_checkpoint_body(move: move)
   let placed = if create {
     let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: body)
@@ -2391,20 +2437,38 @@ fn instance_move_verification_of(answers: std.types.List<MoveUnitAnswer>) -> Mov
   else { MoveVerified }
 }
 
-fn instance_move_verification(move: InstanceMove) -> MoveVerification {
-  let root = move.row.instance.instance_root as String
-  if !instance_move_selected(row: move.row, target: move.target) || !instance_move_no_staging(root: root) {
+type MoveStagingRule
+  = StagingNone
+  | StagingRecovering { incoming: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection }
+
+fn instance_move_staging_admitted(row: gunbc.live_deploy.desired.DesiredDeployment, rule: MoveStagingRule) -> Bool {
+  match rule {
+    StagingNone => instance_move_no_staging(root: row.instance.instance_root as String)
+    StagingRecovering { incoming } => instance_move_recovery_staging(row: row, incoming: incoming) == RecoveryStagingClear
+  }
+}
+
+fn instance_move_verification_over(move: InstanceMove, rule: MoveStagingRule, answers: fn() -> std.types.List<MoveUnitAnswer>) -> MoveVerification {
+  if !instance_move_selected(row: move.row, target: move.target) || !instance_move_staging_admitted(row: move.row, rule: rule) {
     MoveVerifyRefused { text: "the selector and receipt do not name the requested release" }
   } else if !instance_move_fixed_matches(row: move.row, target: move.target) {
     MoveVerifyRefused { text: "the fixed executable, clean checkout and admitted ref do not match the selected release" }
   } else {
-    instance_move_verification_of(answers: instance_move_answers(
-      row: move.row,
-      release_unit: fn(u) { instance_move_unit_answer(selection: move.target, unit: u) },
-      state: fn(u) { instance_move_unit_state(unit: u) },
-      file: fn(u) { instance_move_unit_file_state(unit: u) },
-    ))
+    instance_move_verification_of(answers: answers())
   }
+}
+
+fn instance_move_host_answers(move: InstanceMove) -> std.types.List<MoveUnitAnswer> {
+  instance_move_answers(
+    row: move.row,
+    release_unit: fn(u) { instance_move_unit_answer(selection: move.target, unit: u) },
+    state: fn(u) { instance_move_unit_state(unit: u) },
+    file: fn(u) { instance_move_unit_file_state(unit: u) },
+  )
+}
+
+fn instance_move_verification(move: InstanceMove) -> MoveVerification {
+  instance_move_verification_over(move: move, rule: StagingNone, answers: fn() { instance_move_host_answers(move: move) })
 }
 
 fn instance_move_verification_exit(verification: MoveVerification) -> std.process.ProcessExit {
@@ -2435,8 +2499,12 @@ fn instance_move_await_over(observe: fn(Int) -> MoveVerification, delay: fn() ->
 }
 
 fn instance_move_await_verified(move: InstanceMove) -> MoveVerification {
+  instance_move_await_observing(observe: fn(attempt) { instance_move_verification(move: move) })
+}
+
+fn instance_move_await_observing(observe: fn(Int) -> MoveVerification) -> MoveVerification {
   instance_move_await_over(
-    observe: fn(attempt) { instance_move_verification(move: move) },
+    observe: observe,
     delay: fn() { extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_cadence) },
     attempt: 0,
     attempts: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_max_attempts(),
@@ -2445,7 +2513,7 @@ fn instance_move_await_verified(move: InstanceMove) -> MoveVerification {
 
 fn instance_move_route_from(record: MovePausedRecord, head: String, verification: MoveVerification, confirmed: Bool) -> MoveRoute {
   if !instance_move_install_settled(install: record.install, head: head) { MoveFull }
-  else { instance_move_route_of(verification: verification, confirmed: confirmed && record.install == NoInstallBegun, paused: record.units) }
+  else { instance_move_route_of(verification: verification, confirmed: confirmed && instance_move_record_closed(record: record), paused: record.units) }
 }
 
 fn instance_move_route_of(verification: MoveVerification, confirmed: Bool, paused: std.types.List<String>) -> MoveRoute {
@@ -2636,13 +2704,21 @@ fn instance_move_units_answer(row: gunbc.live_deploy.desired.DesiredDeployment, 
 }
 
 fn instance_move_restart_restored(back: InstanceMove) -> std.optional.Optional<String> {
+  instance_move_restart_restored_over(
+    back: back,
+    restart: fn() { gunbc.live_deploy.release_pair_activation_exec.boundary_restart(boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {}, restart_script: instance_move_restart_script(move: back)) },
+    answers: fn() { instance_move_host_answers(move: back) },
+  )
+}
+
+fn instance_move_restart_restored_over(back: InstanceMove, restart: fn() -> Bool, answers: fn() -> std.types.List<MoveUnitAnswer>) -> std.optional.Optional<String> {
   match instance_move_admits_legs(move: back, legs: instance_move_restart_legs(row: back.row, revision: back.target.head)) {
     std.optional.Present { value: why } => std.optional.Present { value: concat("the restored release's units were not restarted: ", why) }
     std.optional.Absent =>
-      if !gunbc.live_deploy.release_pair_activation_exec.boundary_restart(boundary: gunbc.live_deploy.release_pair_activation_exec.HostLive {}, restart_script: instance_move_restart_script(move: back)) {
+      if !restart() {
         std.optional.Present { value: "the restored release's units could not be restarted" }
       } else {
-        match instance_move_verification_exit(verification: instance_move_await_verified(move: back)) {
+        match instance_move_verification_exit(verification: instance_move_await_observing(observe: fn(attempt) { instance_move_verification_over(move: back, rule: StagingRecovering { incoming: back.current }, answers: answers) })) {
           std.process.ExitSuccess => std.optional.Absent
           std.process.ExitFailure { code: _, reason } => std.optional.Present { value: concat("the restored release's units do not verify: ", reason) }
         }
@@ -2779,18 +2855,48 @@ fn instance_move_switch_step_on_host(
       match instance_move_admits_legs(move: move, legs: instance_move_restart_legs(row: row, revision: target.head)) {
         std.optional.Present { value: why } => StepFailed { why: why }
         std.optional.Absent =>
-      match gunbc.live_deploy.release_pair_activation_exec.exec_run_activation_continuation(
+      instance_move_activation_finish(
+        run: gunbc.live_deploy.release_pair_activation_exec.exec_run_activation_continuation(
         base_root: row.instance.instance_root as String, serve_binary: row.instance.serve_binary as String, head: target.head, expected_digest: target.digest,
         pack_member: instance_move_candidate_binary(candidate: candidate), restart_script: instance_move_restart_script(move: move), serve_unit: row.names.unit_name,
         repository_path: row.instance.repo_root as String, port: row.instance.listen_port as Int,
         entries: instance_move_program_entries(move: move, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary),
-      ) {
-        gunbc.live_deploy.release_pair_activation_exec.ContinuationRefused { cause } => StepFailed { why: cause as String }
-        _ => StepDone
-      }
+        ),
+        units: instance_move_release_units(row: row),
+        answer: fn(u) { instance_move_unit_answer(selection: target, unit: u) },
+        restart: fn(units) { instance_move_run_legs(move: move, legs: instance_move_restart_legs_of(units: units), source_root: candidate) },
+      )
       }
     }
     SwitchRestorePredecessor => StepFailed { why: "restoring the predecessor is a rollback step, not a switch step" }
+  }
+}
+
+fn instance_move_activation_finish(
+  run: gunbc.live_deploy.release_pair_activation_exec.ContinuationRun,
+  units: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>,
+  answer: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer,
+  restart: fn(std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>) -> std.optional.Optional<String>,
+) -> MoveStepResult {
+  match run {
+    gunbc.live_deploy.release_pair_activation_exec.ContinuationRefused { cause } => StepFailed { why: cause as String }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationCredited { revision: _, restarted } => if restarted { StepDone } else { instance_move_restart_outstanding(units: units, answer: answer, restart: restart) }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationPending { reason: _, restarted } => if restarted { StepDone } else { instance_move_restart_outstanding(units: units, answer: answer, restart: restart) }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationEstablished { revision: _ } => instance_move_restart_outstanding(units: units, answer: answer, restart: restart)
+  }
+}
+
+fn instance_move_restart_outstanding(
+  units: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>,
+  answer: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer,
+  restart: fn(std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>) -> std.optional.Optional<String>,
+) -> MoveStepResult {
+  let outstanding = filter(units, u => match answer(u) { UnitRefused { text: _ } => true  _ => false })
+  if count(outstanding) == 0 { StepDone } else {
+    match restart(outstanding) {
+      std.optional.Absent => StepDone
+      std.optional.Present { value } => StepFailed { why: join(["the serve unit already runs the selected release, and ", join(map(outstanding, u => u.unit as String), ", "), " still runs another one and could not be restarted: ", value], "") }
+    }
   }
 }
 
@@ -2847,6 +2953,13 @@ fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.Pr
 }
 
 fn instance_move_switch_rehearsed(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
+  match instance_move_checkpoint_refusal_of(move: move, standing: instance_move_checkpoint_standing(move: move)) {
+    std.optional.Present { value: why } => std.process.exit_failure(reason: concat(why, "; refusing before any effect"))
+    std.optional.Absent => instance_move_switch_checkpointed(move: move, candidate: candidate)
+  }
+}
+
+fn instance_move_switch_checkpointed(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
   match instance_move_program_store_refusal(row: move.row) {
     std.optional.Present { value: why } => std.process.exit_failure(reason: concat(why, "; refusing before any effect, run prepare again"))
     std.optional.Absent => instance_move_switch_stored(move: move, candidate: candidate)
@@ -3829,9 +3942,7 @@ fn instance_move_fence_decision_over(move: InstanceMove, action: String, read: f
   if !any(instance_move_effect_actions, a => a == action) {
     FenceRefused { why: "unknown move action (plan, verify, bootstrap, prepare, switch, confirm, move, rollback)" }
   } else { match read() {
-    PausedUnreadable { why } =>
-      if any(["switch", "confirm", "move", "rollback"], a => a == action) { FenceRefused { why: concat(why, "; nothing was changed") } }
-      else { FenceRoutes { move: move, route: MoveFull } }
+    PausedUnreadable { why } => FenceRefused { why: concat(why, "; nothing was changed") }
     PausedRecorded { record } => match instance_move_subject_of(move: move, direction: instance_move_direction(action: action), record: record) {
       SubjectRefused { why } => FenceRefused { why: why }
       SubjectAdmitted { move: subject } => FenceRoutes { move: subject, route: if action == "move" {

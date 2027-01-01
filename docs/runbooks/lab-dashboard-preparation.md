@@ -113,6 +113,14 @@ The record also carries the open move's transaction: the predecessor and the inc
 - `move`, `prepare`, `switch` or `confirm` naming the transaction's incoming release continues that same move from its recorded predecessor, even after the selector already moved. Any other target refuses and names the open move.
 - `rollback` naming the transaction's predecessor returns to it. Naming any other release, the incoming one included, refuses and changes nothing; `move` to the incoming release finishes the move instead.
 - `bootstrap` refuses while a transaction is open.
+- While the record cannot be read, every command that changes the host refuses, `prepare` and `bootstrap` included. An absent record is not an unreadable one and refuses nothing.
+
+A successful run leaves the deployment able to accept its next legitimate move:
+
+- `move` to a release that verifies and was confirmed changes nothing only when the record is closed. If the record still holds a transaction, with no install begun and no trigger paused, `move` runs `confirm`, which closes it; another move is then admitted.
+- Activation credits a serve unit that already runs the selected release only when every release-bound unit runs it too. A unit still running another release is restarted before `confirm` verifies (`instance_move_activation_finish`).
+- A release's `.gunbc-rollback` is written once, by the first move into it, and is never overwritten. A move into a release whose record names another predecessor refuses before triggers pause or an install is recorded, so any other move stays open. That release is entered again only from its recorded predecessor.
+- A recovery, including the restart and verification of the restored predecessor, accepts a staging link that names another release and removes only its own. A forward `verify` accepts no staging link.
 
 What a failed move does is derived from what a restart would start, not configured per row (`gunbc.convergence_failure_disposition` `convergence_failure_disposition_of_facts`):
 

@@ -268,7 +268,15 @@ fn fixture_review_cases(
     && outcome(move: forward) == "left" && !at_a()
     && sh(script: "chmod 755 \"$1\"", root: a.executable)
     && outcome(move: forward) == "restored" && at_a()
-  wrong_release && staged_ours && staged_foreign && restarted_only_when_owed && not_executable && owner_not_executable && digest_left && checkout_left
+  let foreign_restarted = to_b() && sh(script: "ln -s /foreign \"$1/serving/current.next\"", root: root)
+    && outcome_with(move: forward, restore: fn() { gunbc.live_deploy.instance_release_move.instance_move_restore_prior(
+      move: forward, units_answer: fn() { false },
+      restart: fn() { gunbc.live_deploy.instance_release_move.instance_move_restart_restored_over(back: back, restart: fn() { true }, answers: fn() { [gunbc.live_deploy.instance_release_move.UnitAnswers] }) },
+    ) }) == "restored"
+    && at_a() && std.algebra.trim(s: staged_to(root: root)) == "/foreign"
+    && gunbc.live_deploy.instance_release_move.instance_move_verification_over(move: back, rule: gunbc.live_deploy.instance_release_move.StagingNone, answers: fn() { [gunbc.live_deploy.instance_release_move.UnitAnswers] }) != gunbc.live_deploy.instance_release_move.MoveVerified
+    && sh(script: "unlink \"$1/serving/current.next\"", root: root)
+  wrong_release && staged_ours && staged_foreign && foreign_restarted && restarted_only_when_owed && not_executable && owner_not_executable && digest_left && checkout_left
     && receipt_unread_left(row: row, a: a, b: b, forward: forward)
     && fresh_recovery(row: row, a: a, b: b, forward: forward)
     && rollback_retry_finishes(row: row, a: a, b: b, forward: forward)
@@ -921,7 +929,22 @@ fn transaction_matrix(
     }
     && std.algebra.trim(s: record_text()) == "none"
     && gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: a)
-  other_refused && deferred_holds && wrong_rollback_refused && repeat_unchanged
+  let from_x = move_of(row: row, current: c, target: b, bootstrap: false)
+  let tree = fn() { text(script: "find \"$1\" -mindepth 1 -printf '%p %m %s\\n' | sort", root: root) }
+  let before_gate = tree()
+  let gate_reason = exit_reason(e: gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsed(move: from_x, candidate: root))
+  let checkpoint_kept = repeat_unchanged
+    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing(move: forward) == gunbc.live_deploy.instance_release_move.CheckpointAgrees
+    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing(move: from_x) == (gunbc.live_deploy.instance_release_move.CheckpointNamesAnother { predecessor: a.head as String })
+    && std.algebra.string_contains(s: gate_reason, pattern: concat("already records its predecessor ", a.head as String))
+    && std.algebra.string_contains(s: gate_reason, pattern: "refusing before any effect")
+    && tree() == before_gate
+    && std.algebra.trim(s: record_text()) == "none"
+    && match fenced(move: move_of(row: row, current: a, target: c, bootstrap: false), action: "switch") {
+      gunbc.live_deploy.instance_release_move.FenceRoutes { move: subject, route: _ } => subject.current == a && subject.target == c
+      gunbc.live_deploy.instance_release_move.FenceRefused { why: _ } => false
+    }
+  other_refused && deferred_holds && wrong_rollback_refused && repeat_unchanged && checkpoint_kept
 }
 
 
