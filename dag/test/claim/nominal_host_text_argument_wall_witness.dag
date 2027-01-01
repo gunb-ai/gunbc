@@ -51,7 +51,7 @@ data concat_optional_source: String = "module probe_host_text_concat_optional\ni
 
 data join_optional_elements_source: String = "module probe_host_text_join_optional\nimport std.types { String, Int, List }\nfn text(o: String?) -> String { join([o], \",\") }\n"
 
-data concat_imported_coproduct_source: String = "module probe_host_text_concat_imported\nimport std.types { String, Int, List }\nimport extdeps.languages.json.parse { JsonDocumentGap }\nfn text(g: JsonDocumentGap) -> String { concat(\"gap=\", g) }\n"
+data concat_imported_coproduct_source: String = "module probe_host_text_concat_imported\nimport std.types { String, Int, List }\nimport extdeps.languages.json.parse { JsonParse }\nfn text(g: JsonParse) -> String { concat(\"gap=\", g) }\n"
 
 data concat_optional_carrier_source: String = "module probe_host_text_concat_optional_carrier\nimport std.types { String, Int, List }\nimport std.optional { Optional }\nfn text(o: Optional<Int>) -> String { concat(\"o=\", o) }\n"
 
@@ -90,7 +90,7 @@ test fn a_coproduct_separator_at_join_is_refused() -> gunbc.instruments.multi_mo
 }
 
 test fn a_record_at_string_length_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: string_length_record_source)), rendered_path: "src/probe_host_text_string_length_record.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "nominal P at host text 's' of string_length: no declared conversion"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter ''s' of string_length'")])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: string_length_record_source)), rendered_path: "src/probe_host_text_string_length_record.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "nominal P at host text 's' of string_length: no declared conversion"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter ''s' of string_length'")])
 }
 
 test fn control_string_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -137,7 +137,7 @@ test fn optional_elements_at_join_are_refused() -> gunbc.instruments.multi_modul
 }
 
 test fn an_imported_coproduct_at_concat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blocking_named_row(source: concat_imported_coproduct_source, subject: "nominal JsonDocumentGap at host text String formal of concat: no declared con…", rendered_path: "src/probe_host_text_concat_imported.rs")
+  blocking_named_row(source: concat_imported_coproduct_source, subject: "nominal JsonParse at host text String formal of concat: no declared conversion", rendered_path: "src/probe_host_text_concat_imported.rs")
 }
 
 test fn bool_text_writes_true_and_false() -> Bool {
@@ -153,5 +153,5 @@ test fn control_a_list_concat_through_an_unsolved_accumulator_is_accepted() -> g
 }
 
 test fn two_records_at_concat_are_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat_two_records_source)), rendered_path: "src/probe_host_text_concat_two_records.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "nominal P at host text 'a' of concat: no declared conversion"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "nominal P at host text 'b' of concat: no declared conversion")])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat_two_records_source)), rendered_path: "src/probe_host_text_concat_two_records.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "nominal P at host text 'a' of concat: no declared conversion"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "nominal P at host text 'b' of concat: no declared conversion")])
 }
