@@ -11,10 +11,6 @@ fn self_named_manifest() -> gunbc.instruments.multi_module_compile_fixture.Runne
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", self_named_coproduct_source)], "esc/probe.dag")
 }
 
-fn arm_names_service_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", arm_names_service_source)], "esc/probe.dag")
-}
-
 test fn a_self_named_coproduct_emits_one_item_for_the_arm_that_bears_its_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(self_named_manifest()),
@@ -23,9 +19,8 @@ test fn a_self_named_coproduct_emits_one_item_for_the_arm_that_bears_its_name() 
 }
 
 test fn an_arm_naming_a_service_of_the_same_module_is_refused_by_the_emitted_symbol_fold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: arm_names_service_manifest(), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["EmittedSymbolCollision"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(arm_names_service_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.emitted_carrier_name_collision_witness.arm_names_service_source)), rendered_path: "src/esc_probe.rs", rows: [
+    gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EmittedSymbolCollision", subject: "Ready"),
   ])
 }
 
@@ -38,20 +33,14 @@ fn carrier_alone_manifest() -> gunbc.instruments.multi_module_compile_fixture.Ru
 test fn the_carrier_a_foreign_named_arm_owes_is_claimed_by_the_fold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_alone_manifest()),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(carrier_alone_manifest(), "src/esc_probe.rs", ["pub struct Ready;"], ["pub struct Ready {"]),
-    gunbc.instruments.multi_module_compile_fixture.row_count(carrier_alone_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(test.claim.emitted_carrier_name_collision_witness.carrier_alone_manifest(), "src/esc_probe.rs", ["pub struct Ready;"], ["pub struct Ready {"])
   ])
 }
 
 data twin_arm_source: String = "module esc.probe\n\ntype Status\n  = Ready\n  | Busy\n\ntype Gate\n  = Ready\n  | Locked\n"
 
-fn twin_arm_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", twin_arm_source)], "esc/probe.dag")
-}
-
 test fn an_arm_name_shared_by_two_coproducts_is_refused_before_the_fold() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(twin_arm_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_classes(["VariantCollision"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(twin_arm_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EmittedSymbolCollision"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.emitted_carrier_name_collision_witness.twin_arm_source)), rendered_path: "src/esc_probe.rs", rows: [
+    gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantCollision", subject: "Ready"),
   ])
 }

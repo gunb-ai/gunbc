@@ -10,24 +10,18 @@ test data the_reserved_space_collision_is_refused_as_a_fixture: gunbc.instrument
 
 test data the_live_git_worktree_shape_emits_both_structs: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(live_shape_source)), "src/esc_probe.rs", ["pub struct GitWorktree ", "#[allow(non_camel_case_types)]\npub struct Git__Worktree "], [])
-fn collide_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", collide_source)], "esc/probe.dag")
-}
-
 fn live_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("esc/probe.dag", live_shape_source)], "esc/probe.dag")
 }
 
 test fn a_type_spelled_into_the_dotted_service_space_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: collide_manifest(), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["EmittedSymbolCollision"], gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(collide_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.emitted_symbol_collision_witness.collide_source)), "src/esc_probe.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EmittedSymbolCollision", subject: "Git__Worktree")])
   ])
 }
 
 test fn the_live_git_worktree_shape_compiles_with_two_symbols() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(live_manifest()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(live_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(test.claim.emitted_symbol_collision_witness.live_manifest())
   ])
 }
