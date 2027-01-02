@@ -65,6 +65,68 @@ fn ipmitool_sol_activate_refusal_text(refusal: IpmitoolSolActivateRefusal) -> St
   }
 }
 
+data ipmitool_sol_deactivate_release_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/ipmitool/ipmitool/blob/ipmitool-1.8.19/src/ipmi_sol.c"
+  }
+}
+
+type IpmitoolSolDeactivateAnswer
+  = SolPayloadAlreadyDeactivated
+  | SolPayloadDeactivationDisabled
+  | SolPayloadDeactivationUnanswered
+  | SolPayloadDeactivationError
+
+data ipmitool_sol_deactivate_already_ended_line: String = "Info: SOL payload already de-activated"
+
+data ipmitool_sol_deactivate_disabled_line: String = "Info: SOL payload type disabled"
+
+data ipmitool_sol_deactivate_no_response_line: String = "Error: No response de-activating SOL payload"
+
+data ipmitool_sol_deactivate_error_head: String = "Error de-activating SOL payload: "
+
+data text_lead: String = ": "
+
+data ipmitool_sol_deactivate_answer_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.bmc.ipmi",
+    decl_name: "IpmitoolSolDeactivateAnswer",
+    field: std.decl_ref.WholeDeclaration
+  },
+  authority: ipmitool_sol_deactivate_release_anchor
+}
+
+fn ipmitool_sol_deactivate_answer(stderr_text: String) -> IpmitoolSolDeactivateAnswer? {
+  if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_already_ended_line) {
+    std.optional.Present { value: SolPayloadAlreadyDeactivated }
+  } else if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_disabled_line) {
+    std.optional.Present { value: SolPayloadDeactivationDisabled }
+  } else if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_no_response_line) {
+    std.optional.Present { value: SolPayloadDeactivationUnanswered }
+  } else if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_error_head) {
+    std.optional.Present { value: SolPayloadDeactivationError }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn ipmitool_sol_deactivate_answer_text_with_tool_text(answer: IpmitoolSolDeactivateAnswer, tool_text: String) -> String {
+  match answer {
+    SolPayloadDeactivationError => concat(ipmitool_sol_deactivate_answer_text(answer: answer), concat(text_lead, tool_text))
+    _ => ipmitool_sol_deactivate_answer_text(answer: answer)
+  }
+}
+
+fn ipmitool_sol_deactivate_answer_text(answer: IpmitoolSolDeactivateAnswer) -> String {
+  match answer {
+    SolPayloadAlreadyDeactivated => "the SOL payload was already de-activated, so no session was open"
+    SolPayloadDeactivationDisabled => "the SOL payload type is disabled on the BMC"
+    SolPayloadDeactivationUnanswered => "the BMC gave no answer to the deactivation, so whether the session ended is unknown"
+    SolPayloadDeactivationError => "the client reported an error de-activating the SOL payload"
+  }
+}
+
 type IpmiAuthenticationAlgorithm
   = RakpNone
   | RakpHmacSha1
@@ -414,7 +476,7 @@ service diagnostic.ipmi.Tool {
   operation SolDeactivate {
     requires std.resources.Network
     input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
-    output { stdout: String from "stdout", success: Bool from "exit_success" }
+    output { stdout: String from "stdout", transport_stderr: String from "stderr", exit_code: Int from "exit_code", success: Bool from "exit_success" }
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "-R", "{retry_bound_retries}", "-N", "{retry_bound_timeout}", "-U", "{username}", "-f", "{password_file}", "sol", "deactivate"] }
     exit {
       0 => Unit

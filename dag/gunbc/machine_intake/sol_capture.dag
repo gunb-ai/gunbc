@@ -253,7 +253,11 @@ data sol_workflow_suffix: String = ".workflow"
 
 data sol_client_suffix: String = ".client"
 
-data sol_workflow_event_prefix: String = "gunbc-workflow: "
+data sol_workflow_request_prefix: String = "gunbc-workflow: "
+
+data sol_workflow_answer_prefix: String = "gunbc-workflow-answer: "
+
+data sol_workflow_instant_marker: String = " at="
 
 fn sol_workflow_events_path(capture_path: String) -> String {
   concat(capture_path, sol_workflow_suffix)
@@ -298,28 +302,82 @@ fn sol_is_held(pid_path: String) -> Bool {
   }
 }
 
+fn sol_deactivate_answer(
+  subject: SolCaptureSubject,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+) -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.sol_capture", decl_name: "sol_release"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "answered_attempt_at"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_multi_line_tool_text_is_recorded_on_one_line"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_no_response_answer_is_kept_beside_the_deactivation_and_recorded"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_refused_deactivation_answer_lies_after_the_earlier_events"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_released_answer_lies_after_the_earlier_events"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_an_already_deactivated_answer_is_kept_beside_the_deactivation_and_recorded"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_an_answer_line_is_not_read_as_a_request_to_end_the_session"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_an_answer_recorded_before_the_start_bound_it_is_gone_afterwards"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_is_not_recorded_when_the_events_file_cannot_be_read"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_is_recorded_when_the_events_file_is_not_there"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_is_written_after_the_start_it_belongs_to"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_record_leaves_the_pre_teardown_copies_as_they_were"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_stands_in_the_events_file_after_the_start_bound_it"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_start_of_a_session_after_a_refused_deactivation_still_starts"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_teardown_request_is_named_and_the_answer_is_not"),
+  ]
+{
+  let dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
+    bmc_host: subject.controller.host,
+    username: username,
+    password_file: password_file,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
+  )
+  let answered_at = gunbc.clock_read.clock_now_probed_at_or_unknown()
+  gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: dropped.success, exit_code: dropped.exit_code, tool_text: dropped.transport_stderr, at: answered_at)
+}
+
 fn sol_release(
   subject: SolCaptureSubject,
   proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
   username: std.types.NonEmptyStr,
   password_file: std.types.NonEmptyStr,
-) -> Bool
+) -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_release_sol"),
   ]
 {
   match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: subject.host, label: concat(subject.label, " SOL release")) {
-    std.optional.Present { value: _ } => return false
-    std.optional.Absent => {}
+    std.optional.Present { value: r } => gunbc.machine_intake.sol_release_answer.SolReleaseNotIssued { reason: r }
+    std.optional.Absent => sol_deactivate_answer(subject: subject, username: username, password_file: password_file)
   }
-  dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
-    bmc_host: subject.controller.host,
-    username: username,
-    password_file: password_file,
-    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
-  )
-  dropped.success
+}
+
+fn sol_release_record_answer(capture_path: String, attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt) -> Bool
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_release_sol"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_start_after_release"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_multi_line_tool_text_is_recorded_on_one_line"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_no_response_answer_is_kept_beside_the_deactivation_and_recorded"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_refused_deactivation_answer_lies_after_the_earlier_events"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_a_released_answer_lies_after_the_earlier_events"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_an_already_deactivated_answer_is_kept_beside_the_deactivation_and_recorded"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_an_answer_line_is_not_read_as_a_request_to_end_the_session"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_an_answer_recorded_before_the_start_bound_it_is_gone_afterwards"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_is_not_recorded_when_the_events_file_cannot_be_read"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_is_recorded_when_the_events_file_is_not_there"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_record_leaves_the_pre_teardown_copies_as_they_were"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_stands_in_the_events_file_after_the_start_bound_it"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_recorded_line_carries_the_instant_the_answer_came"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_teardown_request_is_named_and_the_answer_is_not"),
+  ]
+{
+  match attempt {
+    gunbc.machine_intake.sol_release_answer.SolReleaseNotIssued { reason: _ } => false
+    gunbc.machine_intake.sol_release_answer.SolReleaseReleased { at: a } => sol_workflow_event_append(capture_path: capture_path, line: sol_workflow_event_line(prefix: sol_workflow_answer_prefix, act: gunbc.machine_intake.sol_release_answer.sol_release_answer_event_act(attempt: attempt), at: a))
+    gunbc.machine_intake.sol_release_answer.SolReleaseNotReleased { answer: _, exit_code: _, tool_text: _, at: a } => sol_workflow_event_append(capture_path: capture_path, line: sol_workflow_event_line(prefix: sol_workflow_answer_prefix, act: gunbc.machine_intake.sol_release_answer.sol_release_answer_event_act(attempt: attempt), at: a))
+  }
 }
 
 fn sol_bind_capture_to_attempt(capture_path: String) -> Bool {
@@ -333,15 +391,29 @@ data sol_teardown_act: String = "SOL deactivate requested by this run's teardown
 
 data sol_pre_teardown_suffix: String = ".pre-teardown"
 
+fn sol_workflow_event_line(prefix: String, act: String, at: std.types.NonEmptyStr) -> String {
+  concat(prefix, concat(act, concat(gunbc.machine_intake.sol_capture.sol_workflow_instant_marker, at as String)))
+}
+
+fn sol_workflow_event_append(capture_path: String, line: String) -> Bool {
+  let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)
+  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path)
+  if events.success {
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(events.content, concat(line, "\n"))).success
+  } else if events.error_kind == "not_found" {
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(line, "\n")).success
+  } else {
+    false
+  }
+}
+
 fn sol_teardown_record(capture_path: String, act: String) -> Bool {
   let client_path = gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path)
   let capture = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
   let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: client_path)
-  let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)
-  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path)
   extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture_path, sol_pre_teardown_suffix), content: if capture.success { capture.content } else { "" }).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(client_path, sol_pre_teardown_suffix), content: if client.success { client.content } else { "" }).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(act, concat(" at=", concat(gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n")))))).success
+    && sol_workflow_event_append(capture_path: capture_path, line: sol_workflow_event_line(prefix: sol_workflow_request_prefix, act: act, at: gunbc.clock_read.clock_now_probed_at_or_unknown()))
 }
 
 data sol_activation_suffix: String = ".activated"

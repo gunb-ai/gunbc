@@ -224,7 +224,11 @@ fn sol_activate_held_handler(w: MtCollins1BootWorld, call: v2.std.operation_real
 }
 
 fn sol_deactivate_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
-  exited_step(state: with_bmc(w: exit_processes(w: w, ending: is_collector), bmc: gunbc.bmc_model.bmc_with_sol_session(world: w.bmc, open: false)), stdout: "", exit_code: 0)
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line } },
+    state: with_bmc(w: exit_processes(w: w, ending: is_collector), bmc: gunbc.bmc_model.bmc_with_sol_session(world: w.bmc, open: false)),
+    elapsed: std.measure.second(count: 1),
+  }
 }
 
 fn sol_release_held_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
