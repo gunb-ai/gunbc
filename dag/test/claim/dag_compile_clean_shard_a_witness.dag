@@ -1,22 +1,22 @@
 module test.claim.dag_compile_clean_shard_a_witness
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-data witness_compose_red_on_injected_failure: Bool = compose_compile_clean_shard_verdicts(
-  verdicts: [ShardClean, ShardFailed { entry_path: shard_a_exemplar_entry_path() }]
-) != ShardClean
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+data witness_compose_red_on_injected_failure: Bool = gunbc.instruments.dag_compile_clean_partition.compose_compile_clean_shard_verdicts(
+  verdicts: [gunbc.instruments.dag_compile_clean_partition.ShardClean, gunbc.instruments.dag_compile_clean_partition.ShardFailed { entry_path: gunbc.instruments.dag_compile_clean_shard_transport.shard_a_exemplar_entry_path() }]
+) != gunbc.instruments.dag_compile_clean_partition.ShardClean
 
 test fn compile_clean_partition_boundary_matches_compile_clean_source_roots() -> Bool {
-  witness_partition_entry_roots_are_witness_layer_roots()
-    && witness_partition_pool_roots_are_compile_clean_source_roots()
+  gunbc.instruments.dag_compile_clean_partition.witness_partition_entry_roots_are_witness_layer_roots()
+    && gunbc.instruments.dag_compile_clean_partition.witness_partition_pool_roots_are_compile_clean_source_roots()
 }
 
 test fn compile_clean_shard_verdict_compose_laws_hold() -> Bool {
-  witness_compose_all_clean_is_clean()
-    && witness_compose_any_failure_fails_closed()
-    && witness_compose_associativity()
-    && witness_reduce_projection_preserves_compose()
-    && witness_empty_compose_is_unknown_reduce()
+  gunbc.instruments.dag_compile_clean_partition.witness_compose_all_clean_is_clean()
+    && gunbc.instruments.dag_compile_clean_partition.witness_compose_any_failure_fails_closed()
+    && gunbc.instruments.dag_compile_clean_partition.witness_compose_associativity()
+    && gunbc.instruments.dag_compile_clean_partition.witness_reduce_projection_preserves_compose()
+    && gunbc.instruments.dag_compile_clean_partition.witness_empty_compose_is_unknown_reduce()
 }
 
 test fn compile_clean_shard_verdict_compose_RED_on_injected_failure() -> Bool {
@@ -24,5 +24,5 @@ test fn compile_clean_shard_verdict_compose_RED_on_injected_failure() -> Bool {
 }
 
 test fn compile_clean_shard_a_exemplar_compile_green() -> Bool {
-  run_shard_a_exemplar_compile()
+  gunbc.instruments.dag_compile_clean_shard_transport.run_shard_a_exemplar_compile()
 }
