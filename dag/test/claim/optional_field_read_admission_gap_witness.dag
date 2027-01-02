@@ -24,7 +24,7 @@ test fn the_same_first_at_a_call_argument_is_refused() -> gunbc.instruments.mult
 }
 
 fn ofr_field_read_accepted_source() -> String {
-  "module ofr.field_read\n\nimport std.types { Bool, List, String }\n\ntype Level {\n  id: String\n}\n\nfn levels() -> List<Level> {\n  [Level { id: \"l1\" }]\n}\n\nfn probe() -> Bool {\n  levels().first() == levels().first()\n}\n"
+  "module ofr.field_read\n\nimport std.types { Bool, List, String }\n\ntype Level {\n  id: String\n}\n\nfn levels() -> List<Level> {\n  [Level { id: \"l1\" }]\n}\n\nfn probe() -> Bool {\n  match levels().first() {\n    Present { value: l } => l.id == \"l1\"\n    Absent => false\n  }\n}\n"
 }
 
 fn ofr_call_arg_accepted_source() -> String {

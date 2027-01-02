@@ -3,7 +3,7 @@ module test.claim.provisioning.seed_artifact_fetch_forged_probe_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data control_source: String = "module probe_seed_artifact_fetch_harness_control\nfn named(a: extdeps.provisioning.ubuntu_seeded_install_media.AdmittedSeedArtifact) -> String { a.basename.value as String }\n"
+data control_source: String = "module probe_seed_artifact_fetch_harness_control\nimport std.types { Bool, String }\nimport extdeps.provisioning.ubuntu_seeded_install_media { AdmittedSeedArtifact }\nimport extdeps.provisioning.ubuntu_seeded_install_media_remaster { install_media_remaster_write_nocloud_seed }\nfn named(a: AdmittedSeedArtifact) -> String { a.basename.value as String }\n"
 data write_nocloud_seed_caller_source: String = "module probe_seed_artifact_write_nocloud_seed_twin\nfn wrote_the_seed(host: gunbc.host_command_binding.CommandHost, work_dir: std.types.NonEmptyStr, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> String? {\n  extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_write_nocloud_seed(host: host, work_dir: work_dir, input: input)\n}\n"
 
 data forged_fetch_one_call_source: String = "module probe_seed_artifact_fetch_forged_one\nfn rebound_one(host: gunbc.host_command_binding.CommandHost, artifact: extdeps.provisioning.ubuntu_seeded_install_media.AdmittedSeedArtifact) -> String? {\n  extdeps.provisioning.ubuntu_seeded_install_media_remaster.install_media_remaster_fetch_artifact(host: host, nocloud_dir: \"/tmp/work/gunbc-runner\" as std.types.NonEmptyStr, artifact: artifact)\n}\n"
