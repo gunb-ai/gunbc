@@ -17,6 +17,8 @@ fn path_lies_directly_under(dir: String, prefix: String) -> Bool {
   let slots = split(s: dir, delimiter: prefix)
   if count(slots) != 2 {
     false
+  } else if string_length(s: dir) != string_length(s: prefix) + 6 {
+    false
   } else {
     test.claim.temporary_folder.last_slot_bears_no_slash(slots: slots)
   }
@@ -42,7 +44,8 @@ test fn a_folder_request_answers_a_folder_only_when_it_succeeded_and_names_one_u
     && test.claim.temporary_folder.claim("a made request with empty words answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: "")))
     && test.claim.temporary_folder.claim("a made request naming a path outside its prefix answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: "/home/someone/else/dir")))
     && test.claim.temporary_folder.claim("a made request naming a path under its prefix answers exactly that path", test.claim.temporary_folder.answers_folder(test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: named), named))
-    && test.claim.temporary_folder.claim("a made request naming a folder deeper than one level under its prefix answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: concat(prefix, "abc123/nested"))))
+    && test.claim.temporary_folder.claim("a made request naming a folder whose rest is six characters with a slash in it answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: concat(prefix, "ab/cde"))))
+    && test.claim.temporary_folder.claim("a made request naming a folder whose rest is longer than six characters answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: concat(prefix, "abc123old"))))
 }
 
 fn answers_folder(answer: std.optional.Optional<String>, wanted: String) -> Bool {
