@@ -52,7 +52,7 @@ test fn w_alias_chain_past_the_bound_is_undecided() -> gunbc.instruments.multi_m
         gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.short_alias_chain_source)),
         emitted_file: "src/probe_arith_short_alias_chain.rs",
-        includes: ["fn f"],
+        includes: ["fn f("],
         excludes: ["compile_error!("],
       ),
   ])
@@ -62,7 +62,7 @@ test fn w_alias_chain_within_the_bound_keeps_its_carrier() -> gunbc.instruments.
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.short_alias_chain_source)),
     emitted_file: "src/probe_arith_short_alias_chain.rs",
-    includes: ["fn f"],
+    includes: ["fn f("],
     excludes: ["compile_error!("],
   )
 }
@@ -95,7 +95,7 @@ test fn w_nat_plus_kernel_float_refuses() -> gunbc.instruments.multi_module_comp
         gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_plus_nat_source)),
         emitted_file: "src/probe_arith_nat_plus_nat.rs",
-        includes: ["fn f"],
+        includes: ["fn f("],
         excludes: ["compile_error!("],
       ),
   ])
@@ -111,7 +111,7 @@ test fn w_nat_plus_unmodeled_carrier_refuses() -> gunbc.instruments.multi_module
         gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_plus_nat_source)),
         emitted_file: "src/probe_arith_nat_plus_nat.rs",
-        includes: ["fn f"],
+        includes: ["fn f("],
         excludes: ["compile_error!("],
       ),
   ])
@@ -129,7 +129,7 @@ test fn w_nat_plus_declared_int_is_not_nat() -> gunbc.instruments.multi_module_c
         gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_plus_nat_source)),
         emitted_file: "src/probe_arith_nat_plus_nat.rs",
-        includes: ["fn f"],
+        includes: ["fn f("],
         excludes: ["compile_error!("],
       ),
   ])
@@ -145,7 +145,7 @@ test fn w_nat_plus_int_is_not_nat() -> gunbc.instruments.multi_module_compile_fi
         gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_plus_nat_source)),
         emitted_file: "src/probe_arith_nat_plus_nat.rs",
-        includes: ["fn f"],
+        includes: ["fn f("],
         excludes: ["compile_error!("],
       ),
   ])
@@ -161,7 +161,7 @@ test fn w_int_plus_nat_is_not_nat() -> gunbc.instruments.multi_module_compile_fi
         gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.int_plus_int_source)),
         emitted_file: "src/probe_arith_int_plus_int.rs",
-        includes: ["fn f"],
+        includes: ["fn f("],
         excludes: ["compile_error!("],
       ),
   ])
@@ -177,7 +177,7 @@ test fn w_negated_nat_is_not_nat() -> gunbc.instruments.multi_module_compile_fix
         gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.neg_int_source)),
         emitted_file: "src/probe_arith_neg_int.rs",
-        includes: ["fn f"],
+        includes: ["fn f("],
         excludes: ["compile_error!("],
       ),
   ])
@@ -187,27 +187,45 @@ test fn w_nat_plus_nat_stays_nat() -> gunbc.instruments.multi_module_compile_fix
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_plus_nat_source)),
     emitted_file: "src/probe_arith_nat_plus_nat.rs",
-    includes: ["fn f"],
+    includes: ["fn f("],
     excludes: ["compile_error!("],
   )
 }
 
 test fn w_int_plus_int_stays_int() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.int_plus_int_source)),
-    emitted_file: "src/probe_arith_int_plus_int.rs",
-    includes: ["fn f"],
-    excludes: ["compile_error!("],
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+        gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.int_plus_int_cast_source)),
+        rendered_path: "src/probe_arith_int_plus_cast.rs",
+        rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Int as Nat is a refinement cast, not a re-typing -- an arbitrar…")],
+      ),
+        gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.int_plus_int_source)),
+        emitted_file: "src/probe_arith_int_plus_int.rs",
+        includes: ["fn f("],
+        excludes: ["compile_error!("],
+      ),
+  ])
 }
 
+data nat_difference_cast_source: String = "module probe_arith_nat_minus_cast\nfn f(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { (a - b) as std.nat.Nat }\n"
+
+data int_plus_int_cast_source: String = "module probe_arith_int_plus_cast\nfn f(a: std.types.Int, b: std.types.Int) -> std.nat.Nat { (a + b) as std.nat.Nat }\n"
+
 test fn w_nat_difference_is_int() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_minus_nat_is_int_source)),
-    emitted_file: "src/probe_arith_nat_minus_nat.rs",
-    includes: ["fn f"],
-    excludes: ["compile_error!("],
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+        gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_difference_cast_source)),
+        rendered_path: "src/probe_arith_nat_minus_cast.rs",
+        rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Int as Nat is a refinement cast, not a re-typing -- an arbitrar…")],
+      ),
+        gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arithmetic_carrier_witness.nat_minus_nat_is_int_source)),
+        emitted_file: "src/probe_arith_nat_minus_nat.rs",
+        includes: ["fn f("],
+        excludes: ["compile_error!("],
+      ),
+  ])
 }
 
 data nat_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.nat", decl_name: "Nat")
