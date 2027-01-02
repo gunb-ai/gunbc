@@ -2010,6 +2010,98 @@ fn unit_copy_of(stage: gunbc.fleet.unit_live_image.UnitLiveImageStage) -> gunbc.
   }
 }
 
+fn unit_diag_observation_tag(o: gunbc.fleet.unit_live_image.UnitLiveImageObservation) -> String {
+  match o {
+    gunbc.fleet.unit_live_image.ConsoleSpeedMissing { unit: _ } => "console speed missing"
+    gunbc.fleet.unit_live_image.ConsoleSpeedRefusedOnTheRow { unit: _, answer: _ } => "console speed refused on the row"
+    gunbc.fleet.unit_live_image.ImagePlanRefused { unit: _, why: _ } => "image plan refused"
+    gunbc.fleet.unit_live_image.StandingImage { unit: _, built: _, path: p, size: sz } =>
+      concat("standing at ", concat(p as String, concat(" size ", match sz { gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: _ } => "measured"  gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } => r })))
+    gunbc.fleet.unit_live_image.AnotherUnitImage { unit: _, asked_build_key: _, found: _ } => "another unit image"
+    gunbc.fleet.unit_live_image.NotBuiltYet { unit: _, asked_build_key: _, room: _ } => "not built yet"
+    gunbc.fleet.unit_live_image.RecordedImageGone { unit: _, asked_build_key: _, path: p, recorded: _ } => concat("recorded image gone at ", p)
+    gunbc.fleet.unit_live_image.RecordDisagrees { unit: _, asked_build_key: _, path: _, recorded: _, observed: _ } => "record disagrees"
+    gunbc.fleet.unit_live_image.CannotSee { unit: _, asked_build_key: _, why: _ } => "cannot see"
+  }
+}
+
+fn unit_diag_stage_tag(stage: gunbc.fleet.unit_live_image.UnitLiveImageStage) -> String {
+  match stage {
+    gunbc.fleet.unit_live_image.NothingStaged { observation: o } => concat("nothing staged: ", unit_diag_observation_tag(o: o))
+    gunbc.fleet.unit_live_image.SshContextForTheEdgeRefused { preparation: _ } => "ssh context refused"
+    gunbc.fleet.unit_live_image.EdgeAdmissionRefused { admission: _ } => "edge admission refused"
+    gunbc.fleet.unit_live_image.ImageNotPublishedOnExportHost { observation: o, build: _ } => concat("image not published on export host: ", unit_diag_observation_tag(o: o))
+    gunbc.fleet.unit_live_image.StagedOnEdge { observation: _, build: _, copy: c } =>
+      match c {
+        gunbc.fleet.unit_live_image.Copied { staged: st, runner_scratch_removed: rr, edge_scratch_removed: er } =>
+          concat("copy done; staged ", concat(match st {
+            gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: p, leftovers: ls, cause: c2 } => concat("placed ", concat(p as String, concat(" leftovers=", concat(join(ls, ","), concat(" cause=", c2))))
+            gunbc.fleet.site_pxe_edge_live_staging.LiveStagingNothingToWrite { image_path: p, reason: r } => concat("nothing to write at ", concat(p, concat(": ", r)))
+            gunbc.fleet.site_pxe_edge_live_staging.LiveStagingWouldWrite { image_path: p, observed: o2 } => concat("would write ", concat(p, concat(": ", o2)))
+            gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { step: st2, reason: r, leftovers: ls } => concat("refused at ", concat(st2, concat(": ", concat(r, concat(" leftovers=", join(ls, ","))))))
+            gunbc.fleet.site_pxe_edge_live_staging.LiveStagingUnobservable { step: st2, reason: r, leftovers: ls } => concat("unobservable at ", concat(st2, concat(": ", concat(r, concat(" leftovers=", join(ls, ","))))))
+          }, concat(" runner removed=", concat(match rr { gunbc.host_command_binding.Removed { dir: _ } => "yes"  _ => "no" }, concat(" edge removed=", match er { gunbc.host_command_binding.Removed { dir: _ } => "yes"  _ => "no" }))))))
+        gunbc.fleet.unit_live_image.CopyRefused { why: why, runner_scratch_removed: _, edge_scratch_removed: _ } =>
+          concat("copy refused: ", match why {
+            gunbc.fleet.unit_live_image.RunnerScratchNotAcquired { outcome: _ } => "runner scratch"
+            gunbc.fleet.unit_live_image.EdgeScratchNotAcquired { outcome: _ } => "edge scratch"
+            gunbc.fleet.unit_live_image.PullNotDone { outcome: _ } => "pull"
+            gunbc.fleet.unit_live_image.RoomUnreadable { reading: _ } => "room unreadable"
+            gunbc.fleet.unit_live_image.RoomTooSmall { available: a, required: q } => concat("room short available=", concat(to_string(std.measure.byte_size_count(b: a)), concat(" required=", to_string(std.measure.byte_size_count(b: q)))))
+            gunbc.fleet.unit_live_image.PushNotDone { outcome: _ } => "push"
+          })
+      }
+  }
+}
+
+test fn unit_diag_the_frame_returns_the_stage() -> Bool {
+  match unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge) {
+    RunReturned { stage: _, words: _ } => true
+    RunEnded { cause: _, words: _ } => false
+  }
+}
+
+test fn unit_diag_the_route_holds_a_pull() -> Bool {
+  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+  unit_index_of(steps: unit_run_steps(run: run), tool: "scp", needle: unit_standing_path as String) >= 0
+}
+
+test fn unit_diag_the_route_holds_a_room_reading() -> Bool {
+  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+  unit_index_of(steps: unit_run_steps(run: run), tool: "df", needle: edge_scratch_dir as String) >= 0
+}
+
+test fn unit_diag_the_route_holds_a_push() -> Bool {
+  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+  unit_index_of(steps: unit_run_steps(run: run), tool: "scp", needle: edge_scratch_dir as String) >= 0
+}
+
+test fn unit_diag_the_route_holds_the_staging() -> Bool {
+  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+  unit_index_of(steps: unit_run_steps(run: run), tool: "install", needle: pushed_edge_file as String) >= 0
+}
+
+test fn unit_diag_the_stage_is_staged_on_edge() -> Bool {
+  match unit_run_stage(run: unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)) {
+    gunbc.fleet.unit_live_image.StagedOnEdge { observation: _, build: _, copy: _ } => true
+    _ => false
+  }
+}
+
+test fn unit_diag_the_observe_sees_a_standing_image() -> Bool {
+  match unit_run_stage(run: unit_stage_in_frame(s: unit_script_standing(), mode: gunbc.fleet.unit_live_image.ObserveOnly)) {
+    gunbc.fleet.unit_live_image.NothingStaged { observation: gunbc.fleet.unit_live_image.StandingImage { unit: _, built: _, path: _, size: _ } } => true
+    _ => false
+  }
+}
+
+test fn unit_diag_the_observe_route_reads_the_record_and_the_size() -> Bool {
+  let run = unit_stage_in_frame(s: unit_script_standing(), mode: gunbc.fleet.unit_live_image.ObserveOnly)
+  let w = unit_run_steps(run: run)
+  unit_index_of(steps: w, tool: "cat", needle: unit_record_path as String) >= 0
+    && unit_index_of(steps: w, tool: "wc", needle: unit_standing_path as String) >= 0
+}
+
 test fn the_recorded_route_pulls_reads_the_room_pushes_stages_the_pushed_file_then_removes_both_scratch_dirs() -> Bool {
   let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
   let w = unit_run_steps(run: run)
