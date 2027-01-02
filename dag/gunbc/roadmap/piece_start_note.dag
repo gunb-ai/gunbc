@@ -13,8 +13,13 @@ fn written(state: String, said: String) -> String? {
   let _ = extdeps.shell.shell.Remove.FileForce(path: next as std.types.FilePath)
   let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: next, content: gunbc.roadmap.piece_start_note.dated(said: said, at: extdeps.clock.Clock.Now().timestamp))
   if !wrote.success { Present { value: wrote.error } }
-  else if !gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: next, destination: path), transport: extdeps.exec.command.LocalExec).success { Present { value: concat("cannot replace ", path) } }
-  else { none }
+  else {
+    match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: next, destination: path), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => Present { value: std.algebra.trim(s: stderr) }
+      extdeps.shell.exec.ProcessOutputPresent { text: _ } => none
+      extdeps.shell.exec.ProcessOutputAbsent => none
+    }
+  }
 }
 
 fn shown(read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> String {
