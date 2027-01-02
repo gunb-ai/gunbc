@@ -37,7 +37,7 @@ pub fn declaration_is_grounded_coproduct_native_alias(
                     (__tco_loop_module_path, __tco_loop_decl_name) = (
                         Rc::new(v1_rt::list_take(
                             &segments.clone(),
-                            v1_rt::int_sub((segments.clone().len() as i64), 1),
+                            v1_rt::int_sub((segments.len() as i64), 1),
                         ))
                         .join(&".".to_string()),
                         crate::v1_std_core::qualified_last_segment(decl_name),
@@ -60,7 +60,7 @@ pub fn every_declarer_is_grounded_coproduct_native_alias(
             decls,
             crate::v1_std_core::qualified_last_segment(name),
         );
-        (((identities.clone().len() as i64) > 0)
+        (((identities.len() as i64) > 0)
             && identities.iter().cloned().all(|identity| {
                 declaration_is_grounded_coproduct_native_alias("".to_string(), identity.clone())
             }))
@@ -1627,7 +1627,7 @@ pub fn type_item_has_rust_nominal_shell_authority(
                 item.clone(),
                 source_indices.clone(),
             ) {
-                if (((item.params.clone().len() as i64) == 0)
+                if (((item.params.len() as i64) == 0)
                     && (rust_opaque_kernel_alias_type_eligible(item_text.clone())
                         || rust_opaque_declaration_has_exact_row(
                             module_name.clone(),
@@ -1636,7 +1636,7 @@ pub fn type_item_has_rust_nominal_shell_authority(
                 {
                     true
                 } else {
-                    if ((item.params.clone().len() as i64) > 0) {
+                    if ((item.params.len() as i64) > 0) {
                         if is_parametric_opaque_type_decl_item(item.clone(), source_indices.clone())
                         {
                             true
@@ -1647,7 +1647,7 @@ pub fn type_item_has_rust_nominal_shell_authority(
                                 if (crate::v1_compiler_emit_core_support::is_type_alias_return_node(
                                     rhs.clone(),
                                     source_indices.clone(),
-                                ) && ((rhs.children.clone().len() as i64) > 0))
+                                ) && ((rhs.children.len() as i64) > 0))
                                 {
                                     alias_rhs_nominal_shell_has_rust_authority(
                                         rhs.clone(),
@@ -1826,9 +1826,7 @@ pub fn alias_rhs_nominal_shell_has_rust_authority(
     module_index: Rc<ModuleIndex>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if ((n.connective.clone() == Connective::NoConnective)
-            && ((n.children.clone().len() as i64) > 0))
-        {
+        if ((n.connective.clone() == Connective::NoConnective) && ((n.children.len() as i64) > 0)) {
             {
                 let name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
                 let def_mod = alias_rhs_base_module_filename(
@@ -1869,7 +1867,7 @@ pub fn alias_rhs_nominal_shell_has_rust_authority(
             }
         } else {
             if ((n.connective.clone() == Connective::NoConnective)
-                && ((n.children.clone().len() as i64) == 0))
+                && ((n.children.len() as i64) == 0))
             {
                 if ((n.inferred.clone() != std::option::Option::None)
                     && is_type_variable(n.inferred.clone().clone().unwrap()))
@@ -1949,10 +1947,9 @@ pub fn is_parametric_opaque_type_decl_item(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    ((((((item.params.clone().len() as i64) > 0)
-        && (item.body.clone() == std::option::Option::None))
+    ((((((item.params.len() as i64) > 0) && (item.body.clone() == std::option::Option::None))
         && (item.transport.clone() == std::option::Option::None))
-        && ((item.children.clone().len() as i64) == 0))
+        && ((item.children.len() as i64) == 0))
         && (!crate::v1_compiler_emit_core_support::is_type_alias_return_node(
             crate::v1_compiler_infer_types::resolved_type(item.clone()),
             source_indices.clone(),
@@ -2323,7 +2320,7 @@ pub fn import_name_resolves_to_host_realized_kernel_scalar(
                         n.clone(),
                         name.clone(),
                     ) && (n.connective.clone() == Connective::NoConnective))
-                        && ((n.children.clone().len() as i64) == 0))
+                        && ((n.children.len() as i64) == 0))
                 }
             }
         }
@@ -2582,7 +2579,7 @@ pub fn emit_specific_import_use_lines(
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((deduped_names.clone().len() as i64) == 0) {
+        if ((deduped_names.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             {
@@ -2731,7 +2728,7 @@ pub fn emit_specific_import_use_lines(
                     .collect::<Vec<_>>(),
                 );
                 let parent_list = crate::v1_compiler_emit_core_support::unique_strings(all_parents);
-                let parent_walks = if ((parent_list.clone().len() as i64) == 0) {
+                let parent_walks = if ((parent_list.len() as i64) == 0) {
                     v1_rt::rc_empty_map::<String, Rc<ImportNameClassification>>()
                 } else {
                     deduped_names.iter().cloned().fold(
@@ -3051,7 +3048,7 @@ pub fn emit_specific_import_use_lines(
                                 }
                             }
                         } { std::option::Option::Some(n) } else { std::option::Option::None }).collect::<Vec<_>>());
-let parent_mod = match variants.clone().first().cloned() {
+let parent_mod = match variants.first().cloned() {
     Some(v) => variant_parent_defining_module_filename(parent.clone(), v.clone(), import_module.clone(), typed_modules.clone(), export_sets.clone(), source_indices.clone(), registry.clone(), mod_name.clone(), module_index.clone()),
     std::option::Option::None => item_defining_module_filename(parent.clone(), module_index.clone(), mod_name.clone()),
 };

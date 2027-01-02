@@ -20,7 +20,7 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
             crate::v1_compiler_emit_core_support::module_filename_collision_diagnostics(
                 typed.clone(),
             );
-        if ((filename_collisions.clone().len() as i64) > 0) {
+        if ((filename_collisions.len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: filename_collisions.clone(),
@@ -33,7 +33,7 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
                 typed.clone(),
                 v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
             );
-        if ((symbol_collisions.clone().len() as i64) > 0) {
+        if ((symbol_collisions.len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: symbol_collisions.clone(),
@@ -236,7 +236,7 @@ pub fn emit_py_test_file(
     module_name: String,
     projections: Rc<Vec<Rc<TestProjection>>>,
 ) -> Rc<TextFile> {
-    if ((projections.clone().len() as i64) == 0) {
+    if ((projections.len() as i64) == 0) {
         Rc::new(crate::v1_std_core::TextFile {
             path: "<none>".to_string(),
             content: "".to_string(),
@@ -397,7 +397,7 @@ pub fn emit_py_imports(
     imports: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    if ((imports.clone().len() as i64) == 0) {
+    if ((imports.len() as i64) == 0) {
         "".to_string()
     } else {
         {
@@ -433,7 +433,7 @@ pub fn emit_py_imports(
                                     imp.clone(),
                                     source_indices.clone(),
                                 );
-                                if ((specific_names.clone().len() as i64) == 0) {
+                                if ((specific_names.len() as i64) == 0) {
                                     "".to_string()
                                 } else {
                                     {
@@ -567,7 +567,7 @@ pub fn emit_py_typed_item(
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => match item.body.clone()
             {
                 Some(fn_body) => {
-                    if ((item.uses.clone().len() as i64) > 0) {
+                    if ((item.uses.len() as i64) > 0) {
                         emit_py_func_def(
                             item_text.clone(),
                             item.params.clone(),
@@ -615,7 +615,7 @@ pub fn emit_py_typed_item(
                 }
             }
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => {
-                if ((item.children.clone().len() as i64) == 0) {
+                if ((item.children.len() as i64) == 0) {
                     emit_py_item_refusal(
                         item_text.clone(),
                         "service declares no operations".to_string(),
@@ -670,7 +670,7 @@ pub fn emit_py_dataclass_from_children(
     children: Rc<Vec<Rc<Node>>>,
     env: Rc<TypeEnv>,
 ) -> String {
-    if ((children.clone().len() as i64) == 0) {
+    if ((children.len() as i64) == 0) {
         [
             (py_derive_attribute()).as_str(),
             "\nclass ",
@@ -740,7 +740,7 @@ pub fn emit_py_enum_from_children(
         let has_data = children
             .iter()
             .cloned()
-            .any(|child| ((child.children.clone().len() as i64) > 0));
+            .any(|child| ((child.children.len() as i64) > 0));
         if has_data.clone() {
             {
                 let variant_classes = Rc::new(
@@ -834,7 +834,7 @@ pub fn emit_py_variant_class_from_child(
             (crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone())).as_str(),
         ]
         .concat();
-        if ((child.children.clone().len() as i64) == 0) {
+        if ((child.children.len() as i64) == 0) {
             [
                 (py_derive_attribute()).as_str(),
                 "\nclass ",
@@ -1208,7 +1208,7 @@ pub fn emit_py_service_init(
                 .service_fields
                 .clone(),
         );
-        if ((params.clone().len() as i64) == 0) {
+        if ((params.len() as i64) == 0) {
             "def __init__(self):\n    pass".to_string()
         } else {
             {
@@ -1301,7 +1301,7 @@ pub fn emit_py_resource_def(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
                 .as_str(),
         ]
         .concat();
-        if ((cap_children.clone().len() as i64) == 0) {
+        if ((cap_children.len() as i64) == 0) {
             [(header).as_str(), "pass"].concat()
         } else {
             {

@@ -127,7 +127,7 @@ pub fn builtin_operands_close_over_the_result(name: String) -> bool {
     match builtin_signature(name.clone()) {
         std::option::Option::None => false,
         Some(sig) => {
-            let operands_are_self = (((sig.params.clone().len() as i64) > 0)
+            let operands_are_self = (((sig.params.len() as i64) > 0)
                 && sig
                     .params
                     .clone()

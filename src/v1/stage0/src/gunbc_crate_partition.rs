@@ -92,7 +92,7 @@ pub fn list_unique_sorted_ids(items: Rc<Vec<NonEmptyStr>>) -> Rc<Vec<NonEmptyStr
     .cloned()
     .fold(
         Rc::new(vec![]),
-        |unique: Rc<Vec<NonEmptyStr>>, item: NonEmptyStr| match unique.clone().last().cloned() {
+        |unique: Rc<Vec<NonEmptyStr>>, item: NonEmptyStr| match unique.last().cloned() {
             Some(prior) => {
                 if (prior.clone() == item.clone()) {
                     unique.clone()
@@ -479,10 +479,7 @@ pub fn policy_partition_assignment_over(
     {
         let quota = v1_rt::int_div(
             v1_rt::int_sub(
-                v1_rt::int_add(
-                    (modules.clone().len() as i64),
-                    policy.target_crate_count.clone(),
-                ),
+                v1_rt::int_add((modules.len() as i64), policy.target_crate_count.clone()),
                 1,
             ),
             policy.target_crate_count.clone(),
@@ -516,7 +513,7 @@ pub fn policy_partition_assignment_over(
                         },
                     ),
                     unit_index: unit_index.clone(),
-                    filled: v1_rt::int_add(already.clone(), (component.clone().len() as i64)),
+                    filled: v1_rt::int_add(already.clone(), (component.len() as i64)),
                 })
             },
         );
@@ -653,7 +650,7 @@ pub fn assignment_has_scc_split(
                 std::option::Option::None => acc.clone(),
             },
         );
-        ((owners.clone().len() as i64) > 1)
+        ((owners.len() as i64) > 1)
     })
 }
 
@@ -829,7 +826,7 @@ pub fn unit_dep_closure(
                 break acc.clone();
             } else {
                 let grown = unit_dep_closure_step(edges.clone(), acc.clone());
-                if ((grown.clone().len() as i64) == (acc.clone().len() as i64)) {
+                if ((grown.len() as i64) == (acc.len() as i64)) {
                     break acc.clone();
                 } else {
                     {
@@ -874,7 +871,7 @@ pub fn derived_dep_packages(
     unit_dep_closure(
         edges.clone(),
         unit_direct_deps(edges.clone(), row.unit_id.clone()),
-        v1_rt::int_add((edges.clone().len() as i64), 1),
+        v1_rt::int_add((edges.len() as i64), 1),
     )
     .iter()
     .cloned()

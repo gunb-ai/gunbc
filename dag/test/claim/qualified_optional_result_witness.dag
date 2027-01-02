@@ -42,12 +42,13 @@ data optional_result_refused_source: String = "module probe_qualified_optional_r
 data optional_result_twin_source: String = "module probe_qualified_optional_result\ntype ProbeBox<T> { item: T }\nfn maybe<T>(field: ProbeBox<T>) -> std.types.NonEmptyStr? { none }\nfn probe(field: ProbeBox<Int>) -> Bool {\n  match maybe(field: field) {\n    std.optional.Present { value: o } => true\n    std.optional.Absent => false\n  }\n}\n"
 
 test fn missing_result_declaration_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: optional_result_fixture(return_type: "helpers.labels.Missing"),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.qualified_optional_result_witness.optional_result_fixture(return_type: "helpers.labels.Missing"),
+    rendered_path: "src/reader.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "helpers.labels.Missing"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "PresentArmScrutineeTypeUnresolved", subject: "std.optional.Present"),
+    ],
   )
 }
 

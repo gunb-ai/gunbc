@@ -51,7 +51,7 @@ pub fn child_type_node(ch: Rc<Node>) -> Rc<Node> {
 }
 
 pub fn join_element_type(slot: Rc<Node>) -> Rc<Node> {
-    if ((slot.children.clone().len() as i64) == 0) {
+    if ((slot.children.len() as i64) == 0) {
         child_type_node(slot.clone())
     } else {
         slot.clone()
@@ -83,8 +83,7 @@ pub fn node_is_collection(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (((((n.children.clone().len() as i64) > 0)
-        && (n.connective.clone() == Connective::NoConnective))
+    (((((n.children.len() as i64) > 0) && (n.connective.clone() == Connective::NoConnective))
         && container_head_is_lowerable(n.clone(), source_indices.clone()))
         && (is_declared_container_alias_spelling(crate::v1_std_core::authored_name_at(
             source_indices.clone(),
@@ -96,7 +95,7 @@ pub fn node_is_keyed_collection(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    ((((n.children.clone().len() as i64) == 2)
+    ((((n.children.len() as i64) == 2)
         && container_head_is_lowerable(n.clone(), source_indices.clone()))
         && (node_is_collection(n.clone(), source_indices.clone())
             || node_is_keyed_algebra_spelling(n.clone(), source_indices.clone())))
@@ -117,7 +116,7 @@ pub fn node_is_keyed_algebra_spelling(
 }
 
 pub fn collection_carrier_node(n: Rc<Node>) -> Rc<Node> {
-    if ((n.children.clone().len() as i64) == 0) {
+    if ((n.children.len() as i64) == 0) {
         match n.inferred.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
             _ => n,
@@ -133,7 +132,7 @@ pub fn node_is_element_collection(
 ) -> bool {
     {
         let c = collection_carrier_node(n);
-        (((c.children.clone().len() as i64) == 1) && node_is_collection(c.clone(), source_indices))
+        (((c.children.len() as i64) == 1) && node_is_collection(c.clone(), source_indices))
     }
 }
 
@@ -299,7 +298,7 @@ pub fn dotted_container_formals_are_argument_bound(
                 crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
             );
             match crate::std_types::container_expected_arity(leaf) {
-                Some(home_arity) => ((n.children.clone().len() as i64) == home_arity.clone()),
+                Some(home_arity) => ((n.children.len() as i64) == home_arity.clone()),
                 std::option::Option::None => false,
             }
         }
@@ -348,7 +347,7 @@ pub fn reground_dotted_container_head(
                 );
                 match crate::std_types::container_expected_arity(canonical.clone()) {
                     Some(home_arity) => {
-                        if ((n.children.clone().len() as i64) != home_arity.clone()) {
+                        if ((n.children.len() as i64) != home_arity.clone()) {
                             n.clone()
                         } else {
                             crate::v1_std_core::node_at_source(
@@ -404,7 +403,7 @@ pub fn is_leaf_type(n: Rc<Node>) -> bool {
 }
 
 pub fn is_unit_like(n: Rc<Node>) -> bool {
-    ((n.connective.clone() == Connective::Conj) && ((n.children.clone().len() as i64) == 0))
+    ((n.connective.clone() == Connective::Conj) && ((n.children.len() as i64) == 0))
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -491,7 +490,7 @@ pub fn type_resolution_verdict(
     crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingUnknown { container_leaf: _, .. } => Rc::new(TypeResolutionVerdict::ContainerSpellingUnresolvable {
     name: crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
 }),
-    crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingDeclared { arity: expected, .. } => if ((n.children.clone().len() as i64) < expected.clone()) {
+    crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingDeclared { arity: expected, .. } => if ((n.children.len() as i64) < expected.clone()) {
                             Rc::new(TypeResolutionVerdict::UnderResolved)
                         } else {
                             n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<crate::v1_std_core::Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone())))
@@ -689,8 +688,8 @@ pub fn kernel_container_carrier(name: String) -> Option<Rc<DeclarationRef>> {
 pub fn kernel_container_declaration(kind_name: String) -> Option<Rc<DeclarationRef>> {
     match crate::std_kernel_spelling::kernel_spelling_admission_optional(kind_name) {
         Some(row) => {
-            if ((row.declarations.clone().len() as i64) == 1) {
-                row.declarations.clone().first().cloned()
+            if ((row.declarations.len() as i64) == 1) {
+                row.declarations.first().cloned()
             } else {
                 std::option::Option::None
             }
@@ -1285,7 +1284,7 @@ pub fn instantiate_algebra_field(
             base.clone(),
             source_indices.clone(),
         );
-        let ty = if ((param_types.clone().len() as i64) > 0) {
+        let ty = if ((param_types.len() as i64) > 0) {
             algebra_callable(param_types.clone(), return_b.ty.clone())
         } else {
             return_b.ty.clone()
@@ -1315,7 +1314,7 @@ pub fn unify_template(
                 }
             }
             crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
-                let s1 = match concrete.children.clone().first().cloned() {
+                let s1 = match concrete.children.first().cloned() {
                     Some(k) => {
                         if (v1_rt::map_get(&subst, "__key__".to_string())
                             != std::option::Option::None)
@@ -1368,7 +1367,7 @@ pub fn unify_template(
                 {
                     {
                         let carrier = collection_carrier_node(concrete.clone());
-                        match carrier.children.clone().first().cloned() {
+                        match carrier.children.first().cloned() {
                             Some(child) => unify_template(
                                 Rc::new(AlgebraTypeTemplate::ReceiverElement),
                                 child_type_node(child.clone()),
@@ -1441,7 +1440,7 @@ pub fn unify_template(
                 {
                     subst.clone()
                 } else {
-                    match concrete.children.clone().first().cloned() {
+                    match concrete.children.first().cloned() {
                         Some(child) => unify_template(
                             elem_template.clone(),
                             child_type_node(child.clone()),
@@ -1456,7 +1455,7 @@ pub fn unify_template(
             crate::std_algebra::AlgebraTypeTemplate::OptionalOf {
                 inner: inner_template,
                 ..
-            } => match concrete.children.clone().first().cloned() {
+            } => match concrete.children.first().cloned() {
                 Some(child) => unify_template(
                     inner_template.clone(),
                     child_type_node(child.clone()),
@@ -1471,7 +1470,7 @@ pub fn unify_template(
                 second: st,
                 ..
             } => {
-                let s2 = match concrete.children.clone().first().cloned() {
+                let s2 = match concrete.children.first().cloned() {
                     Some(c) => unify_template(
                         ft.clone(),
                         child_type_node(c.clone()),
@@ -1507,7 +1506,7 @@ pub fn is_receiver_self(t: Rc<AlgebraTypeTemplate>) -> bool {
 pub fn algebra_argument_templates(
     param_templates: Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>>,
 ) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
-    match param_templates.clone().first().cloned().as_deref().cloned() {
+    match param_templates.first().cloned().as_deref().cloned() {
         Some(crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf) => {
             Rc::new(v1_rt::list_skip(&param_templates.clone(), 1))
         }
@@ -1531,7 +1530,7 @@ pub fn build_type_substitution(
                 .enumerate()
                 .map(|(i, v)| (i as i64, v))
                 .filter_map(|pair| {
-                    if (pair.0.clone() < (arg_types.clone().len() as i64)) {
+                    if (pair.0.clone() < (arg_types.len() as i64)) {
                         std::option::Option::Some(pair)
                     } else {
                         std::option::Option::None
@@ -1625,7 +1624,7 @@ pub fn resolve_type_variables_from_template(
 
 pub fn callable_inferred(n: Rc<Node>) -> Rc<Node> {
     {
-        let is_callable = ((n.params.clone().len() as i64) > 0);
+        let is_callable = ((n.params.len() as i64) > 0);
         if is_callable.clone() {
             match n.inferred.clone().as_deref().cloned() {
                 Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => {
@@ -1645,7 +1644,7 @@ pub fn callable_inferred(n: Rc<Node>) -> Rc<Node> {
 }
 
 pub fn callable_return_type(n: Rc<Node>) -> Rc<Node> {
-    if ((n.params.clone().len() as i64) == 0) {
+    if ((n.params.len() as i64) == 0) {
         match n.inferred.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: ret, .. }) => ret.clone(),
             _ => crate::v1_std_core::error_type(),
@@ -1678,7 +1677,7 @@ pub fn normalize_access_type_node(mut __tco_loop_n: Rc<Node>) -> Rc<Node> {
             let unwrapped = if ((n.type_annotation.clone() != std::option::Option::None)
                 && has_structure.clone())
             {
-                n.children.clone().first().cloned()
+                n.children.first().cloned()
             } else {
                 std::option::Option::None
             };
@@ -1700,11 +1699,11 @@ pub fn node_type_shape_argument_list(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match args.clone().first().cloned() {
+        match args.first().cloned() {
             Some(a) => {
                 let head = node_type_shape(child_type_node(a.clone()), source_indices.clone());
                 let rest = Rc::new(v1_rt::list_skip(&args.clone(), 1));
-                if ((rest.clone().len() as i64) == 0) {
+                if ((rest.len() as i64) == 0) {
                     head.clone()
                 } else {
                     [
@@ -1731,15 +1730,15 @@ pub fn node_type_shape(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let __is_leaf = (((n.connective.clone() == Connective::NoConnective)
-            && ((n.children.clone().len() as i64) == 0))
-            && ((n.properties.clone().len() as i64) == 0));
+            && ((n.children.len() as i64) == 0))
+            && ((n.properties.len() as i64) == 0));
         let n_name = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
         if __is_leaf.clone() {
             {
                 let __is_named_ref = match n.inferred.clone().as_deref().cloned() {
                     Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
                         (((((rt.connective.clone() == Connective::NoConnective)
-                            && ((rt.children.clone().len() as i64) == 0))
+                            && ((rt.children.len() as i64) == 0))
                             && (rt.ident_span.clone() != std::option::Option::None))
                             && (crate::v1_std_core::authored_name_at(
                                 source_indices.clone(),
@@ -1816,7 +1815,7 @@ pub fn node_type_shape(
                                     node_is_keyed_collection(n.clone(), source_indices.clone());
                                 if __is_container.clone() {
                                     {
-                                        let elem_shape = match n.children.clone().first().cloned() {
+                                        let elem_shape = match n.children.first().cloned() {
                                             Some(el) => node_type_shape(
                                                 child_type_node(el.clone()),
                                                 source_indices.clone(),
@@ -1847,7 +1846,7 @@ pub fn node_type_shape(
                                         if is_map.clone() {
                                             "Map(...)".to_string()
                                         } else {
-                                            if ((n.children.clone().len() as i64) > 0) {
+                                            if ((n.children.len() as i64) > 0) {
                                                 [
                                                     "Node(",
                                                     (n_name).as_str(),
@@ -1905,7 +1904,7 @@ pub fn text_crossing_in_judgment(left: Rc<Node>, right: Rc<Node>, text: Rc<TextJ
 }
 
 pub fn type_node_is_callable(n: Rc<Node>) -> bool {
-    ((n.connective.clone() == Connective::Arrow) || ((n.params.clone().len() as i64) > 0))
+    ((n.connective.clone() == Connective::Arrow) || ((n.params.len() as i64) > 0))
 }
 
 pub fn applied_field_type(field_type: Rc<Node>) -> Option<Rc<Node>> {
@@ -2012,8 +2011,8 @@ pub fn arguments_agree_in_lockstep(
     agree: impl Fn(Rc<Node>, Rc<Node>) -> bool + Clone,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match left_args.clone().first().cloned() {
-            Some(l) => match right_args.clone().first().cloned() {
+        match left_args.first().cloned() {
+            Some(l) => match right_args.first().cloned() {
                 Some(r) => {
                     (agree(child_type_node(l.clone()), child_type_node(r.clone()))
                         && arguments_agree_in_lockstep(
@@ -2024,7 +2023,7 @@ pub fn arguments_agree_in_lockstep(
                 }
                 std::option::Option::None => false,
             },
-            std::option::Option::None => ((right_args.clone().len() as i64) == 0),
+            std::option::Option::None => ((right_args.len() as i64) == 0),
         }
     })
 }
@@ -2036,7 +2035,7 @@ pub fn applied_argument_types_identical(
 ) -> bool {
     ((((left.return_cardinality.clone() == right.return_cardinality.clone())
         && applied_argument_heads_identical(left.clone(), right.clone(), source_indices.clone()))
-        && ((left.children.clone().len() as i64) == (right.children.clone().len() as i64)))
+        && ((left.children.len() as i64) == (right.children.len() as i64)))
         && applied_arguments_identical(
             left.children.clone(),
             right.children.clone(),
@@ -2151,8 +2150,8 @@ pub fn optional_instance_at_payload_of(
         match declaration_carried_through_resolution(instance.clone(), 3) {
             Some(d) => {
                 ((declaration_is_std_optional(d.clone())
-                    && ((instance.children.clone().len() as i64) == 1))
-                    && match instance.children.clone().first().cloned() {
+                    && ((instance.children.len() as i64) == 1))
+                    && match instance.children.first().cloned() {
                         Some(ch) => applied_argument_types_identical(
                             crate::v1_std_core::with_required_cardinality(leaf),
                             child_type_node(ch.clone()),
@@ -2240,9 +2239,9 @@ pub fn node_type_compatible(
                                         )) {
                                             false
                                         } else {
-                                            match left.children.clone().first().cloned() {
+                                            match left.children.first().cloned() {
                                                 Some(left_ch) => {
-                                                    match right.children.clone().first().cloned() {
+                                                    match right.children.first().cloned() {
                                                         Some(right_ch) => {
                                                             let left_el =
                                                                 join_element_type(left_ch.clone());
@@ -2284,8 +2283,8 @@ pub fn node_type_compatible(
                                         ) != crate::v1_std_core::authored_name_at(
                                             source_indices.clone(),
                                             right.clone(),
-                                        ))) && ((left.children.clone().len() as i64) == 1))
-                                            && ((right.children.clone().len() as i64) == 1))
+                                        ))) && ((left.children.len() as i64) == 1))
+                                            && ((right.children.len() as i64) == 1))
                                             && (is_declared_container_alias_spelling(
                                                 crate::v1_std_core::authored_name_at(
                                                     source_indices.clone(),
@@ -2298,9 +2297,9 @@ pub fn node_type_compatible(
                                                 ),
                                             )))
                                         {
-                                            match left.children.clone().first().cloned() {
+                                            match left.children.first().cloned() {
                                                 Some(left_ch) => {
-                                                    match right.children.clone().first().cloned() {
+                                                    match right.children.first().cloned() {
                                                         Some(right_ch) => {
                                                             let left_el =
                                                                 join_element_type(left_ch.clone());
@@ -2570,7 +2569,7 @@ pub fn prefer_specific_type(
         let left_is_container = node_is_element_collection(left.clone(), source_indices.clone());
         let left_is_optional =
             (left.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
-        let left_first_child = left.children.clone().first().cloned();
+        let left_first_child = left.children.first().cloned();
         let left_norm_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), left.clone());
         let left_is_unit_inner = if left_is_container.clone() {
@@ -2614,9 +2613,9 @@ pub fn prefer_specific_type(
                 right.clone()
             } else {
                 if ((((left.connective.clone() == Connective::NoConnective)
-                    && ((left.children.clone().len() as i64) == 0))
+                    && ((left.children.len() as i64) == 0))
                     && ((right.connective.clone() != Connective::NoConnective)
-                        || ((right.children.clone().len() as i64) > 0)))
+                        || ((right.children.len() as i64) > 0)))
                     && crate::v1_std_core::type_name_compatible(
                         left_norm_name.clone(),
                         crate::v1_std_core::authored_name_at(source_indices.clone(), right.clone()),
@@ -2707,7 +2706,7 @@ pub fn callable_parameters_agree(
     right: Rc<Vec<Rc<Node>>>,
     agree: impl Fn(Rc<Node>, Rc<Node>) -> bool + Clone,
 ) -> bool {
-    (((left.clone().len() as i64) == (right.clone().len() as i64))
+    (((left.len() as i64) == (right.len() as i64))
         && left
             .iter()
             .cloned()
@@ -2819,11 +2818,11 @@ pub fn node_type_equals_core(
         } else {
             {
                 let left_leaf = (((left.connective.clone() == Connective::NoConnective)
-                    && ((left.children.clone().len() as i64) == 0))
-                    && ((left.properties.clone().len() as i64) == 0));
+                    && ((left.children.len() as i64) == 0))
+                    && ((left.properties.len() as i64) == 0));
                 let right_leaf = (((right.connective.clone() == Connective::NoConnective)
-                    && ((right.children.clone().len() as i64) == 0))
-                    && ((right.properties.clone().len() as i64) == 0));
+                    && ((right.children.len() as i64) == 0))
+                    && ((right.properties.len() as i64) == 0));
                 let left_struct = (left.connective.clone() != Connective::NoConnective);
                 let right_struct = (right.connective.clone() != Connective::NoConnective);
                 let left_applied =
@@ -2849,9 +2848,7 @@ pub fn node_type_equals_core(
                             {
                                 false
                             } else {
-                                if ((left.children.clone().len() as i64)
-                                    != (right.children.clone().len() as i64))
-                                {
+                                if ((left.children.len() as i64) != (right.children.len() as i64)) {
                                     false
                                 } else {
                                     left.children
@@ -2913,21 +2910,18 @@ pub fn node_type_equals_core(
                                             if (left_name.clone() != right_name.clone()) {
                                                 false
                                             } else {
-                                                match left.children.clone().first().cloned() {
-                                                    Some(left_ch) => match right
-                                                        .children
-                                                        .clone()
-                                                        .first()
-                                                        .cloned()
-                                                    {
-                                                        Some(right_ch) => node_type_equals(
-                                                            child_type_node(left_ch.clone()),
-                                                            child_type_node(right_ch.clone()),
-                                                            source_indices.clone(),
-                                                            text.clone(),
-                                                        ),
-                                                        std::option::Option::None => false,
-                                                    },
+                                                match left.children.first().cloned() {
+                                                    Some(left_ch) => {
+                                                        match right.children.first().cloned() {
+                                                            Some(right_ch) => node_type_equals(
+                                                                child_type_node(left_ch.clone()),
+                                                                child_type_node(right_ch.clone()),
+                                                                source_indices.clone(),
+                                                                text.clone(),
+                                                            ),
+                                                            std::option::Option::None => false,
+                                                        }
+                                                    }
                                                     std::option::Option::None => false,
                                                 }
                                             }
@@ -2941,12 +2935,11 @@ pub fn node_type_equals_core(
                                                     source_indices.clone(),
                                                 ));
                                                 if both_maps.clone() {
-                                                    if (((left.children.clone().len() as i64) == 2)
-                                                        && ((right.children.clone().len() as i64)
-                                                            == 2))
+                                                    if (((left.children.len() as i64) == 2)
+                                                        && ((right.children.len() as i64) == 2))
                                                     {
-                                                        match left.children.clone().first().cloned() {
-    Some(left_first) => match right.children.clone().first().cloned() {
+                                                        match left.children.first().cloned() {
+    Some(left_first) => match right.children.first().cloned() {
     Some(right_first) => match left.children.clone().get((1) as usize).cloned() {
     Some(left_second) => match right.children.clone().get((1) as usize).cloned() {
     Some(right_second) => (node_type_equals(child_type_node(left_first.clone()), child_type_node(right_first.clone()), source_indices.clone(), text.clone()) && node_type_equals(child_type_node(left_second.clone()), child_type_node(right_second.clone()), source_indices.clone(), text.clone())),
@@ -2962,9 +2955,8 @@ pub fn node_type_equals_core(
                                                         false
                                                     }
                                                 } else {
-                                                    if (((left.params.clone().len() as i64) > 0)
-                                                        && ((right.params.clone().len() as i64)
-                                                            > 0))
+                                                    if (((left.params.len() as i64) > 0)
+                                                        && ((right.params.len() as i64) > 0))
                                                     {
                                                         callable_signatures_agree(
                                                             left.clone(),
@@ -2985,7 +2977,7 @@ pub fn node_type_equals_core(
                                                             source_indices.clone(),
                                                             text.clone(),
                                                         ) {
-                                                            (((left.children.clone().len() as i64) == (right.children.clone().len() as i64)) && left.children.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).all(|pair| match right.children.clone().get((pair.0.clone()) as usize).cloned() {
+                                                            (((left.children.len() as i64) == (right.children.len() as i64)) && left.children.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).all(|pair| match right.children.clone().get((pair.0.clone()) as usize).cloned() {
     Some(right_child) => node_type_equals(child_type_node(pair.1.clone()), child_type_node(right_child.clone()), source_indices.clone(), text.clone()),
     std::option::Option::None => false,
 }))
@@ -3026,7 +3018,7 @@ pub fn node_type_deps(
             match n.inferred.clone().as_deref().cloned() {
                 Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
                     (((((rt.connective.clone() == Connective::NoConnective)
-                        && ((rt.children.clone().len() as i64) == 0))
+                        && ((rt.children.len() as i64) == 0))
                         && (rt.ident_span.clone() != std::option::Option::None))
                         && (crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
@@ -3085,7 +3077,7 @@ pub fn node_type_deps(
                         _ => Rc::new(vec![]),
                     }
                 } else {
-                    if ((n.children.clone().len() as i64) > 0) {
+                    if ((n.children.len() as i64) > 0) {
                         {
                             let child_deps = Rc::new(
                                 n.children
@@ -3150,10 +3142,8 @@ pub fn extract_optional_inner_node(n: Rc<Node>) -> Rc<Node> {
         if is_optional.clone() {
             crate::v1_std_core::with_required_cardinality(n.clone())
         } else {
-            if ((n.name.clone() == "Optional".to_string())
-                && ((n.children.clone().len() as i64) == 1))
-            {
-                match n.children.clone().first().cloned() {
+            if ((n.name.clone() == "Optional".to_string()) && ((n.children.len() as i64) == 1)) {
+                match n.children.first().cloned() {
                     Some(inner) => inner.clone(),
                     std::option::Option::None => n.clone(),
                 }
@@ -3215,7 +3205,7 @@ pub fn first_matching_algebra_field(
             let n = __tco_loop_n;
             let candidates = __tco_loop_candidates;
             let source_indices = __tco_loop_source_indices;
-            match candidates.clone().first().cloned() {
+            match candidates.first().cloned() {
                 std::option::Option::None => {
                     break std::option::Option::None;
                 }
@@ -3366,7 +3356,7 @@ pub fn operand_carrier_reading_settled(
                 return Rc::new(OperandCarrierReading::OperandCarrierChainUnbounded);
             };
             if crate::v1_compiler_infer_env::is_where_refinement_node(n.clone()) {
-                return match n.children.clone().first().cloned() {
+                return match n.children.first().cloned() {
                     Some(base) => operand_carrier_reading_settled(
                         base.clone(),
                         source_indices.clone(),
@@ -3923,9 +3913,9 @@ pub fn for_each_element_type_node(
     {
         let normed = normalize_access_type_node(n);
         let is_single_child = ((normed.connective.clone() == Connective::NoConnective)
-            && ((normed.children.clone().len() as i64) == 1));
+            && ((normed.children.len() as i64) == 1));
         let extracted = if is_single_child.clone() {
-            match normed.children.clone().first().cloned() {
+            match normed.children.first().cloned() {
                 Some(ch) => Some(child_type_node(ch.clone())),
                 std::option::Option::None => std::option::Option::None,
             }
@@ -3936,8 +3926,8 @@ pub fn for_each_element_type_node(
             Some(el) => el.clone(),
             std::option::Option::None => {
                 if ((((normed.connective.clone() == Connective::NoConnective)
-                    && ((normed.children.clone().len() as i64) == 0))
-                    && ((normed.properties.clone().len() as i64) == 0))
+                    && ((normed.children.len() as i64) == 0))
+                    && ((normed.properties.len() as i64) == 0))
                     && (crate::v1_std_core::authored_name_at(source_indices, normed.clone())
                         == "String".to_string()))
                 {
@@ -4368,7 +4358,7 @@ pub fn wire_declared_arm_name(
                                             }
                                         },
                                     );
-                                    if (((parents.clone().len() as i64) == 1)
+                                    if (((parents.len() as i64) == 1)
                                         && (only_parent.clone()
                                             == [
                                                 (anchor_module).as_str(),

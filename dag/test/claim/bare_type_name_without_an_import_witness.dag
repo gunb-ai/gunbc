@@ -1,9 +1,18 @@
 module test.claim.bare_type_name_without_an_import_witness
 
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
 data owner_a_source: String = "module qai.owner_a\n\ntype BitWidth {\n  n: Int\n}\n"
+
+data twin_two_owner_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: qai.owner_a.BitWidth, loaded: qai.owner_b.BitWidth) -> Bool { true }\n"
+
+data twin_one_owner_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: qai.owner_a.BitWidth) -> Bool { true }\n"
+
 data owner_b_source: String = "module qai.owner_b\n\ntype BitWidth {\n  m: Int\n}\n"
+
 data bare_name_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: BitWidth, loaded: qai.owner_b.BitWidth) -> Bool { true }\n"
+
 data bare_name_control_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: BitWidth) -> Bool { true }\n"
 
 fn two_owner_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
@@ -22,9 +31,58 @@ fn one_owner_manifest() -> gunbc.instruments.multi_module_compile_fixture.Runner
 }
 
 test fn a_bare_type_name_is_unresolved_with_two_owners_in_the_program() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(two_owner_manifest(), "UnresolvedType", "BitWidth", 1)
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: test.claim.bare_type_name_without_an_import_witness.two_owner_manifest(),
+          rendered_path: "src/qai_entry.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "BitWidth")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+          fixture: test.claim.bare_type_name_without_an_import_witness.twin_two_owner_manifest()
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: test.claim.bare_type_name_without_an_import_witness.twin_two_owner_manifest(),
+          emitted_file: "src/qai_entry.rs",
+          includes: ["pub fn takes_both(bits: crate::qai_owner_a::BitWidth, other: crate::qai_owner_a::BitWidth, loaded: crate::qai_owner_b::BitWidth) -> bool {\n    true\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
+  )
 }
 
 test fn a_bare_type_name_is_unresolved_with_one_owner_in_the_program() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(one_owner_manifest(), "UnresolvedType", "BitWidth", 1)
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: test.claim.bare_type_name_without_an_import_witness.one_owner_manifest(),
+          rendered_path: "src/qai_entry.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "BitWidth")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+          fixture: test.claim.bare_type_name_without_an_import_witness.twin_one_owner_manifest()
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: test.claim.bare_type_name_without_an_import_witness.twin_one_owner_manifest(),
+          emitted_file: "src/qai_entry.rs",
+          includes: ["pub fn takes_both(bits: BitWidth, other: BitWidth) -> bool {\n    true\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
+  )
+}
+
+fn twin_two_owner_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_a.dag", test.claim.bare_type_name_without_an_import_witness.owner_a_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_b.dag", test.claim.bare_type_name_without_an_import_witness.owner_b_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", test.claim.bare_type_name_without_an_import_witness.twin_two_owner_entry_source),
+  ], "qai/entry.dag")
+}
+
+fn twin_one_owner_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/owner_a.dag", test.claim.bare_type_name_without_an_import_witness.owner_a_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("qai/entry.dag", test.claim.bare_type_name_without_an_import_witness.twin_one_owner_entry_source),
+  ], "qai/entry.dag")
 }

@@ -53,7 +53,7 @@ fn a_digest() -> extdeps.tools.sha256sum.Sha256FileDigest {
 data path: std.types.NonEmptyStr = "artifacts/receipts/mtcollins1-n42.json"
 
 fn valid_text() -> String {
-  receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: q(s: "reseat socket 1 CPU"), fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
+  test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n42", requested: test.claim.host.host_boot_attempt_admission_witness.q(s: "reseat socket 1 CPU"), fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
 }
 
 fn validate(text: String, nonce: std.types.NonEmptyStr) -> gunbc.host.host_boot_attempt_admission.ReceiptValidation {
@@ -97,6 +97,7 @@ fn refusal_tag(cause: gunbc.host.host_boot_attempt_admission.AttemptReceiptRefus
     gunbc.host.host_boot_attempt_admission.AttemptSlotKeyNotAddressable { slot: _ } => "AttemptSlotKeyNotAddressable"
     gunbc.host.host_boot_attempt_admission.AttemptSlotPreconditionIncoherent { slot: _ } => "AttemptSlotPreconditionIncoherent"
     gunbc.host.host_boot_attempt_admission.AttemptSlotStoreRefused { slot: _, cause: _ } => "AttemptSlotStoreRefused"
+    gunbc.host.host_boot_attempt_admission.ReceiptAttemptStoreUnready { detail: _ } => "ReceiptAttemptStoreUnready"
   }
 }
 
@@ -130,6 +131,7 @@ fn refusal_detail(cause: gunbc.host.host_boot_attempt_admission.AttemptReceiptRe
     gunbc.host.host_boot_attempt_admission.AttemptSlotKeyNotAddressable { slot: k } => k as String
     gunbc.host.host_boot_attempt_admission.AttemptSlotPreconditionIncoherent { slot: k } => k as String
     gunbc.host.host_boot_attempt_admission.AttemptSlotStoreRefused { slot: k, cause: _ } => k as String
+    gunbc.host.host_boot_attempt_admission.ReceiptAttemptStoreUnready { detail: d } => d as String
   }
 }
 
@@ -153,7 +155,7 @@ test fn w_a_valid_receipt_projects_its_plan_and_inspection_into_the_attempt_conf
 }
 
 test fn w_an_explicit_null_request_is_no_stimulus_and_a_missing_one_refuses() -> Bool {
-  let null_text = receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
+  let null_text = test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
   let null_ok = match validate(text: null_text, nonce: "n42") {
     gunbc.host.host_boot_attempt_admission.ReceiptValidated { receipt: r } => match r.plan.requested { gunbc.machine_intake.mtcollins1_power_on_account.NoStimulusRequested => true  gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequested { description: _ } => false  gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequestNotRecorded { reason: _ } => false }
     gunbc.host.host_boot_attempt_admission.ReceiptRefused { cause: _ } => false
@@ -174,15 +176,15 @@ test fn w_a_valid_receipt_for_another_attempt_refuses() -> Bool {
 }
 
 test fn w_a_receipt_for_another_host_refuses() -> Bool {
-  let other = receipt_text(subject: "mtjade1", attempt: "n42", plan_subject: "mtjade1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
+  let other = test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String, plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
   match refused_with(v: validate(text: other, nonce: "n42")) {
-    std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptSubjectMismatch" && refusal_detail(cause: c) == "mtjade1|mtcollins1"
+    std.optional.Present { value: c } => test.claim.host.host_boot_attempt_admission_witness.refusal_tag(cause: c) == "ReceiptSubjectMismatch" && test.claim.host.host_boot_attempt_admission_witness.refusal_detail(cause: c) == join([gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String, gunbc.fleet.fleet_host_identity.operator_host_4a10df as String], "|")
     std.optional.Absent => false
   }
 }
 
 test fn w_an_inspection_naming_another_plan_refuses() -> Bool {
-  let crossed = receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n41", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
+  let crossed = test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n41", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z")
   match refused_with(v: validate(text: crossed, nonce: "n42")) {
     std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptPlanMismatch" && refusal_detail(cause: c) == "attempt|n42|n41"
     std.optional.Absent => false
@@ -190,12 +192,12 @@ test fn w_an_inspection_naming_another_plan_refuses() -> Bool {
 }
 
 test fn w_an_inspection_attested_before_its_plan_refuses_and_an_unshaped_time_refuses() -> Bool {
-  let early = receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T04:59:59Z")
+  let early = test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T04:59:59Z")
   let early_ok = match refused_with(v: validate(text: early, nonce: "n42")) {
     std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptOrderingViolated" && refusal_detail(cause: c) == "2026-10-04T05:00:00Z|2026-10-04T04:59:59Z"
     std.optional.Absent => false
   }
-  let local = receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04 05:00", completed_at: "2026-10-04T05:30:00Z")
+  let local = test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04 05:00", completed_at: "2026-10-04T05:30:00Z")
   let shape_ok = match refused_with(v: validate(text: local, nonce: "n42")) {
     std.optional.Present { value: c } => refusal_tag(cause: c) == "ReceiptTimeUnreadable" && refusal_detail(cause: c) == "fixed_at|2026-10-04 05:00"
     std.optional.Absent => false
@@ -263,11 +265,11 @@ test fn w_only_a_regular_tracked_blob_at_the_revision_is_a_receipt() -> Bool {
 }
 
 fn with_fixed_at(t: String) -> String {
-  refusal_tag_of(c: refused_with(v: validate(text: receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: t, completed_at: "2026-10-04T05:30:00Z"), nonce: "n42")))
+  test.claim.host.host_boot_attempt_admission_witness.refusal_tag_of(c: test.claim.host.host_boot_attempt_admission_witness.refused_with(v: test.claim.host.host_boot_attempt_admission_witness.validate(text: test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n42", requested: "null", fixed_at: t, completed_at: "2026-10-04T05:30:00Z"), nonce: "n42")))
 }
 
 test fn w_an_impossible_calendar_time_refuses_and_equal_instants_are_admitted() -> Bool {
-  let equal = receipt_text(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:30:00Z", completed_at: "2026-10-04T05:30:00Z")
+  let equal = test.claim.host.host_boot_attempt_admission_witness.receipt_text(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:30:00Z", completed_at: "2026-10-04T05:30:00Z")
   with_fixed_at(t: "2026-99-04T05:00:00Z") == "ReceiptTimeUnreadable"
     && with_fixed_at(t: "2026-02-30T05:00:00Z") == "ReceiptTimeUnreadable"
     && with_fixed_at(t: "2026-10-04T24:00:00Z") == "ReceiptTimeUnreadable"
@@ -275,7 +277,7 @@ test fn w_an_impossible_calendar_time_refuses_and_equal_instants_are_admitted() 
 }
 
 fn with_rows(cpus: std.types.List<Int>, dimms: std.types.List<DimmFixture>) -> String {
-  refusal_tag_of(c: refused_with(v: validate(text: receipt_text_with(subject: "mtcollins1", attempt: "n42", plan_subject: "mtcollins1", plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z", cpus: cpus_json(sockets: cpus), dimms: dimms_json(rows: dimms)), nonce: "n42")))
+  test.claim.host.host_boot_attempt_admission_witness.refusal_tag_of(c: test.claim.host.host_boot_attempt_admission_witness.refused_with(v: test.claim.host.host_boot_attempt_admission_witness.validate(text: test.claim.host.host_boot_attempt_admission_witness.receipt_text_with(subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, attempt: "n42", plan_subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as String, plan_attempt: "n42", requested: "null", fixed_at: "2026-10-04T05:00:00Z", completed_at: "2026-10-04T05:30:00Z", cpus: test.claim.host.host_boot_attempt_admission_witness.cpus_json(sockets: cpus), dimms: test.claim.host.host_boot_attempt_admission_witness.dimms_json(rows: dimms)), nonce: "n42")))
 }
 
 test fn w_a_population_that_does_not_join_its_roster_refuses() -> Bool {

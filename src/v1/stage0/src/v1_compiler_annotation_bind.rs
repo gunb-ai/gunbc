@@ -13,7 +13,7 @@ use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn ancestor_depth(entry: Rc<OccurrenceIndexEntry>) -> i64 {
-    (entry.containment.ancestors.clone().len() as i64)
+    (entry.containment.ancestors.len() as i64)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -94,7 +94,7 @@ pub fn close_regions_ending_by(
         loop {
             let open = __tco_loop_open;
             let at = __tco_loop_at;
-            match open.clone().last().cloned() {
+            match open.last().cloned() {
                 Some(top) => {
                     if (top.extent.end.clone() <= at.clone()) {
                         {
@@ -122,7 +122,7 @@ pub fn close_regions_ending_by(
 pub fn region_sweep_step(acc: Rc<RegionSweepAcc>, region: Rc<SweptRegion>) -> Rc<RegionSweepAcc> {
     {
         let open = close_regions_ending_by(acc.open.clone(), region.extent.start.clone());
-        let parent = match open.clone().last().cloned() {
+        let parent = match open.last().cloned() {
             Some(top) => top.scope.clone(),
             std::option::Option::None => Rc::new(AnnotationScope::FileScope),
         };
@@ -375,7 +375,7 @@ pub fn keyed_annotation_rows(
     {
         let regions = annotation_regions(transport.clone(), extents);
         let index = region_key_index(transport.clone(), regions.clone());
-        let depth = v1_rt::int_add((regions.clone().len() as i64), 1);
+        let depth = v1_rt::int_add((regions.len() as i64), 1);
         Rc::new(
             crate::std_source_annotation::source_annotation_graph_rows(graph)
                 .iter()
@@ -418,7 +418,7 @@ pub fn keyed_annotation_regions(
     {
         let regions = annotation_regions(transport.clone(), extents);
         let index = region_key_index(transport.clone(), regions.clone());
-        let depth = v1_rt::int_add((regions.clone().len() as i64), 1);
+        let depth = v1_rt::int_add((regions.len() as i64), 1);
         Rc::new(
             regions
                 .iter()

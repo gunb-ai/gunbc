@@ -273,7 +273,7 @@ pub fn callable_lookup_over_candidates(
     crate::v1_compiler_infer_lookup::AuthorNamedVisibility::AuthorNamedNothingForThisName => if builtin_is_a_rival_authority(declared.clone()) {
             builtin_callable_candidates(name.clone())
         } else {
-            if ((declared.clone().len() as i64) == 0) {
+            if ((declared.len() as i64) == 0) {
                 builtin_callable_candidates(name.clone())
             } else {
                 Rc::new(vec![])
@@ -302,7 +302,7 @@ pub fn callable_lookup_over_candidates(
                     if census_fallback_skips_non_declaration_binding(name.clone()) {
                         Rc::new(FuncSigLookup::FuncSigUnresolved)
                     } else {
-                        if ((admissible.clone().len() as i64) == 0) {
+                        if ((admissible.len() as i64) == 0) {
                             func_sig_from_global_bare(type_env.clone(), name.clone())
                         } else {
                             Rc::new(FuncSigLookup::FuncSigUnresolved)
@@ -388,7 +388,7 @@ pub fn qualified_owner_callable_candidates(
         ) {
             Some(node) => {
                 if (callable_kind_admits(node.clone(), true)
-                    && (((node.params.clone().len() as i64) > 0)
+                    && (((node.params.len() as i64) > 0)
                         || (node.inferred.clone() != std::option::Option::None)))
                 {
                     Rc::new(vec![callable_candidate_from_declaration(
@@ -790,9 +790,7 @@ pub fn nullary_owner_import_stamp(
     census: Rc<SymbolIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Node> {
-    if ((n.declaration.clone() != std::option::Option::None)
-        || ((n.children.clone().len() as i64) > 0))
-    {
+    if ((n.declaration.clone() != std::option::Option::None) || ((n.children.len() as i64) > 0)) {
         n.clone()
     } else {
         match (*crate::v1_compiler_infer_env::census_owner_import_decl(
@@ -942,7 +940,7 @@ pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<Func
                 match (*borrowed.clone()).clone() {
     crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclFound { declaration: bd, .. } => {
                 let node = bd.node.clone();
-match (callable_kind_admits(node.clone(), false) && ((((node.params.clone().len() as i64) > 0) || (node.inferred.clone() != std::option::Option::None)) || (node.type_annotation.clone() != std::option::Option::None))) {
+match (callable_kind_admits(node.clone(), false) && ((((node.params.len() as i64) > 0) || (node.inferred.clone() != std::option::Option::None)) || (node.type_annotation.clone() != std::option::Option::None))) {
     false => Rc::new(FuncSigLookup::FuncSigUnresolved),
     true => {
                     let excluded = crate::v1_compiler_infer_env::borrowed_generic_param_names(node.params.clone(), type_env.source_indices.clone());
@@ -1011,7 +1009,7 @@ pub fn global_bare_callable_node(type_env: Rc<TypeEnv>, name: String) -> Option<
         }
         match crate::v1_compiler_infer_env::lookup_binding_by_name(type_env, name.clone()) {
             Some(binding) => {
-                if (((binding.resolved.params.clone().len() as i64) > 0)
+                if (((binding.resolved.params.len() as i64) > 0)
                     || (binding.resolved.inferred.clone() != std::option::Option::None))
                 {
                     Some(binding.resolved.clone())
@@ -1137,7 +1135,7 @@ pub fn lookup_coproduct_common_field_node(
             )
         });
         let first_field = if found_in_all.clone() {
-            match variants.clone().first().cloned() {
+            match variants.first().cloned() {
                 Some(first_variant) => crate::v1_std_core::find_child_named(
                     first_variant.clone(),
                     field_name.clone(),
@@ -1212,7 +1210,7 @@ pub fn resolve_scrutinee_type_node_seen(
         }
         let normed = crate::v1_compiler_infer_types::normalize_access_type_node(n.clone());
         if (((normed.connective.clone() == Connective::NoConnective)
-            && ((normed.children.clone().len() as i64) > 0))
+            && ((normed.children.len() as i64) > 0))
             && (normed.inferred.clone() != std::option::Option::None))
         {
             match normed.inferred.clone().as_deref().cloned() {
@@ -1226,7 +1224,7 @@ pub fn resolve_scrutinee_type_node_seen(
             }
         } else {
             if ((normed.connective.clone() == Connective::NoConnective)
-                && ((normed.children.clone().len() as i64) == 0))
+                && ((normed.children.len() as i64) == 0))
             {
                 {
                     let canonical =
@@ -1249,7 +1247,7 @@ pub fn resolve_scrutinee_type_node_seen(
                                     ) == canonical.clone())
                                         && (target.inferred.clone() == std::option::Option::None))
                                         && (target.connective.clone() == Connective::NoConnective))
-                                        && ((target.children.clone().len() as i64) == 0))
+                                        && ((target.children.len() as i64) == 0))
                                     {
                                         normed.clone()
                                     } else {
@@ -1294,7 +1292,7 @@ pub fn resolve_scrutinee_type_node_seen(
                                                 == std::option::Option::None))
                                             && (resolved.connective.clone()
                                                 == Connective::NoConnective))
-                                            && ((resolved.children.clone().len() as i64) == 0))
+                                            && ((resolved.children.len() as i64) == 0))
                                         {
                                             normed.clone()
                                         } else {
@@ -1329,7 +1327,7 @@ pub fn map_value_type_in_env(type_node: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc
         if (crate::v1_compiler_infer_types::node_is_keyed_collection(
             map_type.clone(),
             env.source_indices.clone(),
-        ) && ((map_type.children.clone().len() as i64) >= 2))
+        ) && ((map_type.children.len() as i64) >= 2))
         {
             match map_type.children.clone().get((1) as usize).cloned() {
                 Some(value_type) => Some(value_type.clone()),
@@ -1349,9 +1347,9 @@ pub fn map_key_type_in_env(type_node: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<N
         if (crate::v1_compiler_infer_types::node_is_keyed_collection(
             map_type.clone(),
             env.source_indices.clone(),
-        ) && ((map_type.children.clone().len() as i64) >= 1))
+        ) && ((map_type.children.len() as i64) >= 1))
         {
-            match map_type.children.clone().first().cloned() {
+            match map_type.children.first().cloned() {
                 Some(key_type) => Some(key_type.clone()),
                 std::option::Option::None => std::option::Option::None,
             }
@@ -1369,9 +1367,9 @@ pub fn set_element_type_in_env(type_node: Rc<Node>, env: Rc<TypeEnv>) -> Option<
         if (crate::v1_compiler_infer_types::node_is_set_collection(
             set_type.clone(),
             env.source_indices.clone(),
-        ) && ((set_type.children.clone().len() as i64) >= 1))
+        ) && ((set_type.children.len() as i64) >= 1))
         {
-            match set_type.children.clone().first().cloned() {
+            match set_type.children.first().cloned() {
                 Some(elem_type) => Some(elem_type.clone()),
                 std::option::Option::None => std::option::Option::None,
             }

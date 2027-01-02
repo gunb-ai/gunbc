@@ -44,14 +44,14 @@ pub fn diagnostic_excerpt(
     {
         let number = (line.clone()).to_string();
         let gutter = Rc::new(
-            Rc::new(number.clone().chars().map(|c| c as i64).collect::<Vec<_>>())
+            Rc::new(number.chars().map(|c| c as i64).collect::<Vec<_>>())
                 .iter()
                 .cloned()
                 .map(|ch| " ".to_string())
                 .collect::<Vec<_>>(),
         )
         .join(&"".to_string());
-        let points = Rc::new(text.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
+        let points = Rc::new(text.chars().map(|c| c as i64).collect::<Vec<_>>());
         let prefix = Rc::new(
             Rc::new(v1_rt::list_take(
                 &points.clone(),
@@ -68,7 +68,7 @@ pub fn diagnostic_excerpt(
             v1_rt::int_sub(column.clone(), 1),
         ));
         let width = if (end_line.clone() != line.clone()) {
-            (remaining.clone().len() as i64)
+            (remaining.len() as i64)
         } else {
             v1_rt::int_sub(end_column.clone(), column.clone())
         };

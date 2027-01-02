@@ -167,7 +167,7 @@ pub fn structural_ordering_for(
                 })
                 .collect::<Vec<_>>(),
         );
-        let n = (matching.clone().len() as i64);
+        let n = (matching.len() as i64);
         if (n.clone() == 0) {
             Rc::new(StructuralOrderingLookup::StructuralOrderingAbsent)
         } else {

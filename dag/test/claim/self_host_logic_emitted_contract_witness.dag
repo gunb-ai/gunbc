@@ -1,0 +1,17 @@
+module test.claim.self_host_logic_emitted_contract_witness
+
+
+test fn the_contract_requires_the_whole_truth_table() -> Bool {
+  let cases = gunbc.instruments.self_host_logic_contract.classical_answers(inject_fault: false)
+  (cases |> count) == 10
+    && gunbc.instruments.self_host_logic_contract.logic_contract_holds(inject_fault: false)
+    && !gunbc.instruments.self_host_logic_contract.agrees_with_truth_table(answers: cases |> skip(1))
+}
+
+test fn the_planted_fault_changes_only_the_first_answer() -> Bool {
+  let cases = gunbc.instruments.self_host_logic_contract.classical_answers(inject_fault: false)
+  let fault = gunbc.instruments.self_host_logic_contract.classical_answers(inject_fault: true)
+  !gunbc.instruments.self_host_logic_contract.logic_contract_holds(inject_fault: true)
+    && (cases |> skip(1)) == (fault |> skip(1))
+    && (cases |> first) != (fault |> first)
+}

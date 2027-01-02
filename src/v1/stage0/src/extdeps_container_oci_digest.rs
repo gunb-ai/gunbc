@@ -241,10 +241,10 @@ pub fn oci_wire_digest_parts(raw: String) -> Option<Rc<OciWireDigestParts>> {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
         );
-        if ((parts.clone().len() as i64) != 2) {
+        if ((parts.len() as i64) != 2) {
             std::option::Option::None
         } else {
-            match parts.clone().first().cloned() {
+            match parts.first().cloned() {
                 Some(algorithm) => match parts.clone().get((1) as usize).cloned() {
                     Some(encoded) => Some(oci_wire_digest_parts_from_split(
                         algorithm.clone(),

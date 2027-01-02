@@ -112,7 +112,7 @@ pub fn type_summary_at_key(index: Rc<TypeSummaryIndex>, key: String) -> Rc<TypeS
 pub fn type_summary_by_leaf(index: Rc<TypeSummaryIndex>, leaf: String) -> Rc<TypeSummaryLookup> {
     {
         let keys = type_summary_keys_of_leaf(index.clone(), leaf.clone());
-        if ((keys.clone().len() as i64) == 1) {
+        if ((keys.len() as i64) == 1) {
             keys.iter().cloned().fold(
                 Rc::new(TypeSummaryLookup::TypeSummaryNotDeclared),
                 |_acc: Rc<TypeSummaryLookup>, key: String| {
@@ -120,7 +120,7 @@ pub fn type_summary_by_leaf(index: Rc<TypeSummaryIndex>, leaf: String) -> Rc<Typ
                 },
             )
         } else {
-            if ((keys.clone().len() as i64) > 1) {
+            if ((keys.len() as i64) > 1) {
                 Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous { leaf: leaf.clone() })
             } else {
                 Rc::new(TypeSummaryLookup::TypeSummaryNotDeclared)
@@ -146,10 +146,10 @@ pub fn type_summary_lookup(index: Rc<TypeSummaryIndex>, key: String) -> Rc<TypeS
                         );
                         let enum_part = Rc::new(v1_rt::list_take(
                             &parts.clone(),
-                            v1_rt::int_sub((parts.clone().len() as i64), 1),
+                            v1_rt::int_sub((parts.len() as i64), 1),
                         ))
                         .join(&"::".to_string());
-                        let variant_part = match parts.clone().last().cloned() {
+                        let variant_part = match parts.last().cloned() {
                             Some(v) => v.clone(),
                             std::option::Option::None => "".to_string(),
                         };
@@ -269,7 +269,7 @@ pub fn collect_type_node_import_surface_occurrences(
         }
         let children_are_applied_arguments = (((name.clone() != "".to_string())
             && (peeled.connective.clone() == Connective::NoConnective))
-            && ((peeled.children.clone().len() as i64) > 0));
+            && ((peeled.children.len() as i64) > 0));
         let child_names = Rc::new(
             peeled
                 .children
@@ -782,12 +782,12 @@ pub fn type_decl_declaring_module(index: Rc<TypeDeclIndex>, item: Rc<Node>) -> S
                     .map(|s| s.to_string())
                     .collect::<Vec<_>>(),
             );
-            if ((segments.clone().len() as i64) < 2) {
+            if ((segments.len() as i64) < 2) {
                 "".to_string()
             } else {
                 Rc::new(v1_rt::list_take(
                     &segments.clone(),
-                    v1_rt::int_sub((segments.clone().len() as i64), 1),
+                    v1_rt::int_sub((segments.len() as i64), 1),
                 ))
                 .join(&".".to_string())
             }
@@ -1146,7 +1146,7 @@ pub fn type_summary_answer(
                         std::option::Option::None => acc.clone(),
                     },
                 );
-            if ((answers.clone().len() as i64) == 0) {
+            if ((answers.len() as i64) == 0) {
                 Rc::new(TypeSummaryQuestion::QuestionNotDeclared)
             } else {
                 if answers.iter().cloned().all(|a| a.clone()) {
@@ -1172,8 +1172,8 @@ pub fn emit_graph_records_type_decl(
         std::option::Option::None => {
             ((((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
                 && (item.connective.clone() == Connective::NoConnective))
-                && ((item.children.clone().len() as i64) == 0))
-                && ((item.params.clone().len() as i64) == 0))
+                && ((item.children.len() as i64) == 0))
+                && ((item.params.len() as i64) == 0))
         }
     }
 }
@@ -1312,7 +1312,7 @@ pub fn field_value_shape_from_type_node(type_node: Rc<Node>) -> FieldValueShape 
 pub fn is_tuple_type(n: Rc<Node>) -> bool {
     (((n.connective.clone() == Connective::Conj)
         && (n.ident_span.clone() == std::option::Option::None))
-        && ((n.children.clone().len() as i64) == 2))
+        && ((n.children.len() as i64) == 2))
 }
 
 pub fn struct_field_summary_at(is_pair: bool, index: i64, child: Rc<Node>) -> Rc<FieldSummary> {
@@ -1419,7 +1419,7 @@ pub fn enum_field_summary(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<FieldSummary>> {
     {
-        let first_field = match variants.clone().first().cloned() {
+        let first_field = match variants.first().cloned() {
             Some(variant) => crate::v1_std_core::find_child_named(
                 variant.clone(),
                 field_name.clone(),
@@ -1465,7 +1465,7 @@ pub fn build_enum_field_summaries(
     variants: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<FieldSummary>>> {
-    match variants.clone().first().cloned() {
+    match variants.first().cloned() {
         std::option::Option::None => v1_rt::rc_empty_map::<String, Rc<FieldSummary>>(),
         Some(first_variant) => first_variant.children.clone().iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<FieldSummary>>(),
@@ -1598,7 +1598,7 @@ pub fn build_type_summary(
                     .clone()
                     .iter()
                     .cloned()
-                    .all(|child| ((child.children.clone().len() as i64) == 0));
+                    .all(|child| ((child.children.len() as i64) == 0));
                 Some(Rc::new(TypeSummary {
                     name: crate::v1_std_core::authored_name_at(
                         source_indices.clone(),
@@ -1950,9 +1950,9 @@ pub fn add_emit_item_summary(
         let is_type_alias = (((((((decl_name.clone() != "".to_string())
             && (item.connective.clone() == Connective::NoConnective))
             && (item.body.clone() == std::option::Option::None))
-            && ((item.params.clone().len() as i64) == 0))
+            && ((item.params.len() as i64) == 0))
             && (item.transport.clone() == std::option::Option::None))
-            && ((item.children.clone().len() as i64) == 0))
+            && ((item.children.len() as i64) == 0))
             && (alias_rhs_name.clone() != "Unit".to_string()));
         let is_structural_alias = if is_type_alias.clone() {
             match crate::v1_compiler_coercion::realized_checkpoint(
@@ -2035,7 +2035,7 @@ pub fn add_emit_item_summary(
                     } => item.children.clone().iter().cloned().fold(
                         state.type_summaries.clone(),
                         |acc: Rc<TypeSummaryIndex>, variant: Rc<crate::v1_std_core::Node>| {
-                            if ((variant.children.clone().len() as i64) > 0) {
+                            if ((variant.children.len() as i64) > 0) {
                                 {
                                     let v_has_fn =
                                         variant.children.clone().iter().cloned().any(|vc| match vc

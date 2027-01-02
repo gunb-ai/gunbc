@@ -118,7 +118,7 @@ pub fn code_point_satisfies(cp: Option<i64>, pred: impl Fn(i64) -> bool + Clone)
 }
 
 pub fn source_len(source: Rc<SourceRef>) -> i64 {
-    (source.source_chars.clone().len() as i64)
+    (source.source_chars.len() as i64)
 }
 
 pub fn source_substring(source: Rc<SourceRef>, start: i64, end: i64) -> String {
@@ -272,7 +272,7 @@ pub fn tokenize_artifact(
 ) -> Rc<V1LexArtifact> {
     {
         let _ = v1_rt::record_host_text_chars_conversion();
-        let c = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
+        let c = Rc::new(source.chars().map(|c| c as i64).collect::<Vec<_>>());
         let src = Rc::new(SourceRef {
             file: file.clone(),
             source_chars: c.clone(),
@@ -310,7 +310,7 @@ pub fn tokenize_artifact(
 pub fn module_tokens(artifact: Rc<V1LexArtifact>) -> Rc<ModuleTokens> {
     Rc::new(crate::v1_std_core::ModuleTokens {
         tokens: artifact.tokens.clone(),
-        first_comment_at: match artifact.annotations.clone().first().cloned() {
+        first_comment_at: match artifact.annotations.first().cloned() {
             Some(capture) => Some(capture.origin.clone()),
             std::option::Option::None => std::option::Option::None,
         },
@@ -490,9 +490,9 @@ pub fn scan_next_token(
                 });
             }
         }
-        if ((ch.clone() == 125) && ((pos.interp_depth.clone().len() as i64) > 0)) {
+        if ((ch.clone() == 125) && ((pos.interp_depth.len() as i64) > 0)) {
             {
-                let top = pos.interp_depth.clone().last().cloned().clone().unwrap();
+                let top = pos.interp_depth.last().cloned().clone().unwrap();
                 if (top.clone() == 0) {
                     {
                         let popped = drop_last(pos.interp_depth.clone());
@@ -800,13 +800,10 @@ pub fn scan_token(
         }
         if (ch.clone() == 123) {
             {
-                let new_depth = if ((pos.interp_depth.clone().len() as i64) > 0) {
+                let new_depth = if ((pos.interp_depth.len() as i64) > 0) {
                     replace_last(
                         pos.interp_depth.clone(),
-                        v1_rt::int_add(
-                            pos.interp_depth.clone().last().cloned().clone().unwrap(),
-                            1,
-                        ),
+                        v1_rt::int_add(pos.interp_depth.last().cloned().clone().unwrap(), 1),
                     )
                 } else {
                     pos.interp_depth.clone()
@@ -1018,7 +1015,7 @@ pub fn make_processed_string_token(
             ..
         } => make_token(processed.clone(), span.clone(), accepted_shape),
         crate::v1_compiler_tokenize::EscapeProcessResult::EscapeProcessingRefused => make_token(
-            v1_rt::chars_to_string(&content, 0, (content.clone().len() as i64)),
+            v1_rt::chars_to_string(&content, 0, (content.len() as i64)),
             span.clone(),
             TokenShape::ShUnknown,
         ),
@@ -1396,7 +1393,7 @@ pub fn process_escapes_loop(
             match (source.clone()).get((pos.clone()) as usize).cloned() {
                 std::option::Option::None => {
                     break Rc::new(EscapeProcessResult::EscapesProcessed {
-                        text: v1_rt::chars_to_string(&acc, 0, (acc.clone().len() as i64)),
+                        text: v1_rt::chars_to_string(&acc, 0, (acc.len() as i64)),
                     });
                 }
                 Some(ch) => {
@@ -1522,7 +1519,7 @@ pub fn escape_decoding(source: Rc<Vec<i64>>, pos: i64, next: i64) -> Option<Unic
 
 pub fn drop_last(stack: Rc<Vec<i64>>) -> Rc<Vec<i64>> {
     {
-        let len = (stack.clone().len() as i64);
+        let len = (stack.len() as i64);
         stack
             .iter()
             .cloned()

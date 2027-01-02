@@ -315,7 +315,7 @@ pub fn item_keyword_for_kind(forms: Rc<Vec<Rc<ItemForm>>>, kind: ItemFormKind) -
                 })
                 .collect::<Vec<_>>(),
         );
-        match matching.clone().first().cloned() {
+        match matching.first().cloned() {
             Some(f) => f.keyword.clone(),
             std::option::Option::None => "__MISSING_ITEM_KEYWORD__".to_string(),
         }
