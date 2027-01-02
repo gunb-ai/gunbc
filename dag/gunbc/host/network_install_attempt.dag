@@ -383,7 +383,15 @@ fn network_install_attempt_write(root: std.types.NonEmptyStr, key: std.types.Non
             std.durable_compare_and_set.CasCommitted { committed: committed } => network_install_attempt_finalize(root: root, key: key, record: record, generation: committed.generation)
             std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } =>
               match network_install_attempt_slot_standing(root: root, key: key, unit: new.unit) {
-                SlotOpen { record: standing } => AttemptNotRecorded { reason: "another attempt won the slot; it is named by its record, and no proof is minted" as std.types.NonEmptyStr, standing: SlotOpen { record: standing } }
+                SlotOpen { record: standing } =>
+                  if standing.attempt_id == new.attempt_id {
+                    AttemptNotRecorded {
+                      reason: "the record that stands is the one this run wrote; its answer was lost and the attempt was not flushed, so no proof is minted" as std.types.NonEmptyStr,
+                      standing: SlotOpen { record: standing },
+                    }
+                  } else {
+                    AttemptNotRecorded { reason: "another attempt won the slot; it is named by its record, and no proof is minted" as std.types.NonEmptyStr, standing: SlotOpen { record: standing } }
+                  }
                 standing => AttemptNotRecorded { reason: "the slot no longer stands where the write expected it; no proof is minted" as std.types.NonEmptyStr, standing: standing }
               }
             std.durable_compare_and_set.CasStoreRefused { cause: cause } =>
