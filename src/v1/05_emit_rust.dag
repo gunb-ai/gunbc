@@ -6051,9 +6051,7 @@ fn rust_list_producer(receiver: v1.std.core.Node, scope: v1.compiler.infer_queri
     Present { value: name } =>
       let input = v1.std.core.method_receiver(texpr: receiver)
       if v1.compiler.rust_render.is_list_typed_expr(e: receiver, source_indices: si)
-        && v1.compiler.infer_types.resolved_type(n: receiver).return_cardinality != v1.std.core.CardOptional
         && v1.compiler.rust_render.is_list_typed_expr(e: input, source_indices: si)
-        && v1.compiler.infer_types.resolved_type(n: input).return_cardinality != v1.std.core.CardOptional
         && !rust_receiver_has_callable_method_field(receiver: input, method_name: name, scope: scope) {
         Present { value: name }
       } else { none }
@@ -6450,26 +6448,6 @@ fn emit_rust_sort_by_method_call(receiver: v1.std.core.Node, args: List<v1.std.c
   v1.compiler.rust_render.rust_shared_wrap_ctor(inner_expr: concat("{ let mut __keyed: ", extdeps.languages.rust.emit.rust_sequence_buffer(demand: extdeps.languages.rust.emit.RustSortWorkspace), "<_> = ", iter_str, ".map(", decorate_param, " { let __k = (", sort_key_fn, ")(", e_clone, "); (__k, __e) }).collect(); __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0)); __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>() }"))
 }
 
-fn emit_rust_optional_map(receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-  let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-  match args |> first {
-    Present { value: a } =>
-      match v1.std.core.arg_value(n: a).expr_data {
-        v1.std.core.ExprLambda =>
-          let bd = match v1.std.core.arg_value(n: a).children |> first { Present { value: v } => v  Absent => v1.std.core.arg_value(n: a) }
-          let ps = v1.std.core.lambda_param_names_at(texpr: v1.std.core.arg_value(n: a), source_indices: scope.type_env.source_indices)
-          let dag_name = match ps |> first { Present { value: n } => n  Absent => "__x" }
-          let p = v1.compiler.emit_core_support.emit_ident(name: dag_name, target: v1.compiler.artifact.Rust)
-          let lambda_scope = v1.compiler.rust_render.lambda_scope_from_children(scope: scope, params: ps, param_nodes: v1.std.core.arg_value(n: a).children |> skip(1))
-          let body_str = emit_typed_expr(texpr: bd, registry: registry, scope: lambda_scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-          concat(recv_str, ".map(|", p, "| ", body_str, ")")
-        _ => concat(recv_str, ".map(", first_arg_str, ")")
-      }
-    Absent => concat(recv_str, ".map(", first_arg_str, ")")
-  }
-}
-
 fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, ho_spec: extdeps.languages.rust.emit.HigherOrderMethodSpec, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match args |> first {
     Present { value: a } =>
@@ -6674,8 +6652,6 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
         emit_rust_fold_method_call(method_call_node: method_call_node, fold_accumulator_type: fold_accumulator_type, result_type: result_type, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else if method_name == "sort_by" {
         emit_rust_sort_by_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-      } else if method_name == "map" && v1.compiler.infer_types.resolved_type(n: receiver).return_cardinality == v1.std.core.CardOptional {
-        emit_rust_optional_map(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else {
         match extdeps.languages.rust.emit.rust_higher_order_method(method: method_name) {
           Present { value: ho_spec } =>
