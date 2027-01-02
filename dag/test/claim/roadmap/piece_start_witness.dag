@@ -45,11 +45,12 @@ test fn a_page_that_was_not_told_is_said_with_the_sentence_kept() -> Bool {
 }
 
 test fn a_judge_switched_off_leaves_no_note_on_the_page() -> Bool {
-  gunbc.roadmap.piece_start_note.on_page(mode: gunbc.roadmap.piece_switch.WorkspaceDecides, text: "why") == ""
-    && gunbc.roadmap.piece_start_note.on_page(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, text: "why") == "why"
+  gunbc.roadmap.piece_start_note.on_page(mode: gunbc.roadmap.piece_switch.WorkspaceDecides, read: fn() { "why" }) == ""
+    && gunbc.roadmap.piece_start_note.observed(instance_root: "/lab", mode: gunbc.roadmap.piece_switch.WorkspaceDecides) == ""
+    && gunbc.roadmap.piece_start_note.on_page(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, read: fn() { "why" }) == "why"
 }
 
 test fn a_note_says_when_the_check_was_made() -> Bool {
-  gunbc.roadmap.piece_start_note.dated(said: "why", at: "2027-01-02T08:00:00Z") == "Last start check, 2027-01-02T08:00:00Z: why"
+  gunbc.roadmap.piece_start_note.dated(said: "why", at: "2027-01-02T08:00:00Z") == "Start check at 2027-01-02T08:00:00Z: why"
     && gunbc.roadmap.piece_start_note.dated(said: "", at: "2027-01-02T08:00:00Z") == ""
 }

@@ -5,7 +5,7 @@ fn judge_state(instance_root: String) -> String { concat(instance_root, "/piece-
 
 fn note_path(state: String) -> String { concat(state, "/last-start.txt") }
 
-fn dated(said: String, at: String) -> String { if said == "" { "" } else { join(["Last start check, ", at, ": ", said], "") } }
+fn dated(said: String, at: String) -> String { if said == "" { "" } else { join(["Start check at ", at, ": ", said], "") } }
 
 fn written(state: String, said: String) -> String? {
   let path = gunbc.roadmap.piece_start_note.note_path(state: state)
@@ -31,10 +31,12 @@ fn shown(read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> String {
   }
 }
 
-fn on_page(mode: gunbc.roadmap.piece_switch.Mode, text: String) -> String { if gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) { text } else { "" } }
+fn on_page(mode: gunbc.roadmap.piece_switch.Mode, read: fn() -> String) -> String { if gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) { read() } else { "" } }
 
 fn observed(instance_root: String, mode: gunbc.roadmap.piece_switch.Mode) -> String {
-  let path = gunbc.roadmap.piece_start_note.note_path(state: gunbc.roadmap.piece_start_note.judge_state(instance_root: instance_root))
-  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-  gunbc.roadmap.piece_start_note.on_page(mode: mode, text: gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind)))
+  gunbc.roadmap.piece_start_note.on_page(mode: mode, read: fn() {
+    let path = gunbc.roadmap.piece_start_note.note_path(state: gunbc.roadmap.piece_start_note.judge_state(instance_root: instance_root))
+    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+  })
 }
