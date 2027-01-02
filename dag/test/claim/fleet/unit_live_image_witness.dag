@@ -472,7 +472,6 @@ fn room_leg_unreadable(dir: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_
   unreadable_room()
 }
 
-data staged_image_path: std.types.NonEmptyStr = "/srv/pxe/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso"
 data staged_record_path: std.types.NonEmptyStr = "/srv/pxe/.records/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso.sha256"
 data staged_receipt_path: std.types.NonEmptyStr = "/srv/pxe/.records/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.receipt"
 
@@ -1737,13 +1736,18 @@ test fn the_recorded_route_pulls_reads_the_room_pushes_stages_the_pushed_file_th
   pull >= 0 && room > pull && push > room && staged_pushed > push && clean_runner > staged_pushed && clean_edge > clean_runner
 }
 
+fn unit_expected_staged_image_path() -> String {
+  concat(unit_served_root(), concat("/", concat(concat(gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_live_dir as String, "/"), concat(unit_hex as String, concat("/", gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_image_name as String)))))
+}
+
 test fn the_staged_copy_is_the_answer_the_route_brought_back() -> Bool {
   let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
   match unit_copy_of(stage: unit_run_stage(run: run)) {
     std.optional.Present { value: c } =>
       match c {
         gunbc.fleet.unit_live_image.Copied { staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: p, size: sz, leftovers: ls } } =>
-          string_contains(s: p, pattern: unit_served_root()) && std.measure.byte_size_count(b: sz) == unit_image_bytes && length(ls) == 0
+          (p as String) == unit_expected_staged_image_path()
+            && std.measure.byte_size_count(b: sz) == unit_image_bytes && length(ls) == 0
         _ => false
       }
     std.optional.Absent => false
