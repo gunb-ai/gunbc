@@ -3,10 +3,29 @@ module test.claim.temporary_folder
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
 fn temporary_folder_of(prefix: String, success: Bool, path: String) -> std.optional.Optional<String> {
-  if success {
-    gunbc.host_command_binding.admitted_scratch_path(prefix: prefix, stdout: path)
-  } else {
+  if !success {
     std.optional.Absent
+  } else {
+    match gunbc.host_command_binding.admitted_scratch_path(prefix: prefix, stdout: path) {
+      std.optional.Absent => std.optional.Absent,
+      std.optional.Present { value: dir } => if test.claim.temporary_folder.path_lies_directly_under(dir: dir, prefix: prefix) { std.optional.Present { value: dir } } else { std.optional.Absent }
+    }
+  }
+}
+
+fn path_lies_directly_under(dir: String, prefix: String) -> Bool {
+  let slots = split(s: dir, delimiter: prefix)
+  if count(slots) != 2 {
+    false
+  } else {
+    test.claim.temporary_folder.last_slot_bears_no_slash(slots: slots)
+  }
+}
+
+fn last_slot_bears_no_slash(slots: std.types.List<String>) -> Bool {
+  match slots {
+    std.algebra.Empty => false,
+    std.algebra.Cons { head, tail } => if count(tail) == 0 { !std.algebra.string_contains(s: head, pattern: "/") } else { test.claim.temporary_folder.last_slot_bears_no_slash(slots: tail) }
   }
 }
 
@@ -23,6 +42,7 @@ test fn a_folder_request_answers_a_folder_only_when_it_succeeded_and_names_one_u
     && test.claim.temporary_folder.claim("a made request with empty words answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: "")))
     && test.claim.temporary_folder.claim("a made request naming a path outside its prefix answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: "/home/someone/else/dir")))
     && test.claim.temporary_folder.claim("a made request naming a path under its prefix answers exactly that path", test.claim.temporary_folder.answers_folder(test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: named), named))
+    && test.claim.temporary_folder.claim("a made request naming a folder deeper than one level under its prefix answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: concat(prefix, "abc123/nested"))))
 }
 
 fn answers_folder(answer: std.optional.Optional<String>, wanted: String) -> Bool {
