@@ -1498,14 +1498,19 @@ fn unit_effective_owner(host: String, words: std.types.List<String>) -> String {
   if any(words, w => unit_basename(program: w) == "sudo") { "root" } else { unit_host_principal(host: host) }
 }
 
+fn unit_model_content_of(m: UnitModel, host: String, path: String) -> String {
+  match gunbc.filesystem_model.fs_file(fs: unit_model_fs(m: m, host: host), path: path) {
+    std.optional.Present { value: f } => f.content
+    std.optional.Absent => ""
+  }
+}
+
 fn unit_model_size_of(m: UnitModel, host: String, path: String) -> String {
-  if path == unit_standing_path as String || (starts_with(s: path, prefix: gunbc.host.boot_medium.bmc_boot_image_export.dir as String) && ends_with(s: path, suffix: ".iso")) {
+  let content = unit_model_content_of(m: m, host: host, path: path)
+  if path == (unit_standing_path as String) || (starts_with(s: path, prefix: gunbc.host.boot_medium.bmc_boot_image_export.dir as String) && ends_with(s: path, suffix: ".iso")) {
     m.script.size_bytes as String
   } else {
-    to_string(value: std.measure.byte_size_count(b: gunbc.filesystem_model.content_bytes(s: match gunbc.filesystem_model.fs_file(fs: unit_model_fs(m: m, host: host), path: path) {
-      std.optional.Present { value: f } => f.content
-      std.optional.Absent => ""
-    })))
+    to_string(value: std.measure.byte_size_count(b: gunbc.filesystem_model.content_bytes(s: content)))
   }
 }
 
@@ -1536,7 +1541,12 @@ fn unit_model_find(m: UnitModel, host: String, words: std.types.List<String>) ->
 }
 
 fn unit_model_ls(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
-  let dir = unit_probe_path(words: words)
+  let probed = unit_probe_path(words: words)
+  let dir = if ends_with(s: probed, suffix: "/") {
+    join(filter(split(s: probed, delimiter: "/"), p => p != ""), "/")
+  } else {
+    probed
+  }
   let fs = unit_model_fs(m: m, host: host)
   if !gunbc.filesystem_model.fs_is_directory(fs: fs, path: dir) {
     unit_answer(m: m, code: 1, out: "", err: join(["ls: cannot access '", dir, "': No such file or directory"], ""))
@@ -1555,10 +1565,11 @@ fn unit_model_install(m: UnitModel, host: String, words: std.types.List<String>)
   let operands = filter(words, w => starts_with(s: w, prefix: "/"))
   let src = unit_first_word(words: operands)
   let dst = unit_last_word(words: words)
+  let mode = if mode_text == "0600" { unit_private_file_mode } else { unit_world_file_mode }
   let read = gunbc.filesystem_model.fs_read(fs: fs, path: src)
   match read {
     extdeps.transports.file.FileOperationSucceeded { content: content } =>
-      unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_put(fs, dst, content, unit_effective_owner(host: host, words: words), if mode_text == "0600" { unit_private_file_mode } else { unit_world_file_mode })), code: 0, out: "", err: "")
+      unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_put(fs, dst, content, unit_effective_owner(host: host, words: words), mode)), code: 0, out: "", err: "")
     extdeps.transports.file.FileOperationFailed { error: e } =>
       unit_answer(m: m, code: 1, out: "", err: join(["install: cannot stat '", src, "': ", e], ""))
     _ => unit_answer(m: m, code: 1, out: "", err: "install: the source gave no answer")
@@ -1614,8 +1625,10 @@ fn unit_model_chmod(m: UnitModel, host: String, words: std.types.List<String>) -
   let fs = unit_model_fs(m: m, host: host)
   match gunbc.filesystem_model.fs_stat(fs: fs, path: target) {
     std.optional.Absent => unit_answer(m: m, code: 1, out: "", err: join(["chmod: cannot access '", target, "': No such file or directory"], ""))
-    std.optional.Present { value: st } =>
-      unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_with_stat(fs, target, st.owner, if unit_words_contain(words: words, wanted: "0600") { unit_private_file_mode } else { unit_world_file_mode })), code: 0, out: "", err: "")
+    std.optional.Present { value: st } => {
+      let mode = if unit_words_contain(words: words, wanted: "0600") { unit_private_file_mode } else { unit_world_file_mode }
+      unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_with_stat(fs, target, st.owner, mode)), code: 0, out: "", err: "")
+    }
   }
 }
 
@@ -1665,7 +1678,8 @@ fn unit_model_answer(m: UnitModel, host: String, words: std.types.List<String>) 
     } else {
       gunbc.filesystem_model.fs_exists(fs: fs, path: probed)
     }
-    unit_answer(m: m, code: if holds { 0 } else { 1 }, out: "", err: "")
+    let code = if holds { 0 } else { 1 }
+    unit_answer(m: m, code: code, out: "", err: "")
   } else if tool == "find" {
     unit_model_find(m: m, host: host, words: words)
   } else if tool == "ls" {
