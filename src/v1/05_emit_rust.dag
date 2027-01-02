@@ -4334,20 +4334,6 @@ fn emit_inferred(inferred: v1.std.core.Node, generic_param_names: List<String>, 
   concat(v1.compiler.rust_render.rust_items().return_arrow, render_rust_fn_sig_type(n: inferred, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
 }
 
-fn emit_pattern(pattern: v1.std.core.MatchPattern, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  match pattern {
-    Bind { declaration: declaration } => v1.compiler.emit_core_support.emit_ident(name: declaration.name, target: v1.compiler.artifact.Rust)
-    LitPattern { value: v } => v1.compiler.emit.rust_literal_for_pattern(value: v)
-    VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: identity } =>
-      match v1.compiler.rust_render.rust_native_variant_spelling(parent: identity, leaf_name: v1.std.core.qualified_last_segment(name: n)) {
-        Present { value: native } => native
-        Absent =>
-      emit_variant_pattern(name: n, parent_enum: parent_enum, parent_identity: identity, field_bindings: fbs, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)
-      }
-    v1.std.core.Wildcard => "_"
-  }
-}
-
 fn is_optional_like_parent_name(name: String) -> Bool {
   if contains(name, ".") {
     let segments = name |> split(delimiter: ".")
@@ -4432,116 +4418,6 @@ fn host_option_arm_reading(identity: std.target_representation.VariantParentIden
 fn pattern_uses_host_option(identity: std.target_representation.VariantParentIdentity, bare_name: String, parent_enum: String?) -> Bool {
   v1.compiler.rust_render.is_optional_variant_name(name: bare_name) && parent_enum != none
     && host_option_arm_reading(identity: identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: parent_enum) == v1.compiler.rust_render.HostOptionArmIsHostOption
-}
-
-fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: std.target_representation.VariantParentIdentity, field_bindings: List<v1.std.core.Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
-    rendered: v1.compiler.rust_render.refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
-}
-
-fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: std.target_representation.VariantParentIdentity, field_bindings: List<v1.std.core.Node>, path_prefix: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  let bare_name = v1.std.core.qualified_last_segment(name: name)
-  let resolved_parent = v1.compiler.rust_render.pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries)
-  let host_option = host_option_arm_reading(identity: parent_identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: resolved_parent)
-  let binding_ambiguous = host_option == v1.compiler.rust_render.HostOptionArmBindingAmbiguous
-  if binding_ambiguous {
-    return v1.compiler.rust_render.emit_rust_compile_error_expr(message: concat("variant realization: more than one gunbc.structural_realization_bindings kernel_mint_declaration_rows row binds the kernel optional, so the owner of the pattern arm `", bare_name, "` cannot be decided; the arm is refused rather than lowered"))
-  }
-  let spelled_without_identity = host_option == v1.compiler.rust_render.HostOptionArmSpelledWithoutIdentity
-  if spelled_without_identity {
-    return v1.compiler.rust_render.emit_rust_compile_error_expr(message: concat("variant realization: the pattern arm `", bare_name, "` was read by inference against the kernel optional, but no declaration identity came with that reading; the arm is refused rather than lowered by spelling"))
-  }
-  let optional_variant = host_option == v1.compiler.rust_render.HostOptionArmIsHostOption
-  let rust_name = if optional_variant {
-    v1.compiler.rust_render.rust_optional_variant_spelling(name: bare_name)
-  } else { bare_name }
-  let identity_parent_path = v1.compiler.rust_render.rust_variant_parent_path(parent_identity: parent_identity)
-  let qualified = if optional_variant {
-    rust_name
-  } else {
-    match identity_parent_path {
-      Present { value: pp } => concat(pp, "::", rust_name)
-      Absent => v1.compiler.rust_render.rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
-    }
-  }
-  if optional_variant && v1.compiler.rust_render.is_some_like_variant_name(name: bare_name) && field_bindings |> count == 1 {
-    match field_bindings |> first {
-      Present { value: fb } =>
-        let fb_pat = v1.std.core.field_binding_pattern(n: fb)
-        if v1.compiler.rust_render.is_string_lit_pattern(p: fb_pat) {
-          "Some(ref __some_val)"
-        } else {
-          let inner_pat = emit_pattern(pattern: fb_pat, path_prefix: list_push(path_prefix, rust_name), shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
-          concat("Some(", inner_pat, ")")
-        }
-      Absent => qualified
-    }
-  } else if field_bindings |> count == 1 {
-    match field_bindings |> first {
-      Present { value: fb } =>
-        if v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices) == "0" {
-          let fb_pat = v1.std.core.field_binding_pattern(n: fb)
-          let pos_path = list_push(list_push(path_prefix, bare_name), "0")
-          let bind_name = v1.compiler.rust_render.pattern_string_binding_name(path: pos_path)
-          if v1.compiler.rust_render.is_string_lit_pattern(p: fb_pat) {
-            concat(qualified, "(ref ", bind_name, ")")
-          } else {
-            let payload_scrut = v1.compiler.rust_render.positional_payload_scrut_type(parent_enum: resolved_parent, variant_name: bare_name, field_binding: fb, emit_info: emit_info, source_indices: source_indices)
-            let inner_pat = emit_pattern(pattern: fb_pat, path_prefix: pos_path, shared_types: shared_types, scrut_type: payload_scrut, source_indices: source_indices, emit_info: emit_info)
-            concat(qualified, "(", inner_pat, ")")
-          }
-        } else {
-          let fb_name = v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices)
-          let fb_pat = v1.std.core.field_binding_pattern(n: fb)
-          if v1.compiler.rust_render.is_string_lit_pattern(p: fb_pat) {
-            let bind_name = v1.compiler.rust_render.pattern_string_binding_name(path: list_push(list_push(path_prefix, bare_name), fb_name))
-            concat(qualified, " { ", v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ref ", bind_name, ", .. }")
-          } else {
-            let pat_str = emit_pattern(pattern: fb_pat, path_prefix: list_push(list_push(path_prefix, bare_name), fb_name), shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
-            concat(qualified, " { ", concat(v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ", pat_str), ", .. }")
-          }
-        }
-      Absent => qualified
-    }
-  } else if field_bindings |> count == 0 {
-    v1.compiler.rust_render.variant_pattern_shape_str(qualified: qualified, rust_name: rust_name, resolved_parent: resolved_parent, emit_info: emit_info)
-  } else {
-    let effective_bindings = field_bindings |> filter(fb =>
-      match v1.std.core.field_binding_pattern(n: fb) { v1.std.core.Wildcard => false  _ => true }
-    )
-    if effective_bindings |> count == 0 {
-      v1.compiler.rust_render.variant_pattern_shape_str(qualified: qualified, rust_name: rust_name, resolved_parent: resolved_parent, emit_info: emit_info)
-    } else {
-      let binding_strs = effective_bindings |> map(fb =>
-        let fb_name = v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices)
-        let fb_pat = v1.std.core.field_binding_pattern(n: fb)
-        if v1.compiler.rust_render.is_string_lit_pattern(p: fb_pat) {
-          let field_path = if fb_name == "0" {
-            list_push(list_push(path_prefix, bare_name), "0")
-          } else {
-            list_push(list_push(path_prefix, bare_name), fb_name)
-          }
-          let bind_name = v1.compiler.rust_render.pattern_string_binding_name(path: field_path)
-          if fb_name == "0" { concat("ref ", bind_name) } else { concat(v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ref ", bind_name) }
-        } else {
-            let is_shorthand = match fb_pat { Bind { declaration: declaration } => declaration.name == fb_name  _ => false }
-            if is_shorthand { v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust) }
-            else {
-              let field_path = if fb_name == "0" {
-                list_push(list_push(path_prefix, bare_name), "0")
-              } else {
-                list_push(list_push(path_prefix, bare_name), fb_name)
-              }
-              let pat_str = emit_pattern(pattern: fb_pat, path_prefix: field_path, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
-              concat(v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ", pat_str)
-            }
-        }
-      )
-      let bindings_str = binding_strs |> join(separator: ", ")
-      concat(qualified, " { ", bindings_str, ", .. }")
-    }
-  }
 }
 
 fn analyze_rc_pattern(pattern: v1.std.core.MatchPattern, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.rust_render.RcPatternAnalysis {
@@ -4672,7 +4548,21 @@ fn analyze_rc_match(scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node>, s
   }
 }
 
-fn emit_pattern_rc_aware(pattern: v1.std.core.MatchPattern, path_prefix: List<String>, rc_analysis: v1.compiler.rust_render.RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn pattern_field_borrows(field_name: String, analysis: v1.compiler.rust_render.RcPatternAnalysis?) -> Bool {
+  match analysis {
+    Present { value: rc } => v1.compiler.rust_render.field_needs_rc_ref(field_name: field_name, rc_analysis: rc)
+    Absent => false
+  }
+}
+
+fn nested_rc_analysis(parent: v1.compiler.rust_render.RcPatternAnalysis?, pattern: v1.std.core.MatchPattern, scrut_type: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.rust_render.RcPatternAnalysis? {
+  match parent {
+    Present { value: _ } => Present { value: analyze_rc_pattern(pattern: pattern, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) }
+    Absent => none
+  }
+}
+
+fn emit_pattern(pattern: v1.std.core.MatchPattern, path_prefix: List<String>, rc_analysis: v1.compiler.rust_render.RcPatternAnalysis?, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match pattern {
     Bind { declaration: declaration } => v1.compiler.emit_core_support.emit_ident(name: declaration.name, target: v1.compiler.artifact.Rust)
     LitPattern { value: v } => v1.compiler.emit.rust_literal_for_pattern(value: v)
@@ -4680,19 +4570,23 @@ fn emit_pattern_rc_aware(pattern: v1.std.core.MatchPattern, path_prefix: List<St
       match v1.compiler.rust_render.rust_native_variant_spelling(parent: identity, leaf_name: v1.std.core.qualified_last_segment(name: n)) {
         Present { value: native } => native
         Absent =>
-      emit_variant_pattern_rc_aware(name: n, parent_enum: parent_enum, parent_identity: identity, field_bindings: fbs, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)
+      emit_variant_pattern(name: n, parent_enum: parent_enum, parent_identity: identity, field_bindings: fbs, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)
       }
     v1.std.core.Wildcard => "_"
   }
 }
 
-fn emit_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: std.target_representation.VariantParentIdentity, field_bindings: List<v1.std.core.Node>, path_prefix: List<String>, rc_analysis: v1.compiler.rust_render.RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: std.target_representation.VariantParentIdentity, field_bindings: List<v1.std.core.Node>, path_prefix: List<String>, rc_analysis: v1.compiler.rust_render.RcPatternAnalysis?, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   refuse_disagreeing_unrecovered_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info,
     rendered: v1.compiler.rust_render.refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
-    rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
+    rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)))
 }
 
-fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: std.target_representation.VariantParentIdentity, field_bindings: List<v1.std.core.Node>, path_prefix: List<String>, rc_analysis: v1.compiler.rust_render.RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: std.target_representation.VariantParentIdentity, field_bindings: List<v1.std.core.Node>, path_prefix: List<String>, rc_analysis: v1.compiler.rust_render.RcPatternAnalysis?, shared_types: v1.compiler.infer_emit_info.SharedTypes, scrut_type: String, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+  let nested_type = match rc_analysis {
+    Present { value: _ } => scrut_type
+    Absent => ""
+  }
   let bare_name = v1.std.core.qualified_last_segment(name: name)
   let resolved_parent = v1.compiler.rust_render.pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.value_refs.type_summaries)
   let host_option = host_option_arm_reading(identity: parent_identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: resolved_parent)
@@ -4724,8 +4618,8 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
         if v1.compiler.rust_render.is_string_lit_pattern(p: fb_pat) {
           "Some(ref __some_val)"
         } else {
-          let inner_analysis = analyze_rc_pattern(pattern: fb_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
-          let inner_pat = emit_pattern_rc_aware(pattern: fb_pat, path_prefix: list_push(path_prefix, rust_name), rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info)
+          let inner_analysis = nested_rc_analysis(parent: rc_analysis, pattern: fb_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
+          let inner_pat = emit_pattern(pattern: fb_pat, path_prefix: list_push(path_prefix, rust_name), rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: nested_type, source_indices: source_indices, emit_info: emit_info)
           concat("Some(", inner_pat, ")")
         }
       Absent => qualified
@@ -4741,8 +4635,8 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
             concat(qualified, "(ref ", bind_name, ")")
           } else {
             let payload_scrut = v1.compiler.rust_render.positional_payload_scrut_type(parent_enum: resolved_parent, variant_name: bare_name, field_binding: fb, emit_info: emit_info, source_indices: source_indices)
-            let inner_analysis = analyze_rc_pattern(pattern: fb_pat, scrut_type: payload_scrut, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
-            let inner_pat = emit_pattern_rc_aware(pattern: fb_pat, path_prefix: pos_path, rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: payload_scrut, source_indices: source_indices, emit_info: emit_info)
+            let inner_analysis = nested_rc_analysis(parent: rc_analysis, pattern: fb_pat, scrut_type: payload_scrut, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
+            let inner_pat = emit_pattern(pattern: fb_pat, path_prefix: pos_path, rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: payload_scrut, source_indices: source_indices, emit_info: emit_info)
             concat(qualified, "(", inner_pat, ")")
           }
         } else {
@@ -4751,11 +4645,11 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
           if v1.compiler.rust_render.is_string_lit_pattern(p: fb_pat) {
             let bind_name = v1.compiler.rust_render.pattern_string_binding_name(path: list_push(list_push(path_prefix, bare_name), fb_name))
             concat(qualified, " { ", v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ref ", bind_name, ", .. }")
-          } else if v1.compiler.rust_render.field_needs_rc_ref(field_name: fb_name, rc_analysis: rc_analysis) {
+          } else if pattern_field_borrows(field_name: fb_name, analysis: rc_analysis) {
             concat(qualified, " { ", v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ref ", v1.compiler.rust_render.rc_field_binder_name(field_name: fb_name), ", .. }")
           } else {
-            let inner_analysis = analyze_rc_pattern(pattern: fb_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
-            let pat_str = emit_pattern_rc_aware(pattern: fb_pat, path_prefix: list_push(list_push(path_prefix, bare_name), fb_name), rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
+            let inner_analysis = nested_rc_analysis(parent: rc_analysis, pattern: fb_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
+            let pat_str = emit_pattern(pattern: fb_pat, path_prefix: list_push(list_push(path_prefix, bare_name), fb_name), rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
             concat(qualified, " { ", concat(v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ", pat_str), ", .. }")
           }
         }
@@ -4782,7 +4676,7 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
           let bind_name = v1.compiler.rust_render.pattern_string_binding_name(path: field_path)
           if fb_name == "0" { concat("ref ", bind_name) } else { concat(v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ref ", bind_name) }
         } else {
-          if v1.compiler.rust_render.field_needs_rc_ref(field_name: fb_name, rc_analysis: rc_analysis) {
+          if pattern_field_borrows(field_name: fb_name, analysis: rc_analysis) {
             if fb_name == "0" {
               concat("ref ", v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust))
             } else {
@@ -4797,8 +4691,8 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
               } else {
                 list_push(list_push(path_prefix, bare_name), fb_name)
               }
-              let inner_analysis = analyze_rc_pattern(pattern: fb_pat, scrut_type: "", shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
-              let pat_str = emit_pattern_rc_aware(pattern: fb_pat, path_prefix: field_path, rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
+              let inner_analysis = nested_rc_analysis(parent: rc_analysis, pattern: fb_pat, scrut_type: "", shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
+              let pat_str = emit_pattern(pattern: fb_pat, path_prefix: field_path, rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
               concat(v1.compiler.emit_core_support.emit_ident(name: fb_name, target: v1.compiler.artifact.Rust), ": ", pat_str)
             }
           }
@@ -4875,11 +4769,7 @@ fn collect_pattern_rc_variant_guards(pattern: v1.std.core.MatchPattern, rc_analy
 
 fn rc_field_pattern_str(field_name: String, field_pattern: v1.std.core.MatchPattern, owner_variant: String, inner_analysis: v1.compiler.rust_render.RcPatternAnalysis, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let prefix = list_push(list_push([], owner_variant), field_name)
-  if inner_analysis.needs_rc_pattern {
-    emit_pattern_rc_aware(pattern: field_pattern, path_prefix: prefix, rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
-  } else {
-    emit_pattern(pattern: field_pattern, path_prefix: prefix, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
-  }
+  emit_pattern(pattern: field_pattern, path_prefix: prefix, rc_analysis: if inner_analysis.needs_rc_pattern { Present { value: inner_analysis } } else { none }, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
 }
 
 fn rc_field_selection_test(field_name: String, authored_pattern: v1.std.core.MatchPattern, owner_variant: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
@@ -6732,11 +6622,7 @@ fn rc_grouped_arm_plan(arm: v1.std.core.Node, scope: v1.compiler.infer_queries.I
   let arm_pat = v1.std.core.arm_pattern(n: arm)
   let rc_raw = analyze_rc_pattern(pattern: arm_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: si)
   let rc = rc_pattern_analysis_with_box_fields(rc_analysis: rc_raw, arm_pat: arm_pat, shared_types: shared_types, emit_info: emit_info, scope: scope)
-  let pat_str = if rc.needs_rc_pattern {
-    emit_pattern_rc_aware(pattern: arm_pat, path_prefix: [], rc_analysis: rc, shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
-  } else {
-    emit_pattern(pattern: arm_pat, path_prefix: [], shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
-  }
+  let pat_str = emit_pattern(pattern: arm_pat, path_prefix: [], rc_analysis: if rc.needs_rc_pattern { Present { value: rc } } else { none }, shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
   let variant = v1.compiler.rust_render.variant_pattern_bare_name(pattern: arm_pat)
   let single_field = if (rc.ref_bound_fields |> count) == 1 { rc.ref_bound_fields |> first } else { none }
   let has_authored_guard = v1.std.core.arm_guard(n: arm) != none
@@ -6754,7 +6640,7 @@ fn rc_grouped_arm_plan(arm: v1.std.core.Node, scope: v1.compiler.infer_queries.I
             if inner_rc.needs_rc_pattern && !allow_deeper {
               v1.compiler.rust_render.ungroupable_arm_plan(variant: variant, pat_str: pat_str)
             } else {
-              let inner_pat_str = if inner_rc.needs_rc_pattern { "" } else { emit_pattern(pattern: fb_pat, path_prefix: list_push(list_push([], variant), field_name), shared_types: shared_types, scrut_type: "", source_indices: si, emit_info: emit_info) }
+              let inner_pat_str = if inner_rc.needs_rc_pattern { "" } else { emit_pattern(pattern: fb_pat, path_prefix: list_push(list_push([], variant), field_name), rc_analysis: none, shared_types: shared_types, scrut_type: "", source_indices: si, emit_info: emit_info) }
               v1.compiler.rust_render.RcGroupedArmPlan {
                 groupable: true,
                 variant: variant,
@@ -6808,26 +6694,26 @@ fn emit_rc_deeper_inner_arm_strs(members: List<v1.compiler.rust_render.RcGrouped
     v1.compiler.rust_render.field_binding_with_pattern(field_binding: e.arm, pattern: inner_pattern)
   )
   if posed |> any(a => v1.std.core.match_pattern_is_irrefutable(pattern: v1.std.core.arm_pattern(n: a))) {
-    posed |> enumerate |> map(pair => emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: "", match_result_type: match_result_type, string_from_mode: false, scrutinee_unwrapped: false, present_binding: false))
+    posed |> enumerate |> map(pair => emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: "", body: ValueMatchArm { result_type: match_result_type }, borrow_str: false, scrutinee_unwrapped: false, present_binding: false))
   } else {
   rc_grouped_match_arm_strs(arms: posed, scope: scope, shared_types: shared_types, emit_info: emit_info, scrut_type: "", allow_deeper: true,
     emit_group: (inner_members, inner_plan) => emit_rc_grouped_match_arm(members: inner_members, plan: inner_plan, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, match_result_type: match_result_type),
-    emit_single: (index, arm) => emit_typed_match_arm(arm: arm, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: "", match_result_type: match_result_type, string_from_mode: false, scrutinee_unwrapped: false, present_binding: false))
+    emit_single: (index, arm) => emit_typed_match_arm(arm: arm, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: "", body: ValueMatchArm { result_type: match_result_type }, borrow_str: false, scrutinee_unwrapped: false, present_binding: false))
   }
 }
 
-fn emit_typed_match_arm_strs(arms: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, scrut_type: String, match_result_type: v1.std.core.Node, scrut_rt: v1.std.core.Node, scrutinee_unwrapped: Bool) -> List<String> {
+fn emit_typed_match_arm_strs(borrow_str: Bool, arms: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, scrut_type: String, match_result_type: v1.std.core.Node, scrut_rt: v1.std.core.Node, scrutinee_unwrapped: Bool) -> List<String> {
   let has_irrefutable = arms |> any(a => v1.std.core.match_pattern_is_irrefutable(pattern: v1.std.core.arm_pattern(n: a)))
   if has_irrefutable {
     let absent_arm_index = v1.compiler.infer_queries.match_unguarded_absent_arm_index(arm_nodes: arms)
     arms |> enumerate |> map(pair =>
-      emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, string_from_mode: false, scrutinee_unwrapped: scrutinee_unwrapped,
+      emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, body: ValueMatchArm { result_type: match_result_type }, borrow_str: borrow_str, scrutinee_unwrapped: scrutinee_unwrapped,
         present_binding: v1.compiler.infer_queries.optional_match_arm_sees_present_value(scrutinee_type: scrut_rt, arm_pattern: v1.std.core.arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: absent_arm_index))
     )
   } else {
     rc_grouped_match_arm_strs(arms: arms, scope: scope, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, allow_deeper: true,
       emit_group: (members, rep) => emit_rc_grouped_match_arm(members: members, plan: rep, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, match_result_type: match_result_type),
-      emit_single: (index, arm) => emit_typed_match_arm(arm: arm, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, string_from_mode: false, scrutinee_unwrapped: scrutinee_unwrapped, present_binding: false))
+      emit_single: (index, arm) => emit_typed_match_arm(arm: arm, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, body: ValueMatchArm { result_type: match_result_type }, borrow_str: borrow_str, scrutinee_unwrapped: scrutinee_unwrapped, present_binding: false))
   }
 }
 
@@ -6856,7 +6742,7 @@ fn rc_grouped_match_arm_strs(arms: List<v1.std.core.Node>, scope: v1.compiler.in
   folded.out
 }
 
-fn emit_rust_match_subject(scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node>, rc_match: v1.compiler.rust_render.RcMatchAnalysis, cursor: String, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_rust_match_subject(borrow_str: Bool, scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node>, rc_match: v1.compiler.rust_render.RcMatchAnalysis, cursor: String, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let direct = rc_match.needs_deref && !rc_match.needs_option_deref && !rc_match.needs_rc_option_ref
   let value = if cursor != "" {
     concat(v1.compiler.rust_render.tco_base_name(param: cursor), ".clone()")
@@ -6882,7 +6768,7 @@ fn emit_rust_match_subject(scrutinee: v1.std.core.Node, arms: List<v1.std.core.N
       let sharing = v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Rust).sharing
       v1.compiler.emit_core_support.apply_type_template1(template: sharing.deref_clone, arg0: value)
     } else { concat("*(", value, ")") }
-  } else if v1.compiler.rust_render.all_arms_are_string_lit(arms: arms) && arms |> count > 0 {
+  } else if borrow_str {
     concat(value, ".as_str()")
   } else { value }
 }
@@ -6901,18 +6787,13 @@ fn emit_typed_match(scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node>, r
     return emit_native_freemonoid_match(scrut_str: scrut_str, arms: arms, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
   let rc_match = analyze_rc_match(scrutinee: scrutinee, arms: arms, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices)
-  let scrut_str = v1.compiler.emit_rust.emit_rust_match_subject(scrutinee: scrutinee, arms: arms, rc_match: rc_match, cursor: "", registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let borrow_str = v1.compiler.rust_render.match_borrows_str(arms: arms, scrutinee_type: v1.compiler.infer_types.resolved_type(n: scrutinee))
+  let scrut_str = v1.compiler.emit_rust.emit_rust_match_subject(borrow_str: borrow_str, scrutinee: scrutinee, arms: arms, rc_match: rc_match, cursor: "", registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let match_result_type = match arms |> first {
     Present { value: first_arm } => v1.compiler.infer_types.resolved_type(n: v1.std.core.arm_body(n: first_arm))
     Absent => v1.compiler.rust_render.type_variable_node(id: "match_result")
   }
-  let arm_strs = if !rc_match.needs_rc_option_ref && !rc_match.needs_option_deref && !rc_match.needs_deref && v1.compiler.rust_render.has_string_lit_with_bind(arms: arms) && !v1.compiler.rust_render.all_arms_are_string_lit(arms: arms) {
-    let sf_absent_arm_index = v1.compiler.infer_queries.match_unguarded_absent_arm_index(arm_nodes: arms)
-    arms |> enumerate |> map(pair => v1.compiler.emit_rust.emit_typed_match_arm(arm: pair.second, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, string_from_mode: true, scrutinee_unwrapped: false,
-      present_binding: v1.compiler.infer_queries.optional_match_arm_sees_present_value(scrutinee_type: v1.compiler.infer_types.resolved_type(n: scrutinee), arm_pattern: v1.std.core.arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: sf_absent_arm_index)))
-  } else {
-    v1.compiler.emit_rust.emit_typed_match_arm_strs(arms: arms, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, scrut_rt: v1.compiler.infer_types.resolved_type(n: scrutinee), scrutinee_unwrapped: rc_match.needs_deref)
-  }
+  let arm_strs = v1.compiler.emit_rust.emit_typed_match_arm_strs(borrow_str: borrow_str, arms: arms, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, match_result_type: match_result_type, scrut_rt: v1.compiler.infer_types.resolved_type(n: scrutinee), scrutinee_unwrapped: rc_match.needs_deref)
   concat("match ", scrut_str, " {\n", join(arm_strs, "\n"), "\n}")
 }
 
@@ -6931,32 +6812,17 @@ fn emit_typed_match_arm_body_str(arm: v1.std.core.Node, registry: Map<String, v1
   }
 }
 
-fn emit_typed_match_arm(arm: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, scrut_type: String, match_result_type: v1.std.core.Node, string_from_mode: Bool, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
+type MatchArmBody
+  = ValueMatchArm { result_type: v1.std.core.Node }
+  | TailMatchArm { fn_name: String, params: List<v1.std.core.Node> }
+
+fn emit_typed_match_arm(arm: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, scrut_type: String, body: MatchArmBody, borrow_str: Bool, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
   let arm_pat = v1.std.core.arm_pattern(n: arm)
   let arm_g = v1.std.core.arm_guard(n: arm)
   let arm_b = v1.std.core.arm_body(n: arm)
   let si = scope.type_env.source_indices
   let rc_analysis_raw = analyze_rc_pattern(pattern: arm_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: si)
   let rc_analysis = rc_pattern_analysis_with_box_fields(rc_analysis: rc_analysis_raw, arm_pat: arm_pat, shared_types: shared_types, emit_info: emit_info, scope: scope)
-  let pat_str = if string_from_mode {
-    match arm_pat {
-      LitPattern { value: v } => match v {
-        LitStr { value: s } =>
-          if present_binding { concat("Some(ref __s) if __s == \"", v1.compiler.emit_core_support.escape_string_literal_body(s: s), "\"") }
-          else { concat("ref __s if __s == \"", v1.compiler.emit_core_support.escape_string_literal_body(s: s), "\"") }
-        _ => v1.compiler.emit.rust_literal_for_pattern(value: v)
-      }
-      _ =>
-        if present_binding { concat("Some(", emit_pattern(pattern: arm_pat, path_prefix: [], shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info), ")") }
-        else { emit_pattern(pattern: arm_pat, path_prefix: [], shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info) }
-    }
-  } else if rc_analysis.needs_rc_pattern {
-    emit_pattern_rc_aware(pattern: arm_pat, path_prefix: [], rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
-  } else if present_binding {
-    concat("Some(", emit_pattern(pattern: arm_pat, path_prefix: [], shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info), ")")
-  } else {
-    emit_pattern(pattern: arm_pat, path_prefix: [], shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
-  }
   let arm_rc_fields = if rc_analysis.needs_rc_pattern { rc_analysis.ref_bound_fields } else { [] }
   let field_guards = v1.compiler.rust_render.collect_pattern_string_guards_outside(pattern: arm_pat, path_prefix: [], rc_fields: arm_rc_fields, source_indices: si)
   let rc_variant_guards = if rc_analysis.needs_rc_pattern {
@@ -6966,15 +6832,42 @@ fn emit_typed_match_arm(arm: v1.std.core.Node, registry: Map<String, v1.compiler
     Present { value: g } => v1.compiler.rust_render.rust_match_binding_restore(pattern: arm_pat, scrutinee_unwrapped: scrutinee_unwrapped, expression: emit_typed_expr(texpr: g, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
     Absent => ""
   }
-  let guard_parts = [field_guards, rc_variant_guards, arm_guard_str] |> filter(g => g != "")
-  let guard_str = if guard_parts |> count == 0 { "" } else { concat(" if ", guard_parts |> join(separator: " && ")) }
-  let body_raw = emit_typed_match_arm_body_str(arm: arm, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, match_result_type: match_result_type)
+  let body_raw = match body {
+    ValueMatchArm { result_type: match_result_type } => emit_typed_match_arm_body_str(arm: arm, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, match_result_type: match_result_type)
+    TailMatchArm { fn_name: fn_name, params: params } => emit_typed_tco_expr(texpr: arm_b, fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  }
   let body_str = v1.compiler.rust_render.rust_match_binding_restore(pattern: arm_pat, scrutinee_unwrapped: scrutinee_unwrapped, expression: body_raw)
+  let guard_literal = !borrow_str && v1.compiler.rust_render.is_string_lit_pattern(p: arm_pat)
+  let binding = if guard_literal {
+    let blocked = gunbc.rust_emitted_edge.rust_identifier_tokens(s: concat(arm_guard_str, " ", body_str))
+    if blocked |> any(token => token == "__s") {
+      match extdeps.languages.rust.emit.fresh_rust_value_binding_name(blocked: blocked, prefix: "__s") {
+        Present { value: fresh } => fresh
+        Absent => return v1.compiler.rust_render.emit_rust_compile_error_expr(message: "string pattern needs a fresh binding")
+      }
+    } else { "__s" }
+  } else { "" }
+  let literal_guard = if guard_literal {
+    v1.compiler.rust_render.positional_payload_string_guard(fb_pat: arm_pat, bind_name: binding)
+  } else { "" }
+  let pat_str = if rc_analysis.needs_rc_pattern {
+    emit_pattern(pattern: arm_pat, path_prefix: [], rc_analysis: Present { value: rc_analysis }, shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
+  } else {
+    let inner = if guard_literal { concat("ref ", binding) } else {
+      emit_pattern(pattern: arm_pat, path_prefix: [], rc_analysis: none, shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
+    }
+    if present_binding { concat("Some(", inner, ")") } else { inner }
+  }
+  let guard_parts = [literal_guard, field_guards, rc_variant_guards, arm_guard_str] |> filter(g => g != "")
+  let guard_str = if guard_parts |> count == 0 { "" } else { concat(" if ", guard_parts |> join(separator: " && ")) }
   if rc_analysis.needs_rc_pattern {
     let prelude = rc_pattern_preludes(pattern: arm_pat, rc_analysis: rc_analysis, shared_types: shared_types, source_indices: si, emit_info: emit_info)
     concat("    ", pat_str, guard_str, " => { ", prelude, " ", body_str, " },")
   } else {
-    concat("    ", pat_str, guard_str, " => ", body_str, ",")
+    match body {
+      ValueMatchArm { result_type: _ } => concat("    ", pat_str, guard_str, " => ", body_str, ",")
+      TailMatchArm { fn_name: _, params: _ } => concat("    ", pat_str, guard_str, " => { ", body_str, " },")
+    }
   }
 }
 
@@ -7993,18 +7886,19 @@ fn emit_rust_tco_match(frame: v1.compiler.emit.TcoFrame, fn_name: String, params
         emit_native_freemonoid_tco_match(scrut_str: scrut_str, cursor_param: cursor_of_scrutinee, arms: arm_list, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
       } else {
       let rc_match = analyze_rc_match(scrutinee: s, arms: arm_list, scrut_type: tco_scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: frame.scope.type_env.source_indices)
-      let scrut_str = v1.compiler.emit_rust.emit_rust_match_subject(scrutinee: s, arms: arm_list, rc_match: rc_match, cursor: cursor_of_scrutinee, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
+      let borrow_str = v1.compiler.rust_render.match_borrows_str(arms: arm_list, scrutinee_type: v1.compiler.infer_types.resolved_type(n: s))
+      let scrut_str = v1.compiler.emit_rust.emit_rust_match_subject(borrow_str: borrow_str, scrutinee: s, arms: arm_list, rc_match: rc_match, cursor: cursor_of_scrutinee, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info)
       let absent_arm_index = v1.compiler.infer_queries.match_unguarded_absent_arm_index(arm_nodes: arm_list)
       let has_irrefutable = arm_list |> any(a => v1.std.core.match_pattern_is_irrefutable(pattern: v1.std.core.arm_pattern(n: a)))
       let arm_strs = if has_irrefutable {
         arm_list |> enumerate |> map(pair =>
-          emit_typed_tco_match_arm(arm: pair.second, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
+          emit_typed_match_arm(arm: pair.second, borrow_str: borrow_str, body: TailMatchArm { fn_name: fn_name, params: params }, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
             present_binding: v1.compiler.infer_queries.optional_match_arm_sees_present_value(scrutinee_type: v1.compiler.infer_types.resolved_type(n: s), arm_pattern: v1.std.core.arm_pattern(n: pair.second), arm_index: pair.first, absent_arm_index: absent_arm_index)))
       } else {
         rc_grouped_match_arm_strs(arms: arm_list, scope: frame.scope, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, allow_deeper: false,
           emit_group: (members, rep) => emit_rc_grouped_tco_match_arm(members: members, plan: rep, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info),
           emit_single: (index, arm) =>
-          emit_typed_tco_match_arm(arm: arm, fn_name: fn_name, params: params, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
+          emit_typed_match_arm(arm: arm, borrow_str: borrow_str, body: TailMatchArm { fn_name: fn_name, params: params }, registry: registry, scope: frame.scope, depth: frame.depth, shared_types: shared_types, emit_info: emit_info, scrut_type: tco_scrut_type, scrutinee_unwrapped: rc_match.needs_deref,
             present_binding: v1.compiler.infer_queries.optional_match_arm_sees_present_value(scrutinee_type: v1.compiler.infer_types.resolved_type(n: s), arm_pattern: v1.std.core.arm_pattern(n: arm), arm_index: index, absent_arm_index: absent_arm_index)))
       }
       let arms_str = arm_strs |> join(separator: "\n")
@@ -8076,41 +7970,6 @@ fn emit_typed_tco_expr(texpr: v1.std.core.Node, fn_name: String, params: List<v1
     emit_let: frame => emit_rust_tco_let(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
     emit_block: frame => emit_rust_tco_block(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info),
     emit_default_return: frame => emit_rust_tco_default_return(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info))
-}
-
-fn emit_typed_tco_match_arm(arm: v1.std.core.Node, fn_name: String, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, scrut_type: String, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
-  let arm_pat = v1.std.core.arm_pattern(n: arm)
-  let arm_g = v1.std.core.arm_guard(n: arm)
-  let arm_b = v1.std.core.arm_body(n: arm)
-  let si = scope.type_env.source_indices
-  let rc_analysis_raw = analyze_rc_pattern(pattern: arm_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: si)
-  let rc_analysis = rc_pattern_analysis_with_box_fields(rc_analysis: rc_analysis_raw, arm_pat: arm_pat, shared_types: shared_types, emit_info: emit_info, scope: scope)
-  let pat_str = if rc_analysis.needs_rc_pattern {
-    emit_pattern_rc_aware(pattern: arm_pat, path_prefix: [], rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
-  } else if present_binding {
-    concat("Some(", emit_pattern(pattern: arm_pat, path_prefix: [], shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info), ")")
-  } else {
-    emit_pattern(pattern: arm_pat, path_prefix: [], shared_types: shared_types, scrut_type: scrut_type, source_indices: si, emit_info: emit_info)
-  }
-  let arm_rc_fields = if rc_analysis.needs_rc_pattern { rc_analysis.ref_bound_fields } else { [] }
-  let field_guards = v1.compiler.rust_render.collect_pattern_string_guards_outside(pattern: arm_pat, path_prefix: [], rc_fields: arm_rc_fields, source_indices: si)
-  let rc_variant_guards = if rc_analysis.needs_rc_pattern {
-    collect_pattern_rc_variant_guards(pattern: arm_pat, rc_analysis: rc_analysis, shared_types: shared_types, source_indices: si, emit_info: emit_info)
-  } else { "" }
-  let arm_guard_str = match arm_g {
-    Present { value: g } => v1.compiler.rust_render.rust_match_binding_restore(pattern: arm_pat, scrutinee_unwrapped: scrutinee_unwrapped, expression: emit_typed_expr(texpr: g, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
-    Absent => ""
-  }
-  let guard_parts = [field_guards, rc_variant_guards, arm_guard_str] |> filter(g => g != "")
-  let guard_str = if guard_parts |> count == 0 { "" } else { concat(" if ", guard_parts |> join(separator: " && ")) }
-  let body_raw = emit_typed_tco_expr(texpr: arm_b, fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-  let body_str = v1.compiler.rust_render.rust_match_binding_restore(pattern: arm_pat, scrutinee_unwrapped: scrutinee_unwrapped, expression: body_raw)
-  if rc_analysis.needs_rc_pattern {
-    let prelude = rc_pattern_preludes(pattern: arm_pat, rc_analysis: rc_analysis, shared_types: shared_types, source_indices: si, emit_info: emit_info)
-    concat("    ", pat_str, guard_str, " => { ", prelude, " ", body_str, " },")
-  } else {
-    concat("    ", pat_str, guard_str, " => { ", body_str, " },")
-  }
 }
 
 fn emit_typed_tco_reassign(args: List<v1.std.core.Node>, params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {

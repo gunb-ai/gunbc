@@ -56,15 +56,15 @@ test data fn_field_record_as_map_key_refuses: gunbc.instruments.multi_module_com
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_field_record_as_map_key_refuses(), "src/map_key_witness_callable.rs", ["compile_error!"], ["std::hash::Hash)]\npub struct CallableKey"])
 
 fn w_generic_nested_in_a_key_type_argument_earns_eq_and_hash() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.nested_generic\nimport v2.std.collection { Map, map_lookup }\nimport std.optional { Optional }\ntype Wrapper<K> {\n  subject: K\n}\nfn nested_probe<K, V>(m: Map<Wrapper<K>, V>, key: Wrapper<K>) -> Optional<V> {\n  map_lookup(m: m, key: key)\n}\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.nested_generic\nimport std.types { Map }\nimport std.algebra { map_lookup }\nimport std.optional { Optional }\ntype Wrapper<K> {\n  subject: K\n}\nfn nested_probe<K, V>(m: Map<Wrapper<K>, V>, key: Wrapper<K>) -> Optional<V> {\n  map_lookup(m: m, key: key)\n}\n"))
 }
 
 fn w_generic_caller_reaching_the_map_only_through_a_callee_earns_it() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.callee_forwarded\nimport v2.std.collection { Map, map_lookup, empty_map }\nimport std.optional { Optional }\ntype Wrapper<K> {\n  subject: K\n}\nfn inner_probe<K, V>(m: Map<Wrapper<K>, V>, key: Wrapper<K>) -> Optional<V> {\n  map_lookup(m: m, key: key)\n}\nfn outer_probe<A, B>(key: Wrapper<A>) -> Optional<B> {\n  inner_probe(m: empty_map(), key: key)\n}\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.callee_forwarded\nimport std.types { Map }\nimport std.algebra { map_lookup, empty_map }\nimport std.optional { Optional }\ntype Wrapper<K> {\n  subject: K\n}\nfn inner_probe<K, V>(m: Map<Wrapper<K>, V>, key: Wrapper<K>) -> Optional<V> {\n  map_lookup(m: m, key: key)\n}\nfn outer_probe<A, B>(key: Wrapper<A>) -> Optional<B> {\n  inner_probe(m: empty_map(), key: key)\n}\n"))
 }
 
 fn w_generic_outside_every_key_position_stays_unbounded() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.unkeyed_generic\nimport v2.std.collection { Map }\ntype Tagged<K> {\n  subject: K\n}\nfn unkeyed_probe<K, V>(m: Map<String, V>, tag: Tagged<K>) -> Map<String, V> {\n  m\n}\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.unkeyed_generic\nimport std.types { Map }\ntype Tagged<K> {\n  subject: K\n}\nfn unkeyed_probe<K, V>(m: Map<String, V>, tag: Tagged<K>) -> Map<String, V> {\n  m\n}\n"))
 }
 
 test data generic_nested_in_a_key_type_argument_earns_eq_and_hash: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -77,15 +77,15 @@ test data generic_outside_every_key_position_stays_unbounded: gunbc.instruments.
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_generic_outside_every_key_position_stays_unbounded(), "src/map_key_witness_unkeyed_generic.rs", ["pub fn unkeyed_probe<"], ["std::hash::Hash"])
 
 fn w_struct_generic_reaching_a_key_through_a_field_earns_eq_and_hash() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.struct_header\nimport v2.std.collection { Map }\ntype Wrapper<K> {\n  subject: K\n}\ntype Index<K, V> {\n  slots: Map<Wrapper<K>, V>\n}\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.struct_header\nimport std.types { Map }\ntype Wrapper<K> {\n  subject: K\n}\ntype Index<K, V> {\n  slots: Map<Wrapper<K>, V>\n}\n"))
 }
 
 fn w_struct_naming_a_key_bounded_carrier_and_its_fn_signature_propagate_the_bound() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.struct_propagates\nimport v2.std.collection { Map }\ntype Wrapper<K> {\n  subject: K\n}\ntype Index<K, V> {\n  slots: Map<Wrapper<K>, V>\n}\ntype Holder<A, B> {\n  inner: Index<A, B>\n}\nfn size_of<P, Q>(h: Holder<P, Q>) -> Int {\n  0\n}\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.struct_propagates\nimport std.types { Map }\ntype Wrapper<K> {\n  subject: K\n}\ntype Index<K, V> {\n  slots: Map<Wrapper<K>, V>\n}\ntype Holder<A, B> {\n  inner: Index<A, B>\n}\nfn size_of<P, Q>(h: Holder<P, Q>) -> Int {\n  0\n}\n"))
 }
 
 fn w_struct_generic_outside_every_key_position_stays_unbounded() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.struct_unkeyed\nimport v2.std.collection { Map }\ntype Tagged<K> {\n  subject: K\n}\ntype Plain<K, V> {\n  tag: Tagged<K>\n  slots: Map<String, V>\n}\n"))
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module map_key_witness.struct_unkeyed\nimport std.types { Map }\ntype Tagged<K> {\n  subject: K\n}\ntype Plain<K, V> {\n  tag: Tagged<K>\n  slots: Map<String, V>\n}\n"))
 }
 
 test data struct_generic_reaching_a_key_through_a_field_earns_eq_and_hash: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
