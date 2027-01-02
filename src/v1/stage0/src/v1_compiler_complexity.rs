@@ -351,7 +351,7 @@ pub fn parser_state_base_var(
 ) -> Option<String> {
     match (*expr.expr_data.clone()).clone() {
         crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-            match expr.children.clone().first().cloned() {
+            match expr.children.first().cloned() {
                 Some(base) => match (*base.expr_data.clone()).clone() {
                     crate::v1_std_core::ExprData::ExprVar {
                         binding_kind: _, ..
@@ -535,7 +535,7 @@ pub fn parser_state_expr_progress(
                         })
                         .collect::<Vec<_>>(),
                 );
-                match arm_progresses.clone().first().cloned() {
+                match arm_progresses.first().cloned() {
                     Some(initial) => arm_progresses.iter().cloned().fold(
                         initial.clone(),
                         |acc: DescentEvidence, p: DescentEvidence| {
@@ -614,12 +614,12 @@ pub fn parser_branch_progress(
         }
         crate::v1_std_core::ExprData::ExprBlock => {
             let stmts = expr.children.clone();
-            match stmts.clone().last().cloned() {
+            match stmts.last().cloned() {
                 std::option::Option::None => DescentEvidence::DescentUnknown,
                 Some(last_stmt) => {
                     let leading = Rc::new(v1_rt::list_take(
                         &stmts.clone(),
-                        v1_rt::int_sub((stmts.clone().len() as i64), 1),
+                        v1_rt::int_sub((stmts.len() as i64), 1),
                     ));
                     let final_env = leading.iter().cloned().fold(
                         env.clone(),
@@ -1285,7 +1285,7 @@ pub fn infer_parser_always_advancing_members_worklist(
             let reverse_graph = __tco_loop_reverse_graph;
             let proven = __tco_loop_proven;
             let si = __tco_loop_si;
-            match queue.clone().first().cloned() {
+            match queue.first().cloned() {
                 Some(name) => {
                     let rest = Rc::new(v1_rt::list_skip(&queue.clone(), 1));
                     if set_has(proven.clone(), name.clone()) {
@@ -1638,7 +1638,7 @@ pub fn classify_parser_scc_recursion_pattern(
             },
         );
         let edges = collect_parser_edges_for_scc(members.clone(), func_index, scc_name_set, si);
-        if ((edges.clone().len() as i64) == 0) {
+        if ((edges.len() as i64) == 0) {
             std::option::Option::None
         } else {
             {
@@ -2374,7 +2374,7 @@ pub fn is_tree_size_preserving_wrapper(
 }
 
 pub fn wrapper_inner_arg(expr: Rc<Node>) -> Rc<Node> {
-    match expr.children.clone().first().cloned() {
+    match expr.children.first().cloned() {
         Some(arg_node) => crate::v1_std_core::arg_value(arg_node.clone()),
         std::option::Option::None => expr,
     }
@@ -2391,7 +2391,7 @@ pub fn is_sub_value_extractor(expr: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineI
 }
 
 pub fn extractor_inner_arg(expr: Rc<Node>) -> Rc<Node> {
-    match expr.children.clone().first().cloned() {
+    match expr.children.first().cloned() {
         Some(arg_node) => crate::v1_std_core::arg_value(arg_node.clone()),
         std::option::Option::None => expr,
     }
@@ -2735,19 +2735,17 @@ pub fn expr_contains_descent(
                         std::option::Option::None => false,
                     })
                 }
-                crate::v1_std_core::ExprData::ExprBlock => {
-                    match expr.children.clone().last().cloned() {
-                        Some(last_stmt) => expr_contains_descent(
-                            last_stmt.clone(),
-                            param_name.clone(),
-                            vars.clone(),
-                            check_child.clone(),
-                            check_list.clone(),
-                            si.clone(),
-                        ),
-                        std::option::Option::None => false,
-                    }
-                }
+                crate::v1_std_core::ExprData::ExprBlock => match expr.children.last().cloned() {
+                    Some(last_stmt) => expr_contains_descent(
+                        last_stmt.clone(),
+                        param_name.clone(),
+                        vars.clone(),
+                        check_child.clone(),
+                        check_list.clone(),
+                        si.clone(),
+                    ),
+                    std::option::Option::None => false,
+                },
                 crate::v1_std_core::ExprData::ExprVar {
                     binding_kind: _, ..
                 } => set_has(
@@ -3203,19 +3201,17 @@ pub fn collect_descent_vars(
                     )
                 },
             ),
-            crate::v1_std_core::ExprData::ExprReturn => {
-                match body.children.clone().first().cloned() {
-                    Some(inner) => collect_descent_vars(
-                        inner.clone(),
-                        param_name.clone(),
-                        vars.clone(),
-                        check_child.clone(),
-                        check_list.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => vars.clone(),
-                }
-            }
+            crate::v1_std_core::ExprData::ExprReturn => match body.children.first().cloned() {
+                Some(inner) => collect_descent_vars(
+                    inner.clone(),
+                    param_name.clone(),
+                    vars.clone(),
+                    check_child.clone(),
+                    check_list.clone(),
+                    si.clone(),
+                ),
+                std::option::Option::None => vars.clone(),
+            },
             _ => vars.clone(),
         }
     })
@@ -4351,7 +4347,7 @@ pub fn construct_termination_proof(
                         v1_rt::rc_empty_map::<String, bool>(),
                         si.clone(),
                     );
-                    if (((edges.clone().len() as i64) > 0)
+                    if (((edges.len() as i64) > 0)
                         && edges
                             .iter()
                             .cloned()
@@ -4509,7 +4505,7 @@ pub fn construct_branching_termination_proof(
 }
 
 pub fn proof_to_call_pattern(proof: Rc<TerminationProof>) -> Rc<CallPattern> {
-    match proof.dimensions.clone().first().cloned() {
+    match proof.dimensions.first().cloned() {
         Some(dim) => match (*dim.clone()).clone() {
             crate::std_termination::RankingDimension::TreeSize { param: p, .. } => {
                 Rc::new(CallPattern::ChildAccessorCall {
@@ -4550,7 +4546,7 @@ pub fn classify_recursion_pattern(
         let path_calls = max_path_self_calls(body.clone(), func_name.clone(), si.clone());
         if (path_calls.clone() == 0) {
             {
-                let outer = match params.clone().first().cloned() {
+                let outer = match params.first().cloned() {
                     Some(p0) => crate::v1_std_core::param_node_name_at(p0.clone(), si.clone()),
                     std::option::Option::None => "_fold_body".to_string(),
                 };
@@ -4562,7 +4558,7 @@ pub fn classify_recursion_pattern(
             {
                 let all_evidence =
                     collect_self_call_evidence(body.clone(), func_name.clone(), si.clone());
-                let has_evidence = ((all_evidence.clone().len() as i64) > 0);
+                let has_evidence = ((all_evidence.len() as i64) > 0);
                 let all_structural = (has_evidence.clone()
                     && all_evidence.iter().cloned().all(|call_ev| {
                         call_ev
@@ -4649,8 +4645,8 @@ pub fn classify_recursion_pattern(
                                         .flat_map(v1_rt::take_owned)
                                         .collect::<Vec<_>>(),
                                 );
-                                match tree_rels.clone().first().cloned() {
-                                    Some(_) => tree_rels.clone().first().cloned(),
+                                match tree_rels.first().cloned() {
+                                    Some(_) => tree_rels.first().cloned(),
                                     std::option::Option::None => {
                                         let mut __result = std::option::Option::None;
                                         for call_ev in all_evidence.iter().cloned() {
@@ -4724,7 +4720,7 @@ pub fn classify_recursion_pattern(
                         );
                         let proof_safe_for_branching = match proof.clone() {
                             Some(p) => {
-                                if ((p.dimensions.clone().len() as i64) == 0) {
+                                if ((p.dimensions.len() as i64) == 0) {
                                     false
                                 } else {
                                     p.dimensions.clone().iter().cloned().all(|dim| {
@@ -4751,7 +4747,7 @@ pub fn classify_recursion_pattern(
                             };
                         let branching_proof_safe = match branching_proof.clone() {
                             Some(bp) => {
-                                if ((bp.dimensions.clone().len() as i64) == 0) {
+                                if ((bp.dimensions.len() as i64) == 0) {
                                     false
                                 } else {
                                     bp.dimensions.clone().iter().cloned().all(|dim| {
@@ -4866,7 +4862,7 @@ pub fn bounded_scc_cost(
             std::option::Option::None => Rc::new(CostExpr::CostUnknown {
                 reason: [
                     "same-argument mutual recursion in ",
-                    (match members.clone().first().cloned() {
+                    (match members.first().cloned() {
                         Some(n) => n.clone(),
                         std::option::Option::None => "scc".to_string(),
                     })
@@ -5635,7 +5631,7 @@ pub fn collect_scc_tree_parser_dim_edges(
             scc_name_set.clone(),
             si.clone(),
         );
-        if ((all_parser_edges.clone().len() as i64) == 0) {
+        if ((all_parser_edges.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             Rc::new(
@@ -5735,14 +5731,14 @@ pub fn collect_scc_cx_l2_tree_edges(
     Rc::new(members.iter().cloned().map(|name| match v1_rt::map_get(&func_index, name.clone()) {
     Some(entry) => {
         let self_evidence = collect_self_call_evidence(entry.body.clone(), name.clone(), si.clone());
-let self_has_calls = ((self_evidence.clone().len() as i64) > 0);
+let self_has_calls = ((self_evidence.len() as i64) > 0);
 let self_all_structural = (self_has_calls.clone() && self_evidence.iter().cloned().all(|call_ev| call_ev.iter().cloned().any(|rel| match (*rel.clone()).clone() {
     crate::std_induction::SubValueRelation::StrictSubValue { .. } => true,
     crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => true,
     crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => true,
     _ => false,
 })));
-let descending_param = match self_evidence.clone().first().cloned() {
+let descending_param = match self_evidence.first().cloned() {
     Some(call_ev) => call_ev.iter().cloned().fold("".to_string(), |found: String, rel: Rc<SubValueRelation>| if (found.clone() != "".to_string()) {
             found.clone()
         } else {
@@ -5790,7 +5786,7 @@ Rc::new(vec![Rc::new(crate::std_termination::ProofEdge {
 let other_members = Rc::new(Rc::new(v1_rt::map_keys(&scc_name_set)).iter().cloned().filter_map(|m| if (m.clone() != name.clone()) { std::option::Option::Some(m) } else { std::option::Option::None }).collect::<Vec<_>>());
 let cross_edges = Rc::new(other_members.iter().cloned().map(|callee| {
             let callee_evidence = collect_callee_evidence(entry.body.clone(), callee.clone(), si.clone());
-if ((callee_evidence.clone().len() as i64) > 0) {
+if ((callee_evidence.len() as i64) > 0) {
                 {
                     let ev = derive_edge_evidence(callee_evidence.clone());
 Rc::new(vec![Rc::new(crate::std_termination::ProofEdge {
@@ -5820,7 +5816,7 @@ pub fn scc_descending_param(
         match v1_rt::map_get(&func_index, name.clone()) {
     Some(entry) => {
             let evidence = collect_self_call_evidence(entry.body.clone(), name.clone(), si.clone());
-match evidence.clone().first().cloned() {
+match evidence.first().cloned() {
     Some(call_ev) => call_ev.iter().cloned().fold("".to_string(), |p: String, rel: Rc<SubValueRelation>| if (p.clone() != "".to_string()) {
                 p.clone()
             } else {
@@ -5857,7 +5853,7 @@ pub fn construct_scc_termination_proof(
             cx_l2_edges
                 .iter()
                 .cloned()
-                .all(|e| match e.evidence.clone().first().cloned() {
+                .all(|e| match e.evidence.first().cloned() {
                     Some(crate::std_termination::DescentEvidence::DescentUnknown) => false,
                     _ => true,
                 });
@@ -5871,7 +5867,7 @@ pub fn construct_scc_termination_proof(
                 },
             })]),
         });
-        if ((cx_l2_all_known.clone() && ((cx_l2_edges.clone().len() as i64) > 0))
+        if ((cx_l2_all_known.clone() && ((cx_l2_edges.len() as i64) > 0))
             && (proof_has_non_descending_cycle(
                 cx_l2_proof.clone(),
                 members.clone(),
@@ -5894,7 +5890,7 @@ pub fn construct_scc_termination_proof(
                     tree_edges
                         .iter()
                         .cloned()
-                        .all(|e| match e.evidence.clone().first().cloned() {
+                        .all(|e| match e.evidence.first().cloned() {
                             Some(crate::std_termination::DescentEvidence::DescentUnknown) => false,
                             _ => true,
                         });
@@ -5903,7 +5899,7 @@ pub fn construct_scc_termination_proof(
                         param: "scc".to_string(),
                     })]),
                 });
-                if ((tree_all_known.clone() && ((tree_edges.clone().len() as i64) > 0))
+                if ((tree_all_known.clone() && ((tree_edges.len() as i64) > 0))
                     && (proof_has_non_descending_cycle(
                         tree_proof.clone(),
                         members.clone(),
@@ -5922,20 +5918,22 @@ pub fn construct_scc_termination_proof(
                             si.clone(),
                             measure_params.clone(),
                         );
-                        let list_all_known = list_edges.iter().cloned().all(|e| {
-                            match e.evidence.clone().first().cloned() {
-                                Some(crate::std_termination::DescentEvidence::DescentUnknown) => {
-                                    false
-                                }
-                                _ => true,
-                            }
-                        });
+                        let list_all_known =
+                            list_edges
+                                .iter()
+                                .cloned()
+                                .all(|e| match e.evidence.first().cloned() {
+                                    Some(
+                                        crate::std_termination::DescentEvidence::DescentUnknown,
+                                    ) => false,
+                                    _ => true,
+                                });
                         let list_proof = Rc::new(crate::std_termination::TerminationProof {
                             dimensions: Rc::new(vec![Rc::new(RankingDimension::ListLength {
                                 param: "scc".to_string(),
                             })]),
                         });
-                        if ((list_all_known.clone() && ((list_edges.clone().len() as i64) > 0))
+                        if ((list_all_known.clone() && ((list_edges.len() as i64) > 0))
                             && (proof_has_non_descending_cycle(
                                 list_proof.clone(),
                                 members.clone(),
@@ -5953,7 +5951,7 @@ pub fn construct_scc_termination_proof(
                                 );
                                 let parser_all_known =
                                     parser_edges.iter().cloned().all(|e| {
-                                        match e.evidence.clone().first().cloned() {
+                                        match e.evidence.first().cloned() {
     Some(crate::std_termination::DescentEvidence::DescentUnknown) => false,
     _ => true,
 }
@@ -5966,8 +5964,7 @@ pub fn construct_scc_termination_proof(
                                             },
                                         )]),
                                     });
-                                if ((parser_all_known.clone()
-                                    && ((parser_edges.clone().len() as i64) > 0))
+                                if ((parser_all_known.clone() && ((parser_edges.len() as i64) > 0))
                                     && (proof_has_non_descending_cycle(
                                         parser_proof.clone(),
                                         members.clone(),
@@ -5985,7 +5982,7 @@ pub fn construct_scc_termination_proof(
                                             measure_params.clone(),
                                         );
                                         let lex_all_known = lex_edges.iter().cloned().all(|e| {
-                                            match e.evidence.clone().first().cloned() {
+                                            match e.evidence.first().cloned() {
     Some(ev) => match ev.clone() {
     crate::std_termination::DescentEvidence::DescentUnknown => false,
     _ => true,
@@ -6005,7 +6002,7 @@ pub fn construct_scc_termination_proof(
                                                 ]),
                                             });
                                         if ((lex_all_known.clone()
-                                            && ((lex_edges.clone().len() as i64) > 0))
+                                            && ((lex_edges.len() as i64) > 0))
                                             && (proof_has_non_descending_cycle(
                                                 lex_proof.clone(),
                                                 members.clone(),
@@ -6025,7 +6022,7 @@ pub fn construct_scc_termination_proof(
                                                     );
                                                 let tp_all_known =
                                                     tree_parser_edges.iter().cloned().all(|e| {
-                                                        match e.evidence.clone().first().cloned() {
+                                                        match e.evidence.first().cloned() {
     Some(ev) => match ev.clone() {
     crate::std_termination::DescentEvidence::DescentUnknown => false,
     _ => true,
@@ -6048,8 +6045,7 @@ pub fn construct_scc_termination_proof(
                                                     },
                                                 );
                                                 if ((tp_all_known.clone()
-                                                    && ((tree_parser_edges.clone().len() as i64)
-                                                        > 0))
+                                                    && ((tree_parser_edges.len() as i64) > 0))
                                                     && (proof_has_non_descending_cycle(
                                                         tp_proof.clone(),
                                                         members.clone(),
@@ -6124,7 +6120,7 @@ pub fn classify_scc_recursion_pattern(
                     });
                     if all_arithmetic.clone() {
                         {
-                            let ring_param = match members.clone().first().cloned() {
+                            let ring_param = match members.first().cloned() {
                                 Some(m0) => match v1_rt::map_get(&scc_measure_params, m0.clone()) {
                                     Some(pmap) => match Rc::new(v1_rt::map_keys(&pmap))
                                         .first()
@@ -6219,7 +6215,7 @@ pub fn build_scc_index(
                                 .collect::<Vec<_>>(),
                         );
                         let next_assigned = component.visited.clone();
-                        if ((members.clone().len() as i64) > 1) {
+                        if ((members.len() as i64) > 1) {
                             {
                                 let info = Rc::new(SccInfo {
                                     members: members.clone(),
@@ -6588,7 +6584,7 @@ pub fn receiver_size_var(
                     method_semantics: method_semantics,
                     ..
                 } => {
-                    let inner_recv = match recv.children.clone().first().cloned() {
+                    let inner_recv = match recv.children.first().cloned() {
                         Some(r) => r.clone(),
                         std::option::Option::None => recv.clone(),
                     };
@@ -7439,14 +7435,14 @@ pub struct Legend {
 pub fn build_legend(size_names: Rc<Vec<String>>) -> Rc<Legend> {
     {
         let unique = deduplicate(size_names);
-        if ((unique.clone().len() as i64) == 0) {
+        if ((unique.len() as i64) == 0) {
             Rc::new(Legend {
                 substitution: v1_rt::rc_empty_map::<String, String>(),
                 suffix: "".to_string(),
             })
         } else {
-            if ((unique.clone().len() as i64) == 1) {
-                match unique.clone().first().cloned() {
+            if ((unique.len() as i64) == 1) {
+                match unique.first().cloned() {
                     Some(name) => Rc::new(Legend {
                         substitution: v1_rt::rc_map_insert(
                             v1_rt::rc_empty_map::<String, String>(),
@@ -8388,7 +8384,7 @@ pub fn get_or_compute_summary(
                     Some(info) => info.members.clone(),
                     std::option::Option::None => Rc::new(vec![]),
                 };
-                let is_scc = ((scc_members.clone().len() as i64) > 1);
+                let is_scc = ((scc_members.len() as i64) > 1);
                 let bounded = match target.clone() {
                     Some(t) => {
                         if is_scc.clone() {
@@ -8838,7 +8834,7 @@ pub fn analyze_structural_bounds(
 ) -> Rc<Vec<Rc<StructuralBoundResult>>> {
     func_entries.iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<StructuralBoundResult>>>, entry: Rc<FuncEntry>| {
         let all_calls = collect_self_call_evidence(entry.body.clone(), entry.name.clone(), si.clone());
-if ((all_calls.clone().len() as i64) == 0) {
+if ((all_calls.len() as i64) == 0) {
             acc.clone()
         } else {
             {

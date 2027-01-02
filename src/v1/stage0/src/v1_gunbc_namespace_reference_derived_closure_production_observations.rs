@@ -69,7 +69,7 @@ pub fn sibling_branch_observation(
     crate::v1_gunbc_namespace_reference_derived_closure_production_observations::NrdfcParsed::NrdfcParsedReady { transport, inputs, .. } => {
         let branch_declarations = crate::v1_gunbc_occurrence_binding_parser_walk::declarations_named(transport.clone(), branch_binder_name.clone());
 let branch_references = crate::v1_gunbc_occurrence_binding_parser_walk::references_named(transport.clone(), branch_binder_name.clone());
-match branch_declarations.clone().first().cloned() {
+match branch_declarations.first().cloned() {
     std::option::Option::None => Rc::new(ReferenceBindingObservation::SiblingBranchProductionRefused {
     gap: ReferenceBindingProductionGap::ReferenceBindingNamedDeclarationAbsent,
 }),
@@ -136,7 +136,7 @@ pub fn distinct_homonym_observation(
 }),
     Some(reference) => {
         let homonyms = crate::v1_gunbc_occurrence_binding_parser_walk::declarations_named(transport.clone(), homonym_name.clone());
-match homonyms.clone().first().cloned() {
+match homonyms.first().cloned() {
     std::option::Option::None => Rc::new(ReferenceBindingObservation::DistinctHomonymProductionRefused {
     gap: ReferenceBindingProductionGap::ReferenceBindingNamedDeclarationAbsent,
 }),

@@ -4,16 +4,6 @@ module test.claim.infer_record_field_completeness_zero_field_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn blocking_count_is(source: String, wanted: String, expected: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [wanted], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: expected,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-  )
-}
-
 fn registered_blocking_class(probe: gunbc.guarantee_measurement.GuaranteeProbeId) -> std.types.NonEmptyStr {
   match gunbc.guarantee_probe_corpus.active_probe_row(probe: probe) {
     Present { value: row } => gunbc.guarantee_probe_corpus.probe_expectation_fold(
@@ -27,13 +17,6 @@ fn registered_blocking_class(probe: gunbc.guarantee_measurement.GuaranteeProbeId
     )
     Absent => "probe_row_unregistered" as std.types.NonEmptyStr
   }
-}
-
-fn probe_leg_first_blocking_matches_expectation(probe: gunbc.guarantee_measurement.GuaranteeProbeId, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    expected_class: registered_blocking_class(probe: probe)
-  )
 }
 
 data record_completeness_zero_field_product_source: String = "module probe_floor_record_zero_product\ntype Pair { a: Int, b: Int }\nfn f() -> Pair { Pair { } }\n"
@@ -51,24 +34,56 @@ fn record_completeness_executed_v1_compile_probe_ids() -> std.types.List<String>
 
 test fn floor_record_completeness_zero_field_product_refuses_every_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    probe_leg_first_blocking_matches_expectation(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_zero_field_product_control_probe, source: record_completeness_zero_field_product_source),
-    blocking_count_is(source: record_completeness_zero_field_product_source, wanted: "MissingField", expected: 2)
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_zero_field_product_source)),
+      rendered_path: "src/probe_floor_record_zero_product.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_record_field_completeness_zero_field_witness.registered_blocking_class(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_zero_field_product_control_probe) as String, subject: "a"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_record_field_completeness_zero_field_witness.registered_blocking_class(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_zero_field_product_control_probe) as String, subject: "b")]
+      ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_zero_field_product_source)),
+      rendered_path: "src/probe_floor_record_zero_product.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "a"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "b")]
+      )
   ])
 }
 
 test fn floor_record_completeness_zero_field_variant_refuses_every_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    probe_leg_first_blocking_matches_expectation(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_zero_field_variant_control_probe, source: record_completeness_zero_field_variant_source),
-    blocking_count_is(source: record_completeness_zero_field_variant_source, wanted: "MissingField", expected: 1)
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_zero_field_variant_source)),
+      rendered_path: "src/probe_floor_record_zero_variant.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_record_field_completeness_zero_field_witness.registered_blocking_class(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_zero_field_variant_control_probe) as String, subject: "radius")]
+      ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_zero_field_variant_source)),
+      rendered_path: "src/probe_floor_record_zero_variant.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "radius")]
+      )
   ])
 }
 
 test fn floor_record_completeness_bare_name_refuses_every_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    probe_leg_first_blocking_matches_expectation(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_bare_name_control_probe, source: record_completeness_bare_name_variant_source),
-    blocking_count_is(source: record_completeness_bare_name_variant_source, wanted: "MissingField", expected: 1),
-    probe_leg_first_blocking_matches_expectation(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_bare_name_control_probe, source: record_completeness_bare_name_product_source),
-    blocking_count_is(source: record_completeness_bare_name_product_source, wanted: "MissingField", expected: 2)
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_bare_name_variant_source)),
+      rendered_path: "src/probe_floor_record_bare_variant.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_record_field_completeness_zero_field_witness.registered_blocking_class(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_bare_name_control_probe) as String, subject: "radius")]
+      ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_bare_name_variant_source)),
+      rendered_path: "src/probe_floor_record_bare_variant.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "radius")]
+      ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_bare_name_product_source)),
+      rendered_path: "src/probe_floor_record_bare_product.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_record_field_completeness_zero_field_witness.registered_blocking_class(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_bare_name_control_probe) as String, subject: "a"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_record_field_completeness_zero_field_witness.registered_blocking_class(probe: gunbc.guarantee_probe_corpus.floor_record_completeness_bare_name_control_probe) as String, subject: "b")]
+      ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_bare_name_product_source)),
+      rendered_path: "src/probe_floor_record_bare_product.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "a"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "b")]
+      )
   ])
 }
 
@@ -77,18 +92,116 @@ data tag_reference_unlisted_owner_source: String = "module probe_floor_tag_ref_u
 data tag_reference_listed_arms_other_module_source: String = "module probe_floor_tag_ref_other_module\nimport v2.std.compilers.target_model { InfixToken, PrefixToken }\nfn f() -> Bool { discriminant(v: PrefixToken {}) == discriminant(v: InfixToken {}) }\n"
 data tag_reference_off_the_seam_source: String = "module probe_floor_tag_ref_off\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { let v = Fielded {}\n  discriminant(v: v) }\n"
 
+
+
+data tag_reference_unlisted_all_fields_source: String = "module probe_floor_tag_ref_unlisted\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { discriminant(v: Fielded { token: 0 }) }\n"
+data tag_reference_off_all_fields_source: String = "module probe_floor_tag_ref_off\ntype Shape = Fielded { token: Int } | Bare\nfn f() -> String { let v = Fielded { token: 0 }\n  discriminant(v: v) }\n"
+
+data listed_variant_off_the_seam_source: String = "module probe_floor_tag_ref_listed_off_seam\nimport v2.std.compilers.target_model { PrefixToken }\nfn f() -> String { let v = PrefixToken {}\n  discriminant(v: v) }\n"
+
+data listed_variant_off_the_seam_all_fields_source: String = "module probe_floor_tag_ref_listed_off_seam\nimport v2.std.compilers.target_model { PrefixToken }\nfn f() -> String { let v = PrefixToken { token: v2.std.node.symbol_intern_lexeme(lexeme: \"p\") }\n  discriminant(v: v) }\n"
+
+data record_completeness_zero_field_product_all_fields_source: String = "module probe_floor_record_zero_product\ntype Pair { a: Int, b: Int }\nfn f() -> Pair { Pair { a: 1, b: 2 } }\n"
+
+data record_completeness_zero_field_variant_all_fields_source: String = "module probe_floor_record_zero_variant\ntype Shape = Circle { radius: Int } | Square\nfn f() -> Shape { Circle { radius: 1 } }\n"
+
+data record_completeness_bare_name_variant_all_fields_source: String = "module probe_floor_record_bare_variant\ntype Shape = Circle { radius: Int } | Square\nfn f() -> Shape { Circle { radius: 1 } }\n"
+
+data record_completeness_bare_name_product_all_fields_source: String = "module probe_floor_record_bare_product\ntype Pair { a: Int, b: Int }\nfn f() -> Pair { Pair { a: 1, b: 2 } }\n"
+
+test fn a_record_and_a_variant_with_every_field_are_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_zero_field_product_all_fields_source)),
+      emitted_file: "src/probe_floor_record_zero_product.rs",
+      includes: ["pub fn f() -> Pair {\n    Pair {\n    a: 1,\n    b: 2,\n}\n}\n"],
+      excludes: ["compile_error!("]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_zero_field_variant_all_fields_source)),
+      emitted_file: "src/probe_floor_record_zero_variant.rs",
+      includes: ["pub fn f() -> Rc<Shape> {\n    Rc::new(Shape::Circle {\n    radius: 1,\n})\n}\n"],
+      excludes: ["compile_error!("]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_bare_name_product_all_fields_source)),
+      emitted_file: "src/probe_floor_record_bare_product.rs",
+      includes: ["pub fn f() -> Pair {\n    Pair {\n    a: 1,\n    b: 2,\n}\n}\n"],
+      excludes: ["compile_error!("]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.record_completeness_bare_name_variant_all_fields_source)),
+      emitted_file: "src/probe_floor_record_bare_variant.rs",
+      includes: ["pub fn f() -> Rc<Shape> {\n    Rc::new(Shape::Circle {\n    radius: 1,\n})\n}\n"],
+      excludes: ["compile_error!("]
+    )
+  ])
+}
+
 test fn floor_record_completeness_discriminant_tag_reference_stays_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blocking_count_is(source: tag_reference_at_discriminant_seam_source, wanted: "MissingField", expected: 0)
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.tag_reference_at_discriminant_seam_source)),
+    emitted_file: "src/probe_floor_tag_ref_seam.rs",
+    includes: ["pub fn f() -> String {\n    \"PrefixToken\".to_string()\n}\n"],
+    excludes: ["compile_error!("]
+  )
 }
 
 test fn floor_record_completeness_discriminant_tag_reference_listed_arms_from_another_module_stay_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blocking_count_is(source: tag_reference_listed_arms_other_module_source, wanted: "MissingField", expected: 0)
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.tag_reference_listed_arms_other_module_source)),
+    emitted_file: "src/probe_floor_tag_ref_other_module.rs",
+    includes: ["pub fn f() -> bool {\n    (\"PrefixToken\".to_string() == \"InfixToken\".to_string())\n}\n"],
+    excludes: ["compile_error!("]
+  )
 }
 
 test fn floor_record_completeness_discriminant_tag_reference_outside_the_waiver_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blocking_count_is(source: tag_reference_unlisted_owner_source, wanted: "MissingField", expected: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.tag_reference_unlisted_owner_source)),
+    rendered_path: "src/probe_floor_tag_ref_unlisted.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "token")]
+  )
 }
 
 test fn floor_record_completeness_zero_field_literal_off_the_seam_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  blocking_count_is(source: tag_reference_off_the_seam_source, wanted: "MissingField", expected: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.tag_reference_off_the_seam_source)),
+    rendered_path: "src/probe_floor_tag_ref_off.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "token")]
+  )
+}
+
+test fn floor_record_completeness_discriminant_tag_reference_outside_the_waiver_with_every_field_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.tag_reference_unlisted_all_fields_source)),
+    emitted_file: "src/probe_floor_tag_ref_unlisted.rs",
+    includes: ["pub fn f() -> String {\n    (match &*(Rc::new(Shape::Fielded {\n    token: 0,\n})) {\n        Shape::Fielded { .. } => \"Fielded\".to_string(),\n        Shape::Bare => \"Bare\".to_string(),\n    })\n}\n"],
+    excludes: ["compile_error!("]
+  )
+}
+
+test fn floor_record_completeness_zero_field_literal_off_the_seam_with_every_field_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.tag_reference_off_all_fields_source)),
+    emitted_file: "src/probe_floor_tag_ref_off.rs",
+    includes: ["pub fn f() -> String {\n    {\n        let v = Rc::new(Shape::Fielded {\n    token: 0,\n});\n(match &*(v) {\n        Shape::Fielded { .. } => \"Fielded\".to_string(),\n        Shape::Bare => \"Bare\".to_string(),\n    })\n}\n}\n"],
+    excludes: ["compile_error!("]
+  )
+}
+
+test fn floor_record_completeness_listed_variant_zero_field_literal_off_the_seam_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.listed_variant_off_the_seam_source)),
+      rendered_path: "src/probe_floor_tag_ref_listed_off_seam.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "token")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_record_field_completeness_zero_field_witness.listed_variant_off_the_seam_all_fields_source)),
+      emitted_file: "src/probe_floor_tag_ref_listed_off_seam.rs",
+      includes: ["pub fn f() -> String {\n    {\n        let v = Rc::new(TargetOperatorShape::PrefixToken {\n    token: v1_rt::symbol_intern_lexeme(\"p\".to_string()),\n});\n(match &*(v) {\n        TargetOperatorShape::InfixToken { .. } => \"InfixToken\".to_string(),\n        TargetOperatorShape::PrefixToken { .. } => \"PrefixToken\".to_string(),\n        TargetOperatorShape::CallIdent { .. } => \"CallIdent\".to_string(),\n        TargetOperatorShape::MethodIdent { .. } => \"MethodIdent\".to_string(),\n        TargetOperatorShape::OperandUnchanged => \"OperandUnchanged\".to_string(),\n    })\n}\n}\n"],
+      excludes: ["compile_error!("]
+    ),
+  ])
 }

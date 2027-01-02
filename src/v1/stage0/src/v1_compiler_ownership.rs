@@ -353,7 +353,7 @@ pub fn merge_branch_usages(
                 v1_rt::concat(acc, branch.touched.clone())
             },
         );
-        let base_fold_count = (base.fold_call_nodes.clone().len() as i64);
+        let base_fold_count = (base.fold_call_nodes.len() as i64);
         let branch_fold_nodes = Rc::new(
             branches
                 .iter()
@@ -683,7 +683,7 @@ pub fn walk_expr(
             }
             crate::v1_std_core::ExprData::ExprBlock => {
                 let ss = texpr.children.clone();
-                let ss_count = (ss.clone().len() as i64);
+                let ss_count = (ss.len() as i64);
                 if (ss_count.clone() == 0) {
                     accum.clone()
                 } else {
@@ -704,7 +704,7 @@ pub fn walk_expr(
                                 walk_expr(acc, p.1.clone(), false, si.clone())
                             },
                         );
-                        match ss.clone().last().cloned() {
+                        match ss.last().cloned() {
                             Some(last_expr) => walk_expr(
                                 init_accum,
                                 last_expr.clone(),
@@ -836,7 +836,7 @@ pub fn make_decision(usage: Rc<BindingUsage>) -> Rc<OwnershipDecision> {
                         })
                         .collect::<Vec<_>>(),
                 );
-                let site = match consumed_sites.clone().first().cloned() {
+                let site = match consumed_sites.first().cloned() {
                     Some(c) => c.site.clone(),
                     std::option::Option::None => "unknown".to_string(),
                 };
@@ -888,7 +888,7 @@ pub fn whole_value_borrow_count(usage: Rc<BindingUsage>) -> i64 {
 }
 
 pub fn moved_at_its_only_argument(usage: Rc<BindingUsage>) -> bool {
-    (((usage.consumers.clone().len() as i64) == 1)
+    (((usage.consumers.len() as i64) == 1)
         && usage
             .consumers
             .clone()
@@ -1116,12 +1116,10 @@ pub fn collect_callable_refs(
                     v1_rt::rc_set_union(acc, collect_callable_refs(child.clone(), si.clone()))
                 },
             ),
-            crate::v1_std_core::ExprData::ExprReturn => {
-                match texpr.children.clone().first().cloned() {
-                    Some(child) => collect_callable_refs(child.clone(), si.clone()),
-                    std::option::Option::None => v1_rt::rc_empty_set::<String>(),
-                }
-            }
+            crate::v1_std_core::ExprData::ExprReturn => match texpr.children.first().cloned() {
+                Some(child) => collect_callable_refs(child.clone(), si.clone()),
+                std::option::Option::None => v1_rt::rc_empty_set::<String>(),
+            },
             crate::v1_std_core::ExprData::ExprLambda => {
                 collect_callable_refs(crate::v1_std_core::lambda_body(texpr.clone()), si.clone())
             }
@@ -1173,17 +1171,15 @@ pub fn fold_terminal_expr(mut __tco_loop_body: Rc<Node>) -> Rc<Node> {
                         }
                     }
                 }
-                crate::v1_std_core::ExprData::ExprBlock => {
-                    match body.children.clone().last().cloned() {
-                        Some(last_child) => {
-                            __tco_loop_body = last_child.clone();
-                            continue;
-                        }
-                        std::option::Option::None => {
-                            break body.clone();
-                        }
+                crate::v1_std_core::ExprData::ExprBlock => match body.children.last().cloned() {
+                    Some(last_child) => {
+                        __tco_loop_body = last_child.clone();
+                        continue;
                     }
-                }
+                    std::option::Option::None => {
+                        break body.clone();
+                    }
+                },
                 _ => {
                     break body.clone();
                 }
@@ -1308,7 +1304,7 @@ pub fn summarize_fold_acc_uses(
                     true,
                 );
                 if (((body_summary.whole_acc_uses.clone() > 0)
-                    || ((body_summary.field_moves.clone().len() as i64) > 0))
+                    || ((body_summary.field_moves.len() as i64) > 0))
                     || body_summary.nested_acc_refs.clone())
                 {
                     Rc::new(FoldAccUseSummary {
@@ -1334,7 +1330,7 @@ pub fn summarize_fold_acc_uses(
                     true,
                 );
                 let nested_summary = if (((body_summary.whole_acc_uses.clone() > 0)
-                    || ((body_summary.field_moves.clone().len() as i64) > 0))
+                    || ((body_summary.field_moves.len() as i64) > 0))
                     || body_summary.nested_acc_refs.clone())
                 {
                     Rc::new(FoldAccUseSummary {
@@ -1417,7 +1413,7 @@ pub fn fold_body_safe_field_moves(
         );
         ((!summary.nested_acc_refs.clone() && (summary.whole_acc_uses.clone() == 0))
             && ((Rc::new(v1_rt::map_keys(&deduped)).len() as i64)
-                == (summary.field_moves.clone().len() as i64)))
+                == (summary.field_moves.len() as i64)))
     }
 }
 
@@ -1429,7 +1425,7 @@ pub fn fold_body_consumes_acc_once(
     {
         let summary = fold_lambda_acc_use_summary(lambda_node, acc_name, si);
         ((!summary.nested_acc_refs.clone() && (summary.whole_acc_uses.clone() == 1))
-            && ((summary.field_moves.clone().len() as i64) == 0))
+            && ((summary.field_moves.len() as i64) == 0))
     }
 }
 
@@ -1464,7 +1460,7 @@ pub fn fold_branch_ends_move_acc(
                 let leaf =
                     summarize_fold_acc_uses(node.clone(), acc_name.clone(), si.clone(), false);
                 ((!leaf.nested_acc_refs.clone() && (leaf.whole_acc_uses.clone() == 1))
-                    && ((leaf.field_moves.clone().len() as i64) == 0))
+                    && ((leaf.field_moves.len() as i64) == 0))
             }
         }
     })
@@ -1500,7 +1496,7 @@ pub fn analyze_single_fold(
 ) -> Rc<FoldAccUnwrapProof> {
     {
         let args = crate::v1_std_core::method_arg_nodes(method_call.clone());
-        let init_arg_node = match args.clone().first().cloned() {
+        let init_arg_node = match args.first().cloned() {
             Some(a) => crate::v1_std_core::arg_value(a.clone()),
             std::option::Option::None => method_call.clone(),
         };
@@ -1583,12 +1579,10 @@ pub fn terminal_record_literals(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
                     std::option::Option::None => Rc::new(vec![]),
                 }
             }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                match body.children.clone().last().cloned() {
-                    Some(last_child) => terminal_record_literals(last_child.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                }
-            }
+            crate::v1_std_core::ExprData::ExprBlock => match body.children.last().cloned() {
+                Some(last_child) => terminal_record_literals(last_child.clone()),
+                std::option::Option::None => Rc::new(vec![]),
+            },
             crate::v1_std_core::ExprData::ExprIf => {
                 let then_sites =
                     terminal_record_literals(crate::v1_std_core::if_then_branch(body.clone()));
@@ -1626,7 +1620,7 @@ pub fn analyze_dying_base_sites(
 ) -> Rc<HashMap<String, String>> {
     {
         let literals = terminal_record_literals(body.clone());
-        if ((literals.clone().len() as i64) == 0) {
+        if ((literals.len() as i64) == 0) {
             v1_rt::rc_empty_map::<String, String>()
         } else {
             params.iter().cloned().fold(

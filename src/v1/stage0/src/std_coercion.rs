@@ -324,7 +324,7 @@ pub fn select_arithmetic_carrier(
         match crate::std_algebra::list_head(minimal.clone()) {
             std::option::Option::None => Rc::new(ArithmeticCarrierSelection::ArithmeticNoCarrier),
             Some(only) => {
-                if ((minimal.clone().len() as i64) == 1) {
+                if ((minimal.len() as i64) == 1) {
                     Rc::new(ArithmeticCarrierSelection::ArithmeticCarrierSelected {
                         carrier: only.clone(),
                     })
@@ -568,7 +568,7 @@ pub fn judge_conversion_plan(
                 })
                 .collect::<Vec<_>>(),
         );
-        let n = (named.clone().len() as i64);
+        let n = (named.len() as i64);
         if (n.clone() == 0) {
             Rc::new(ConversionPlanJudgment::ConversionPlanAbsent {
                 route: route.clone(),
@@ -740,7 +740,7 @@ pub fn select_text_crossing_plan(
                             })
                             .collect::<Vec<_>>(),
                     );
-                    if ((between.clone().len() as i64) > 1) {
+                    if ((between.len() as i64) > 1) {
                         Rc::new(CrossingPlanSelection::CrossingPlanSeveral {
                             routes: Rc::new(
                                 between.iter().map(|r| r.route.clone()).collect::<Vec<_>>(),

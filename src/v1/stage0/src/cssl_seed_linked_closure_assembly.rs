@@ -109,12 +109,6 @@ fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {
 /// strictly wider coverage (`Cargo.toml`, `lib.rs`, `main.rs`, every module, every test file and
 /// the manifest itself) obtained by deleting a parser rather than adding a check.
 ///
-/// `BOOTSTRAP_INLINE_MODS` GOES WITH IT. It named `NonEmptyVec` and `NonEmptyBTreeSet`, which
-/// existed only because a hand-authored shim `lib.rs` can carry `pub mod` lines for wrappers the
-/// emitter inlines as bare `struct`s. The manifest never declares them — they are not files — so
-/// the skip has no subject: the tolerated state is unrepresentable in the population assembly
-/// reads, gunbc.design_argument::guarantee_ladder's top rung rather than the one below it.
-///
 /// THE COMPILER-SEED-RE-EXPORT ARM WAS DELETED EARLIER (gunbc#8690), AND WITH IT THE ONLY READ
 /// OF THE COMMITTED SEED `lib.rs`. That arm replaced a member's emitted bytes with
 /// `pub use v1_compiler::{mod}::*` when the seed's `lib.rs` text carried a matching `pub mod`

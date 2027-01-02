@@ -28,7 +28,7 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
             crate::v1_compiler_emit_core_support::module_filename_collision_diagnostics(
                 typed.clone(),
             );
-        if ((filename_collisions.clone().len() as i64) > 0) {
+        if ((filename_collisions.len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: filename_collisions.clone(),
@@ -41,7 +41,7 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
                 typed.clone(),
                 v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
             );
-        if ((symbol_collisions.clone().len() as i64) > 0) {
+        if ((symbol_collisions.len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: symbol_collisions.clone(),
@@ -236,7 +236,7 @@ pub fn emit_go_test_file(
     module_name: String,
     projections: Rc<Vec<Rc<TestProjection>>>,
 ) -> Rc<TextFile> {
-    if ((projections.clone().len() as i64) == 0) {
+    if ((projections.len() as i64) == 0) {
         Rc::new(crate::v1_std_core::TextFile {
             path: "<none>".to_string(),
             content: "".to_string(),
@@ -435,7 +435,7 @@ pub fn go_package_name(module_name: String) -> String {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
         );
-        match parts.clone().last().cloned() {
+        match parts.last().cloned() {
             Some(last_part) => crate::std_unicode_scalar::ascii_lowercase(last_part.clone()),
             std::option::Option::None => "main".to_string(),
         }
@@ -480,7 +480,7 @@ pub fn emit_go_imports(
                 .collect::<Vec<_>>(),
         );
         let all_imports = v1_rt::concat(std_imports.clone(), pkg_imports.clone());
-        if ((all_imports.clone().len() as i64) == 0) {
+        if ((all_imports.len() as i64) == 0) {
             "".to_string()
         } else {
             {
@@ -571,7 +571,7 @@ pub fn emit_go_typed_item(
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => match item.body.clone()
             {
                 Some(fn_body) => {
-                    if ((item.uses.clone().len() as i64) > 0) {
+                    if ((item.uses.len() as i64) > 0) {
                         emit_go_func_def(
                             item_text.clone(),
                             item.params.clone(),
@@ -620,7 +620,7 @@ pub fn emit_go_typed_item(
                 }
             }
             crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => {
-                if ((item.children.clone().len() as i64) == 0) {
+                if ((item.children.len() as i64) == 0) {
                     emit_go_item_refusal(
                         item_text.clone(),
                         "service declares no operations".to_string(),
@@ -680,7 +680,7 @@ pub fn emit_go_struct_from_children(
     children: Rc<Vec<Rc<Node>>>,
     env: Rc<TypeEnv>,
 ) -> String {
-    if ((children.clone().len() as i64) == 0) {
+    if ((children.len() as i64) == 0) {
         [
             (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
                 .items
@@ -765,7 +765,7 @@ pub fn emit_go_sum_from_children(
         let has_data = children
             .iter()
             .cloned()
-            .any(|child| ((child.children.clone().len() as i64) > 0));
+            .any(|child| ((child.children.len() as i64) > 0));
         if has_data.clone() {
             {
                 let iface = [
@@ -867,7 +867,7 @@ pub fn emit_go_variant_struct(parent_name: String, child: Rc<Node>, env: Rc<Type
             "() {}",
         ]
         .concat();
-        if ((child.children.clone().len() as i64) == 0) {
+        if ((child.children.len() as i64) == 0) {
             [
                 (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
                     .items
@@ -1254,7 +1254,7 @@ pub fn emit_go_service_struct(
                 .service_fields
                 .clone(),
         );
-        if ((decls.clone().len() as i64) == 0) {
+        if ((decls.len() as i64) == 0) {
             [
                 (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
                     .items
@@ -1359,7 +1359,7 @@ pub fn emit_go_resource_def(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
                 .iter()
                 .cloned()
                 .filter_map(|c| {
-                    if ((c.params.clone().len() as i64) > 0) {
+                    if ((c.params.len() as i64) > 0) {
                         std::option::Option::Some(c)
                     } else {
                         std::option::Option::None

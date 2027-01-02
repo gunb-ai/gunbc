@@ -78,9 +78,8 @@ pub fn v1_call_forwarding_bound_wrapper_param_names(
         } else {
             Rc::new(vec![])
         };
-        let compound_same_arity = (((callee_param_type_arg_names.clone().len() as i64) > 0)
-            && ((callee_param_type_arg_names.clone().len() as i64)
-                == (arg_type_arg_names.clone().len() as i64)));
+        let compound_same_arity = (((callee_param_type_arg_names.len() as i64) > 0)
+            && ((callee_param_type_arg_names.len() as i64) == (arg_type_arg_names.len() as i64)));
         let compound_match = if !compound_same_arity.clone() {
             Rc::new(vec![])
         } else {

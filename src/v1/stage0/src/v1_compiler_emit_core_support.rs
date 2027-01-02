@@ -308,7 +308,7 @@ pub fn to_string(value: i64) -> String {
 
 pub fn to_snake(name: String) -> String {
     {
-        let chars_list = Rc::new(name.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
+        let chars_list = Rc::new(name.chars().map(|c| c as i64).collect::<Vec<_>>());
         let result = Rc::new(
             chars_list
                 .iter()
@@ -373,8 +373,8 @@ pub fn sanitize_service_name(name: String) -> String {
 
 pub fn capitalize_first(s: String) -> String {
     {
-        let chars_list = Rc::new(s.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
-        if ((chars_list.clone().len() as i64) == 0) {
+        let chars_list = Rc::new(s.chars().map(|c| c as i64).collect::<Vec<_>>());
+        if ((chars_list.len() as i64) == 0) {
             "".to_string()
         } else {
             crate::std_unicode_scalar::ascii_uppercase_first(s.clone())
@@ -535,7 +535,7 @@ pub fn apply_named_template_nested(
     keys: Rc<Vec<String>>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match keys.clone().first().cloned() {
+        match keys.first().cloned() {
             std::option::Option::None => template.clone(),
             Some(key) => {
                 let rest = Rc::new(v1_rt::list_skip(&keys.clone(), 1));
@@ -698,8 +698,8 @@ pub fn is_leaf_type_item(item: Rc<Node>) -> bool {
     (((((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
         && (item.connective.clone() == Connective::NoConnective))
         && (item.body.clone() == std::option::Option::None))
-        && ((item.params.clone().len() as i64) == 0))
-        && ((item.children.clone().len() as i64) == 0))
+        && ((item.params.len() as i64) == 0))
+        && ((item.children.len() as i64) == 0))
 }
 
 pub fn is_type_alias_item(
@@ -723,9 +723,9 @@ pub fn is_type_decl_item(
             source_indices,
         ))
         || ((((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
-            && ((item.params.clone().len() as i64) > 0))
+            && ((item.params.len() as i64) > 0))
             && (item.body.clone() == std::option::Option::None))
-            && ((item.children.clone().len() as i64) == 0)))
+            && ((item.children.len() as i64) == 0)))
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -868,11 +868,11 @@ pub fn to_camel(name: String) -> String {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
         );
-        if ((parts.clone().len() as i64) == 0) {
+        if ((parts.len() as i64) == 0) {
             name.clone()
         } else {
             {
-                let first_part = match parts.clone().first().cloned() {
+                let first_part = match parts.first().cloned() {
                     Some(p) => crate::std_unicode_scalar::ascii_lowercase(p.clone()),
                     std::option::Option::None => "".to_string(),
                 };

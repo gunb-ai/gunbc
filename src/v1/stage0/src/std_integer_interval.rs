@@ -1293,7 +1293,7 @@ pub fn integer_standard_type_from_width(
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((matches.clone().len() as i64) == 1) {
+        if ((matches.len() as i64) == 1) {
             crate::std_algebra::list_head(matches.clone())
         } else {
             std::option::Option::None
