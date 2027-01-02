@@ -1197,6 +1197,7 @@ fn unit_script_with_file_gone(base: UnitCopyScript, gone: Bool) -> UnitCopyScrip
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -2546,4 +2547,55 @@ test fn the_observe_exit_refuses_an_image_whose_size_could_not_be_read() -> Bool
     std.process.ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "could not be read")
     std.process.ExitSuccess => false
   }
+}
+
+fn unit_diag_run() -> UnitStageRun {
+  unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+}
+
+fn unit_diag_step(wanted: String) -> Bool {
+  match unit_copy_of(stage: unit_run_stage(run: unit_diag_run())) {
+    std.optional.Present { value: gunbc.fleet.unit_live_image.Copied { staged: st } } =>
+      match st {
+        gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { step: x, reason: _, leftovers: _ } => x == wanted
+        gunbc.fleet.site_pxe_edge_live_staging.LiveStagingUnobservable { step: x, reason: _, leftovers: _ } => x == wanted
+        _ => false
+      }
+    std.optional.Absent => false
+  }
+}
+
+test fn unit_diag_leftover_listing() -> Bool { unit_diag_step(wanted: "leftover listing") }
+test fn unit_diag_source_on_edge() -> Bool { unit_diag_step(wanted: "source on the edge") }
+test fn unit_diag_private_copy_directory() -> Bool { unit_diag_step(wanted: "private copy directory") }
+test fn unit_diag_copy_onto_edge() -> Bool { unit_diag_step(wanted: "copy onto the edge") }
+test fn unit_diag_staged_size() -> Bool { unit_diag_step(wanted: "staged size") }
+test fn unit_diag_staged_digest() -> Bool { unit_diag_step(wanted: "staged digest") }
+test fn unit_diag_record_upload() -> Bool { unit_diag_step(wanted: "record upload") }
+test fn unit_diag_record() -> Bool { unit_diag_step(wanted: "record") }
+test fn unit_diag_receipt_upload() -> Bool { unit_diag_step(wanted: "receipt upload") }
+test fn unit_diag_receipt() -> Bool { unit_diag_step(wanted: "receipt") }
+test fn unit_diag_image_link() -> Bool { unit_diag_step(wanted: "image link") }
+test fn unit_diag_flush_before_links() -> Bool { unit_diag_step(wanted: "flush before the links") }
+test fn unit_diag_flush_of_content() -> Bool { unit_diag_step(wanted: "flush of the content directory") }
+test fn unit_diag_publication() -> Bool { unit_diag_step(wanted: "publication") }
+test fn unit_diag_publication_size() -> Bool { unit_diag_step(wanted: "publication size") }
+test fn unit_diag_public_mode() -> Bool { unit_diag_step(wanted: "public mode") }
+test fn unit_diag_served_root_standing() -> Bool { unit_diag_step(wanted: "served root standing") }
+test fn unit_diag_standing_image() -> Bool { unit_diag_step(wanted: "standing image") }
+test fn unit_diag_free_space() -> Bool { unit_diag_step(wanted: "free space") }
+test fn unit_diag_reached_install_of_the_push() -> Bool {
+  unit_index_of(steps: unit_run_steps(run: unit_diag_run()), tool: "install", needle: pushed_edge_file as String) >= 0
+}
+test fn unit_diag_reached_link_of_the_image() -> Bool {
+  unit_index_of(steps: unit_run_steps(run: unit_diag_run()), tool: "ln", needle: unit_expected_staged_image_path()) >= 0
+}
+test fn unit_diag_command_count_at_least_ten() -> Bool {
+  std.algebra.length(xs: unit_run_steps(run: unit_diag_run())) >= 10
+}
+test fn unit_diag_command_count_at_least_twenty() -> Bool {
+  std.algebra.length(xs: unit_run_steps(run: unit_diag_run())) >= 20
+}
+test fn unit_diag_command_count_at_least_thirty() -> Bool {
+  std.algebra.length(xs: unit_run_steps(run: unit_diag_run())) >= 30
 }
