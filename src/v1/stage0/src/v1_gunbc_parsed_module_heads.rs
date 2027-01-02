@@ -2,16 +2,11 @@
 // Source module: v1.gunbc.parsed_module_heads
 
 pub use crate::std_module_heads::ModuleHeads;
-use crate::std_module_heads::ModuleHeads::*;
 pub use crate::std_syntax::ItemFormKind;
-use crate::std_syntax::ItemFormKind::*;
 pub use crate::v1_compiler_parse::ParseResult;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::DeclarationMarker::*;
 pub use crate::v1_std_core::{DeclarationMarker, ErrorNode, NewlineIndex, Node};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -59,14 +54,12 @@ pub fn parsed_module_heads(
             std::option::Option::None => match parsed.module.clone() {
                 Some(module) => Rc::new(ModuleHeads::ModuleHeadsRead {
                     module_path: module.name.clone(),
-                    declarations: Rc::new({
-                        let mut __result = Vec::new();
-                        for item in crate::v1_std_core::module_items(module.clone())
+                    declarations: Rc::new(
+                        crate::v1_std_core::module_items(module.clone())
                             .iter()
                             .cloned()
-                        {
-                            __result.push(Rc::new(
-                                crate::std_module_heads::ModuleHeadDeclaration {
+                            .map(|item| {
+                                Rc::new(crate::std_module_heads::ModuleHeadDeclaration {
                                     name: crate::v1_std_core::authored_name_at(
                                         source_indices.clone(),
                                         item.clone(),
@@ -77,11 +70,10 @@ pub fn parsed_module_heads(
                                     ),
                                     is_test: (item.declaration_marker.clone()
                                         == DeclarationMarker::TestMarked),
-                                },
-                            ));
-                        }
-                        __result
-                    }),
+                                })
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
                     body_refusal: match full_parse_error.clone() {
                         Some(error) => Some(located_refusal(error.clone(), source_indices.clone())),
                         std::option::Option::None => std::option::Option::None,
