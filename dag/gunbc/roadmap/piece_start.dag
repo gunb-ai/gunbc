@@ -28,11 +28,11 @@ fn read(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExec) -> Start {
   }
 }
 
-fn refusal(start: Start, release: String, main: String) -> String? {
+fn refusal(start: Start, release_sha: String, main: String) -> String? {
   match start {
     gunbc.roadmap.piece_start.Loads => none
-    gunbc.roadmap.piece_start.DoesNotLoad { why } => Present { value: join(["The judge did not start: the compiler of release ", release, " cannot load its code from main ", main, ": ", why], "") }
-    gunbc.roadmap.piece_start.NotChecked { why } => Present { value: join(["The judge did not start: whether the compiler of release ", release, " can load its code from main ", main, " could not be checked: ", why], "") }
+    gunbc.roadmap.piece_start.DoesNotLoad { why } => Present { value: join(["The judge did not start: the compiler of release ", release_sha, " cannot load its code from main ", main, ": ", why], "") }
+    gunbc.roadmap.piece_start.NotChecked { why } => Present { value: join(["The judge did not start: whether the compiler of release ", release_sha, " can load its code from main ", main, " could not be checked: ", why], "") }
   }
 }
 
@@ -43,9 +43,9 @@ fn commit_of(dir: String) -> String {
   }
 }
 
-fn ready(program: String, release: String, checkout: String) -> std.process.ProcessExit {
+fn ready(program: String, released: String, checkout: String) -> std.process.ProcessExit {
   let start = gunbc.roadmap.piece_start.read(ran: gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "/usr/bin/env", workdir: checkout, args: gunbc.roadmap.piece_start.load_words(program: program)))
-  match gunbc.roadmap.piece_start.refusal(start: start, release: gunbc.roadmap.piece_start.commit_of(dir: release), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)) {
+  match gunbc.roadmap.piece_start.refusal(start: start, release_sha: gunbc.roadmap.piece_start.commit_of(dir: released), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)) {
     Present { value: why } => std.process.exit_failure(reason: why)
     Absent => std.process.ExitSuccess
   }
