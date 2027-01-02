@@ -367,7 +367,7 @@ test fn the_shape_admission_refuses_a_foreign_root_a_parent_escape_the_bare_pref
   )
 }
 
-data leak_control_parent_template: String = "/var/tmp/gunbc_carrier_leak_parent.XXXXXX"
+data leak_control_parent_prefix: String = "/var/tmp/gunbc_carrier_leak_parent."
 
 data leak_control_stem: String = "gunbc_carrier_leak_control."
 
@@ -427,8 +427,8 @@ fn leak_control_entry_words(entries: List<String>) -> String {
 }
 
 test fn a_template_outside_the_admitted_shape_is_refused_and_leaves_nothing_behind() -> Bool {
-  match test.claim.temporary_folder.temporary_folder(prefix: "/var/tmp/gunbc_carrier_leak_parent.") {
-    std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.claim(join(["the control could not create its own private parent under /var/tmp, so it can observe nothing at all; it created no child path either: mktemp -d ", test.claim.roadmap.roadmap_event_carrier_fixture.leak_control_parent_template], ""), false)
+  match test.claim.temporary_folder.temporary_folder(prefix: test.claim.roadmap.roadmap_event_carrier_fixture.leak_control_parent_prefix) {
+    std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.claim(join(["the control could not create its own private parent under /var/tmp, so it can observe nothing at all; it created no child path either: mktemp -d ", test.claim.roadmap.roadmap_event_carrier_fixture.leak_control_parent_prefix, "XXXXXX"], ""), false)
     std.optional.Present { value: root } => {
   let calibration_path = join([root, "/", leak_control_calibration_name], "")
   let leak_template = join([root, "/", leak_control_stem, "XXXXXX"], "")
