@@ -116,10 +116,10 @@ fn notes_text(notes: std.types.List<String>, parts: Int) -> String {
 }
 
 fn shown(work: gunbc.roadmap.piece_reading.Work, limit: Int, ask: fn(String) -> gunbc.roadmap.piece_reading.Answer, model: String) -> Shown {
-  let without_change = gunbc.roadmap.piece_reading.Work { goal: work.goal, output: work.output, tests: work.tests, change: "x", proof: work.proof }
-  if gunbc.roadmap.piece_reading.sendable(work: work) || work.change == "" || !gunbc.roadmap.piece_reading.sendable(work: without_change) { gunbc.roadmap.piece_parts.ChangeShown { change: work.change } }
+  let all_parts = gunbc.roadmap.piece_parts.parts(change: work.change, limit: limit)
+  let least = gunbc.roadmap.piece_reading.Work { goal: work.goal, output: work.output, tests: work.tests, change: gunbc.roadmap.piece_parts.notes_text(notes: map(all_parts, _ => "x"), parts: count(all_parts)), proof: work.proof }
+  if gunbc.roadmap.piece_reading.sendable(work: work) || work.change == "" || !gunbc.roadmap.piece_reading.sendable(work: least) { gunbc.roadmap.piece_parts.ChangeShown { change: work.change } }
   else {
-    let all_parts = gunbc.roadmap.piece_parts.parts(change: work.change, limit: limit)
     match fold(all_parts, init: gunbc.roadmap.piece_parts.NotesRead { notes: [] }, f: (acc, part) => gunbc.roadmap.piece_parts.noted(before: acc, work: work, part: part, ask: ask, model: model)) {
       gunbc.roadmap.piece_parts.NotesUnread { reading } => gunbc.roadmap.piece_parts.ChangeUnread { reading: reading }
       gunbc.roadmap.piece_parts.NotesRead { notes } => gunbc.roadmap.piece_parts.ChangeShown { change: gunbc.roadmap.piece_parts.notes_text(notes: notes, parts: count(all_parts)) }

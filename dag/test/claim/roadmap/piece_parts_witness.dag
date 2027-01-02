@@ -98,12 +98,18 @@ test fn a_part_without_usable_notes_never_ends_in_an_acceptance() -> Bool {
     && judged(change: large_change(), about_beta: gunbc.roadmap.piece_reading.Answered { text: "\{\"notes\":[]\}" }) == "cannot_tell The reading model gave no usable answer"
 }
 
+fn beside_tests(change: String, spare: Int) -> gunbc.roadmap.piece_reading.Reading {
+  let work = proof => gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: ["t"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: proof }] }
+  let parts = count(gunbc.roadmap.piece_parts.parts(change: change, limit: 270000))
+  let least = gunbc.roadmap.piece_parts.notes_text(notes: map(std.nat.nat_range_inclusive(lo: 1, hi: parts), _ => "x"), parts: parts)
+  let taken = string_length(s: gunbc.roadmap.piece_reading.question(work: gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: ["t"], change: least, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: "" }] }))
+  let proof = substring(s: repeated(text: "x", doublings: 19), start: 0, end: gunbc.roadmap.piece_reading.size_limit - taken - spare)
+  gunbc.roadmap.piece_judgement.whole_reading(work: work(proof), part_limit: 270000, added: fn() { gunbc.roadmap.piece_judgement.AddedBeforeTheRule }, ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "down" } }, model: "m")
+}
+
 test fn tests_too_large_to_show_are_noticed_before_any_part_is_read() -> Bool {
-  let large_proof = gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: ["t"], change: "+small", proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: repeated(text: "x", doublings: 19) }] }
-  match gunbc.roadmap.piece_judgement.whole_reading(work: large_proof, part_limit: 250000, added: fn() { gunbc.roadmap.piece_judgement.AddedBeforeTheRule }, ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "down" } }, model: "m") {
-    gunbc.roadmap.piece_reading.CannotTell { missing } => missing == ["The change or its tests are empty, or too large for the reading model"]
-    _ => false
-  }
+  beside_tests(change: large_change(), spare: -1) == gunbc.roadmap.piece_reading.CannotTell { missing: ["The change or its tests are empty, or too large for the reading model"] }
+    && beside_tests(change: large_change(), spare: 0) == gunbc.roadmap.piece_reading.NoReading { why: "The reading model did not answer: down" }
 }
 
 test fn a_change_that_fits_is_shown_as_it_is() -> Bool {
