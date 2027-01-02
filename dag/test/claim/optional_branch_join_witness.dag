@@ -9,6 +9,10 @@ data if_present_payloads_disagree_source: String = "module obj.if_disagree\nimpo
 data if_optional_against_another_coproducts_nullary_arm_source: String = "module obj.if_other_nullary\nimport std.types { Bool, Int }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype Mine = Here { value: Int } | Gone\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { o } else { Gone }\n  v\n}\n"
 data if_present_wrapped_absent_against_int_source: String = "module obj.if_wrapped_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool) -> Int {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { 1 }\n}\n"
 data if_present_wrapped_absent_against_optional_int_source: String = "module obj.if_wrapped_optional_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool, k: Int?) -> Int? {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { k }\n}\n"
+data twin_if_disagree_source: String = "module obj.if_disagree_twin\nimport std.types { Bool, Int }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype E { role: R }\nfn probe(c: Bool, e: E) -> R? {\n  let v = if c { Present { value: e.role } } else { Present { value: e.role } }\n  v\n}\n"
+data twin_if_other_nullary_source: String = "module obj.if_other_nullary_twin\nimport std.types { Bool, Int }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype Mine = Here { value: Int } | Gone\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { o } else { Absent }\n  v\n}\n"
+data twin_if_wrapped_int_source: String = "module obj.if_wrapped_int_twin\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool) -> Int {\n  let empty = Absent\n  let wrapped = Present { value: 1 }\n  if c { wrapped } else { 1 }\n}\n"
+data twin_if_wrapped_optional_int_source: String = "module obj_if_wrapped_optional_int_twin\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool, k: Int?) -> Int? {\n  let empty = Absent\n  let wrapped = Present { value: 1 }\n  if c { wrapped } else { k }\n}\n"
 
 test data an_if_joining_present_and_an_imported_absent_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -43,25 +47,25 @@ test data a_match_joining_present_and_an_imported_absent_is_accepted: gunbc.inst
   )
 
 test data an_if_joining_present_payloads_of_different_types_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_present_payloads_disagree_source)),
-    rendered_path: "src/obj_if_disagree.rs",
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_present_payloads_disagree_source)), rendered_path: "src/obj_if_disagree.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "if branches resolve to incompatible types: Coproduct(R) vs Primitive(Int)")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.twin_if_disagree_source)), emitted_file: "src/obj_if_disagree_twin.rs", includes: ["fn probe"], excludes: []),
+  ])
 
 test data an_if_joining_an_optional_and_another_coproducts_nullary_arm_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_optional_against_another_coproducts_nullary_arm_source)),
-    rendered_path: "src/obj_if_other_nullary.rs",
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_optional_against_another_coproducts_nullary_arm_source)), rendered_path: "src/obj_if_other_nullary.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "if branches resolve to incompatible types: Optional(Named(R)) vs Coproduct(Mi…")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.twin_if_other_nullary_source)), emitted_file: "src/obj_if_other_nullary_twin.rs", includes: ["fn probe"], excludes: []),
+  ])
 
 test data an_if_joining_a_present_wrapped_absent_and_an_int_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_present_wrapped_absent_against_int_source)),
-    rendered_path: "src/obj_if_wrapped_int.rs",
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_present_wrapped_absent_against_int_source)), rendered_path: "src/obj_if_wrapped_int.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "if branches resolve to incompatible types: Coproduct(Optional) vs Primitive(I…")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.twin_if_wrapped_int_source)), emitted_file: "src/obj_if_wrapped_int_twin.rs", includes: ["fn probe"], excludes: []),
+  ])
 
 test data an_if_joining_a_present_wrapped_absent_and_an_optional_int_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_present_wrapped_absent_against_optional_int_source)),
-    rendered_path: "src/obj_if_wrapped_optional_int.rs",
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.if_present_wrapped_absent_against_optional_int_source)), rendered_path: "src/obj_if_wrapped_optional_int.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "if branches resolve to incompatible types: Coproduct(Optional) vs Optional(Pr…")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.optional_branch_join_witness.twin_if_wrapped_optional_int_source)), emitted_file: "src/obj_if_wrapped_optional_int_twin.rs", includes: ["fn probe"], excludes: []),
+  ])
