@@ -1,0 +1,126 @@
+module v2.test.claim.emit.alias_judging_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data alias_judging_refusal_reason: v2.std.node.Symbol = ^arrow_body_does_not_inhabit_declared_return
+
+data alias_field_judging_refusal_reason: v2.std.node.Symbol = ^record_field_value_does_not_inhabit
+
+fn alias_std_peer(file_path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: file_path)
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: read.content, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: v2.std.node.symbol_intern_lexeme(lexeme: file_path), file_path: file_path },
+    compilation_unit: v2.std.node.symbol_intern_lexeme(lexeme: file_path),
+    source_root: v2.std.cross_tree.import_model.DagTree
+  }
+}
+
+fn alias_verdict(name: String, cu: v2.std.node.Symbol, source: String) -> v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict {
+  v2.test.claim.emit.closure_record_judgment_witness.judgment_of_ingest_member(
+    ingest: [
+      v2.test.claim.emit.alias_judging_witness.alias_std_peer(file_path: "dag/std/types.dag"),
+      v2.test.claim.emit.alias_judging_witness.alias_std_peer(file_path: "dag/std/algebra.dag"),
+      v2.test.claim.emit.closure_record_judgment_witness.judgment_read(
+        file_path: v2.test.claim.emit.closure_record_judgment_witness.judgment_fixture_path(name: name),
+        cu: cu,
+        source: source
+      )
+    ],
+    entry_dotted: name,
+    judged_dotted: name
+  )
+}
+
+fn alias_judging_holds(verdict: v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict, expected_writing_reason: v2.std.node.Symbol) -> Bool {
+  match verdict {
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => true
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: _, reason: r, located: _, position: _ } =>
+      r == expected_writing_reason
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+fn alias_judging_refuses(verdict: v2.test.claim.emit.closure_record_judgment_witness.JudgmentVerdict, member_dotted: String, expected_reason: v2.std.node.Symbol) -> Bool {
+  match verdict {
+    v2.test.claim.emit.closure_record_judgment_witness.Refused { member: m, reason: r, located: _, position: _ } => m == member_dotted && r == expected_reason
+    v2.test.claim.emit.closure_record_judgment_witness.Written { text: _, refused_members: _ } => false
+    v2.test.claim.emit.closure_record_judgment_witness.ClosureRefused { reason: _ } => false
+  }
+}
+
+data alias_return_list_literal_source: String = "module cpa_alias_j1\n\nfn g() -> std.types.List<Int> {\n  [1, 2]\n}\n"
+
+data alias_return_free_monoid_literal_source: String = "module cpa_alias_j2\n\nfn g() -> std.algebra.FreeMonoid<Int> {\n  [1, 2]\n}\n"
+
+data alias_field_list_literal_source: String = "module cpa_alias_j3\n\ntype Shoe {\n  cards: std.types.List<Int>\n}\n\nfn g() -> cpa_alias_j3.Shoe {\n  cpa_alias_j3.Shoe { cards: [1, 2] }\n}\n"
+
+data alias_field_free_monoid_literal_source: String = "module cpa_alias_j4\n\ntype Shoe {\n  cards: std.algebra.FreeMonoid<Int>\n}\n\nfn g() -> cpa_alias_j4.Shoe {\n  cpa_alias_j4.Shoe { cards: [1, 2] }\n}\n"
+
+data alias_return_list_wrong_source: String = "module cpa_alias_j5\n\nfn g() -> std.types.List<Int> {\n  [true]\n}\n"
+
+data alias_return_free_monoid_wrong_source: String = "module cpa_alias_j6\n\nfn g() -> std.algebra.FreeMonoid<Int> {\n  [true]\n}\n"
+
+data alias_field_list_wrong_source: String = "module cpa_alias_j7\n\ntype Shoe {\n  cards: std.types.List<Int>\n}\n\nfn g() -> cpa_alias_j7.Shoe {\n  cpa_alias_j7.Shoe { cards: [true] }\n}\n"
+
+data alias_field_free_monoid_wrong_source: String = "module cpa_alias_j8\n\ntype Shoe {\n  cards: std.algebra.FreeMonoid<Int>\n}\n\nfn g() -> cpa_alias_j8.Shoe {\n  cpa_alias_j8.Shoe { cards: [true] }\n}\n"
+
+test fn list_alias_return_literal_is_not_refused_by_the_judging_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_holds(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j1", cu: ^cpa_alias_j1_cu, source: v2.test.claim.emit.alias_judging_witness.alias_return_list_literal_source),
+    expected_writing_reason: ^produced_decl_type_ref_unrealized
+  )
+}
+
+test fn list_alias_return_literal_refuses_a_wrong_element_at_the_return_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_refuses(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j5", cu: ^cpa_alias_j5_cu, source: v2.test.claim.emit.alias_judging_witness.alias_return_list_wrong_source),
+    member_dotted: "cpa_alias_j5",
+    expected_reason: v2.test.claim.emit.alias_judging_witness.alias_judging_refusal_reason
+  )
+}
+
+test fn free_monoid_return_literal_is_not_refused_by_the_judging_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_holds(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j2", cu: ^cpa_alias_j2_cu, source: v2.test.claim.emit.alias_judging_witness.alias_return_free_monoid_literal_source),
+    expected_writing_reason: ^produced_decl_type_ref_unrealized
+  )
+}
+
+test fn free_monoid_return_literal_refuses_a_wrong_element_at_the_return_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_refuses(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j6", cu: ^cpa_alias_j6_cu, source: v2.test.claim.emit.alias_judging_witness.alias_return_free_monoid_wrong_source),
+    member_dotted: "cpa_alias_j6",
+    expected_reason: v2.test.claim.emit.alias_judging_witness.alias_judging_refusal_reason
+  )
+}
+
+test fn list_alias_record_field_literal_is_not_refused_by_the_judging_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_holds(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j3", cu: ^cpa_alias_j3_cu, source: v2.test.claim.emit.alias_judging_witness.alias_field_list_literal_source),
+    expected_writing_reason: ^target_semantic_decl_field_type_not_atom
+  )
+}
+
+test fn list_alias_record_field_literal_refuses_a_wrong_element_at_the_field_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_refuses(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j7", cu: ^cpa_alias_j7_cu, source: v2.test.claim.emit.alias_judging_witness.alias_field_list_wrong_source),
+    member_dotted: "cpa_alias_j7",
+    expected_reason: v2.test.claim.emit.alias_judging_witness.alias_field_judging_refusal_reason
+  )
+}
+
+test fn free_monoid_record_field_literal_is_not_refused_by_the_judging_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_holds(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j4", cu: ^cpa_alias_j4_cu, source: v2.test.claim.emit.alias_judging_witness.alias_field_free_monoid_literal_source),
+    expected_writing_reason: ^target_semantic_decl_field_type_not_atom
+  )
+}
+
+test fn free_monoid_record_field_literal_refuses_a_wrong_element_at_the_field_holds() -> Bool {
+  v2.test.claim.emit.alias_judging_witness.alias_judging_refuses(
+    verdict: v2.test.claim.emit.alias_judging_witness.alias_verdict(name: "cpa_alias_j8", cu: ^cpa_alias_j8_cu, source: v2.test.claim.emit.alias_judging_witness.alias_field_free_monoid_wrong_source),
+    member_dotted: "cpa_alias_j8",
+    expected_reason: v2.test.claim.emit.alias_judging_witness.alias_field_judging_refusal_reason
+  )
+}
