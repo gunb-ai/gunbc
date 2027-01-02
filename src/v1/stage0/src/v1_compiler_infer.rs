@@ -1604,18 +1604,9 @@ pub fn ambiguous_reference_refusal(
     Rc::new(InferResult {
         typed: semantic_expr_error_node(
             ["ambiguous reference '", (name).as_str(), "'"].concat(),
-            span.clone(),
+            span,
         ),
-        emissions: infer_emissions_of_diagnostics(Rc::new(vec![
-            crate::v1_std_core::make_error_node(
-                Rc::new(CompilerDiagnostic::AmbiguousReference {
-                    name: name.clone(),
-                    candidates: candidates.clone(),
-                    span: span.clone(),
-                }),
-                scope.module_name.clone(),
-            ),
-        ])),
+        emissions: infer_emissions_of_diagnostics(Rc::new(vec![])),
     })
 }
 
