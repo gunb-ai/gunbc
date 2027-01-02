@@ -8,7 +8,7 @@ fn probe_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixtu
 
 fn refusal_row(source: String, rendered: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: probe_fixture(source),
+    fixture: test.claim.fabric.fabric_allocation_store_seal_witness.probe_fixture(source),
     rendered_path: rendered,
     rows: rows,
   )
@@ -16,7 +16,7 @@ fn refusal_row(source: String, rendered: String, rows: std.types.List<gunbc.inst
 
 fn emitted_row(source: String, rendered: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: probe_fixture(source),
+    fixture: test.claim.fabric.fabric_allocation_store_seal_witness.probe_fixture(source),
     emitted_file: rendered,
     includes: [join(["fn f", "("], "")],
     excludes: [],
@@ -26,29 +26,15 @@ fn emitted_row(source: String, rendered: String) -> gunbc.instruments.multi_modu
 data allocation_store_violation: gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic =
   gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "FabricAllocationStore")
 
-fn allocation_probe(name: String, body: String) -> String {
-  join([
-    "module ", name, "\n",
-    "import std.types { NonEmptyStr, String }\n",
-    "import std.durable_exclusive_hold { DurableHoldObservation }\n",
-    "import gunbc.host_state_root { HostStateTree, host_state_tree }\n",
-    "import gunbc.durable_exclusive_hold_file_store { observe_file_hold }\n",
-    "import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\n",
-    body,
-  ], "")
-}
+data store_literal_mended_source: String = "module probe_allocation_store_literal\nfn f(s: gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> gunbc.fabric.fabric_allocation_store.FabricAllocationStore {\n  s\n}\n"
 
-data store_value_passed_body: String = "fn f(s: FabricAllocationStore) -> FabricAllocationStore {\n  s\n}\n"
+data store_cast_mended_source: String = "module probe_allocation_store_cast\nfn f(s: gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> gunbc.fabric.fabric_allocation_store.FabricAllocationStore {\n  s\n}\n"
 
-data store_literal_mended_source: String = allocation_probe(name: "probe_allocation_store_literal", body: store_value_passed_body)
+data store_literal_path_mended_source: String = "module probe_allocation_store_literal_path\nfn f(s: gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> gunbc.fabric.fabric_allocation_store.FabricAllocationStore {\n  s\n}\n"
 
-data store_cast_mended_source: String = allocation_probe(name: "probe_allocation_store_cast", body: store_value_passed_body)
+data deleted_root_mended_source: String = "module probe_allocation_deleted_root\nfn f(r: std.types.NonEmptyStr) -> std.types.NonEmptyStr {\n  r\n}\n"
 
-data store_literal_path_mended_source: String = allocation_probe(name: "probe_allocation_store_literal_path", body: store_value_passed_body)
-
-data deleted_root_mended_source: String = "module probe_allocation_deleted_root\nimport std.types { NonEmptyStr, String }\nfn f(r: NonEmptyStr) -> NonEmptyStr {\n  r\n}\n"
-
-data bare_root_mended_source: String = allocation_probe(name: "probe_allocation_bare_root", body: "fn f(store: FabricAllocationStore) -> DurableHoldObservation {\n  fabric_allocation_observe_hold(store: store, key: \"srv3-06\")\n}\n")
+data bare_root_mended_source: String = "module probe_allocation_bare_root\nfn f(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> std.durable_exclusive_hold.DurableHoldObservation {\n  gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_hold(store: store, key: \"srv3-06\")\n}\n"
 
 data forged_store_literal_source: String = "module probe_allocation_store_literal\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f(s: FabricAllocationStore) -> FabricAllocationStore {\n  FabricAllocationStore { root: s.root }\n}\n"
 
@@ -62,49 +48,45 @@ data bare_root_as_store_source: String = "module probe_allocation_bare_root\nimp
 
 data lawful_store_source: String = "module probe_allocation_lawful\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f(t: HostStateTree) -> String {\n  match fabric_allocation_store(tree: t) {\n    FabricAllocationStoreReady { store } => match fabric_allocation_observe_hold(store: store, key: \"srv3-06\") { _ => \"observed\" }\n    FabricAllocationStoreUnready { detail } => detail as String\n  }\n}\n"
 
-data closure_baseline_source: String = "module probe_allocation_baseline\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-
 data plain_hold_literal_path_source: String = "module probe_allocation_plain_literal_path\nimport std.types { NonEmptyStr, String }\nimport std.durable_exclusive_hold { DurableHoldObservation }\nimport gunbc.host_state_root { HostStateTree, host_state_tree }\nimport gunbc.durable_exclusive_hold_file_store { observe_file_hold }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready, fabric_allocation_observe_hold }\nfn f() -> DurableHoldObservation {\n  observe_file_hold(root: \"/any/literal\", key: \"srv3-06\")\n}\n"
 
 data operator_tree_source: String = "module probe_allocation_operator_tree\nimport std.types { NonEmptyStr, String }\nimport std.process { ProcessExit }\nimport gunbc.instruments.fabric_control_plane_live_probe { fci1_disposable_release }\nfn f() -> ProcessExit {\n  fci1_disposable_release(tree: \"/any/operator/dir\")\n}\n"
 
-data operator_tree_baseline_source: String = "module probe_allocation_operator_tree_baseline\nimport std.types { NonEmptyStr, String }\nimport std.process { ProcessExit }\nimport gunbc.instruments.fabric_control_plane_live_probe { fci1_disposable_release }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-
 test data a_forged_allocation_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: forged_store_literal_source, rendered: "src/probe_allocation_store_literal.rs", rows: [allocation_store_violation]),
-    emitted_row(source: store_literal_mended_source, rendered: "src/probe_allocation_store_literal.rs"),
+    test.claim.fabric.fabric_allocation_store_seal_witness.refusal_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.forged_store_literal_source, rendered: "src/probe_allocation_store_literal.rs", rows: [test.claim.fabric.fabric_allocation_store_seal_witness.allocation_store_violation]),
+    test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.store_literal_mended_source, rendered: "src/probe_allocation_store_literal.rs"),
   ])
 
 test data a_forged_allocation_store_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: forged_store_cast_source, rendered: "src/probe_allocation_store_cast.rs", rows: [allocation_store_violation]),
-    emitted_row(source: store_cast_mended_source, rendered: "src/probe_allocation_store_cast.rs"),
+    test.claim.fabric.fabric_allocation_store_seal_witness.refusal_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.forged_store_cast_source, rendered: "src/probe_allocation_store_cast.rs", rows: [test.claim.fabric.fabric_allocation_store_seal_witness.allocation_store_violation]),
+    test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.store_cast_mended_source, rendered: "src/probe_allocation_store_cast.rs"),
   ])
 
 test data an_allocation_store_from_a_literal_path_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: literal_path_store_source, rendered: "src/probe_allocation_store_literal_path.rs", rows: [allocation_store_violation]),
-    emitted_row(source: store_literal_path_mended_source, rendered: "src/probe_allocation_store_literal_path.rs"),
+    test.claim.fabric.fabric_allocation_store_seal_witness.refusal_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.literal_path_store_source, rendered: "src/probe_allocation_store_literal_path.rs", rows: [test.claim.fabric.fabric_allocation_store_seal_witness.allocation_store_violation]),
+    test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.store_literal_path_mended_source, rendered: "src/probe_allocation_store_literal_path.rs"),
   ])
 
 test data the_deleted_root_authority_does_not_resolve: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: deleted_root_source, rendered: "src/probe_allocation_deleted_root.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "fabric_control_plane_store_root"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:fabric_control_plane_store_root"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'fabric_control_plane_store_root' in probe…")]),
-    emitted_row(source: deleted_root_mended_source, rendered: "src/probe_allocation_deleted_root.rs"),
+    test.claim.fabric.fabric_allocation_store_seal_witness.refusal_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.deleted_root_source, rendered: "src/probe_allocation_deleted_root.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "fabric_control_plane_store_root"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:fabric_control_plane_store_root"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'fabric_control_plane_store_root' in probe…")]),
+    test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.deleted_root_mended_source, rendered: "src/probe_allocation_deleted_root.rs"),
   ])
 
 test data a_bare_root_is_not_an_allocation_store: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: bare_root_as_store_source, rendered: "src/probe_allocation_bare_root.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(NonEmptyStr)"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'store'")]),
-    emitted_row(source: bare_root_mended_source, rendered: "src/probe_allocation_bare_root.rs"),
+    test.claim.fabric.fabric_allocation_store_seal_witness.refusal_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.bare_root_as_store_source, rendered: "src/probe_allocation_bare_root.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(NonEmptyStr)"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'store'")]),
+    test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.bare_root_mended_source, rendered: "src/probe_allocation_bare_root.rs"),
   ])
 
 test data the_lawful_allocation_mint_route_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_row(source: lawful_store_source, rendered: "src/probe_allocation_lawful.rs")
+  test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.lawful_store_source, rendered: "src/probe_allocation_lawful.rs")
 
 test data the_plain_hold_library_over_a_literal_path_is_accepted_today: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_row(source: plain_hold_literal_path_source, rendered: "src/probe_allocation_plain_literal_path.rs")
+  test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.plain_hold_literal_path_source, rendered: "src/probe_allocation_plain_literal_path.rs")
 
 test data an_operator_handed_tree_mints_an_allocation_store_today: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_row(source: operator_tree_source, rendered: "src/probe_allocation_operator_tree.rs")
+  test.claim.fabric.fabric_allocation_store_seal_witness.emitted_row(source: test.claim.fabric.fabric_allocation_store_seal_witness.operator_tree_source, rendered: "src/probe_allocation_operator_tree.rs")
