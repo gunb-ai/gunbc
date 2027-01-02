@@ -1157,7 +1157,7 @@ fn live_prior_life_archive_plan(subject: gunbc.machine_intake.subject.MachineInt
 type LiveArchiveStoreWrite
   = BytesNotCommitted { cause: std.types.NonEmptyStr }
   | BytesCommittedButUnreadable { detail: std.types.NonEmptyStr }
-  | BytesReadBackDiffersFromWrite { text: std.types.NonEmptyStr }
+  | BytesReadBackDiffersFromWrite { detail: std.types.NonEmptyStr }
   | BytesCommittedToStore { text: std.types.NonEmptyStr }
 
 fn live_archive_store_write(
@@ -1176,8 +1176,8 @@ fn live_archive_store_write(
       match read_back {
         gunbc.provider_wire_evidence.PrivateEvidenceReadBackUnreadable { detail: detail } =>
           BytesCommittedButUnreadable { detail: detail },
-        gunbc.provider_wire_evidence.PrivateEvidenceReadBackSubstituted { detail: _ } =>
-          BytesReadBackDiffersFromWrite { text: "" as std.types.NonEmptyStr },
+        gunbc.provider_wire_evidence.PrivateEvidenceReadBackSubstituted { detail: detail } =>
+          BytesReadBackDiffersFromWrite { detail: detail },
         gunbc.provider_wire_evidence.PrivateEvidenceReadBackOk { bytes: text } =>
           BytesCommittedToStore { text: text as std.types.NonEmptyStr },
       },
@@ -1228,7 +1228,7 @@ fn live_archive_prior_life(
                   PriorLifeArchiveIncomplete { cause: ArchiveBytesNotCommitted { write: receipt, cause: cause } }
                 BytesCommittedButUnreadable { detail: detail } =>
                   PriorLifeArchiveIncomplete { cause: ArchiveWrittenButNotReadBack { write: receipt, digest: archive.digest } }
-                BytesReadBackDiffersFromWrite { text: observed } =>
+                BytesReadBackDiffersFromWrite { detail: observed } =>
                   PriorLifeArchiveIncomplete { cause: ArchiveReadBackDiffersFromWrite { write: receipt, digest: archive.digest, read: std.content_hash.content_hash_of_value(value: observed) } }
                 BytesCommittedToStore { text: bytes } =>
                   let recomputed = std.content_hash.content_hash_of_value(value: bytes)
