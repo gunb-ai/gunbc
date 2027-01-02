@@ -1,8 +1,5 @@
 module gunbc.fleet.fleet_workflow_steps
 
-
-
-
 fn ci_checkout_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: Present { value: "Checkout" },
@@ -613,8 +610,6 @@ data gunbc_ci_aux_step_timeout_minutes: std.types.Duration = 5
 
 data gunbc_ci_fleet_converge_plan_step_timeout_minutes: std.types.Duration = 15
 
-data gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes: std.types.Duration = 45
-
 data gunbc_ci_spark_serving_step_timeout_minutes: std.types.Duration = 60
 
 data gunbc_ci_runner_guest_image_step_timeout_minutes: std.types.Duration = 30
@@ -639,8 +634,6 @@ data gunbc_ci_release_build_step_timeout_minutes: std.types.Duration = 45
 
 data gunbc_ci_live_deploy_step_timeout_minutes: std.types.Duration = 30
 
-data gunbc_ci_dashboard_deploy_step_timeout_minutes: std.types.Duration = 60
-
 data fleet_host_mutation_group_prefix: String = "gunbc-host-mutation-"
 
 data fleet_host_input_expression: String = "github.event.inputs.host"
@@ -650,17 +643,6 @@ data fleet_host_mutation_concurrency_group_expression: String = join([fleet_host
 data fleet_arm_mutation_group_glm_group_b_native: String = "gunbc-arm-mutation-glm-group-b-native"
 
 data fleet_srv1_control_plane_mutation_group: String = join([fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String], "")
-
-fn gunbc_ci_rlm_launch_deployment_receipt_job_backstop_minute_count() -> std.nat.Nat {
-  gunbc_ci_prelude_allowance_minutes
-    + (4 * gunbc_ci_artifact_transfer_step_timeout_minutes)
-    + (5 * gunbc_ci_aux_step_timeout_minutes)
-    + gunbc_ci_artifact_transfer_step_timeout_minutes
-}
-
-fn gunbc_ci_rlm_launch_deployment_receipt_job_backstop_timeout() -> std.measure.Minute {
-  std.measure.minute(count: gunbc_ci_rlm_launch_deployment_receipt_job_backstop_minute_count())
-}
 
 fn gunbc_ci_build_job_backstop_timeout_minutes() -> Int {
   gunbc_ci_aux_step_timeout_minutes + gunbc_ci_v1_compiler_tests_compile_gate_timeout_minutes + gunbc_ci_stage0_partition_compile_gate_timeout_minutes + gunbc_ci_v1_compiler_test_targets_compile_gate_timeout_minutes + gunbc_ci_release_build_step_timeout_minutes + gunbc_ci_aux_step_timeout_minutes + gunbc_ci_artifact_transfer_step_timeout_minutes + gunbc_ci_prelude_allowance_minutes
@@ -697,10 +679,6 @@ fn gunbc_ci_root_mutation_job_frame_timeout_minutes() -> Int {
 
 fn gunbc_ci_job_backstop_for(step_timeout: std.types.Duration) -> Int {
   gunbc_ci_root_mutation_job_frame_timeout_minutes() + step_timeout
-}
-
-fn gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes() -> Int {
-  gunbc_ci_job_backstop_for(step_timeout: gunbc_ci_dashboard_deploy_step_timeout_minutes)
 }
 
 fn gunbc_ci_live_deploy_shaped_job_backstop_timeout_minutes() -> Int {

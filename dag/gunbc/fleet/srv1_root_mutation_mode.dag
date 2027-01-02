@@ -2,14 +2,12 @@ module gunbc.fleet.srv1_root_mutation_mode
 
 
 type Srv1RootMutationMode
-  = DashboardDeploy
-  | ApprovalBrokerDarkInstall
+  = ApprovalBrokerDarkInstall
   | MicrovmControllerInstall
   | ApprovalNtfyRetire
 
 fn srv1_root_mutation_mode_wire(mode: Srv1RootMutationMode) -> String {
   match mode {
-    DashboardDeploy => "dashboard_deploy"
     ApprovalBrokerDarkInstall => "approval_broker_dark_install"
     MicrovmControllerInstall => "microvm_controller_install"
     ApprovalNtfyRetire => "approval_ntfy_retire"
@@ -18,7 +16,6 @@ fn srv1_root_mutation_mode_wire(mode: Srv1RootMutationMode) -> String {
 
 fn srv1_root_mutation_mode_job_id(mode: Srv1RootMutationMode) -> String {
   match mode {
-    DashboardDeploy => "dashboard-deploy"
     ApprovalBrokerDarkInstall => "approval-broker-dark-install"
     MicrovmControllerInstall => "microvm-controller-install"
     ApprovalNtfyRetire => "approval-ntfy-retire"
@@ -32,10 +29,6 @@ type Srv1RootMutationModeAuthority {
 
 fn srv1_root_mutation_mode_authority(mode: Srv1RootMutationMode) -> Srv1RootMutationModeAuthority {
   match mode {
-    DashboardDeploy => Srv1RootMutationModeAuthority {
-      destructive: false,
-      purpose_note: "Run one srv1 dashboard deploy on the selection below: it installs staged units, files and sudoers drop-ins under /etc, /usr/local, /opt/gunbc and /var/lib/gunbc, checks the sudoers policy with visudo and reloads systemd; it takes nothing off the host." as std.types.NonEmptyStr,
-    }
     ApprovalBrokerDarkInstall => Srv1RootMutationModeAuthority {
       destructive: false,
       purpose_note: "Run one srv1 approval-broker dark install on the selection below: it installs the broker's staged unit and config under /etc and its binary under /usr/local, checks the sudoers policy with visudo and reloads systemd; it takes nothing off the host and admits no traffic until the operator turns the front door on." as std.types.NonEmptyStr,
@@ -52,7 +45,6 @@ fn srv1_root_mutation_mode_authority(mode: Srv1RootMutationMode) -> Srv1RootMuta
 }
 
 data srv1_root_mutation_modes: std.types.List<Srv1RootMutationMode> = [
-  DashboardDeploy,
   ApprovalBrokerDarkInstall,
   MicrovmControllerInstall,
   ApprovalNtfyRetire,

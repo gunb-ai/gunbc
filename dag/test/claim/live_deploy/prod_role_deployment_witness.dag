@@ -40,13 +40,6 @@ test fn an_unactuatable_holder_refuses_the_apply_selection_for_every_production_
   }
 }
 
-test fn an_unactuatable_holder_refuses_the_launch_receipt_entry() -> Bool {
-  match gunbc.roadmap.roadmap_launch_deployment_cli.rlm_receipt_holder_admission(selected: projected(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_preview_codex_feedback_deployment }))) {
-    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderRefused { reason: _ } => true
-    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderAdmitted { deployment: _ } => false
-  }
-}
-
 test fn a_holder_with_no_desired_row_at_all_refuses_the_apply_selection() -> Bool {
   match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(
     selected: projected(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.macbook_local_deployment })),
@@ -62,25 +55,19 @@ test fn the_projection_follows_the_selection_to_another_host() -> Bool {
     && host_of(projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment })) == "srv1"
 }
 
-test fn a_holder_on_srv2_is_refused_by_the_srv1_access_and_the_launch_vantage() -> Bool {
+test fn a_holder_on_srv2_is_refused_by_the_srv1_access() -> Bool {
   let moved = projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment })
   (match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(selected: moved, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
     gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
     gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
-  }) && (match gunbc.roadmap.roadmap_launch_deployment_cli.rlm_receipt_holder_admission(selected: moved) {
-    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderRefused { reason: _ } => true
-    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderAdmitted { deployment: _ } => false
   })
 }
 
-test fn a_holder_on_srv1_is_admitted_by_the_srv1_access_and_the_launch_vantage() -> Bool {
+test fn a_holder_on_srv1_is_admitted_by_the_srv1_access() -> Bool {
   let at_srv1 = projected(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment })
   (match gunbc.live_deploy.apply.live_deploy_prod_role_apply_selection_under(selected: at_srv1, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
     gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => true
     gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => false
-  }) && (match gunbc.roadmap.roadmap_launch_deployment_cli.rlm_receipt_holder_admission(selected: at_srv1) {
-    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderAdmitted { deployment: _ } => true
-    gunbc.roadmap.roadmap_launch_deployment_cli.RlmReceiptHolderRefused { reason: _ } => false
   })
 }
 

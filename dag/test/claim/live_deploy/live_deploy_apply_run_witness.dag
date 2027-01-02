@@ -1,18 +1,7 @@
 module test.claim.live_deploy.live_deploy_apply_run_witness
 
-
 fn observed(code: Int, err: String) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
   gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: code, success: code == 0, stdout: "", stderr: err } }
-}
-
-fn the_intent() -> gunbc.host.host_effect.HostEffectIntent {
-  gunbc.host.host_effect.HostEffectIntent {
-    target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
-    effect: gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() },
-    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
-    transport: gunbc.host.host_effect.SshShell { ssh_host: "srv-x" },
-    privilege_denial: none,
-  }
 }
 
 fn grant_boom() -> std.optional.Optional<String> {
@@ -131,93 +120,6 @@ test fn a_report_leg_dispatches_nothing_and_is_carried_to_the_verdict() -> Bool 
   ) {
     gunbc.host.host_effect_realize.ApplyRunOk { legs_run: n, reports: rs } => n == 1 && count(rs) == 1
     gunbc.host.host_effect_realize.ApplyRunFailed { step: _, reason: _, legs_run: _ } => false
-  }
-}
-
-test fn the_verdict_carries_reports_then_the_receipt_line() -> Bool {
-  match gunbc.host.host_effect_realize.live_deploy_apply_verdict(run: (gunbc.host.host_effect_realize.ApplyRunOk { legs_run: 1, reports: ["w"] }), host: "srv1" as std.types.NonEmptyStr, intent: the_intent()) {
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => true
-    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
-  }
-}
-
-test fn a_failed_run_is_not_converged_and_names_its_step() -> Bool {
-  match gunbc.host.host_effect_realize.live_deploy_apply_verdict(run: (gunbc.host.host_effect_realize.ApplyRunFailed { step: "memory-cap-reload", reason: "exit 1", legs_run: 2 }), host: "srv1" as std.types.NonEmptyStr, intent: the_intent()) {
-    std.realization_reconcile.NotConverged { reason: r, applied: _ } => std.algebra.string_contains(s: r, pattern: "refused at step memory-cap-reload after 2 completed legs")
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-  }
-}
-
-fn preamble_converged(p: std.types.NonEmptyStr) -> gunbc.host.host_effect_realize.LiveDeployPreambleVerdict {
-  gunbc.host.host_effect_realize.PreambleConverged { principal: "p", dropin: "/d" as std.types.NonEmptyStr, legs_consumed: 1 }
-}
-
-fn preamble_refused(p: std.types.NonEmptyStr) -> gunbc.host.host_effect_realize.LiveDeployPreambleVerdict {
-  gunbc.host.host_effect_realize.PreambleRefused { step: gunbc.host.host_effect_realize.ScratchAcquire, reason: "no scratch", legs_consumed: 0 }
-}
-
-fn orchestrate(preamble: fn(std.types.NonEmptyStr) -> gunbc.host.host_effect_realize.LiveDeployPreambleVerdict, plan: gunbc.live_deploy.apply_legs.DeployApplyPlan, p: gunbc.host.host_effect_realize.DeployApplyPorts, locus: std.optional.Optional<String>) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  gunbc.host.host_effect_realize.live_deploy_apply_orchestrate(
-    locus_refusal: locus, prepare: fn() { gunbc.host.host_effect_realize.DeployApplyPrepared { plan: plan, provisioning: gunbc.host.host_effect_realize.ProvisionHostUnderApproval, ports: p } }, principal: "gunbc-publication" as std.types.NonEmptyStr,
-    preamble: fn(principal, provisioning) { preamble(principal) }, host: "srv1" as std.types.NonEmptyStr, intent: the_intent(),
-  )
-}
-
-test fn the_orchestration_converges_over_all_ports_ok() -> Bool {
-  match orchestrate(preamble: preamble_converged, plan: supplied_plan(), p: ports(command_code: 0, stdin_code: 0), locus: none) {
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => true
-    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
-  }
-}
-
-test fn a_preamble_refusal_dispatches_no_leg() -> Bool {
-  match orchestrate(preamble: preamble_refused, plan: supplied_plan(), p: ports(command_code: 0, stdin_code: 0), locus: none) {
-    std.realization_reconcile.NotConverged { reason: r, applied: _ } => std.algebra.string_contains(s: r, pattern: "refused at preamble step") && std.algebra.string_contains(s: r, pattern: "no scratch")
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-  }
-}
-
-fn setfacl_absent() -> gunbc.host.host_cli_dependency.HostCliDependencyAbsence {
-  gunbc.host.host_cli_dependency.HostCliDependencyAbsence { tool: extdeps.access.posix_acl.setfacl_cli_tool.program.invocation, hint: extdeps.tools.install_hint(sources: extdeps.access.posix_acl.setfacl_cli_tool.installable_via) }
-}
-
-test fn a_host_missing_an_acl_tool_refuses_the_apply_before_any_leg() -> Bool {
-  let missing = gunbc.live_deploy.apply_legs.deploy_apply_plan_after_host_cli_requirements(plan: supplied_plan(), absence: std.optional.Present { value: setfacl_absent() })
-  let present = gunbc.live_deploy.apply_legs.deploy_apply_plan_after_host_cli_requirements(plan: supplied_plan(), absence: none)
-  match orchestrate(preamble: preamble_converged, plan: missing, p: ports(command_code: 0, stdin_code: 0), locus: none) {
-    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
-      std.algebra.string_contains(s: r, pattern: "refused at step host-cli-requirements: HostDependencyAbsent\{tool=setfacl,")
-        && std.algebra.string_contains(s: r, pattern: "acl")
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-  }
-    && match orchestrate(preamble: preamble_converged, plan: present, p: ports(command_code: 0, stdin_code: 0), locus: none) {
-      std.realization_reconcile.Converged { evidence: _, applied: _ } => true
-      std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
-    }
-    && match gunbc.live_deploy.apply_legs.deploy_apply_plan_after_host_cli_requirements(plan: (gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: "memory-cap", reason: "r" }), absence: (std.optional.Present { value: setfacl_absent() })) {
-      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: _ } => s == "memory-cap"
-      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
-    }
-}
-
-test fn a_plan_refusal_precedes_the_preamble_and_every_leg() -> Bool {
-  match orchestrate(preamble: preamble_converged, plan: (gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: "memory-cap", reason: "r" }), p: ports(command_code: 0, stdin_code: 0), locus: none) {
-    std.realization_reconcile.NotConverged { reason: r, applied: _ } => std.algebra.string_contains(s: r, pattern: "refused at step memory-cap: r")
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-  }
-}
-
-test fn a_locus_refusal_is_returned_before_the_plan() -> Bool {
-  match orchestrate(preamble: preamble_converged, plan: supplied_plan(), p: ports(command_code: 0, stdin_code: 0), locus: (std.optional.Present { value: "locus-no" })) {
-    std.realization_reconcile.NotConverged { reason: r, applied: _ } => r == "locus-no"
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-  }
-}
-
-test fn a_mid_run_refusal_through_the_orchestration_is_not_converged() -> Bool {
-  match orchestrate(preamble: preamble_converged, plan: supplied_plan(), p: ports(command_code: 5, stdin_code: 0), locus: none) {
-    std.realization_reconcile.NotConverged { reason: r, applied: _ } => std.algebra.string_contains(s: r, pattern: "refused at step fixture-reload")
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
@@ -457,32 +359,6 @@ test fn the_digest_env_is_written_from_the_installed_binarys_digest_and_no_other
     && (match unparsed { gunbc.host.host_effect_realize.ApplyRunFailed { step: _, reason: r, legs_run: _ } => std.algebra.string_contains(s: r, pattern: "no digest")  gunbc.host.host_effect_realize.ApplyRunOk { legs_run: _, reports: _ } => false })
 }
 
-fn leg_words(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> std.types.List<String> {
-  match leg {
-    gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: c } => extdeps.exec.command.argv_words(command: c)
-    gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: c, dest: _, source: _ } => extdeps.exec.command.argv_words(command: c)
-    ApplyLegInstallDirectory { step: _, command: c, dest: _ } => extdeps.exec.command.argv_words(command: c)
-    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: _, command: c, diagnosis: _ } => extdeps.exec.command.argv_words(command: c)
-    gunbc.live_deploy.apply_legs.ApplyLegRepairDirectoryEntries { command: c } => extdeps.exec.command.argv_words(command: c)
-    gunbc.live_deploy.apply_legs.ApplyLegReport { step: _, line: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegObjectSource => []
-    gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegAclGrant { step: _, grant: g } => gunbc.owned_directory.directory_acl_grant_set_words(g: g)
-    gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => leg_words(leg: inner)
-    gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => []
-    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: a, unit: u } => gunbc.live_deploy.apply_legs.systemctl_leg_render_command(action: a, unit: u).arguments
-    gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } => gunbc.live_deploy.apply_legs.systemctl_leg_render_command(action: a, unit: u).arguments
-  }
-}
-
 fn belt_legs() -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
   let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   match gunbc.live_deploy.apply_legs.deploy_apply_upsert_plan(kind: gunbc.live_deploy.spec.BeltEventPathUnit, path: gunbc.live_deploy.spec.deployment_belt_exit_path_unit_path(names: spec.names), spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), source_root: "/src") {
@@ -555,54 +431,6 @@ test fn a_provisioned_fact_that_does_not_hold_refuses_the_read_back_apply() -> B
     gunbc.host.host_effect_realize.ApplyRunFailed { step: _, reason: _, legs_run: _ } => false
   }
   refused && holds
-}
-
-fn production_full_legs() -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
-  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_production_desired_deployment())
-  match gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(spec: spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec), source_root: "/src", oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec)) {
-    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: ls } => ls
-    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
-  }
-}
-
-fn provisioning_is_under_approval(p: gunbc.host.host_effect_realize.DeployApplyProvisioning) -> Bool {
-  match p {
-    gunbc.host.host_effect_realize.ProvisionHostUnderApproval => true
-    gunbc.host.host_effect_realize.ReadBackHostProvisioning => false
-  }
-}
-
-test fn a_route_without_approval_is_refused_before_any_leg_when_the_apply_owes_a_witness() -> Bool {
-  let legs = production_full_legs()
-  let selected = gunbc.host.host_effect_realize.deploy_apply_selected_plan(
-    spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_production_desired_deployment()),
-    approval: gunbc.live_deploy.apply_warrant.RouteHoldsNoApproval { route: "claim route" },
-    plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs },
-  )
-  count(legs) > 0
-    && match orchestrate(preamble: preamble_refused, plan: selected.plan, p: ports(command_code: 0, stdin_code: 0), locus: none) {
-      std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
-        std.algebra.string_contains(s: r, pattern: "refused at step route-approval")
-          && std.algebra.string_contains(s: r, pattern: "ApplyOwesAWitnessTheRouteDoesNotHold")
-          && std.algebra.string_contains(s: r, pattern: "claim route")
-      std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-    }
-}
-
-test fn a_route_holding_approval_runs_the_full_legs() -> Bool {
-  let legs = production_full_legs()
-  let selected = gunbc.host.host_effect_realize.deploy_apply_selected_plan(
-    spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_production_desired_deployment()),
-    approval: gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: "claim route", approval: "claim approval" },
-    plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs },
-  )
-  count(legs) > 0
-    && any(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_reaches_host(leg: l))
-    && provisioning_is_under_approval(p: selected.provisioning)
-    && match selected.plan {
-      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: run } => count(run) == count(legs) && any(run, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_reaches_host(leg: l))
-      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
-    }
 }
 
 fn production_dependency_steps() -> List<gunbc.live_deploy.spec.DeploymentDependencyStep> {

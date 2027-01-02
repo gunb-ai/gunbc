@@ -1,6 +1,5 @@
 module test.claim.live_deploy.observed_unhealthy_deploy_witness
 
-
 fn rev_a() -> std.types.CommitSha { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha }
 fn rev_b() -> std.types.CommitSha { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as std.types.CommitSha }
 fn bin_a() -> extdeps.crypto.hash.Digest { extdeps.crypto.hash.sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.types.NonEmptyStr) }
@@ -20,13 +19,6 @@ test fn the_supplied_statuses_are_the_ones_the_incident_showed() -> Bool {
 
 fn release_target() -> gunbc.live_deploy.member_identity.ReleaseTarget {
   gunbc.live_deploy.member_identity.ReleaseTarget { revision: rev_b(), executable: bin_b(), unit: unit_name() }
-}
-
-fn candidate() -> gunbc.live_deploy.candidate_identity.CandidateRelease {
-  gunbc.live_deploy.candidate_identity.CandidateRelease {
-    revision: rev_b(),
-    expected_surface_identity: test.claim.live_deploy.readiness.witness_expected_surface_identity(),
-  }
 }
 
 fn desired_tree() -> gunbc.live_deploy.member_identity.MemberIdentity { gunbc.live_deploy.member_identity.TreeIdentity { tree: gunbc.live_deploy.member_identity.TreePublicationIdentity { revision: rev_b(), tracked_projection_clean: true } } }
@@ -434,48 +426,6 @@ test fn a_502_journal_read_still_refuses_the_cutover_with_no_route_effect() -> B
         && count(run.steps) == 0
     _ => false
   }
-}
-
-test fn the_apply_gate_still_refuses_an_unreadable_journal_in_the_ledgers_words() -> Bool {
-  let gate = gunbc.live_deploy.apply.live_deploy_tailnet_door_cutover_gate(
-    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
-    candidate: candidate(),
-    transport: gunbc.host.host_effect.LocalShell,
-    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-    readiness: door_ready(),
-    mutation: test.claim.live_deploy.apply.fixture_converged_mutation(),
-    journal: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced,
-  )
-  match gate {
-    std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
-      string_contains(s: why, pattern: "refused with no route effect")
-        && string_contains(s: why, pattern: "the cutover journal could not be read, so an interrupted cutover cannot be ruled out")
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-  }
-}
-
-test fn the_journal_refusal_appends_to_a_refused_plan_and_stands_alone_otherwise() -> Bool {
-  let outcome = gunbc.live_deploy.tailnet_door_cutover.tailnet_door_cutover_run(door: door_ready(), binding: cutover_binding(), effects: journal_502_effects()).outcome
-  let refused = gunbc.live_deploy.apply.tailnet_door_cutover_reconciliation(
-    mutation: std.realization_reconcile.NotConverged {
-      reason: "the deployment plan could not be derived from the host",
-      applied: gunbc.live_deploy.apply.LiveDeployAppliedSubject { spec: gunbc.live_deploy.desired.deployment_spec_srv1(), candidate: candidate() },
-    },
-    outcome: outcome,
-  )
-  let converged = gunbc.live_deploy.apply.tailnet_door_cutover_reconciliation(mutation: test.claim.live_deploy.apply.fixture_converged_mutation(), outcome: outcome)
-  match refused {
-    std.realization_reconcile.NotConverged { reason: both, applied: _ } =>
-      string_contains(s: both, pattern: "the deployment plan could not be derived from the host")
-        && string_contains(s: both, pattern: "interrupted cutover cannot be ruled out")
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-  }
-    && match converged {
-      std.realization_reconcile.NotConverged { reason: only, applied: _ } =>
-        !string_contains(s: only, pattern: "could not be derived from the host")
-          && string_contains(s: only, pattern: "interrupted cutover cannot be ruled out")
-      std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-    }
 }
 
 test fn an_unanswered_door_refuses_the_gate_with_no_route_effect() -> Bool {

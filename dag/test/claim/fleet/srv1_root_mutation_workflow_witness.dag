@@ -23,8 +23,7 @@ fn job_binds_its_mode_at_job_level(o: v2.std.diagnostic.Outcome<extdeps.github.a
 }
 
 test fn every_root_mutation_job_hands_its_mode_to_every_step() -> Bool {
-  job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job())
-    && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
+  job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
     && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job())
     && job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job())
     && !job_binds_its_mode_at_job_level(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_printer_job())
@@ -55,8 +54,7 @@ fn gated_before(o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>, root_s
 }
 
 test fn every_srv1_root_mutation_job_runs_the_gate_before_its_root_step() -> Bool {
-  gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), root_step: "dashboard_deploy")
-    && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), root_step: "approval_broker_dark_install")
+  gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), root_step: "approval_broker_dark_install")
     && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), root_step: "microvm_controller_install")
     && gated_before(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job(), root_step: "approval_ntfy_retire")
 }
@@ -96,11 +94,10 @@ fn later_inputs_are_selected(o: v2.std.diagnostic.Outcome<extdeps.github.actions
 }
 
 test fn every_input_a_root_step_consumes_is_in_the_approved_selection() -> Bool {
-  later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_selected_inputs)
-    && later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_selected_inputs)
+  later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_selected_inputs)
     && later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_selected_inputs)
     && later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job(), selects: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_selected_inputs)
-    && !later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), selects: ["plan_workflow_run_id"])
+    && !later_inputs_are_selected(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), selects: ["workspace_image_run_id"])
 }
 
 fn job_admits_srv1_only(o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>) -> Bool {
@@ -115,8 +112,7 @@ fn job_admits_srv1_only(o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>
 }
 
 test fn a_non_srv1_dispatch_never_reaches_the_credential_steps() -> Bool {
-  job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job())
-    && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
+  job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job())
     && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job())
     && job_admits_srv1_only(o: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job())
 }
@@ -149,26 +145,11 @@ test fn the_controller_install_holds_the_fleet_key_only_after_its_approval() -> 
   }
 }
 
-test fn the_three_root_mutation_carrying_job_backstops_stay_inside_the_platform_ceiling() -> Bool {
-  let deploy_minutes = gunbc.fleet.fleet_workflow_steps.gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes()
+test fn the_two_root_mutation_carrying_job_backstops_stay_inside_the_platform_ceiling() -> Bool {
   let controller_minutes = gunbc.fleet.fleet_workflow_steps.gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes()
   let dark_install_minutes = std.integer.nat_to_int(n: gunbc.fleet.fleet_workflow_steps.gunbc_ci_approval_broker_dark_install_job_backstop_timeout_minute_count())
-  deploy_minutes > 0
-    && deploy_minutes <= extdeps.github.actions.max_job_timeout_minutes
-    && controller_minutes > 0
+  controller_minutes > 0
     && controller_minutes <= extdeps.github.actions.max_job_timeout_minutes
     && dark_install_minutes > 0
     && dark_install_minutes <= extdeps.github.actions.max_job_timeout_minutes
-}
-
-test fn the_selection_names_only_the_lab_and_refuses_an_unknown_id() -> Bool {
-  let named = match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
-    gunbc.live_deploy.apply.DesiredApplySelected { deployment } => deployment.instance.instance_id == gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id
-    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => false
-  }
-  let unknown = match gunbc.live_deploy.apply.live_deploy_desired_apply_selection(instance_id: "srv1-not-a-roster-row", access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
-    gunbc.live_deploy.apply.DesiredApplyRefused { reason: _ } => true
-    gunbc.live_deploy.apply.DesiredApplySelected { deployment: _ } => false
-  }
-  named && unknown
 }

@@ -203,20 +203,6 @@ data witness_dir_mode: extdeps.access.posix.FileMode = extdeps.access.posix.File
 }
 
 
-fn approval_spec_carrying(instance_id: std.types.NonEmptyStr) -> gunbc.live_deploy.spec.DeploymentSpec {
-  let base = gunbc.live_deploy.desired.deployment_spec_srv1()
-  gunbc.live_deploy.spec.DeploymentSpec {
-    target: base.target,
-    steps: base.steps,
-    role_singletons: base.role_singletons,
-    service: base.service,
-    approval_broker: base.approval_broker,
-    names: base.names,
-    instance_id: instance_id,
-    directories: base.directories,
-  }
-}
-
 fn approval_pair_row(stage: gunbc.roadmap.roadmap_deployment_stage.DeploymentStage) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance_admitting(
     deployment: gunbc.deployment_risk.srv2_deploy_deployment,
@@ -246,11 +232,11 @@ fn approval_pair_row(stage: gunbc.roadmap.roadmap_deployment_stage.DeploymentSta
 
 fn approval_rows_answer_the_authority(row: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   let derived = gunbc.deployment_risk.deployment_risk_class(selection: gunbc.deployment_risk.prod_role_selection, deployment: row.deployment)
-  gunbc.host.host_effect_realize.deploy_apply_spec_risk_class(spec: approval_spec_carrying(instance_id: row.instance_id)) == derived
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_risk_class(instance: row) == derived
     && match gunbc.live_deploy.apply_legs.deploy_apply_leg_selection(
       instance_id: row.instance_id,
       legs: [(gunbc.live_deploy.apply_legs.ApplyLegReport { step: "approval-class-control", line: "confined report leg" })],
-      risk: gunbc.host.host_effect_realize.deploy_apply_spec_risk_class(spec: approval_spec_carrying(instance_id: row.instance_id)),
+      risk: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_risk_class(instance: row),
       approval: (gunbc.live_deploy.apply_warrant.RouteHoldsNoApproval { route: "approval-class-control" as std.types.NonEmptyStr }),
     ) {
       gunbc.live_deploy.apply_legs.ApplyWithoutWitness { legs: _ } => derived == gunbc.deployment_risk.TestRisk

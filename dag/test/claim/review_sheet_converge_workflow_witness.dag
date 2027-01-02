@@ -62,7 +62,6 @@ fn path_value(p: std.types.List<String>, event_name: String, mode: String) -> ex
 fn on_schedule(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "schedule", mode: "") }
 fn on_push(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "push", mode: "") }
 fn on_apply_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.FleetApply)) }
-fn on_dashboard_deploy_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy))) }
 fn on_review_sheet_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.ReviewSheetConverge)) }
 fn on_boot_dispatch(p: std.types.List<String>) -> extdeps.github.expressions.GithubPathResolution { path_value(p: p, event_name: "workflow_dispatch", mode: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1Boot)) }
 
@@ -94,7 +93,6 @@ test fn a_push_builds_nothing() -> Bool {
 
 test fn a_dispatch_builds_only_for_a_mode_that_consumes_the_pack() -> Bool {
   admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_apply_dispatch)
-    && admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_dashboard_deploy_dispatch)
     && evaluates(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_boot_dispatch)
     && !admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_condition, github: on_boot_dispatch)
     && admits(condition: gunbc.fleet.fleet_converge_workflow.fleet_converge_plan_revision_job_condition, github: on_boot_dispatch)

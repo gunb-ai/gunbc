@@ -1,6 +1,5 @@
 module gunbc.fleet.fleet_converge_plan_revision
 
-
 type PlanRevisionAdmission
   = PlanRevisionAdmitted { revision: String }
   | PlanRevisionMalformed { source: String, value: String }
@@ -295,8 +294,6 @@ fn dispatch_tip_revision() -> std.optional.Optional<String> {
 
 data fleet_converge_plan_pointer_env_name: String = "FLEET_CONVERGE_PLAN_RUN_POINTER"
 
-data fleet_converge_apply_pointer_env_name: String = "FLEET_CONVERGE_APPLY_RUN_POINTER"
-
 data fleet_converge_workflow_path: String = ".github/workflows/fleet-converge.yml"
 
 type RunPointerAdmission
@@ -427,32 +424,6 @@ fn admit_run_pointer_step(pointer_env: String, artifact_name: String) -> std.pro
 
 fn admit_plan_run_pointer() -> std.process.ProcessExit {
   admit_run_pointer_step(pointer_env: fleet_converge_plan_pointer_env_name, artifact_name: gunbc_fleet_converge_plan_artifact_name)
-}
-
-fn admit_apply_run_pointer() -> std.process.ProcessExit {
-  admit_run_pointer_step(pointer_env: fleet_converge_apply_pointer_env_name, artifact_name: gunbc_fleet_converge_apply_receipt_artifact_name)
-}
-
-fn dashboard_deploy_dispatch_input_admission_text(failure: String) -> String {
-  join(["dashboard_deploy dispatch input refused: ", failure, " -- fix the dispatch inputs and re-dispatch"], "")
-}
-
-fn admit_dashboard_deploy_dispatch_inputs() -> std.process.ProcessExit {
-  let revision = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.actions_run_binding.rlm_expected_revision_env_name as std.types.NonEmptyStr)
-  let plan_hash = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.live_deploy.apply_receipt.rlm_plan_artifact_hash_env_name as std.types.NonEmptyStr)
-  let plan_pointer = gunbc.actions_run_binding.actions_variable_trimmed(name: fleet_converge_plan_pointer_env_name as std.types.NonEmptyStr)
-  let apply_pointer = gunbc.actions_run_binding.actions_variable_trimmed(name: fleet_converge_apply_pointer_env_name as std.types.NonEmptyStr)
-  if !gunbc.running_release_identity.release_revision_text_valid(text: revision) {
-    std.process.exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join(["expected_revision '", revision, "' is not a revision the release can be built from"], "")))
-  } else if plan_hash == "" {
-    std.process.exit_failure(reason: dashboard_deploy_dispatch_input_admission_text(failure: join([gunbc.live_deploy.apply_receipt.rlm_plan_artifact_hash_env_name, " is empty; the transaction cites the plan artifact by hash and will refuse without it"], "")))
-  } else if !run_pointer_text_ok(text: plan_pointer) {
-    std.process.exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: plan_pointer }))
-  } else if !run_pointer_text_ok(text: apply_pointer) {
-    std.process.exit_failure(reason: run_pointer_admission_text(a: RunPointerMalformed { value: apply_pointer }))
-  } else {
-    std.process.ExitSuccess
-  }
 }
 
 data gunbc_fleet_converge_plan_artifact_name: String = "fleet-converge-plan"

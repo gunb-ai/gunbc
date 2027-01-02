@@ -49,25 +49,6 @@ fn the_intent() -> gunbc.host.host_effect.HostEffectIntent {
   }
 }
 
-test fn the_real_apply_route_refuses_a_remote_locus_typed() -> Bool {
-  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
-  match gunbc.host.host_effect_realize.realize_live_deploy_apply_on_host(
-    spec: spec,
-    candidate: (gunbc.live_deploy.candidate_identity.CandidateRelease {
-      revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
-      expected_surface_identity: std.content_hash.content_hash_atom(value: "surface" as std.types.NonEmptyStr),
-    }),
-    plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec),
-    approval: (gunbc.live_deploy.apply_warrant.RouteHoldsApproval { route: "plan witness", approval: "none needed: the locus refuses first" }),
-    transport: (gunbc.host.host_effect.SshShell { ssh_host: "srv-x" }),
-    intent: the_intent(),
-    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-  ) {
-    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-    std.realization_reconcile.NotConverged { reason: r, applied: _ } => string_contains(s: r, pattern: "live_deploy apply refused over ssh host=srv-x")
-  }
-}
-
 test fn the_srv1_full_install_plan_is_ready_and_carries_every_family() -> Bool {
   let legs = full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())
   step_index(legs: legs, step: "object-source") == 0
@@ -544,16 +525,22 @@ test fn the_sidecar_starts_before_the_broker_unit_is_swapped() -> Bool {
 }
 
 fn refusing_production_ports() -> gunbc.host.host_effect_realize.DeployApplyPorts {
-  gunbc.host.host_effect_realize.deploy_apply_ports_on_host(
-    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
-    principal: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal,
-    source_root: "/src",
-    transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
-      bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
-      invocation: gunbc.host.host_effect.ThinInvocation { argv: ["true"] },
-    },
-    intent: the_intent(),
-  )
+  let transport = gunbc.host.host_effect.EmitArtifactThenThinRun {
+    bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
+    invocation: gunbc.host.host_effect.ThinInvocation { argv: ["true"] },
+  }
+  gunbc.host.host_effect_realize.DeployApplyPorts {
+    command: fn(c) { gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: c, transport: transport) },
+    provisioned: fn(f) { gunbc.host.host_effect_realize.live_deploy_apply_provisioned_fact_on_host(fact: f, transport: transport) },
+    stdin: fn(c, p) { gunbc.host.host_effect_realize.run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: p, transport: transport) },
+    ensure_directory: fn(t) { gunbc.host.host_effect_realize.live_deploy_apply_ensure_directory_on_host(target: t, transport: transport) },
+    state_directories: fn(r) { std.optional.Present { value: "this witness binds no broker state-directory route" } },
+    root_helper_snapshot: fn(locus, spine, r, action) { gunbc.host.host_effect_realize.live_deploy_apply_root_helper_snapshot_on_host(locus: locus, spine: spine, revision: r, action: action, source_root: "/src", executables_root: extdeps.rust.cargo.cargo_default_release_dir(build_root: "/src"), transport: transport) },
+    broker_tree: fn(r) { std.optional.Present { value: "this witness binds no broker tree route" } },
+    dependency: fn(d) { gunbc.host.host_effect_realize.live_deploy_apply_dependency_on_host(dep: d, transport: transport, intent: the_intent()) },
+    retract: gunbc.host.host_effect_realize.deploy_retract_ports_on_host(transport: transport),
+    object_source: fn() { extdeps.git.partial_clone.observe_object_source_serve(source: "/src") },
+  }
 }
 
 fn first_ensure_directory_leg(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {

@@ -1052,6 +1052,14 @@ step 3), or restore the carrier from `$D` (step 7) and report.
 
 ## 5b. The deploy — the FIRST activation of any new reader; NOT executed here; the operator's call — row `activate`
 
+> **The dispatch route scripted below no longer exists.** The fleet-converge dashboard-deploy job, its
+> admission `admit_dashboard_deploy_dispatch_inputs` and the `dashboard_deploy` mode were deleted when
+> deployment consolidated into one operation (`gunbc.design_ruling`
+> `deployment_consolidates_into_the_one_operation_2026_12_27`). The row `activate` now names that operation,
+> `gunbc.live_deploy.instance_release_move` `instance_release_move_cli` (action `move` at the staged revision).
+> The shell in this section is kept as the record of the run that used it, and it fails at its dispatch if run
+> again: do not run it.
+
 Why this step sits here and not at 2b (PR finding 7): the modeled deploy does not merely
 repoint dormant unit files: `gunbc.live_deploy.apply_legs deploy_apply_unit_lifecycle_legs` stages the unit,
 runs `daemon-reload`, and **enables and restarts** it — both serving units and every belt member — and

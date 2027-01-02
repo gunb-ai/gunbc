@@ -1,6 +1,5 @@
 module test.claim.live_deploy.tailnet_door_cutover_witness
 
-
 data door: String = "unix:/srv/fixture/tailnet-door.sock"
 data prior: String = "http://127.0.0.1:9191"
 data intruder: String = "http://127.0.0.1:7777"
@@ -301,33 +300,6 @@ fn production_door_target() -> String {
   concat("unix:", gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_tailnet_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String)
 }
 
-test fn the_deploy_gate_refuses_an_unreadable_journal_before_any_host_effect() -> Bool {
-  let candidate = gunbc.live_deploy.candidate_identity.CandidateRelease { revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision, expected_surface_identity: test.claim.live_deploy.readiness.witness_expected_surface_identity() }
-  let refused = gunbc.live_deploy.apply.live_deploy_tailnet_door_cutover_gate(
-    spec: gunbc.live_deploy.desired.deployment_spec_srv1(), candidate: candidate, transport: gunbc.host.host_effect.LocalShell, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-    readiness: ready(), mutation: test.claim.live_deploy.apply.fixture_converged_mutation(), journal: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced,
-  )
-  let twin = gunbc.live_deploy.apply.live_deploy_tailnet_door_cutover_gate(
-    spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment()), candidate: candidate, transport: gunbc.host.host_effect.LocalShell, access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
-    readiness: unanswered(detail: "irrelevant"), mutation: test.claim.live_deploy.apply.fixture_converged_mutation(), journal: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced,
-  )
-  std.realization_reconcile.reconciliation_converged(r: twin)
-    && (match refused {
-      std.realization_reconcile.NotConverged { reason: why, applied: _ } => string_contains(s: why, pattern: "refused with no route effect") && string_contains(s: why, pattern: "journal could not be read")
-      std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-    })
-}
-
-test fn a_failed_mutation_cannot_permit_a_repoint() -> Bool {
-  let failed = std.realization_reconcile.NotConverged { reason: "unit install failed", applied: match test.claim.live_deploy.apply.fixture_converged_mutation() { std.realization_reconcile.Converged { evidence: _, applied: intent } => intent std.realization_reconcile.NotConverged { reason: _, applied: intent } => intent } }
-  gunbc.live_deploy.apply.tailnet_door_cutover_door_standing(mutation: test.claim.live_deploy.apply.fixture_converged_mutation(), readiness: ready()) == ready()
-    && (match gunbc.live_deploy.apply.tailnet_door_cutover_door_standing(mutation: failed, readiness: ready()) {
-      gunbc.readiness.Ready { evidence: _ } => false
-      gunbc.readiness.Pending { cause: _ } => true
-      gunbc.readiness.Refused { cause: _ } => true
-    })
-}
-
 test fn the_journal_record_round_trips_and_an_unrestorable_capture_does_not_decode() -> Bool {
   let with_backend = gunbc.live_deploy.tailnet_door_cutover.CutoverJournalRecord { route: route_name, door_target: door, release_revision: "release-a", prior: captured(), phase: gunbc.live_deploy.tailnet_door_cutover.CutoverRepointed }
   let with_no_route = gunbc.live_deploy.tailnet_door_cutover.CutoverJournalRecord { route: route_name, door_target: door, release_revision: "release-a", prior: gunbc.live_deploy.tailnet_door_cutover.CapturedNoRoute, phase: gunbc.live_deploy.tailnet_door_cutover.CutoverRollingBack }
@@ -336,19 +308,6 @@ test fn the_journal_record_round_trips_and_an_unrestorable_capture_does_not_deco
     && gunbc.live_deploy.tailnet_door_cutover_host.cutover_journal_record_of_json(text: "\{\"route\":\"r\",\"door_target\":\"d\",\"release\":\"x\",\"prior_target\":\"https://elsewhere.example:8443\",\"phase\":\"repointed\"\}") == none
     && gunbc.live_deploy.tailnet_door_cutover_host.cutover_journal_record_of_json(text: "\{\"route\":\"r\",\"door_target\":\"d\",\"release\":\"x\",\"prior_target\":\"\",\"phase\":\"halfway\"\}") == none
     && gunbc.live_deploy.tailnet_door_cutover_host.cutover_journal_record_of_json(text: "not-json") == none
-}
-
-test fn only_a_committed_cutover_leaves_the_deployment_converged() -> Bool {
-  let rolled_back = gunbc.live_deploy.apply.tailnet_door_cutover_reconciliation(
-    mutation: test.claim.live_deploy.apply.fixture_converged_mutation(),
-    outcome: gunbc.live_deploy.tailnet_door_cutover.CutoverRolledBack { failure: gunbc.live_deploy.tailnet_door_cutover.CutoverProxiedPathFailed { detail: "HTTP 502" }, restoration: gunbc.live_deploy.tailnet_door_cutover.RestoredAndProven { prior: captured() } },
-  )
-  std.realization_reconcile.reconciliation_converged(r: gunbc.live_deploy.apply.tailnet_door_cutover_reconciliation(mutation: test.claim.live_deploy.apply.fixture_converged_mutation(), outcome: gunbc.live_deploy.tailnet_door_cutover.CutoverCommitted { repointed: true }))
-    && std.realization_reconcile.reconciliation_converged(r: gunbc.live_deploy.apply.tailnet_door_cutover_reconciliation(mutation: test.claim.live_deploy.apply.fixture_converged_mutation(), outcome: gunbc.live_deploy.tailnet_door_cutover.CutoverCommitted { repointed: false }))
-    && (match rolled_back {
-      std.realization_reconcile.NotConverged { reason: why, applied: _ } => string_contains(s: why, pattern: "HTTP 502") && string_contains(s: why, pattern: "restored to its captured backend") && string_contains(s: why, pattern: prior)
-      std.realization_reconcile.Converged { evidence: _, applied: _ } => false
-    })
 }
 
 test fn a_captured_target_restates_as_its_own_backend_or_not_at_all() -> Bool {

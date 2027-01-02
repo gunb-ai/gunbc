@@ -106,7 +106,6 @@ test fn witness_ancestry_foreign_target_is_not_observed() -> Bool {
   }
 }
 
-
 data w_base: String = "/srv/w-base"
 
 fn hex40_b() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
@@ -640,7 +639,6 @@ test fn witness_exec_resume_member_digest_disagrees_with_expected() -> Bool {
     _ => true
   }
 }
-
 
 test fn witness_exec_reactivation_judgment_reads_credit_as_established() -> Bool {
   match gunbc.live_deploy.release_pair_activation_exec.exec_reactivation_judgment(activation: (gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: (gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: w_head_b() }) })) {
@@ -1946,7 +1944,6 @@ test fn witness_lease_adoption_binding_verify_accepts_only_the_exact_row() -> Bo
   })
 }
 
-
 fn w_lease_adopt_dir(claim: String) -> String {
   concat(w_lease_tmp(), "/adopt-", claim)
 }
@@ -2163,54 +2160,6 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       held &&
       gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_inode_shape(s: ino)
   }
-}
-
-test fn witness_lease_adoption_transaction_verdict_retains_child_documents() -> Bool {
-  (match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_verdict(
-    listed_success: true,
-    listing_error: "",
-    json_name_count: 1,
-    docs: [(gunbc.live_deploy.apply_receipt.ReceiptDocumentApply { name: "live_deploy_receipt.json" })],
-  ) {
-    gunbc.live_deploy.apply_receipt.RetainChildReceipts { count: 1 } => true
-    _ => false
-  }) &&
-  (match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_verdict(
-    listed_success: true,
-    listing_error: "",
-    json_name_count: 1,
-    docs: [(gunbc.live_deploy.apply_receipt.ReceiptDocumentRefusal { name: "live_deploy_receipt.json" })],
-  ) {
-    gunbc.live_deploy.apply_receipt.RetainChildReceipts { count: 1 } => true
-    _ => false
-  })
-}
-
-test fn witness_lease_adoption_transaction_verdict_fabricates_nothing_on_zero_or_partial() -> Bool {
-  (match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_verdict(
-    listed_success: true, listing_error: "", json_name_count: 0, docs: []
-  ) {
-    gunbc.live_deploy.apply_receipt.PublishNothingZeroReceipts {} => true
-    _ => false
-  }) &&
-  (match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_verdict(
-    listed_success: true, listing_error: "", json_name_count: 1, docs: [(gunbc.live_deploy.apply_receipt.ReceiptDocumentUnreadable { name: "x.json", reason: "both decoders refused" })]
-  ) {
-    gunbc.live_deploy.apply_receipt.PublishNothingUnreadable { detail: d } => std.algebra.string_contains(s: d, pattern: "failed both decoders")
-    _ => false
-  }) &&
-  (match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_verdict(
-    listed_success: true, listing_error: "", json_name_count: 2, docs: [(gunbc.live_deploy.apply_receipt.ReceiptDocumentApply { name: "x.json" })]
-  ) {
-    gunbc.live_deploy.apply_receipt.PublishNothingUnreadable { detail: d } => std.algebra.string_contains(s: d, pattern: "fewer documents")
-    _ => false
-  }) &&
-  (match gunbc.live_deploy.apply_receipt.live_deploy_transaction_outer_failed_verdict(
-    listed_success: false, listing_error: "opendir: EACCES", json_name_count: 0, docs: []
-  ) {
-    gunbc.live_deploy.apply_receipt.PublishNothingUnreadable { detail: d } => std.algebra.string_contains(s: d, pattern: "EACCES")
-    _ => false
-  })
 }
 
 test fn witness_launcher_never_read_arms_refuse_with_their_own_cause() -> Bool {

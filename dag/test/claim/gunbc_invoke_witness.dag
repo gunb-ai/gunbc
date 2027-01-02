@@ -1,40 +1,39 @@
 module test.claim.gunbc_invoke_witness
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data gunbc_ci_deploy_invoke_srv1_pre_migration_golden: String = concat(
+data gunbc_ci_microvm_controller_install_invoke_golden: String = concat(
   concat("ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)\n"),
   concat(
     "\"$ROOT/target/release/gunbc\" run --source-root \"$ROOT/dag\" --source-root \"$ROOT/src/v2\"",
     concat(
       " --entry dag/gunbc/live_deploy/apply.dag",
-      " --function live_deploy_apply_prod_role_wet\n"
+      " --function microvm_controller_install_wet\n"
     )
   )
 )
 
-data gunbc_ci_deploy_invoke_srv1_wrong_entry_golden: String = concat(
+data gunbc_ci_microvm_controller_install_wrong_entry_golden: String = concat(
   concat("ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)\n"),
   concat(
     "\"$ROOT/target/release/gunbc\" run --source-root \"$ROOT/dag\" --source-root \"$ROOT/src/v2\"",
     concat(
       " --entry dag/gunbc/live_deploy/WRONG_ENTRY.dag",
-      " --function live_deploy_apply_prod_role_wet\n"
+      " --function microvm_controller_install_wet\n"
     )
   )
 )
 
 test fn gunbc_invoke_deploy_matches_pre_migration_golden_holds() -> Bool {
-  match v2.std.diagnostic.outcome_accepted_value(gunbc.live_deploy.live_deploy_ci_step.gunbc_ci_live_deploy_apply_srv1_invoke()) {
-    std.optional.Present { value: s } => concat(s, "\n") == gunbc_ci_deploy_invoke_srv1_pre_migration_golden
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.live_deploy.live_deploy_ci_step.gunbc_ci_microvm_controller_install_invoke()) {
+    std.optional.Present { value: s } => concat(s, "\n") == gunbc_ci_microvm_controller_install_invoke_golden
     std.optional.Absent => false
   }
 }
 
 test fn gunbc_invoke_deploy_pre_migration_golden_red_on_wrong_entry_holds() -> Bool {
-  match v2.std.diagnostic.outcome_accepted_value(gunbc.live_deploy.live_deploy_ci_step.gunbc_ci_live_deploy_apply_srv1_invoke()) {
-    std.optional.Present { value: s } => s != gunbc_ci_deploy_invoke_srv1_wrong_entry_golden
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.live_deploy.live_deploy_ci_step.gunbc_ci_microvm_controller_install_invoke()) {
+    std.optional.Present { value: s } => concat(s, "\n") != gunbc_ci_microvm_controller_install_wrong_entry_golden
     std.optional.Absent => false
   }
 }
@@ -112,14 +111,4 @@ test fn gunbc_invoke_argv_and_emitted_step_share_one_authority_holds() -> Bool {
   argv == gunbc.cli_invoke.invocation_words_bare(words: words)
     && transport_argv_contains_flag(argv: argv, flag: "--entry")
     && !transport_argv_contains_flag(argv: argv, flag: "--claim-run")
-}
-
-test fn gunbc_ci_live_deploy_transaction_invoke_keeps_its_receipt_cat_holds() -> Bool {
-  match v2.std.diagnostic.outcome_accepted_value(gunbc.live_deploy.live_deploy_ci_step.gunbc_ci_live_deploy_transaction_invoke()) {
-    std.optional.Absent => false
-    std.optional.Present { value: script } =>
-      string_contains(s: script, pattern: "live_deploy_apply_prod_role_transaction_wet")
-        && string_contains(s: script, pattern: "cat ")
-        && string_contains(s: script, pattern: "live_deploy_receipt.json")
-  }
 }

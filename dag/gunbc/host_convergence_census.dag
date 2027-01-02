@@ -325,7 +325,7 @@ fn live_member_identity() -> std.decl_ref.DeclarationRef {
 }
 
 fn live_member_observe() -> std.decl_ref.DeclarationRef {
-  cite(module_path: "gunbc.live_deploy.member_observe", decl_name: "deployment_effect_plan")
+  cite(module_path: "gunbc.live_deploy.member_observe", decl_name: "release_member_plan")
 }
 
 fn live_readiness() -> std.decl_ref.DeclarationRef {
@@ -483,16 +483,7 @@ data host_convergence_census_rows: std.types.List<HostConvergenceCensusRow> = [
     current_authority: live_member_observe(),
     persistent_host_effect: DoesNotMutateHost,
     disposition: RetainAuthority,
-    first_consumer: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
-  ),
-  census_row(
-    identity: cite(module_path: "gunbc.live_deploy.member_observe", decl_name: "deployment_identity_readback"),
-    subject: DeploymentMemberObservation,
-    phases: protocol_phases(false, false, false, false, false, true, false),
-    current_authority: live_member_observe(),
-    persistent_host_effect: DoesNotMutateHost,
-    disposition: RetainAuthority,
-    first_consumer: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_identity_readback_gate"),
+    first_consumer: cite(module_path: "gunbc.live_deploy.instance_release_move", decl_name: "instance_release_move_cli"),
   ),
   census_row(
     identity: live_member_identity(),
@@ -504,31 +495,13 @@ data host_convergence_census_rows: std.types.List<HostConvergenceCensusRow> = [
     first_consumer: live_member_observe(),
   ),
   census_row(
-    identity: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
-    subject: DeploymentApply,
-    phases: protocol_phases(false, false, false, false, true, true, true),
-    current_authority: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
-    persistent_host_effect: ReachesPersistentHostMutation,
-    disposition: BindToAuthority { target: fleet_plan() },
-    first_consumer: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_with_access"),
-  ),
-  census_row(
-    identity: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_with_access"),
-    subject: DeploymentApply,
-    phases: protocol_phases(false, false, false, false, true, true, true),
-    current_authority: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_with_access"),
-    persistent_host_effect: ReachesPersistentHostMutation,
-    disposition: BindToAuthority { target: fleet_plan() },
-    first_consumer: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_prod_role_wet"),
-  ),
-  census_row(
     identity: live_readiness(),
     subject: DeploymentReadiness,
     phases: protocol_phases(false, false, false, false, false, false, true),
     current_authority: live_readiness(),
     persistent_host_effect: DoesNotMutateHost,
     disposition: RetainAuthority,
-    first_consumer: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_readiness_gate"),
+    first_consumer: cite(module_path: "gunbc.live_deploy.instance_release_move", decl_name: "instance_move_observe_confirmation"),
   ),
   census_row(
     identity: cite(module_path: "gunbc.live_deploy.desired", decl_name: "deployment_spec_srv1"),
@@ -538,27 +511,6 @@ data host_convergence_census_rows: std.types.List<HostConvergenceCensusRow> = [
     persistent_host_effect: DoesNotMutateHost,
     disposition: BindToAuthority { target: deployment_spec_for() },
     first_consumer: cite(module_path: "gunbc.fleet.fleet_converge_plan", decl_name: "timer_retirement_observed_legacy_srv1"),
-  ),
-  census_row(
-    identity: cite(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_dashboard_deploy_step_if"),
-    subject: FleetWorkflowMode,
-    phases: protocol_phases(false, false, false, false, false, false, false),
-    current_authority: cite(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "FleetConvergeWorkflowMode"),
-    persistent_host_effect: ReachesPersistentHostMutation,
-    disposition: BindToAuthority { target: cite(module_path: "gunbc.fleet.fleet_converge_scope", decl_name: "FleetConvergeScope") },
-    first_consumer: cite(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes"),
-  ),
-  census_row(
-    identity: cite(module_path: "gunbc.roadmap.roadmap_dashboard_instance_apply", decl_name: "dashboard_instance_apply"),
-    subject: DashboardInstanceHostStack,
-    phases: protocol_phases(false, true, true, true, false, true, true),
-    current_authority: cite(module_path: "gunbc.roadmap.roadmap_dashboard_instance_apply", decl_name: "dashboard_instance_apply"),
-    persistent_host_effect: ReachesPersistentHostMutation,
-    disposition: ReplaceAndDelete {
-      successor: cite(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
-      terminal: std.optional.Present { value: fleet_plan() },
-    },
-    first_consumer: cite(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_dashboard_deploy_step_if"),
   ),
   census_row(
     identity: cite(module_path: "gunbc.roadmap.dashboard_provider_readiness", decl_name: "observe_dashboard_provider_readiness"),
