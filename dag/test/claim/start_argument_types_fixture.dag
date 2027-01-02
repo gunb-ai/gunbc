@@ -10,5 +10,9 @@ fn minted_cli(node_id: gunbc.planning.piece.MintedIdentity) -> std.process.Proce
 }
 
 fn optional_cli(path: String?) -> std.process.ProcessExit {
-  if path == (std.optional.Present { value: "path-1" }) { std.process.ExitSuccess } else { std.process.exit_failure(reason: "another value arrived") }
+  match path {
+    std.optional.Present { value } =>
+      if value == "path-1" { std.process.ExitSuccess } else { std.process.exit_failure(reason: "another text arrived") }
+    std.optional.Absent => std.process.exit_failure(reason: "no text arrived")
+  }
 }
