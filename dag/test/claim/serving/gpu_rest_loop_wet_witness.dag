@@ -15,24 +15,26 @@ data simulator: std.types.List<String> = [
   "    got=read([\"a\"]),read([\"b\"]); print(got); sys.exit(got!=((False,True),(False,False)))",
   "class Done(Exception): pass",
   "def lost(at):",
-  "    now=[0.0]; woke=[None]; level=[16]; reads=[0]; checks=[0]; new=case==\"newcomer\"; begins=at+LISTED if new else at",
+  "    now=[0.0]; woke=[None]; level=[16]; reads=[0]; checks=[0]; rested=[False]; new=case==\"newcomer\"; begins=at+LISTED if new else at",
   "    def passed(s):",
   "        now[0]+=s",
   "        if now[0]>begins+1: raise Done",
   "    class T: monotonic=staticmethod(lambda: now[0]); sleep=staticmethod(lambda s: passed(s+LATE))",
   "    def force(h,l,z):",
   "        passed(ENTER if l!=16 else LEAVE)",
+  "        if l!=16: rested[0]=True",
   "        if l==16 and level[0]!=16: woke[0]=now[0]",
   "        level[0]=l; return 0",
-  "    def users(d): return \{7,8\} if new and now[0]>=at else \{7\}",
+  "    def users(d): return set(range(1,9)) if case==\"several\" else \{7,8\} if new and now[0]>=at else \{7\}",
   "    def busy(d): reads[0]+=1; passed(READS*(reads[0]//2%2)); return False",
-  "    def known(u,p): checks[0]+=1; passed(CHECKS*(checks[0]%4==0)); return p==7 and not (case==\"changed\" and now[0]>=at)",
+  "    def known(u,p): checks[0]+=1; passed(CHECKS*(checks[0]%4==0)); return (p==7 or case==\"several\") and not (case==\"changed\" and now[0]>=at)",
   "    def spent(p):",
   "        t=now[0]-at",
   "        return 0.0 if case!=\"work\" or t<WITHIN else SPENDS+.4*(t-WITHIN)",
   "    ns=dict(time=T,cards=\{\"a\":(1,1)\},ASKED=\{\"a\":(8,5,\"x\",IDLES)\},TICK=LOOK,force=force,ok=lambda r,w:None,users=users,busy=busy,known=known,spent=spent,tell=lambda w:None,print=lambda *a,**k:None)",
   "    try: exec(loop,ns)",
   "    except Done: pass",
+  "    if case==\"several\": return 9*rested[0]",
   "    return 9 if woke[0] is None or level[0]!=16 and case!=\"work\" else max(0,woke[0]-begins)",
   "most=max(lost(7+k/4000) for k in range(int((LOOK+LATE)*4*4000)+4)); print(case,\"%.2f ms\"%(most*1000)); sys.exit(most>(0 if case==\"newcomer\" else LIMIT)+1e-6)",
 ]
@@ -93,5 +95,7 @@ test fn work_finds_the_card_back_within_the_limit_whenever_it_comes() -> Bool { 
 test fn a_user_that_changes_gets_the_card_back_within_the_limit() -> Bool { with_recorded(case: "changed", longer: 0) == 0 && with_slow_checks(longer: 0) == 0 && with_slow_checks(longer: 8) == 1 }
 
 test fn a_new_user_has_the_card_back_before_it_can_work() -> Bool { with_recorded(case: "newcomer", longer: 0) == 0 }
+
+test fn a_card_with_several_users_never_rests() -> Bool { with_recorded(case: "several", longer: 0) == 0 }
 
 test fn a_user_is_known_by_its_program_and_command_line() -> Bool { with_recorded(case: "identity", longer: 0) == 0 }

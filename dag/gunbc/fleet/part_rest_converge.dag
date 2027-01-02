@@ -163,7 +163,7 @@ data rest_script: std.types.List<String> = [
   "        for u,(d,h) in cards.items():",
   "            has=users(d)",
   "            if has is None or busy(d): worked[u]=now",
-  "            used[u]=\{p:(used[u].get(p) or spent(p)) if known(u,p) else None for p in has or ()\}",
+  "            used[u]=\{p:(used[u].get(p) or spent(p)) if len(has)==1 and known(u,p) else None for p in has or ()\}",
   "            if None in used[u].values(): worked[u]=now",
   "            put(u,now-worked[u]>=ASKED[u][1])",
   "        strange=\" \".join(u for u in cards if None in used[u].values())",
@@ -413,18 +413,6 @@ fn running_read(leg: gunbc.host_command_binding.HostLeg) -> RunningRead {
   }
 }
 
-fn starts_at_boot(leg: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.host_boot_script_step.BootFilesStanding {
-  match leg {
-    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } => {
-      let word = std.algebra.trim(s: o)
-      if x == 0 && word == "enabled" { gunbc.fleet.host_boot_script_step.BootFilesInPlace }
-      else if any(["disabled", "not-found"], w => w == word) { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: concat(rest_unit_name as String, " does not start at boot") } }
-      else { gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: join(["is-enabled ended with ", to_string(x), ": ", word, e], "") } }
-    }
-    _ => gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: unanswered(leg: leg) }
-  }
-}
-
 fn inspect_rest(desired: DesiredRest, files: fn() -> gunbc.fleet.host_boot_script_step.BootFilesStanding, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
   match running_read(leg: run(["ps", "-o", "args=", "-C", rest_program as String])) {
     RunningUnread { cause: c } => std.goal_assessment.GoalAssessmentRefused { cause: c }
@@ -452,7 +440,7 @@ fn rest_standing(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSu
   let legs = gunbc.fleet.host_boot_script_step.boot_script_legs(subject: subject, context: context, files: rest_files(desired: desired))
   let installed = legs.standing
   fn() {
-    if desired.cards.length() > 0 { installed() } else { starts_at_boot(leg: gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_is_enabled_argv(unit: rest_unit_name))) }
+    if desired.cards.length() > 0 { installed() } else { gunbc.fleet.host_boot_script_step.enabled_standing(unit: rest_unit_name, leg: gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_is_enabled_argv(unit: rest_unit_name))) }
   }
 }
 

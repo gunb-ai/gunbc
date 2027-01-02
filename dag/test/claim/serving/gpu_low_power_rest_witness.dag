@@ -91,7 +91,7 @@ fn plan_signed(spends: std.nat.Nat) -> product.part_rest.RestPlan {
   )
 }
 
-test fn a_sign_read_for_too_little_work_is_not_used() -> Bool { asked(p: plan_signed(spends: 3400)) && plan_signed(spends: 3399) == product.part_rest.WorkSignalUnread }
+test fn a_sign_read_for_too_little_work_is_not_used() -> Bool { asked(p: plan_signed(spends: 3400)) && plan_signed(spends: 3399) == product.part_rest.WorkSignalUnread && !product.part_rest.covers(signal: product.part_rest.WorkSignal { user: "a", idles_below: std.measure.permille(count: 0), spends: std.measure.microsecond(count: 0), within: ms(n: 0) }, policy: allowed) }
 
 data never_seen: std.nat.Nat = 1000
 
@@ -374,8 +374,15 @@ fn withdrawn_when(ps: gunbc.host_command_binding.HostLeg, enabled: gunbc.host_co
   let refused = desired_from(recordings: two_runs(card: "a", kind: "one model", alone_level: "P0"), leaves: "100", signed: ["a"])
   gunbc.fleet.part_rest_converge.converge_rest(
     desired: refused, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
-    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: refused, files: fn() { gunbc.fleet.part_rest_converge.starts_at_boot(leg: enabled) }, run: fn(argv) { if any(argv, a => a == "ps") { ps } else { answered(code: 0, out: "ExecStart=gpu-rest.py 86 a,P8,5000\n") } }) },
+    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: refused, files: fn() { gunbc.fleet.host_boot_script_step.enabled_standing(unit: "gpu-rest.service", leg: enabled) }, run: fn(argv) { if any(argv, a => a == "ps") { ps } else { answered(code: 0, out: "ExecStart=gpu-rest.py 86 a,P8,5000\n") } }) },
     apply: nothing_applied,
+  ).text
+}
+
+fn healthy_but(enabled: gunbc.host_command_binding.HostLeg) -> String {
+  converged(
+    standing: gunbc.serving.card_rest_policy.card_rest_policy_standing, command: wanted_command, level: "P8",
+    files: gunbc.fleet.host_boot_script_step.standing_together(standings: [gunbc.fleet.host_boot_script_step.BootFilesInPlace, gunbc.fleet.host_boot_script_step.enabled_standing(unit: "gpu-rest.service", leg: enabled)]),
   ).text
 }
 
@@ -387,5 +394,8 @@ test fn a_question_that_failed_is_not_an_absence() -> Bool {
     && withdrawn_when(ps: absent, enabled: failed(code: 4, out: "not-found\n", why: "")) == "rest: as desired"
     && withdrawn_when(ps: failed(code: 1, out: "", why: "cannot read /proc"), enabled: enabled) == "rest: NOT ASSESSED: ps ended with 1: cannot read /proc"
     && withdrawn_when(ps: failed(code: 255, out: "", why: ""), enabled: enabled) == "rest: NOT ASSESSED: ps ended with 255: "
-    && withdrawn_when(ps: absent, enabled: failed(code: 1, out: "", why: "no bus")) == "rest: NOT SETTLED: its files were not read: is-enabled ended with 1: no bus"
+    && withdrawn_when(ps: absent, enabled: failed(code: 1, out: "", why: "no bus")) == "rest: NOT SETTLED: its files were not read: gpu-rest.service: is-enabled ended with 1: no bus"
+    && healthy_but(enabled: enabled) == "rest: as desired"
+    && healthy_but(enabled: failed(code: 1, out: "", why: "no bus")) == "rest: NOT SETTLED: its files were not read: gpu-rest.service: is-enabled ended with 1: no bus"
+    && healthy_but(enabled: failed(code: 1, out: "disabled\\n", why: "")) == applied
 }

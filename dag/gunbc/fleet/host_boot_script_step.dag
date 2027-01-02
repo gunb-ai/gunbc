@@ -98,8 +98,12 @@ fn enabled_standing(unit: std.types.NonEmptyStr, leg: gunbc.host_command_binding
   match leg {
     gunbc.host_command_binding.LegNotDispatched { reason: r } => BootFilesNotRead { cause: join([unit as String, ": never sent: ", r], "") }
     gunbc.host_command_binding.LegUnanswered { cause: c } => BootFilesNotRead { cause: join([unit as String, ": no answer: ", c], "") }
-    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: _ } =>
-      if x == 0 && std.algebra.trim(s: o) == "enabled" { BootFilesInPlace } else { BootFilesDiffer { what: concat(unit as String, " is not enabled") } }
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } => {
+      let state = std.algebra.trim(s: o)
+      if x == 0 && state == "enabled" { BootFilesInPlace }
+      else if state != "" || string_contains(s: e, pattern: "No such file") { BootFilesDiffer { what: concat(unit as String, " is not enabled") } }
+      else { BootFilesNotRead { cause: join([unit as String, ": is-enabled ended with ", to_string(x), ": ", e], "") } }
+    }
   }
 }
 

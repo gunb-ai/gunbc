@@ -178,7 +178,7 @@ fn looks_for(woken: std.types.List<Woken>, policy: RestPolicy) -> std.nat.Nat {
 }
 
 fn covers(signal: WorkSignal, policy: RestPolicy) -> Bool {
-  std.measure.permille_count(p: signal.idles_below) * std.measure.millisecond_count(m: policy.wake_delay_at_most) <= std.measure.microsecond_count(m: signal.spends)
+  std.measure.microsecond_count(m: signal.spends) > 0 && std.measure.permille_count(p: signal.idles_below) * std.measure.millisecond_count(m: policy.wake_delay_at_most) <= std.measure.microsecond_count(m: signal.spends)
 }
 
 fn asking(t: Transition, cost: SwitchCost, signal: WorkSignal?, woken: std.types.List<Woken>, policy: RestPolicy, level: String, awake: std.measure.Milliwatt, unaided: UnaidedRest) -> RestPlan {
