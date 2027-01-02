@@ -35,17 +35,19 @@ test fn a_present_head_needs_its_tag_and_a_well_formed_body() -> Bool {
 }
 
 test fn the_plan_creates_if_absent_replaces_by_tag_and_writes_nothing_on_a_mismatch() -> Bool {
+  let object_a = obj(body: "a")
+  let object_b = obj(body: "b")
   let observed_a = gunbc.fabric.fabric_storage_r2_head.R2HeadObservedAt { reading: at(o: "a", g: 4), tag: tag(v: "\"t4\"") }
-  let create = match gunbc.fabric.fabric_storage_r2_head.r2_head_advance_plan(expected: std.fabric_storage.ExpectHeadAbsent, observed: gunbc.fabric.fabric_storage_r2_head.R2HeadObservedAbsent, to: obj(body: "a")) {
+  let create = match gunbc.fabric.fabric_storage_r2_head.r2_head_advance_plan(expected: std.fabric_storage.ExpectHeadAbsent, observed: gunbc.fabric.fabric_storage_r2_head.R2HeadObservedAbsent, to: object_a) {
     gunbc.fabric.fabric_storage_r2_head.R2HeadAdvancePut { successor: std.fabric_storage.FabricHeadAt { object: _, generation: g }, precondition: extdeps.object_storage.PutIfAbsent } => g == 1
     other => false
   }
-  let replace = match gunbc.fabric.fabric_storage_r2_head.r2_head_advance_plan(expected: (std.fabric_storage.ExpectHeadAt { object: obj(body: "a") }), observed: observed_a, to: obj(body: "b")) {
+  let replace = match gunbc.fabric.fabric_storage_r2_head.r2_head_advance_plan(expected: (std.fabric_storage.ExpectHeadAt { object: object_a }), observed: observed_a, to: object_b) {
     gunbc.fabric.fabric_storage_r2_head.R2HeadAdvancePut { successor: std.fabric_storage.FabricHeadAt { object: o, generation: g }, precondition: extdeps.object_storage.PutIfMatch { tag: t } } =>
-      std.fabric_storage.fabric_object_ref_eq(a: o, b: obj(body: "b")) && g == 5 && (t.value as String) == "\"t4\""
+      std.fabric_storage.fabric_object_ref_eq(a: o, b: object_b) && g == 5 && (t.value as String) == "\"t4\""
     other => false
   }
-  let stale = match gunbc.fabric.fabric_storage_r2_head.r2_head_advance_plan(expected: (std.fabric_storage.ExpectHeadAt { object: obj(body: "b") }), observed: observed_a, to: obj(body: "b")) {
+  let stale = match gunbc.fabric.fabric_storage_r2_head.r2_head_advance_plan(expected: (std.fabric_storage.ExpectHeadAt { object: object_b }), observed: observed_a, to: object_b) {
     gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceSettledUnwritten { settled: gunbc.fabric.fabric_storage_r2_head.R2HeadMovedFrom { expected: _, observed: _ } } => true
     other => false
   }
@@ -53,7 +55,8 @@ test fn the_plan_creates_if_absent_replaces_by_tag_and_writes_nothing_on_a_misma
 }
 
 test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> Bool {
-  let expected = std.fabric_storage.ExpectHeadAt { object: obj(body: "a") }
+  let object_a = obj(body: "a")
+  let expected = std.fabric_storage.ExpectHeadAt { object: object_a }
   let succ = at(o: "b", g: 5)
   let unknown = std.delivery.uncertain(cause: "502 from the store" as std.types.NonEmptyStr)
   let confirmed = match gunbc.fabric.fabric_storage_r2_head.r2_head_result_of(expected: expected, successor: succ, verdict: unknown, readback: (std.optional.Present { value: (std.fabric_storage.FabricHeadObserved { reading: succ }) }), credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: none_left()) {
@@ -76,7 +79,7 @@ test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> 
     gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.Answered { answer: gunbc.fabric.fabric_storage_r2_head.R2HeadStoreRefused { fault: std.fabric_storage.FabricStoreRefused { cause: _ } }, running: _ } }, credential: _, staging: _ } => true
     other => false
   }
-  let later = match gunbc.fabric.fabric_storage_r2_head.r2_head_result_of(expected: (std.fabric_storage.ExpectHeadAt { object: obj(body: "a") }), successor: succ, verdict: unknown, readback: (std.optional.Present { value: (std.fabric_storage.FabricHeadObserved { reading: at(o: "c", g: 6) }) }), credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: none_left()) {
+  let later = match gunbc.fabric.fabric_storage_r2_head.r2_head_result_of(expected: (std.fabric_storage.ExpectHeadAt { object: object_a }), successor: succ, verdict: unknown, readback: (std.optional.Present { value: (std.fabric_storage.FabricHeadObserved { reading: at(o: "c", g: 6) }) }), credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded, staging: none_left()) {
     gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.Uncertain { cause: _ } }, credential: _, staging: _ } => true
     other => false
   }

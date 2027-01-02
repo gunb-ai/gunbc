@@ -296,12 +296,14 @@ test fn each_closer_ends_the_holds_and_names_itself_as_the_closer() -> Bool {
 }
 
 test fn a_revocation_returns_no_leaf_to_flight_and_only_a_reopening_one_may_be_claimed_again() -> Bool {
+  let claimed_by_a = claim_of_a(0)
+  let claimed_by_b = claim_of_b(1)
   let revoked_alone = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(
-    identity: item(), lines: planted_log(kinds: [claim_of_a(0), accepted(), revocation(reopens: true)]))
+    identity: item(), lines: planted_log(kinds: [claimed_by_a, accepted(), revocation(reopens: true)]))
   let claimed_after_reopen = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(
-    identity: item(), lines: planted_log(kinds: [claim_of_a(0), accepted(), revocation(reopens: true), claim_of_b(1)]))
+    identity: item(), lines: planted_log(kinds: [claimed_by_a, accepted(), revocation(reopens: true), claimed_by_b]))
   let claimed_after_supersede = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(
-    identity: item(), lines: planted_log(kinds: [claim_of_a(0), accepted(), revocation(reopens: false), claim_of_b(1)]))
+    identity: item(), lines: planted_log(kinds: [claimed_by_a, accepted(), revocation(reopens: false), claimed_by_b]))
   holds_nothing(read: revoked_alone)
     && holds_only(read: claimed_after_reopen, member: 1)
     && absorbed_count(read: claimed_after_reopen) == 0
@@ -309,10 +311,12 @@ test fn a_revocation_returns_no_leaf_to_flight_and_only_a_reopening_one_may_be_c
 }
 
 test fn a_claim_after_a_terminal_standing_is_absorbed_and_counted() -> Bool {
+  let claimed_by_a = claim_of_a(0)
+  let claimed_by_b = claim_of_b(1)
   let after_acceptance = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(
-    identity: item(), lines: planted_log(kinds: [claim_of_a(0), accepted(), claim_of_b(1)]))
+    identity: item(), lines: planted_log(kinds: [claimed_by_a, accepted(), claimed_by_b]))
   let after_retirement = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(
-    identity: item(), lines: planted_log(kinds: [claim_of_a(0), retired(), claim_of_b(1)]))
+    identity: item(), lines: planted_log(kinds: [claimed_by_a, retired(), claimed_by_b]))
   holds_nothing(read: after_acceptance) && absorbed_count(read: after_acceptance) == 1
     && closed_by_kind(read: after_acceptance, member: 0, word: "acceptance_recorded")
     && holds_nothing(read: after_retirement) && absorbed_count(read: after_retirement) == 1
@@ -330,8 +334,10 @@ test fn an_accepted_leaf_released_and_claimed_again_stays_out_of_flight_as_the_n
 }
 
 test fn a_retired_item_absorbs_a_release_and_a_handback_and_a_reclaim_alike() -> Bool {
-  let released = [claim_of_a(0), retired(), gunbc.roadmap.roadmap_event_log.Released, claim_of_b(0)]
-  let handed = [claim_of_a(0), retired(), handed_back(), claim_of_b(0)]
+  let claimed_by_a = claim_of_a(0)
+  let claimed_by_b = claim_of_b(0)
+  let released = [claimed_by_a, retired(), gunbc.roadmap.roadmap_event_log.Released, claimed_by_b]
+  let handed = [claimed_by_a, retired(), handed_back(), claimed_by_b]
   let after_release = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: item(), lines: planted_log(kinds: released))
   let after_handback = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: item(), lines: planted_log(kinds: handed))
   holds_nothing(read: after_release) && absorbed_count(read: after_release) == 1
@@ -345,10 +351,12 @@ test fn a_retired_item_absorbs_a_release_and_a_handback_and_a_reclaim_alike() ->
 }
 
 test fn a_reopening_revocation_lifts_an_acceptance_but_never_a_retirement() -> Bool {
-  let kinds = [claim_of_a(0), accepted(), revocation(reopens: true), gunbc.roadmap.roadmap_event_log.Released, claim_of_b(0)]
+  let claimed_by_a = claim_of_a(0)
+  let claimed_by_b = claim_of_b(0)
+  let kinds = [claimed_by_a, accepted(), revocation(reopens: true), gunbc.roadmap.roadmap_event_log.Released, claimed_by_b]
   let over_acceptance = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: item(), lines: planted_log(kinds: kinds))
   let over_retirement = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(
-    identity: item(), lines: planted_log(kinds: [claim_of_a(0), retired(), revocation(reopens: true), gunbc.roadmap.roadmap_event_log.Released, claim_of_b(0)]))
+    identity: item(), lines: planted_log(kinds: [claimed_by_a, retired(), revocation(reopens: true), gunbc.roadmap.roadmap_event_log.Released, claimed_by_b]))
   holds_only(read: over_acceptance, member: 0)
     && held_by(read: over_acceptance, member: 0, holder: session_b())
     && absorbed_count(read: over_acceptance) == 0
@@ -361,9 +369,10 @@ test fn a_reopening_revocation_lifts_an_acceptance_but_never_a_retirement() -> B
 }
 
 test fn an_event_that_says_nothing_about_a_hold_moves_the_set_not_at_all() -> Bool {
-  let bare = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: item(), lines: planted_log(kinds: [claim_of_a(0)]))
+  let claimed_by_a = claim_of_a(0)
+  let bare = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: item(), lines: planted_log(kinds: [claimed_by_a]))
   let with_noise = gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(
-    identity: item(), lines: planted_log(kinds: [claim_of_a(0), gunbc.roadmap.roadmap_event_log.Progress { note: "midway" as std.types.NonEmptyStr }]))
+    identity: item(), lines: planted_log(kinds: [claimed_by_a, gunbc.roadmap.roadmap_event_log.Progress { note: "midway" as std.types.NonEmptyStr }]))
   held_count(read: bare) == 1 && held_count(read: with_noise) == 1
     && holds(read: with_noise, member: 0)
     && held_by(read: with_noise, member: 0, holder: session_a())
@@ -479,8 +488,9 @@ test fn a_leaf_of_another_item_refuses_rather_than_guessing_the_item() -> Bool {
 }
 
 test fn a_leaf_of_another_item_is_refused_at_its_line_in_the_file_not_at_the_folds_step() -> Bool {
+  let claimed_by_a = claim_of_a(0)
   let tip_first = reversed(lines: planted_log(kinds: [
-    claim_of_a(0), claim_of_b(1), claim_of_foreign(member: 2),
+    claimed_by_a, claim_of_b(1), claim_of_foreign(member: 2),
   ]), out: [])
   let at_head = match gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: item(), lines: tip_first) {
     gunbc.roadmap.roadmap_event_log.InFlightRefused { cause: gunbc.roadmap.roadmap_event_log.InFlightLeafOfAnotherItem { line: l, leaf_identity: li, asked: a } } =>
@@ -488,7 +498,7 @@ test fn a_leaf_of_another_item_is_refused_at_its_line_in_the_file_not_at_the_fol
     _ => false
   }
   let middle = reversed(lines: planted_log(kinds: [
-    claim_of_a(0), claim_of_foreign(member: 1), claim_of_b(2), gunbc.roadmap.roadmap_event_log.Released,
+    claimed_by_a, claim_of_foreign(member: 1), claim_of_b(2), gunbc.roadmap.roadmap_event_log.Released,
   ]), out: [])
   let in_the_middle = match gunbc.roadmap.roadmap_event_log.roadmap_leaf_in_flight_set(identity: item(), lines: middle) {
     gunbc.roadmap.roadmap_event_log.InFlightRefused { cause: gunbc.roadmap.roadmap_event_log.InFlightLeafOfAnotherItem { line: l, leaf_identity: li, asked: a } } =>

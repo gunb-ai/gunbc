@@ -26,13 +26,14 @@ fn witness_asset_path() -> std.types.NonEmptyStr {
 }
 
 fn witness_asset(head: String, gap: Int) -> String {
+  let gap_fill = witness_fill(gap, "")
   join([
     head,
     "function r(e)\{return e",
     ".redirection_status",
-    witness_fill(gap, ""),
+    gap_fill,
     "===0&&e.media_type===1",
-    witness_fill(gap, ""),
+    gap_fill,
     "?0:",
     "\"Ejected\"",
     ":1:\"Inserted\"\}",
@@ -1453,7 +1454,8 @@ test fn w_a_session_value_straddling_a_window_edge_withholds_every_window() -> B
 }
 
 test fn w_a_session_value_straddling_a_window_edge_is_withheld() -> Bool {
-  let before = join(["redirection_status", witness_x(100), "CSRFTOKENVALUE9z", witness_x(100), "redirection_status"], "")
+  let hundred_x = witness_x(100)
+  let before = join(["redirection_status", hundred_x, "CSRFTOKENVALUE9z", hundred_x, "redirection_status"], "")
   let after = join(["redirection_status", witness_x(300), "CSRFTOKENVALUE9z", "redirection_status"], "")
   let lines_before = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: before, session_values: witness_session_values()) |> map(l => l as String), "\n")
   let lines_after = join(gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_status_token_diagnostic_lines(asset_text: after, session_values: witness_session_values()) |> map(l => l as String), "\n")

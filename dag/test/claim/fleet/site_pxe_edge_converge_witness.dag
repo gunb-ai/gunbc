@@ -1584,12 +1584,14 @@ test fn the_listener_poll_retries_only_absent_and_stops_at_its_budget() -> Bool 
 
 test fn an_apply_with_a_wildcard_http_listener_is_refused() -> Bool {
   let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
+  let base_serving = serving_of(standing: base.stale_install_files)
+  let base_serving_refusal = serving_refusal_of(standing: base.stale_install_files)
   let wildcard = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
-    serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenWildcard { local: "0.0.0.0:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
+    serving: base_serving,
+    serving_refusal: base_serving_refusal, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenWildcard { local: "0.0.0.0:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   let bound = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
-    serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
+    serving: base_serving,
+    serving_refusal: base_serving_refusal, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: wildcard) && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: bound)
 }
 
@@ -1603,12 +1605,14 @@ test fn an_unobservable_listener_probe_is_its_own_arm_and_not_converged() -> Boo
 
 test fn the_receipt_renders_the_http_leg_that_decided_the_verdict() -> Bool {
   let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
+  let base_serving = serving_of(standing: base.stale_install_files)
+  let base_serving_refusal = serving_refusal_of(standing: base.stale_install_files)
   let other = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
-    serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenOtherAddress { local: "127.0.0.1:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
+    serving: base_serving,
+    serving_refusal: base_serving_refusal, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenOtherAddress { local: "127.0.0.1:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   let bound = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
-    serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
+    serving: base_serving,
+    serving_refusal: base_serving_refusal, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: other, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: other)), "\nhttp=activation held listen OTHER-ADDRESS 127.0.0.1:8080 served held\nterminal=REFUSED\n")
     && contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: bound, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: bound)), "\nhttp=activation held listen bound 192.168.1.196:8080 served held\nterminal=succeeded\n")
     && contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: base, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: base)), "\nhttp=not-needed\n")
@@ -1637,12 +1641,14 @@ test fn the_net_seed_token_is_built_once_and_quoted_by_grub() -> Bool {
 
 test fn an_apply_whose_placement_refused_is_not_converged() -> Bool {
   let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
+  let base_serving = serving_of(standing: base.stale_install_files)
+  let base_serving_refusal = serving_refusal_of(standing: base.stale_install_files)
   let refused = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: gunbc.fleet.site_pxe_edge_converge.PlacementRefused { step: "verify vmlinuz", reason: "the placed bytes differ from the pin; removed" }, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
-    serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+    serving: base_serving,
+    serving_refusal: base_serving_refusal, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
   let placed = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: gunbc.fleet.site_pxe_edge_converge.PlacementVerified { placed: ["vmlinuz"] }, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
-    serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+    serving: base_serving,
+    serving_refusal: base_serving_refusal, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
   !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: refused) && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: placed)
 }
 
@@ -5077,8 +5083,9 @@ fn cas_str(digest: std.content_hash.ContentHash, name: String) -> String {
 }
 
 test fn only_an_apply_run_places_the_extracted_pair() -> Bool {
-  let observe_never_places = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly, permissions: clean_permissions()) { gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace => true  gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging => false }
-  let apply_places = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, permissions: clean_permissions()) { gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging => true  gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace => false }
+  let serve_permissions = clean_permissions()
+  let observe_never_places = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly, permissions: serve_permissions) { gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace => true  gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging => false }
+  let apply_places = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_placement_of(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, permissions: serve_permissions) { gunbc.fleet.site_pxe_edge_live_evidence.LivePlaceFromStaging => true  gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace => false }
   let not_attempted = match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_place_on(host: gunbc.host_command_binding.LocalCommandHost, mode: gunbc.fleet.site_pxe_edge_live_evidence.LiveDoNotPlace, dir: "/nonexistent-stage" as std.types.NonEmptyStr, tftp_root: "/nonexistent-root" as std.types.NonEmptyStr, extraction: live_extraction()) { gunbc.fleet.site_pxe_edge_live_evidence.LivePlacementNotAttempted => true  _ => false }
   observe_never_places && apply_places && not_attempted
 }

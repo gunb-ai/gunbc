@@ -269,12 +269,12 @@ test fn a_vanishing_or_materialized_symlink_is_red() -> Bool {
     gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "../bin/gunbc" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
   ]
   let expected = expectation_of(sources: src)
-  let vanished = src_skip(src: src, unwanted: "dag/link")
+  let without_the_link = src_skip(src: src, unwanted: "dag/link")
   let materialized = concat(
-    left: src_skip(src: src, unwanted: "dag/link"),
+    left: without_the_link,
     right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }]
   )
-  disagreement_names(expected: expected, observed: vanished, needle: "dag/link")
+  disagreement_names(expected: expected, observed: without_the_link, needle: "dag/link")
     && !disagreement_absent(expected: expected, observed: materialized)
     && disagreement_absent(expected: expected, observed: src)
 }
@@ -285,16 +285,17 @@ test fn a_repointed_remodeled_or_reowned_entry_is_red() -> Bool {
     gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "../bin/gunbc" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } },
   ]
   let expected = expectation_of(sources: src)
+  let without_the_x_dag = src_skip(src: src, unwanted: "dag/gunbc/x.dag")
   let repointed = concat(
     left: src_skip(src: src, unwanted: "dag/link"),
     right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/link", kind: gunbc.host.host_effect_realize.TreeLink { link_target: "/tmp/evil" as std.types.NonEmptyStr }, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }]
   )
   let remodeled = concat(
-    left: src_skip(src: src, unwanted: "dag/gunbc/x.dag"),
+    left: without_the_x_dag,
     right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("777"), owner: extdeps.posix.identity.PosixOwnerNames { user: "gunbc" as std.types.NonEmptyStr, group: "gunbc" as std.types.NonEmptyStr } }]
   )
   let reowned = concat(
-    left: src_skip(src: src, unwanted: "dag/gunbc/x.dag"),
+    left: without_the_x_dag,
     right: [gunbc.host.host_effect_realize.TreeMetadataEntry { path: "dag/gunbc/x.dag", kind: gunbc.host.host_effect_realize.TreeRegular, mode: fm("644"), owner: extdeps.posix.identity.PosixOwnerNames { user: "root" as std.types.NonEmptyStr, group: "root" as std.types.NonEmptyStr } }]
   )
   disagreement_names(expected: expected, observed: repointed, needle: "dag/link")

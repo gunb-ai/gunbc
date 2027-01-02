@@ -197,16 +197,18 @@ test fn an_unacknowledged_creation_with_a_partial_path_keeps_the_text_and_admits
 }
 
 test fn a_zero_exit_with_unusable_output_is_unconfirmed() -> Bool {
-  let two = attempt(gate: admitted, creation: ran(code: 0, stdout: concat(workspace_dir, concat("\n", workspace_dir)), stderr: ""), cleanup: ran(code: 0, stdout: "", stderr: ""))
-  let elsewhere = attempt(gate: admitted, creation: ran(code: 0, stdout: "/srv/bmc/x", stderr: ""), cleanup: ran(code: 0, stdout: "", stderr: ""))
+  let cleanup_ok = ran(code: 0, stdout: "", stderr: "")
+  let two = attempt(gate: admitted, creation: ran(code: 0, stdout: concat(workspace_dir, concat("\n", workspace_dir)), stderr: ""), cleanup: cleanup_ok)
+  let elsewhere = attempt(gate: admitted, creation: ran(code: 0, stdout: "/srv/bmc/x", stderr: ""), cleanup: cleanup_ok)
   !gunbc.machine_intake.mtcollins1_census_member_readback.census_member_attempt_holds(attempt: two) && !gunbc.machine_intake.mtcollins1_census_member_readback.census_member_attempt_holds(attempt: elsewhere)
     && match two.workspace { gunbc.host_command_binding.CreationUnconfirmed { exit_code: c, stdout: _, stderr: _ } => c == 0 _ => false }
     && match elsewhere.workspace { gunbc.host_command_binding.CreationUnconfirmed { exit_code: _, stdout: _, stderr: _ } => true _ => false }
 }
 
 test fn a_reported_mktemp_failure_and_an_undispatched_creation_are_never_created() -> Bool {
-  let failed = attempt(gate: admitted, creation: ran(code: 1, stdout: "", stderr: "mktemp: failed to create directory via template"), cleanup: ran(code: 0, stdout: "", stderr: ""))
-  let undispatched = attempt(gate: admitted, creation: not_dispatched(reason: "remote words are not portable"), cleanup: ran(code: 0, stdout: "", stderr: ""))
+  let cleanup_ok = ran(code: 0, stdout: "", stderr: "")
+  let failed = attempt(gate: admitted, creation: ran(code: 1, stdout: "", stderr: "mktemp: failed to create directory via template"), cleanup: cleanup_ok)
+  let undispatched = attempt(gate: admitted, creation: not_dispatched(reason: "remote words are not portable"), cleanup: cleanup_ok)
   !gunbc.machine_intake.mtcollins1_census_member_readback.census_member_attempt_holds(attempt: failed) && !gunbc.machine_intake.mtcollins1_census_member_readback.census_member_attempt_holds(attempt: undispatched)
     && match failed.workspace { gunbc.host_command_binding.CreationFailed { exit_code: c, stderr: _ } => c == 1 _ => false }
     && says(a: failed, pattern: "never created: mktemp reported failure")
