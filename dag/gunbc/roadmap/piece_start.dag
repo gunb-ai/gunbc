@@ -1,7 +1,7 @@
 module gunbc.roadmap.piece_start
 
 
-data own_line: String = "prepare-programs: "
+data own_lines: std.types.List<String> = ["prepare-programs: ", "gunbc: "]
 
 data progress: std.types.List<String> = ["loading ", "readbacks ", "ready "]
 
@@ -9,18 +9,29 @@ fn load_words(program: String) -> std.types.List<String> {
   ["-u", "GUNBC_WORKSPACE_ROOT", program, "stage0", "prepare-programs", "--source-root", "dag", "--source-root", "src/v2", gunbc.live_deploy.spec.piece_acceptor_entry_file, gunbc.live_deploy.spec.piece_acceptor_function]
 }
 
-fn why_not(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExec) -> String? {
-  match ran {
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: _ } => none
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code, stderr } => {
-      let own = filter(split(s: stderr, delimiter: "\n"), l => starts_with(s: l, prefix: gunbc.roadmap.piece_start.own_line) && !any(gunbc.roadmap.piece_start.progress, p => starts_with(s: l, prefix: concat(gunbc.roadmap.piece_start.own_line, p))))
-      match first(own) {
-        Present { value: line } => Present { value: substring(s: line, start: string_length(s: gunbc.roadmap.piece_start.own_line), end: string_length(s: line)) }
-        Absent => Present { value: join(["it ended with exit ", to_string(value: exit_code), " and gave no cause"], "") }
-      }
+type Ended { exit_code: Int, stderr: String, cut: Bool }
+
+fn cause_in(line: String) -> String? {
+  match first(filter(gunbc.roadmap.piece_start.own_lines, p => starts_with(s: line, prefix: p))) {
+    Present { value: own } => {
+      let said = substring(s: line, start: string_length(s: own), end: string_length(s: line))
+      if any(gunbc.roadmap.piece_start.progress, p => starts_with(s: said, prefix: p)) { none } else { Present { value: said } }
+    }
+    Absent => none
+  }
+}
+
+fn why_not(ended: Ended) -> String? {
+  if ended.exit_code == 0 { none }
+  else {
+    match first(flat_map(split(s: ended.stderr, delimiter: "\n"), l => match gunbc.roadmap.piece_start.cause_in(line: l) { Present { value: said } => [said]  Absent => [] })) {
+      Present { value: said } => Present { value: said }
+      Absent => Present { value: join(["it ended with exit ", to_string(value: ended.exit_code), if ended.cut { " and its output was cut off before the cause" } else { " and gave no cause" }], "") }
     }
   }
 }
+
+fn one_release(before: String, after: String) -> String { if before == after { before } else { join([before, " or ", after, " (the lab was moved meanwhile)"], "") } }
 
 fn sentence(why: String, released: String, main: String) -> String {
   join(["Release ", released, " did not load the judge's code from main ", main, ": ", why], "")
@@ -33,9 +44,19 @@ fn commit_of(dir: String) -> String {
   }
 }
 
+fn load(program: String, checkout: String) -> Ended {
+  let r = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: checkout as std.types.FilePath, bin_path: "/usr/bin/env" as std.types.FilePath, args: gunbc.roadmap.piece_start.load_words(program: program),
+    stderr_capture: std.shell_stream_capture.BoundedTail { bytes: std.measure.byte_size(count: 1048576) }, expect: gunbc.output_policy.OutcomeIsData,
+  )
+  Ended { exit_code: r.exit_code, stderr: r.stderr, cut: r.stderr_truncated }
+}
+
 fn ready(program: String, released: String, checkout: String) -> std.process.ProcessExit {
-  match gunbc.roadmap.piece_start.why_not(ran: gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "/usr/bin/env", workdir: checkout, args: gunbc.roadmap.piece_start.load_words(program: program))) {
-    Present { value: why } => std.process.exit_failure(reason: gunbc.roadmap.piece_start.sentence(why: why, released: gunbc.roadmap.piece_start.commit_of(dir: released), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)))
+  let before = gunbc.roadmap.piece_start.commit_of(dir: released)
+  let ended = gunbc.roadmap.piece_start.load(program: program, checkout: checkout)
+  match gunbc.roadmap.piece_start.why_not(ended: ended) {
+    Present { value: why } => std.process.exit_failure(reason: gunbc.roadmap.piece_start.sentence(why: why, released: gunbc.roadmap.piece_start.one_release(before: before, after: gunbc.roadmap.piece_start.commit_of(dir: released)), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)))
     Absent => std.process.ExitSuccess
   }
 }
