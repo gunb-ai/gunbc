@@ -400,8 +400,8 @@ fn compute_prepare_in_scratch(instance: gunbc.roadmap.roadmap_dashboard_instance
 
 fn compute_remove_staged_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, checkout: ComputePreparedCheckout) -> gunbc.compute.compute_exec.ComputeExec {
   let dir = compute_source_directory(parent: checkout.root)
-  gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: instance.repo_root as String,
-    args: extdeps.git.git_worktree_remove_force_command(repository_dir: instance.repo_root as String, path: dir).arguments)
+  gunbc.compute.compute_exec.compute_exec_command(workdir: instance.repo_root as String,
+    command: extdeps.git.git_worktree_remove_force_command(repository_dir: instance.repo_root as String, path: dir))
 }
 
 fn compute_release_prepared_checkout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, checkout: ComputePreparedCheckout) -> HostRecordStatus {
@@ -3181,7 +3181,7 @@ fn compute_vm_ext4_image(workdir: String, from: String, image: String, size: std
 fn compute_vm_source_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, commit: String, layout: ComputeLayout, dir: String) -> ComputeVmSourceTree {
   let tar = join([dir, "/src.tar"], "")
   let tree = join([dir, "/src-tree"], "")
-  match gunbc.compute.compute_exec.compute_exec(program: compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: dir, args: extdeps.git.git_archive_tar_command(repository_dir: layout.checkout, revision: commit, output: tar).arguments) {
+  match gunbc.compute.compute_exec.compute_exec_command(workdir: dir, command: extdeps.git.git_archive_tar_command(repository_dir: layout.checkout, revision: commit, output: tar)) {
     gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => ComputeVmSourceTreeRefused { detail: join(["git archive of ", commit, " exited ", to_string(value: exit_code), ": ", stderr], "") }
     gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } =>
       if !extdeps.shell.shell.Mkdir.Parents(path: tree as std.types.FilePath).success {

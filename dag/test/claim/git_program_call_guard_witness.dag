@@ -1,0 +1,100 @@
+module test.claim.git_program_call_guard_witness
+
+data witness_guard_words: std.types.List<String> = [
+  "env",
+  "-u", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "-u", "GIT_CONFIG",
+  "-u", "GIT_CONFIG_PARAMETERS",
+  "-u", "GIT_CONFIG_COUNT",
+  "-u", "GIT_OBJECT_DIRECTORY",
+  "-u", "GIT_DIR",
+  "-u", "GIT_WORK_TREE",
+  "-u", "GIT_IMPLICIT_WORK_TREE",
+  "-u", "GIT_GRAFT_FILE",
+  "-u", "GIT_INDEX_FILE",
+  "-u", "GIT_NO_REPLACE_OBJECTS",
+  "-u", "GIT_REPLACE_REF_BASE",
+  "-u", "GIT_PREFIX",
+  "-u", "GIT_SHALLOW_FILE",
+  "-u", "GIT_COMMON_DIR",
+]
+
+data witness_repo: String = "/tmp/witness-guarded-repo"
+
+fn witness_count(words: std.types.List<String>, wanted: String) -> Int {
+  count(filter(xs: words, predicate: w => w == wanted))
+}
+
+fn witness_head(words: std.types.List<String>) -> String {
+  match first(words) {
+    std.optional.Absent => ""
+    std.optional.Present { value: head } => head as String
+  }
+}
+
+fn witness_spawn_shape_once(c: extdeps.exec.command.ArgvCommand) -> Bool {
+  let words = extdeps.exec.command.argv_words(command: c)
+  test.claim.git_program_call_guard_witness.witness_head(words: words) == "env"
+    && test.claim.git_program_call_guard_witness.witness_count(words: words, wanted: "env") == 1
+    && test.claim.git_program_call_guard_witness.witness_count(words: words, wanted: "git") == 1
+}
+
+test fn the_hash_object_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_hash_object_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, path: "blob.txt"))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "hash-object", "blob.txt"])
+}
+
+test fn the_show_file_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_show_file_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, revision: "HEAD", path: "dag/x.dag"))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "show", "HEAD:dag/x.dag"])
+}
+
+test fn the_add_all_force_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_add_all_force_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "add", "-A", "-f"])
+}
+
+test fn the_commit_snapshot_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_commit_snapshot_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, identity_name: "witness", identity_email: "witness@example.invalid", message: "seal"))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "-c", "user.name=witness", "-c", "user.email=witness@example.invalid", "commit", "-q", "--allow-empty", "--no-verify", "-m", "seal"])
+}
+
+test fn the_diff_tree_equal_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_diff_tree_equal_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, tree: "treehex", revision: "revhex"))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "diff-tree", "--quiet", "treehex", "revhex"])
+}
+
+test fn the_branch_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_branch_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, branch: "witness-branch" as std.types.NonEmptyStr))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "branch", "witness-branch"])
+}
+
+test fn the_show_ref_verify_quiet_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_show_ref_verify_quiet_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, target: "refs/heads/witness-branch"))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "show-ref", "--verify", "--quiet", "refs/heads/witness-branch"])
+}
+
+test fn the_archive_tar_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_archive_tar_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, revision: "HEAD", output: "/tmp/witness-head.tar"))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "archive", "--format=tar", "-o", "/tmp/witness-head.tar", "HEAD"])
+}
+
+test fn the_worktree_remove_force_words_carry_the_guard() -> Bool {
+  extdeps.exec.command.argv_words(command: extdeps.git.git_worktree_remove_force_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, path: "/tmp/witness-staged"))
+    == concat(test.claim.git_program_call_guard_witness.witness_guard_words, ["git", "-C", test.claim.git_program_call_guard_witness.witness_repo, "worktree", "remove", "--force", "/tmp/witness-staged"])
+}
+
+test fn the_moved_builders_spawn_env_once_and_git_once() -> Bool {
+  let commands = [
+    extdeps.git.git_hash_object_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, path: "blob.txt"),
+    extdeps.git.git_show_file_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, revision: "HEAD", path: "dag/x.dag"),
+    extdeps.git.git_add_all_force_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo),
+    extdeps.git.git_commit_snapshot_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, identity_name: "witness", identity_email: "witness@example.invalid", message: "seal"),
+    extdeps.git.git_diff_tree_equal_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, tree: "treehex", revision: "revhex"),
+    extdeps.git.git_branch_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, branch: "witness-branch" as std.types.NonEmptyStr),
+    extdeps.git.git_show_ref_verify_quiet_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, target: "refs/heads/witness-branch"),
+    extdeps.git.git_archive_tar_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, revision: "HEAD", output: "/tmp/witness-head.tar"),
+    extdeps.git.git_worktree_remove_force_command(repository_dir: test.claim.git_program_call_guard_witness.witness_repo, path: "/tmp/witness-staged"),
+  ]
+  all(xs: commands, predicate: c => test.claim.git_program_call_guard_witness.witness_spawn_shape_once(c: c))
+}

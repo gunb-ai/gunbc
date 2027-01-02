@@ -1,0 +1,31 @@
+module test.claim.compute.compute_exec_command_wet_witness
+
+fn wet_ran(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } => observation.exit_code == 0
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+  }
+}
+
+test fn the_archived_tar_lands_through_the_whole_command_entry_point() -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_pra_exec_command.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      let repo = concat(scratch.path as String, "/repo")
+      let seeded = test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: repo)
+        && test.claim.compute.compute_exec_command_wet_witness.wet_ran(command: extdeps.git.git_commit_snapshot_command(repository_dir: repo, identity_name: "witness", identity_email: "witness@gunbc.invalid", message: "seal"))
+      if !seeded {
+        false
+      } else {
+        let tar = concat(repo, "/head.tar")
+        match gunbc.compute.compute_exec.compute_exec_command(workdir: repo, command: extdeps.git.git_archive_tar_command(repository_dir: repo, revision: "HEAD", output: tar)) {
+          gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => test.claim.compute.compute_exec_command_wet_witness.wet_ran(command: extdeps.posix.test_utility.test_regular_file_command(path: tar))
+          gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+        }
+      }
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
+  }
+}
