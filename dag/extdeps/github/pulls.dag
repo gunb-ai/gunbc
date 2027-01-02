@@ -274,6 +274,7 @@ service github.Pulls {
       owner: String
       repo: String
       state: PullRequestListStateFilter = ListStateOpen
+      head: String? = none
       per_page: Int = extdeps.github.github.default_per_page
     }
     output {
@@ -283,7 +284,7 @@ service github.Pulls {
     transport rest {
       method: GET,
       path: "/repos/\{owner\}/\{repo\}/pulls",
-      query: { state: state, per_page: per_page }
+      query: { state: state, head: head, per_page: per_page }
     }
     response {
       200 => List<PullRequest>

@@ -344,6 +344,7 @@ fn publication_outcome_segment_state(
     gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchHeadDiverged { remote_head: _ } => gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed
     gunbc.roadmap.roadmap_publish.ReceiptBranchNotPublished { remote_branches_seen: _ } => gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending
     gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending
+    gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: _, url: _, merged } => if merged { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete } else { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused }
     gunbc.roadmap.roadmap_publish.ReceiptBindingAmbiguous { pr_numbers: _ } => gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused
     gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchBindingAmbiguous { refs_matched: _ } => gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused
     gunbc.roadmap.roadmap_publish.ReceiptObservationRefused { detail: _ } => gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused
@@ -365,12 +366,14 @@ fn publication_outcome_segment_detail(
     gunbc.roadmap.roadmap_publish.ReceiptHeadDiverged { pr_number, pr_head, url } =>
       join([
         "pull request #", to_string(pr_number),
-        " exists for this branch but offers ", pr_head as String,
+        " is of this branch but offers ", pr_head as String,
         ", which is not the commit under judgment: ", url as String,
       ], "")
+    gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url, merged } =>
+      join(["pull request #", to_string(pr_number), if merged { " is merged at the expected head: " } else { " was closed without a merge: " }, url as String], "")
     gunbc.roadmap.roadmap_publish.ReceiptBindingAmbiguous { pr_numbers } =>
       join([
-        "two or more pull requests match this branch and base (",
+        "two or more pull requests are of this branch (",
         to_string(pr_numbers.count()),
         " of them), so no single one is the publication",
       ], "")
@@ -552,6 +555,14 @@ fn handoff_publication_standing(
             gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchHeadDiverged { remote_head: _ } =>
               gunbc.roadmap.roadmap_submission.PublicationReceiptRefused {
                 cause: publication_outcome_segment_detail(outcome: receipt.outcome, expected_head: receipt.subject.expected_head),
+              }
+            gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url, merged } =>
+              if merged {
+                gunbc.roadmap.roadmap_submission.PublicationReceiptBound { pr_number: pr_number, url: url as String }
+              } else {
+                gunbc.roadmap.roadmap_submission.PublicationReceiptRefused {
+                  cause: gunbc.roadmap.roadmap_workflow_progress.publication_outcome_segment_detail(outcome: receipt.outcome, expected_head: receipt.subject.expected_head),
+                }
               }
             gunbc.roadmap.roadmap_publish.ReceiptBindingAmbiguous { pr_numbers: _ } =>
               gunbc.roadmap.roadmap_submission.PublicationReceiptRefused {

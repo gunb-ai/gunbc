@@ -1486,6 +1486,7 @@ fn belt_pub_gate_key(gate: gunbc.roadmap.roadmap_belt_actuate.BeltPublishGate) -
     gunbc.roadmap.roadmap_belt_actuate.PublishHalted { outcome } =>
       match outcome {
         gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } => "already-recorded"
+        gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => "closed-without-merge"
         gunbc.roadmap.roadmap_belt_actuate.PublishEvidenceUnreadable { node_id: _, detail: _ } => "evidence-unreadable"
         gunbc.roadmap.roadmap_belt_actuate.PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => "recorded"
         gunbc.roadmap.roadmap_belt_actuate.PublishWriteFailed { node_id: _, detail: _ } => "write-failed"
@@ -1515,6 +1516,32 @@ test fn a_receipt_for_this_head_halts_the_publish_producer() -> Bool {
   ) == "already-recorded"
 }
 
+fn belt_pub_gate_over_closed(merged: Bool) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishGate {
+  let subject = test.claim.roadmap.roadmap_belt_actuate_witness.belt_pub_subject(head: test.claim.roadmap.roadmap_belt_actuate_witness.belt_pub_head, node_id: "rnfx_belt-pub-node")
+  gunbc.roadmap.roadmap_belt_actuate.belt_publish_gate(
+    node_id: "rnfx_belt-pub-node",
+    subject: subject,
+    existing: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent {
+      text: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: gunbc.roadmap.roadmap_publish.publication_receipt_of(
+        subject: subject,
+        outcome: gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: subject.branch, pr_number: 1234, url: "https://github.com/gunb-ai/gunbc/pull/1234" as std.types.NonEmptyStr, merged: merged },
+      )),
+    },
+  )
+}
+
+test fn a_merged_receipt_halts_the_publish_producer_as_already_recorded() -> Bool {
+  test.claim.roadmap.roadmap_belt_actuate_witness.belt_pub_gate_key(gate: test.claim.roadmap.roadmap_belt_actuate_witness.belt_pub_gate_over_closed(merged: true)) == "already-recorded"
+}
+
+test fn a_receipt_closed_without_a_merge_halts_the_publish_producer_with_its_number() -> Bool {
+  match test.claim.roadmap.roadmap_belt_actuate_witness.belt_pub_gate_over_closed(merged: false) {
+    gunbc.roadmap.roadmap_belt_actuate.PublishHalted { outcome: gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha, pr_number } } =>
+      head_sha == (test.claim.roadmap.roadmap_belt_actuate_witness.belt_pub_head as String) && pr_number == 1234
+    _ => false
+  }
+}
+
 test fn a_receipt_about_another_subject_is_not_overwritten() -> Bool {
   match gunbc.roadmap.roadmap_belt_actuate.belt_publish_gate(
     node_id: "rnfx_belt-pub-node",
@@ -1530,6 +1557,7 @@ test fn a_receipt_about_another_subject_is_not_overwritten() -> Bool {
             && string_contains(s: detail, pattern: "node_id")
             && string_contains(s: detail, pattern: "refuses to overwrite")
         gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+        gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishWriteFailed { node_id: _, detail: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason: _ } => false
@@ -1551,6 +1579,7 @@ test fn an_unreadable_receipt_halts_rather_than_being_overwritten() -> Bool {
           string_contains(s: detail, pattern: "cannot read")
             && string_contains(s: detail, pattern: "input/output error")
         gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+        gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishWriteFailed { node_id: _, detail: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason: _ } => false
@@ -1570,6 +1599,7 @@ test fn a_present_but_empty_receipt_is_a_fault_not_an_absence() -> Bool {
       match outcome {
         gunbc.roadmap.roadmap_belt_actuate.PublishEvidenceUnreadable { node_id: _, detail: _ } => true
         gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+        gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishWriteFailed { node_id: _, detail: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason: _ } => false
@@ -1591,6 +1621,7 @@ test fn an_undecodable_receipt_is_not_overwritten_either() -> Bool {
           string_contains(s: detail, pattern: "cannot read")
             && !string_contains(s: detail, pattern: "another subject")
         gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+        gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishWriteFailed { node_id: _, detail: _ } => false
         gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason: _ } => false
@@ -1636,12 +1667,14 @@ test fn a_failed_write_reports_loss_rather_than_the_outcome_it_computed() -> Boo
             string_contains(s: detail, pattern: "reached and then lost")
           gunbc.roadmap.roadmap_belt_actuate.PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => false
           gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+          gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
           gunbc.roadmap.roadmap_belt_actuate.PublishEvidenceUnreadable { node_id: _, detail: _ } => false
           gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason: _ } => false
           gunbc.roadmap.roadmap_belt_actuate.PublishRequested { node_id: _, head_sha: _, request_path: _ } => false
         }
     gunbc.roadmap.roadmap_belt_actuate.PublishWriteFailed { node_id: _, detail: _ } => false
     gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
     gunbc.roadmap.roadmap_belt_actuate.PublishEvidenceUnreadable { node_id: _, detail: _ } => false
     gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason: _ } => false
     gunbc.roadmap.roadmap_belt_actuate.PublishRequested { node_id: _, head_sha: _, request_path: _ } => false
