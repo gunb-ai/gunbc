@@ -743,7 +743,7 @@ fn serve_issue_close_response_over(
                   let day = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: ms))
                   match serve_close_evidence(get: get, day: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: day)) {
                     CloseEvidenceRefused { why } => serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", why, "\n"], ""))
-                    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control } => match gunbc.roadmap.roadmap_serve.serve_node_identity(node_id: node_id) { Absent => gunbc.roadmap.roadmap_serve.serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: gunbc.roadmap.roadmap_serve.serve_unminted_node_body(node_id: node_id)) Present { value: identity } => gunbc.roadmap.roadmap_serve.serve_close_answer(
+                    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control } => match gunbc.roadmap.roadmap_serve.serve_node_identity(node_id: node_id) { std.optional.Absent => gunbc.roadmap.roadmap_serve.serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: gunbc.roadmap.roadmap_serve.serve_unminted_node_body(node_id: node_id)) std.optional.Present { value: identity } => gunbc.roadmap.roadmap_serve.serve_close_answer(
                   instance: instance,
                   node_id: node_id,
                   inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
@@ -861,14 +861,27 @@ fn serve_close_pr_readback(repo: String, pr_number: Int) -> gunbc.roadmap.roadma
   let viewed = extdeps.github.pulls.github.CliPulls.ViewMergedJson(repo: repo as std.types.NonEmptyStr, pull_number: pr_number)
   if !viewed.success {
     gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["gh pr view #", to_string(value: pr_number), " refused: ", viewed.stderr], "") as std.types.NonEmptyStr }
-  } else { match extdeps.languages.json.parse.parse_json_document(s: viewed.stdout) {
+  } else { gunbc.roadmap.roadmap_serve.serve_close_pr_readback_of(text: viewed.stdout, pr_number: pr_number) }
+}
+
+fn serve_close_pr_readback_of(text: String, pr_number: Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["could not decode gh pr view #", to_string(value: pr_number), ": ", extdeps.languages.json.parse.json_document_gap_text(gap: g)], "") as std.types.NonEmptyStr }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "state") {
-        extdeps.languages.json.parse.JsonMemberFound { value: _ } => gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [serve_close_pr_row(v: v, pr_number: pr_number)] }
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } => if gunbc.roadmap.roadmap_serve.serve_close_answer_names_this_pr(v: v, pr_number: pr_number) { gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [gunbc.roadmap.roadmap_serve.serve_close_pr_row(v: v, pr_number: pr_number)] } } else { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["gh pr view #", to_string(value: pr_number), " answered another pull request, or without the number and address it must name: a close records only what the answer itself says"], "") as std.types.NonEmptyStr } }
         _ => gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "gh pr view returned no unique state" as std.types.NonEmptyStr }
       }
-  } }
+  }
+}
+
+fn serve_close_answer_names_this_pr(v: extdeps.languages.json.emit.JsonValue, pr_number: Int) -> Bool {
+  let named_number = match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "number") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: l } } => match parse_int(s: l as String) { std.optional.Present { value: n } => n == pr_number std.optional.Absent => false }
+    _ => false
+  }
+  let named_url = match gunbc.roadmap.roadmap_serve.serve_close_member_text(v: v, key: "url") { std.optional.Present { value: _ } => true std.optional.Absent => false }
+  named_number && named_url
 }
 
 fn serve_close_member_text(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
@@ -888,6 +901,7 @@ fn serve_close_pr_row(v: extdeps.languages.json.emit.JsonValue, pr_number: Int) 
     merged_at: serve_close_member_text(v: v, key: "mergedAt"),
     head_sha: serve_close_member_text(v: v, key: "headRefOid"),
     head_branch: serve_close_member_text(v: v, key: "headRefName"),
+    url: gunbc.roadmap.roadmap_serve.serve_close_member_text(v: v, key: "url"),
   }
 }
 

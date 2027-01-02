@@ -51,7 +51,7 @@ fn merged_readback(number: Int) -> gunbc.roadmap.roadmap_operator_acceptance.Ope
     number: number,
     state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged },
     merged_at: ("2026-11-03T04:15:00Z" as std.types.NonEmptyStr),
-    head_sha: ("0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr), head_branch: none } ] }
+    head_sha: ("0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr), head_branch: none, url: std.optional.Present { value: ("https://github.com/briansrls/gunbc/pull/14189" as std.types.NonEmptyStr) } } ] }
 }
 
 fn ready_standing() -> gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding {
@@ -354,7 +354,7 @@ test fn an_unreadable_github_refuses_the_close_fail_closed() -> Bool {
 test fn an_unmerged_pr_and_an_absent_pr_refuse_carrying_their_facts() -> Bool {
   wet(fn_with: fn(instance) {
     let unmerged = gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [ gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
-      number: 14189, state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewClosed }, merged_at: none, head_sha: none, head_branch: none } ] }
+      number: 14189, state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewClosed }, merged_at: none, head_sha: none, head_branch: none, url: std.optional.Present { value: ("https://github.com/briansrls/gunbc/pull/14189" as std.types.NonEmptyStr) } } ] }
     let a = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
       inputs: close_inputs("node-unmerged"), readback: unmerged, standing: ready_standing()) {
@@ -447,7 +447,7 @@ test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -
     let e1 = match first { gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => claim("the first close wrote", true) _ => claim("the first close refused", false) }
     let replay = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
-      inputs: close_inputs("node-keys"), readback: merged_readback(14189), standing: ready_standing(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-keys"), readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: "node-keys"), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
     let e2 = match replay {
       gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: id1 } => match first {
         gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: id0 } => claim("the replay answers the FIRST recording, not a recomputed twin", (id0 as String) == (id1 as String))
@@ -463,7 +463,7 @@ test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -
         accepted_by: base.accepted_by,
         red_control: base.red_control,
         accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 4 }, at: base.at,
-      }, readback: merged_readback(14189), standing: ready_standing())
+      }, readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: "node-keys"))
     let e4 = match conflicting {
       gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: r } => match r { gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyClosed { node: _ } => claim("other content cannot duplicate or reopen a closed node", true) _ => claim("the differing close refused with the wrong kind", false) }
       _ => claim("a closed node was written to twice", false)
@@ -1215,7 +1215,8 @@ fn bad_head_readback() -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRe
     number: 14189,
     state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged },
     merged_at: ("2026-11-03T04:15:00Z" as std.types.NonEmptyStr),
-    head_sha: ("abc123" as std.types.NonEmptyStr), head_branch: none
+    head_sha: ("abc123" as std.types.NonEmptyStr), head_branch: none,
+    url: std.optional.Present { value: ("https://github.com/briansrls/gunbc/pull/14189" as std.types.NonEmptyStr) }
   } ] }
 }
 
@@ -1232,7 +1233,8 @@ fn capital_head_readback() -> gunbc.roadmap.roadmap_operator_acceptance.Operator
     number: 14189,
     state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged },
     merged_at: ("2026-11-03T04:15:00Z" as std.types.NonEmptyStr),
-    head_sha: ("ABCDEF0123456789abcdef0123456789abcdef01" as std.types.NonEmptyStr), head_branch: none
+    head_sha: ("ABCDEF0123456789abcdef0123456789abcdef01" as std.types.NonEmptyStr), head_branch: none,
+    url: std.optional.Present { value: ("https://github.com/briansrls/gunbc/pull/14189" as std.types.NonEmptyStr) }
   } ] }
 }
 
@@ -1303,6 +1305,15 @@ fn recorded_evidences(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDas
 fn all_written(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
   match test.claim.roadmap.roadmap_operator_close_retire_witness.closes_read_all(instance: instance) {
     gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => std.optional.Present { value: envelopes }
+    _ => std.optional.Absent
+  }
+}
+
+fn standing_after(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String) -> gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding? {
+  match test.claim.roadmap.roadmap_operator_close_retire_witness.closes_read_all(instance: instance) {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
+      let own = filter(envelopes, e => e.event.identity == test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: node))
+      if count(own) == 0 { std.optional.Absent } else { std.optional.Present { value: gunbc.roadmap.roadmap_event_log.roadmap_issue_state(envs: own).standing } }
     _ => std.optional.Absent
   }
 }
@@ -1409,7 +1420,7 @@ test fn a_standing_written_in_the_old_forms_is_refused_the_repeat_and_the_log_ke
       instance: instance,
       inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: node),
       readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189),
-      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: node),
       mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
       gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyClosed { node: refused_node } } =>
         test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the same close sent again against a standing written with free-text handback and a merge time is refused as already closed", (refused_node as String) == node)
@@ -1437,5 +1448,93 @@ test fn an_acceptance_history_whose_chains_do_not_order_refuses() -> Bool {
       test.claim.roadmap.roadmap_operator_close_retire_witness.claim("one node's events that do not order into one line after another refuse the whole history: " + d, std.algebra.string_contains(s: d, pattern: "do not order"))
     gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryLoaded { replay: _, rows: _ } =>
       test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the history loaded although one node's events do not chain", false)
+  }
+}
+
+fn other_letters_readback() -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
+  gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [ gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
+    number: 14189,
+    state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged },
+    merged_at: ("2026-11-03T04:15:00Z" as std.types.NonEmptyStr),
+    head_sha: ("0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr), head_branch: none,
+    url: std.optional.Present { value: ("https://github.com/BrianSrls/GunBC/pull/14189" as std.types.NonEmptyStr) } } ] }
+}
+
+
+test fn a_read_back_answer_that_names_another_pull_request_is_refused() -> Bool {
+  let read = fn(text) { gunbc.roadmap.roadmap_serve.serve_close_pr_readback_of(text: text, pr_number: 14189) }
+  let good = "{\"state\": \"MERGED\", \"number\": 14189, \"url\": \"https://github.com/briansrls/gunbc/pull/14189\", \"mergedAt\": \"2026-11-03T04:15:00Z\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"headRefName\": \"roadmap-note-close\"}"
+  let other = "{\"state\": \"MERGED\", \"number\": 999, \"url\": \"https://github.com/briansrls/gunbc/pull/999\", \"mergedAt\": \"2026-11-03T04:15:00Z\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"headRefName\": \"roadmap-note-close\"}"
+  let no_number = "{\"state\": \"MERGED\", \"url\": \"https://github.com/briansrls/gunbc/pull/14189\", \"mergedAt\": \"2026-11-03T04:15:00Z\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"headRefName\": \"roadmap-note-close\"}"
+  let text_number = "{\"state\": \"MERGED\", \"number\": \"14189\", \"url\": \"https://github.com/briansrls/gunbc/pull/14189\", \"mergedAt\": \"2026-11-03T04:15:00Z\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"headRefName\": \"roadmap-note-close\"}"
+  let no_url = "{\"state\": \"MERGED\", \"number\": 14189, \"mergedAt\": \"2026-11-03T04:15:00Z\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"headRefName\": \"roadmap-note-close\"}"
+  let empty_url = "{\"state\": \"MERGED\", \"number\": 14189, \"url\": \"\", \"mergedAt\": \"2026-11-03T04:15:00Z\", \"headRefOid\": \"0123456789abcdef0123456789abcdef01234567\", \"headRefName\": \"roadmap-note-close\"}"
+  let right_one = match read(good) {
+    gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: rows } => match rows.first() {
+      std.optional.Present { value: row } => count(rows) == 1 && row.number == 14189 && match row.url { std.optional.Present { value: u } => (u as String) == "https://github.com/briansrls/gunbc/pull/14189" std.optional.Absent => false }
+      std.optional.Absent => false
+    }
+    _ => false
+  }
+  let refuses = fn(text) { match read(text) {
+    gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: c } => std.algebra.string_contains(s: c, pattern: "answered another pull request, or without the number and address it must name")
+    _ => false
+  } }
+  test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the whole answer read back gives the roster row the answer itself names", right_one)
+    && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an answer naming another number is refused", refuses(other))
+    && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an answer without the number is refused", refuses(no_number))
+    && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an answer with the number as text is refused", refuses(text_number))
+    && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an answer without the address is refused", refuses(no_url))
+    && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an answer with an empty address is refused", refuses(empty_url))
+}
+
+test fn the_close_records_the_address_as_the_answer_wrote_it() -> Bool {
+  test.claim.roadmap.roadmap_operator_close_retire_witness.wet(fn_with: fn(instance) {
+    match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-read-address"),
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.other_letters_readback(),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(),
+      mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => {
+        match test.claim.roadmap.roadmap_operator_close_retire_witness.recorded_acceptance(instance: instance).first() {
+          std.optional.Present { value: rec } => match rec.handback {
+            gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: handed_pr, head_sha: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close records the address the answer itself wrote, not one spelled from the submitted words", (handed_pr as String) == "https://github.com/BrianSrls/GunBC/pull/14189")
+            _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the handback is free text although the answer named an address", false)
+          }
+          std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close left no acceptance on reload", false)
+        }
+      }
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close that read an answer carrying an address refused", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a fresh node replayed unexpectedly", false)
+    }
+  })
+}
+
+test fn two_receipts_that_cannot_be_written_do_not_count_as_each_others_twin() -> Bool {
+  let node = "node-no-line-twin"
+  let inputs = test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: node)
+  let facts = test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set()
+  let accepted = gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: facts.url, head_sha: facts.head }
+  let no_line_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: node), author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt_again(node: node), evidence: accepted }, recorded_at: "2026-11-04T08:00:00Z" })
+  let new_form_env = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: node), author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_receipt(inputs: inputs, facts: facts), evidence: accepted }, recorded_at: "2026-11-04T08:00:00Z" })
+  match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: [no_line_env]) {
+    std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the row builder refused the standing whose receipt writes no line", false)
+    std.optional.Present { value: no_line_rows } => match no_line_rows.first() {
+      std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the standing whose receipt writes no line left no row", false)
+      std.optional.Present { value: no_line_row } => match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: [new_form_env]) {
+        std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the row builder refused the standing this close writes", false)
+        std.optional.Present { value: new_form_rows } => match new_form_rows.first() {
+          std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the standing this close writes left no row", false)
+          std.optional.Present { value: new_form_row } =>
+            test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the standing this close itself wrote counts as this close's twin, so the refusal below is not vacuous", gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_row_is_this_close(row: new_form_row, inputs: inputs, facts: facts))
+            && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a standing whose receipt writes no line does not count as this close's twin", !gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_row_is_this_close(row: no_line_row, inputs: inputs, facts: facts))
+        }
+      }
+    }
   }
 }

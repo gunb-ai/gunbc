@@ -215,15 +215,28 @@ fn another_writes(times: String) -> String {
     "c=$(git -c user.name=another -c user.email=another@gunbc.invalid commit-tree \"$(git rev-parse \"$b:\")\" -p \"$b\" -m another </dev/null)\ngit update-ref \"$b\" \"$c\"\n"], "")
 }
 
+fn made_ready(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, at: String) -> Bool {
+  let claimed = gunbc.roadmap.roadmap_event_log.Claimed { assignee: test.claim.roadmap.roadmap_claim_balance_witness.cb_fabric(), return_to: test.claim.roadmap.roadmap_claim_balance_witness.cb_alice(), grain: gunbc.roadmap.roadmap_model.Pathless }
+  let first = test.claim.roadmap.roadmap_attested_acceptance_wet_witness.put_after(instance: instance, node: at, previous: "", kinds: [claimed])
+  if starts_with(s: first, prefix: "refused") { false }
+  else {
+    let published = gunbc.roadmap.roadmap_event_log.ResultReturned { attempt: "attempt-1" as std.types.NonEmptyStr, claim: first as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+      outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: ("briansrls/gunbc#14189" as std.types.NonEmptyStr), head: ("0123456789abcdef0123456789abcdef01234567" as std.types.NonEmptyStr) } }
+    let second = test.claim.roadmap.roadmap_attested_acceptance_wet_witness.put_after(instance: instance, node: at, previous: first, kinds: [published])
+    !starts_with(s: second, prefix: "refused")
+  }
+}
+
 fn closes_under(node: String, hook: String, body: String, answer: String, rows: Int) -> Bool {
-  let close = fn(instance, at) { word(write: close_on(instance: instance, node: at, by: test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else(), standing: Present { value: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing() },
+  let close = fn(instance, at) { test.claim.roadmap.roadmap_attested_acceptance_wet_witness.word(write: test.claim.roadmap.roadmap_attested_acceptance_wet_witness.close_on(instance: instance, node: at, by: test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else(), standing: test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: at),
     red_control: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: at).red_control)) }
   over_a_scratch_log(judge: fn(instance) {
+    let stood = test.claim.roadmap.roadmap_attested_acceptance_wet_witness.made_ready(instance: instance, at: "node-before") && test.claim.roadmap.roadmap_attested_acceptance_wet_witness.made_ready(instance: instance, at: node)
     let before = close(instance, "node-before")
     let ready = hooked(instance: instance, hook: hook, body: body)
     let said = close(instance, node)
     let kept = test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance)
-    test.claim.roadmap.roadmap_operator_close_retire_witness.claim(join([before, said, to_string(value: kept)], " | "), ready && starts_with(s: before, prefix: "written ") && starts_with(s: said, prefix: answer) && kept == rows)
+    test.claim.roadmap.roadmap_operator_close_retire_witness.claim(join([to_string(value: stood), before, said, to_string(value: kept)], " | "), stood && ready && starts_with(s: before, prefix: "written ") && starts_with(s: said, prefix: answer) && kept == rows)
   })
 }
 
@@ -328,5 +341,23 @@ test fn an_event_without_an_instant_is_not_appended() -> Bool {
     let refused = all(["2026-12-31", "", "clock observation refused", "2026-12-31T09:00:00+00:00", "2026-12-31T09:00:00.123Z", "2026-12-31T99:00:00Z"], at => starts_with(s: put(at), prefix: "refused recorded-at"))
     let nothing = test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 0 && last_event(instance: instance, node: "node-no-instant") == "refused no single last event"
     refused && nothing && !starts_with(s: put("2026-12-31T09:00:00Z"), prefix: "refused")
+  })
+}
+
+test fn a_retired_attested_piece_is_refused_the_close_on_its_first_attempt() -> Bool {
+  test.claim.roadmap.roadmap_attested_acceptance_wet_witness.over_a_scratch_log(judge: fn(instance) {
+    let put = test.claim.roadmap.roadmap_attested_acceptance_wet_witness.put_after(instance: instance, node: "node-retired-first", previous: "", kinds: [gunbc.roadmap.roadmap_event_log.Retired { reason: "fixture" as std.types.NonEmptyStr }], at: "2026-12-28T09:00:00Z")
+    let wrote = !starts_with(s: put, prefix: "refused")
+    let stood = test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: "node-retired-first")
+    let answer = test.claim.roadmap.roadmap_attested_acceptance_wet_witness.close_on(
+      instance: instance, node: "node-retired-first", by: test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else(),
+      red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: "I used it" as std.types.NonEmptyStr },
+      standing: stood, seen: std.optional.Present { value: "" })
+    match answer {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAttestationRefused { reason: r } } =>
+        test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retired piece is refused on a first close", std.algebra.string_contains(s: r as String, pattern: "retired"))
+          && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close wrote nothing, the piece still stands retired", match test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: "node-retired-first") { std.optional.Present { value: gunbc.roadmap.roadmap_event_log.NodeRetired { by: _, reason: _ } } => true _ => false })
+      _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retired piece's first close came as something else", false)
+    } && wrote
   })
 }
