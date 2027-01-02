@@ -12,7 +12,7 @@ test fn clean_directory_passes_v1_rt_check() -> Bool {
     content: "// Runtime shim\npub fn lookup(key: String) -> String { unimplemented!() }\n"
   )
   let result = clean_file.success && rt_file.success
-    && gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
+    && gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path)
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && result && cleaned.success
 }
@@ -24,7 +24,7 @@ test fn directory_with_v1_compiler_ref_fails_check() -> Bool {
     content: "pub fn do_lookup(key: String) -> String { v1_compiler::lookup(key) }\n"
   )
   let result = bad_file.success
-    && !gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
+    && !gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path)
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && result && cleaned.success
 }
@@ -40,7 +40,22 @@ test fn directory_with_v1_rt_containing_calls_passes() -> Bool {
     content: "pub enum Foo { A, B }\n"
   )
   let result = rt_file.success && clean_subject.success
-    && gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path, writes_ok: true)
+    && gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path)
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && result && cleaned.success
+}
+
+test fn similarly_named_module_is_not_the_subject() -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  if !dir.success {
+    false
+  } else {
+    let other = extdeps.filesystem.filesystem_io.Filesystem.Write(
+      path: concat(dir.path, "/v2_std_logic.rs"),
+      content: "pub enum Other { True, False }"
+    )
+    let seen = gunbc.instruments.self_host_logic_seed_unavailable_transport.slbu_check_no_seed_crate_refs(src_dir: dir.path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+    cleaned.success && other.success && !seen
+  }
 }

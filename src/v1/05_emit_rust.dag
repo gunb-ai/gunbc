@@ -4932,12 +4932,8 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
 fn emit_typed_expr_base(texpr: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   match texpr.expr_data {
-    v1.std.core.ExprVar { binding_kind: binding_kind } =>
-      emit_var_ref(
-        name: v1.std.core.expr_var_name_at(texpr: texpr, source_indices: si), binding_kind: binding_kind,
-        resolved_type: texpr.inferred, shared_types: shared_types, registry: registry, emit_info: emit_info,
-        source_indices: si, module_name: scope.module_name, as_receiver: true
-      )
+    v1.std.core.ExprVar { binding_kind: _ } =>
+      emit_rust_expr_var(expr: texpr, as_receiver: true, registry: registry, shared_types: shared_types, emit_info: emit_info, source_indices: si, module_name: scope.module_name)
     _ => emit_typed_expr(texpr: texpr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   }
 }
@@ -4946,8 +4942,8 @@ fn emit_typed_field_access(base: v1.std.core.Node, field: String, summary: v1.st
   emit_typed_field_access_as(base: base, field: field, summary: summary, as_receiver: false, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
 }
 
-fn emit_typed_field_access_as(base: v1.std.core.Node, field: String, summary: v1.std.core.FieldSummary?, as_receiver: Bool, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  let base_str = match base.expr_data {
+fn emit_rust_field_base(base: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+  match base.expr_data {
     v1.std.core.ExprFieldAccess { summary: inner_summary } =>
       let inner_is_optional = v1.compiler.infer_types.resolved_type(n: base).return_cardinality == v1.std.core.CardOptional || (match inner_summary {
         Present { value: fs } => match fs.value_shape { v1.std.core.OptionalValue => true, _ => false }
@@ -4960,6 +4956,10 @@ fn emit_typed_field_access_as(base: v1.std.core.Node, field: String, summary: v1
       }
     _ => emit_typed_expr_base(texpr: base, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
+}
+
+fn emit_typed_field_access_as(base: v1.std.core.Node, field: String, summary: v1.std.core.FieldSummary?, as_receiver: Bool, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+  let base_str = emit_rust_field_base(base: base, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let base_is_anon_record = match base.inferred {
     Present { value: v1.std.core.Resolved { node: bt } } =>
       let is_product = v1.compiler.infer_types.is_product_type(n: bt)
@@ -5119,21 +5119,21 @@ fn emit_rust_empty_set_expr(set_type: v1.std.core.Node, shared_types: v1.compile
   }
 }
 
-fn emit_rust_expr_var(expr: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, source_indices: Map<String, v1.std.core.NewlineIndex>, module_name: String) -> String {
+fn emit_rust_expr_var(expr: v1.std.core.Node, as_receiver: Bool, registry: Map<String, v1.compiler.infer_items.ItemInfo>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, source_indices: Map<String, v1.std.core.NewlineIndex>, module_name: String) -> String {
   match expr.expr_data {
     v1.std.core.ExprVar { binding_kind: binding_kind } =>
       let n = v1.std.core.expr_var_name_at(texpr: expr, source_indices: source_indices)
       if v1.compiler.rust_render.cursor_name_in(names: emit_info.tco_cursor_params, name: n) {
         concat("Rc::new(", v1.compiler.rust_render.tco_base_name(param: n), ".skip(", v1.compiler.rust_render.tco_cursor_name(param: n), "))")
       } else {
-      let moved_here = match std.occurrence_identity.authored_occurrence_of(identity: expr.occurrence_identity) {
-        Present { value: id } => set_contains(emit_info.moved_argument_occurrences, id.value)
-        Absent => false
-      }
-      let occurrence_info = if moved_here {
-        with(emit_info, { movable: set_insert(emit_info.movable, n) })
-      } else { emit_info }
-      emit_var_ref(name: n, binding_kind: binding_kind, resolved_type: expr.inferred, shared_types: shared_types, registry: registry, emit_info: occurrence_info, source_indices: source_indices, module_name: module_name, as_receiver: false)
+        let moved_here = match std.occurrence_identity.authored_occurrence_of(identity: expr.occurrence_identity) {
+          Present { value: id } => set_contains(emit_info.moved_argument_occurrences, id.value)
+          Absent => false
+        }
+        let occurrence_info = if moved_here {
+          with(emit_info, { movable: set_insert(emit_info.movable, n) })
+        } else { emit_info }
+        emit_var_ref(name: n, binding_kind: binding_kind, resolved_type: expr.inferred, shared_types: shared_types, registry: registry, emit_info: occurrence_info, source_indices: source_indices, module_name: module_name, as_receiver: as_receiver)
       }
     _ => v1.compiler.emit_core_support.emit_error_expr(message: "emit_rust_expr_var expected ExprVar", target: v1.compiler.artifact.Rust)
   }
@@ -5400,7 +5400,7 @@ fn emit_typed_expr_shared(texpr: v1.std.core.Node, registry: Map<String, v1.comp
     source_indices: scope_next.type_env.source_indices,
     wrap_result: result => result,
     recurse: child => emit_typed_expr(texpr: child, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: fuel - 1),
-    emit_var: expr => emit_rust_expr_var(expr: expr, registry: registry, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices, module_name: scope.module_name),
+    emit_var: expr => emit_rust_expr_var(expr: expr, as_receiver: false, registry: registry, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices, module_name: scope.module_name),
     emit_field_access: expr => emit_rust_expr_field_access(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
     emit_call: expr => emit_rust_expr_call(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
     emit_method_call: expr => emit_rust_expr_method_call(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
@@ -6408,23 +6408,27 @@ fn emit_rust_get_method_call(receiver: v1.std.core.Node, args: List<v1.std.core.
   }
 }
 
-fn emit_rust_first_method_call(receiver: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  match receiver.expr_data {
-    v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      if v1.std.core.expr_method_name_at(texpr: receiver, source_indices: scope.type_env.source_indices) == "skip" {
-        let skip_recv = v1.std.core.method_receiver(texpr: receiver)
-        let skip_args = v1.std.core.method_arg_nodes(texpr: receiver)
-        let recv_str = emit_typed_expr(texpr: skip_recv, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-        let n_str = emit_typed_first_arg(args: skip_args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-        concat(recv_str, ".get((", n_str, ") as usize).cloned()")
-      } else {
-        let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-        concat(recv_str, ".first().cloned()")
-      }
-    _ =>
-      let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-      concat(recv_str, ".first().cloned()")
+fn emit_rust_simple_method(
+  spec: std.emit_model.SimpleMethodSpec,
+  receiver: v1.std.core.Node,
+  args: List<v1.std.core.Node>,
+  unwrap_optional: Bool,
+  registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo
+) -> String {
+  let recv = if !unwrap_optional && (args |> count) == 0 {
+    emit_rust_field_base(base: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  } else {
+    let raw = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+    if unwrap_optional {
+      concat(raw, ".expect(\"fail-closed: Optional receiver for method ", spec.method_name, " (empty Optional at runtime)\")")
+    } else { raw }
   }
+  let arg = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+  let bindings = v1.compiler.emit.seed_bindings(key: "recv", value: recv) |> map_insert("arg", arg)
+  let rendered = v1.compiler.emit_core_support.apply_named_template(template: spec.template, bindings: bindings)
+  if spec.wraps_result {
+    v1.compiler.rust_render.rust_shared_wrap_ctor(inner_expr: rendered)
+  } else { rendered }
 }
 
 fn emit_rust_generic_method_call(method_name: String, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, result_type: v1.std.core.InferredNode?, runtime_bridge: Bool, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
@@ -6493,15 +6497,15 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
     }
     v1.std.core.AlgebraMethodSemantics { method_def: method_def, fold_accumulator_type: fold_accumulator_type, size_effect: _, cost_shape: _, algebra_template: _ } => {
 
-      let method_name_raw = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: method_def)
-      let method_name = if method_name_raw == "length" {
-        if v1.compiler.rust_render.is_host_text_typed_expr(e: receiver, source_indices: scope.type_env.source_indices) { "string_length" } else { "count" }
-      } else { method_name_raw }
-      let algebra_field_call = rust_callable_field_method_call(method_name: method_name, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+      let algebra_field_call = rust_callable_field_method_call(method_name: method, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       match algebra_field_call {
         Present { value: field_call } => return field_call
         Absent => {}
       }
+      let method_name_raw = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: method_def)
+      let method_name = if method_name_raw == "length" {
+        if v1.compiler.rust_render.is_host_text_typed_expr(e: receiver, source_indices: scope.type_env.source_indices) { "string_length" } else { "count" }
+      } else { method_name_raw }
       match extdeps.languages.rust.emit.rust_scalar_retention(method: method_name) {
         Present { value: retention } =>
           match rust_list_producer(receiver: receiver, scope: scope) {
@@ -6514,6 +6518,17 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
             Absent => {}
           }
         Absent => {}
+      }
+      if method_name == "first" {
+        match rust_list_producer(receiver: receiver, scope: scope) {
+          Present { value: producer } => if producer == "skip" {
+            return emit_rust_get_method_call(
+              receiver: v1.std.core.method_receiver(texpr: receiver),
+              args: v1.std.core.method_arg_nodes(texpr: receiver),
+              registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+          }
+          Absent => {}
+        }
       }
       if method_name == "fold" {
         emit_rust_fold_method_call(method_call_node: method_call_node, fold_accumulator_type: fold_accumulator_type, result_type: result_type, receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -6537,22 +6552,13 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
             emit_typed_expr(texpr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
           }
         )
-      } else if method_name == "first" {
-        emit_rust_first_method_call(receiver: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
       } else {
-        let recv_str_raw = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-        let recv_is_optional = v1.compiler.infer_types.resolved_type(n: receiver).return_cardinality == v1.std.core.CardOptional
-        let recv_str = if recv_is_optional {
-          concat(recv_str_raw, concat(".expect(\"fail-closed: Optional receiver for method ", concat(method_name, " (empty Optional at runtime)\")")))
-        } else { recv_str_raw }
-        let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
         match extdeps.languages.rust.emit.rust_simple_method_spec(method_name) {
           Present { value: spec } =>
-            let bindings = v1.compiler.emit.seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-            let raw = v1.compiler.emit_core_support.apply_named_template(template: spec.template, bindings: bindings)
-            if spec.wraps_result {
-              v1.compiler.rust_render.rust_shared_wrap_ctor(inner_expr: raw)
-            } else { raw }
+            emit_rust_simple_method(
+              spec: spec, receiver: receiver, args: args,
+              unwrap_optional: method_name != "first" && v1.compiler.infer_types.resolved_type(n: receiver).return_cardinality == v1.std.core.CardOptional,
+              registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
           Absent =>
             emit_rust_generic_method_call(method_name: method_name, receiver: receiver, args: args, result_type: result_type, runtime_bridge: v1.compiler.rust_render.rust_runtime_primitive_has_bridge(primitive_name: method_name), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
         }
@@ -6567,20 +6573,15 @@ fn emit_typed_method_call(method_call_node: v1.std.core.Node, receiver: v1.std.c
         Absent => if method == "get" && v1.compiler.rust_render.is_collection_typed_expr(texpr: receiver, source_indices: scope.type_env.source_indices) {
           emit_rust_get_method_call(receiver: receiver, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
         } else {
-        let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-        match extdeps.languages.rust.emit.rust_simple_method_spec(method) {
-          Present { value: spec } =>
-            let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
-            let bindings = v1.compiler.emit.seed_bindings(key: "recv", value: recv_str) |> map_insert("arg", first_arg_str)
-            let raw = v1.compiler.emit_core_support.apply_named_template(template: spec.template, bindings: bindings)
-            if spec.wraps_result {
-              v1.compiler.rust_render.rust_shared_wrap_ctor(inner_expr: raw)
-            } else { raw }
-          Absent =>
-            let arg_strs = args |> map(a => emit_typed_expr(texpr: v1.std.core.arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
-            let args_str = arg_strs |> join(separator: ", ")
-            concat(recv_str, ".", v1.compiler.emit_core_support.emit_ident(name: method, target: v1.compiler.artifact.Rust), "(", args_str, ")")
-        }
+          match extdeps.languages.rust.emit.rust_simple_method_spec(method) {
+            Present { value: spec } =>
+              emit_rust_simple_method(spec: spec, receiver: receiver, args: args, unwrap_optional: false, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+            Absent =>
+              let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+              let arg_strs = args |> map(a => emit_typed_expr(texpr: v1.std.core.arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024))
+              let args_str = arg_strs |> join(separator: ", ")
+              concat(recv_str, ".", v1.compiler.emit_core_support.emit_ident(name: method, target: v1.compiler.artifact.Rust), "(", args_str, ")")
+          }
         }
       }
     }
@@ -9547,18 +9548,14 @@ fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool,
   } else {
     ""
   }
-  let shared_types = v1.compiler.rust_render.emit_non_empty_wrappers()
   let content = concat("// Generated by v1 compiler -- do not edit.\n\n",
     root_allow_block,
     "#![deny(unreachable_patterns)]\n",
 
     "#![recursion_limit = \"256\"]\n\n",
-    generated_item_attr,
-    "use im::\{OrdSet as BTreeSet, Vector as Vec\};\n\n",
     partition_reexports,
     mod_decls |> join(separator: "\n"),
     hand_maintained_mods,
-    "\n\n", shared_types,
     test_mod)
   v1.std.core.TextFile { path: concat(v1.compiler.rust_render.rust_source_root(), "lib", v1.compiler.rust_render.rust_source_ext()), content: concat(content, "\n") }
 }

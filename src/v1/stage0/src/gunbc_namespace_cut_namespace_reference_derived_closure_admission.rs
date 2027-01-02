@@ -174,12 +174,12 @@ pub fn assess_reference_binding_observation(
     crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
 },
 },
-    crate::std_reference_binding_observation::ReferenceBindingObservation::RepeatedMentionDependencyObservation { provider_file, projected_dependencies, .. } => if (((projected_dependencies.clone().len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::RepeatedMentionDependencyObservation { provider_file, projected_dependencies, .. } => if (((projected_dependencies.len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) {
         established(ReferenceDerivedClosureCapability::RepeatedMentionsCollapseDependency)
     } else {
         refused(ReferenceDerivedClosureCapability::RepeatedMentionsCollapseDependency, ReferenceDerivedClosureScenarioFailure::RepeatedMentionDuplicatedDependency)
     },
-    crate::std_reference_binding_observation::ReferenceBindingObservation::UnrelatedLoadedFileObservation { provider_file, unrelated_loaded_file, projected_dependencies, .. } => if ((((projected_dependencies.clone().len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) && !file_present(projected_dependencies.clone(), unrelated_loaded_file.clone())) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::UnrelatedLoadedFileObservation { provider_file, unrelated_loaded_file, projected_dependencies, .. } => if ((((projected_dependencies.len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) && !file_present(projected_dependencies.clone(), unrelated_loaded_file.clone())) {
         established(ReferenceDerivedClosureCapability::UnrelatedLoadedFileExcluded)
     } else {
         refused(ReferenceDerivedClosureCapability::UnrelatedLoadedFileExcluded, ReferenceDerivedClosureScenarioFailure::UnrelatedLoadedFileDependencyLeaked)

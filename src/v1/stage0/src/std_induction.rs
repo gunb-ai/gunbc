@@ -1058,7 +1058,7 @@ pub fn shape_for_param_growth(growth: Rc<ParamGrowth>) -> Option<CostShape> {
 pub fn cost_bound_to_shape(b: Rc<CostBound>) -> Option<CostShape> {
     {
         let params = cost_bound_params(b.clone());
-        if ((params.clone().len() as i64) == 0) {
+        if ((params.len() as i64) == 0) {
             match (*b.clone()).clone() {
                 crate::std_induction::CostBound::ConstantBound => Some(CostShape::ShapeConstant),
                 crate::std_induction::CostBound::AtomicBound { cost: _, .. } => {
@@ -1077,7 +1077,7 @@ pub fn cost_bound_to_shape(b: Rc<CostBound>) -> Option<CostShape> {
                 crate::std_induction::CostBound::ErrorBound => std::option::Option::None,
             }
         } else {
-            if ((params.clone().len() as i64) == 1) {
+            if ((params.len() as i64) == 1) {
                 match crate::std_algebra::list_head(params.clone()) {
                     std::option::Option::None => std::option::Option::None,
                     Some(only) => {

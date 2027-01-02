@@ -349,7 +349,7 @@ pub fn graph_multi_node_scc_members(
         .fold(
             Rc::new(vec![]),
             |acc: Rc<Vec<String>>, component: Rc<Vec<String>>| {
-                if ((component.clone().len() as i64) > 1) {
+                if ((component.len() as i64) > 1) {
                     v1_rt::concat(acc, component.clone())
                 } else {
                     acc
@@ -482,13 +482,13 @@ pub fn is_lexicographic_descent(
 
 pub fn is_valid_proof(proof: Rc<TerminationProof>, edges: Rc<Vec<Rc<ProofEdge>>>) -> bool {
     {
-        let expected_dims = (proof.dimensions.clone().len() as i64);
+        let expected_dims = (proof.dimensions.len() as i64);
         let non_descending = Rc::new(
             edges
                 .iter()
                 .cloned()
                 .filter_map(|e| {
-                    if (((e.evidence.clone().len() as i64) != expected_dims.clone())
+                    if (((e.evidence.len() as i64) != expected_dims.clone())
                         || (is_lexicographic_descent(e.evidence.clone()) == false))
                     {
                         std::option::Option::Some(e)

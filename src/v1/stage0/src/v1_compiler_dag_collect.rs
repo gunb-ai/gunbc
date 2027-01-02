@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 pub fn is_import_slot_node(n: Rc<Node>) -> bool {
     (crate::v1_std_core::import_is_all(n.clone())
-        || (((((n.params.clone().len() as i64) == 0)
+        || (((((n.params.len() as i64) == 0)
             && (n.ident_span.clone() != std::option::Option::None))
             && (n.body.clone() == std::option::Option::None))
             && (n.expr_data.clone() == Rc::new(ExprData::NoExprData))))
@@ -25,7 +25,7 @@ pub fn is_module_shell_node(n: Rc<Node>) -> bool {
         && (n.connective.clone() == Connective::NoConnective))
         && (n.body.clone() == std::option::Option::None))
         && (n.transport.clone() == std::option::Option::None))
-        && ((n.uses.clone().len() as i64) == 0))
+        && ((n.uses.len() as i64) == 0))
         && n.params
             .clone()
             .iter()
