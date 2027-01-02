@@ -1,0 +1,78 @@
+module gunbc.unit_sizes
+
+
+fn mm(n: std.nat.Nat) -> std.measure.Micrometer { std.measure.micrometer(count: n * 1000) }
+
+data limits: product.unit_envelope.UnitLimits = product.unit_envelope.UnitLimits {
+  under_board: mm(n: 20),
+  edge: mm(n: 10),
+  rise: std.measure.celsius_delta(count: 15),
+  air_speed: std.measure.micrometre_per_second(count: 1000000),
+}
+
+data desktop_supply: product.unit_envelope.Block = product.unit_envelope.Block {
+  label: "desktop supply",
+  short: extdeps.power.corsair_rm_e.rps0215_case.height,
+  middle: extdeps.power.corsair_rm_e.rps0215_case.width,
+  long: extdeps.power.corsair_rm_e.rps0215_case.depth,
+}
+
+fn altra(label: std.types.NonEmptyStr, cooler: std.measure.Micrometer) -> product.unit_envelope.UnitParts {
+  product.unit_envelope.UnitParts {
+    label: label, board_up: extdeps.boards.asrock_rack.asrock_altrad8ud_extent_along_rear_io, board_along: extdeps.boards.asrock_rack.asrock_altrad8ud_extent_depth,
+    tallest: cooler, loose: [desktop_supply], heat: std.measure.watt(count: 400),
+  }
+}
+
+data units: std.types.List<product.unit_envelope.UnitParts> = [
+  altra(label: "Altra, tall cooler", cooler: extdeps.cooling.noctua_ampere.nh_u14s_amp_4926.height),
+  altra(label: "Altra, low cooler", cooler: extdeps.cooling.dynatron.dynatron_w1_active_height),
+  product.unit_envelope.UnitParts {
+    label: "Mt. Collins, its own supplies",
+    board_up: extdeps.portwell.aptsa_627211_b4.collins_datasheet_mechanicals.first_board_dimension,
+    board_along: extdeps.portwell.aptsa_627211_b4.collins_datasheet_mechanicals.second_board_dimension,
+    tallest: mm(n: 40), loose: [], heat: std.measure.watt(count: 600),
+  },
+  product.unit_envelope.UnitParts {
+    label: "four-GPU tray",
+    board_up: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_family_mechanical.extent_along_rear_io, board_along: mm(n: 270),
+    tallest: mm(n: 150), loose: [desktop_supply], heat: std.measure.watt(count: 1500),
+  },
+  product.unit_envelope.UnitParts {
+    label: "storage tray, twelve drives",
+    board_up: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_family_mechanical.extent_along_rear_io, board_along: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_family_mechanical.extent_depth,
+    tallest: extdeps.cooling.dynatron.dynatron_w1_active_height,
+    loose: [desktop_supply, product.unit_envelope.Block { label: "drive cage", short: mm(n: 110), middle: mm(n: 150), long: mm(n: 320) }], heat: std.measure.watt(count: 450),
+  },
+]
+
+fn place_text(place: product.unit_envelope.LoosePlace) -> String {
+  match place {
+    product.unit_envelope.Beside => "beside the board"
+    product.unit_envelope.Above => "above the board"
+    product.unit_envelope.Behind => "behind the board"
+    product.unit_envelope.Elsewhere => "out of the unit"
+  }
+}
+
+fn mm_text(m: std.measure.Micrometer) -> String { to_string(product.site_envelope.ceil_div(a: std.measure.micrometer_count(m: m), b: 1000)) }
+
+fn size_text(parts: product.unit_envelope.UnitParts, limits: product.unit_envelope.UnitLimits, place: product.unit_envelope.LoosePlace) -> String {
+  match product.unit_envelope.smallest_unit(parts: parts, limits: limits, place: place) {
+    std.optional.Absent => "REFUSED: no air can move through it"
+    std.optional.Present { value: e } => join([mm_text(m: e.across), " wide x ", mm_text(m: e.along), " deep x ", mm_text(m: e.up), " high, ", to_string(product.site_envelope.ceil_div(a: product.unit_envelope.millilitres(e: e), b: 1000)), " L, width set by ", match e.bound {
+      product.unit_envelope.BoundByParts => "parts"
+      product.unit_envelope.BoundByAir => "AIR"
+    }], "")
+  }
+}
+
+fn unit_text(parts: product.unit_envelope.UnitParts) -> String {
+  let places = if std.algebra.length(parts.loose) == 0 { [product.unit_envelope.Elsewhere] } else { product.unit_envelope.loose_places }
+  let moved = if std.algebra.length(parts.loose) == 0 { "nothing to move" } else { join(map(parts.loose, b => b.label as String), " and ") }
+  join(concat([concat(parts.label as String, join([", ", to_string(std.measure.watt_count(w: parts.heat)), " W (", moved, ")"], ""))], map(places, p => join(["  ", place_text(place: p), ": ", size_text(parts: parts, limits: limits, place: p)], ""))), "\n")
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: concat(join(map(units, u => unit_text(parts: u)), "\n\n"), "\n"), exit: std.process.ExitSuccess }
+}

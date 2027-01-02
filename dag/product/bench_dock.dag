@@ -1,0 +1,170 @@
+module product.bench_dock
+
+
+fn um(m: std.measure.Micrometer) -> std.nat.Nat { std.measure.micrometer_count(m: m) }
+
+fn length(n: std.nat.Nat) -> std.measure.Micrometer { std.measure.micrometer(count: n) }
+
+fn sum(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat { fold(xs, init: 0, f: (acc, x) => acc + x) }
+
+type CarrierFrame {
+  base: std.measure.Micrometer
+  board_margin: std.measure.Micrometer
+  cover_gap: std.measure.Micrometer
+  fan_wall: std.measure.Micrometer
+  hand_gap: std.measure.Micrometer
+  grip_bar: std.measure.Micrometer
+}
+
+type CarriedBoard {
+  rear_edge: std.measure.Micrometer
+  depth: std.measure.Micrometer
+  parts_top: std.measure.Micrometer
+  fan_edge: std.measure.Micrometer
+  ahead: std.measure.Micrometer
+  behind: std.measure.Micrometer
+}
+
+type Size { across: std.measure.Micrometer, depth: std.measure.Micrometer, height: std.measure.Micrometer }
+
+fn carrier_size(frame: CarrierFrame, board: CarriedBoard) -> Size {
+  Size {
+    across: length(n: std.nat.nat_max(a: um(m: board.parts_top) + um(m: frame.cover_gap), b: um(m: board.fan_edge) + 2 * um(m: frame.fan_wall))),
+    depth: length(n: um(m: board.ahead) + um(m: board.depth) + 2 * um(m: frame.board_margin) + um(m: board.behind)),
+    height: length(n: um(m: frame.base) + um(m: board.rear_edge) + 2 * um(m: frame.board_margin) + um(m: frame.hand_gap) + um(m: frame.grip_bar)),
+  }
+}
+
+type PartMass { part: std.types.NonEmptyStr, low: std.measure.Gram, high: std.measure.Gram }
+
+type MassRange { low: std.measure.Gram, high: std.measure.Gram }
+
+fn mass_range(parts: std.types.List<PartMass>) -> MassRange {
+  MassRange {
+    low: std.measure.gram(count: sum(xs: map(parts, p => std.measure.gram_count(g: p.low)))),
+    high: std.measure.gram(count: sum(xs: map(parts, p => std.measure.gram_count(g: p.high)))),
+  }
+}
+
+type Grips = TwoTestedGrips | NoTestedGrips
+
+type Handling = OnePersonMayCarry | WeighBeforeCarrying | CartOnly
+
+data lifting_load_constant: std.measure.Gram = std.measure.gram(count: 23000)
+
+fn lift_limit(reach: std.measure.Micrometer, hands: std.measure.Micrometer) -> std.measure.Gram {
+  let near = std.nat.nat_max(a: um(m: reach) / 1000, b: 250)
+  let high = um(m: hands) / 1000
+  let off = if high > 750 { high - 750 } else { 750 - high }
+  std.measure.gram(count: std.measure.gram_count(g: lifting_load_constant) * 250 / near * std.nat.nat_saturating_sub(a: 10000, b: 3 * off) / 10000)
+}
+
+fn handling(grips: Grips, mass: MassRange, limit: std.measure.Gram) -> Handling {
+  match grips {
+    NoTestedGrips => CartOnly
+    TwoTestedGrips =>
+      if std.measure.gram_count(g: mass.low) > std.measure.gram_count(g: limit) { CartOnly }
+      else { if std.measure.gram_count(g: mass.high) > std.measure.gram_count(g: limit) { WeighBeforeCarrying } else { OnePersonMayCarry } }
+  }
+}
+
+fn sideways_push_that_tips(size: Size, mass: std.measure.Gram) -> std.measure.Millinewton {
+  std.measure.millinewton(count: std.measure.gram_count(g: mass) * 981 / 100 * (um(m: size.across) / 2) / um(m: size.height))
+}
+
+type Bench {
+  width: std.measure.Micrometer
+  depth: std.measure.Micrometer
+  top: std.measure.Micrometer
+  front_gap: std.measure.Micrometer
+  rear_gap: std.measure.Micrometer
+  guide: std.measure.Micrometer
+  pitch: std.measure.Micrometer
+}
+
+type BenchUnit { label: std.types.NonEmptyStr, size: Size }
+
+type BenchPlace = BenchPlaced { left: std.measure.Micrometer, width: std.measure.Micrometer } | BenchTooShallow { over: std.measure.Micrometer } | BenchTooNarrow { over: std.measure.Micrometer }
+
+type PlacedOnBench { unit: BenchUnit, place: BenchPlace }
+
+type BenchFill { used: std.nat.Nat, placed: std.types.List<PlacedOnBench> }
+
+fn place_width(bench: Bench, size: Size) -> std.nat.Nat {
+  product.site_envelope.ceil_div(a: um(m: size.across) + 2 * um(m: bench.guide), b: um(m: bench.pitch)) * um(m: bench.pitch)
+}
+
+fn place_one(bench: Bench, used: std.nat.Nat, unit: BenchUnit) -> BenchPlace {
+  let wide = place_width(bench: bench, size: unit.size)
+  let deep = um(m: bench.front_gap) + um(m: unit.size.depth) + um(m: bench.rear_gap)
+  if deep > um(m: bench.depth) { BenchTooShallow { over: length(n: deep - um(m: bench.depth)) } } else {
+    if used + wide > um(m: bench.width) { BenchTooNarrow { over: length(n: used + wide - um(m: bench.width)) } } else { BenchPlaced { left: length(n: used), width: length(n: wide) } }
+  }
+}
+
+fn place_units(bench: Bench, units: std.types.List<BenchUnit>) -> std.types.List<PlacedOnBench> {
+  fold(units, init: BenchFill { used: 0, placed: [] }, f: (acc, u) => {
+    let p = place_one(bench: bench, used: acc.used, unit: u)
+    BenchFill {
+      used: match p { BenchPlaced { left: _, width: w } => acc.used + um(m: w) _ => acc.used },
+      placed: concat(acc.placed, [PlacedOnBench { unit: u, place: p }]),
+    }
+  }).placed
+}
+
+type FixedSupply { beside_slot: std.measure.Micrometer, below_deck: std.measure.Micrometer, plug_bend: std.measure.Micrometer }
+
+type Lead { socket: std.types.NonEmptyStr, run: std.measure.Micrometer, spare: std.measure.Micrometer }
+
+fn lead_run(supply: FixedSupply, frame: CarrierFrame, socket_up: std.measure.Micrometer) -> std.measure.Micrometer {
+  let bend = um(m: supply.plug_bend)
+  length(n: 2 * bend + um(m: supply.beside_slot) + um(m: supply.below_deck) + um(m: frame.base) + um(m: frame.board_margin) + um(m: socket_up))
+}
+
+fn bought_length(kind: extdeps.boards.asrock_rack.BoardPowerConnectorKind) -> std.nat.Nat {
+  let leads = extdeps.power.corsair_rm_e.rps0215_motherboard_leads
+  let full = match kind {
+    extdeps.boards.asrock_rack.MicroFitAtx4PinSignal => um(m: leads.modular_atx_24_pin) + std.measure.millimeter_count(m: extdeps.boards.asrock_rack.asrock_altrad8ud_bundled_converter_cable_length) * 1000
+    extdeps.boards.asrock_rack.Atx12V8Pin => um(m: leads.eps_atx12v_4_plus_4)
+  }
+  full - um(m: leads.total_length_tolerance)
+}
+
+fn altra_leads(supply: FixedSupply, frame: CarrierFrame) -> std.types.List<Lead> {
+  map(extdeps.boards.asrock_rack.altra_power_origins, o => {
+    let run = lead_run(supply: supply, frame: frame, socket_up: o.u)
+    Lead { socket: o.designator, run: run, spare: length(n: std.nat.nat_saturating_sub(a: bought_length(kind: o.kind), b: um(m: run))) }
+  })
+}
+
+type AirPath { open_area: std.measure.SquareMillimeter, loss_low: std.nat.Nat, loss_high: std.nat.Nat, fans: std.nat.Nat }
+
+type FanNeed = FansTurnAt { share: std.measure.Percent } | FansCannot
+
+fn loss_millipascals(area: std.measure.SquareMillimeter, flow: std.measure.MillilitrePerSecond, loss: std.nat.Nat) -> std.nat.Nat {
+  let speed = std.measure.millilitre_per_second_count(f: flow) * 1000 / std.measure.square_millimeter_count(m: area)
+  loss * 6 * speed * speed / 10000
+}
+
+fn fan_gives(share: std.nat.Nat, flow_each: std.nat.Nat) -> std.nat.Nat {
+  let stall = std.measure.pascal_count(p: extdeps.fans.arctic.arctic_p14_stall_pressure) * 1000
+  let free = std.measure.millilitre_per_second_count(f: extdeps.fans.arctic.arctic_p14_free_flow)
+  std.nat.nat_saturating_sub(a: stall * share * share / 10000, b: stall * share * flow_each / free / 100)
+}
+
+fn fans_needed(path: AirPath, flow: std.measure.MillilitrePerSecond, loss: std.nat.Nat) -> FanNeed {
+  let each = std.measure.millilitre_per_second_count(f: flow) / path.fans
+  let must = loss_millipascals(area: path.open_area, flow: flow, loss: loss)
+  match std.list.first_where(xs: std.nat.nat_range_inclusive(lo: 1, hi: 100), keep: s => fan_gives(share: s, flow_each: each) >= must) {
+    std.optional.Absent => FansCannot
+    std.optional.Present { value: s } => FansTurnAt { share: std.measure.percent(count: s) }
+  }
+}
+
+type ServiceState = MachineRunning | MachineCold | MainsConnected | MainsOff | LeadsPlugged | LeadsParked | PatchPlugged | PatchParked | StopClosed | StopOpen | CartLocked | OnBench | OnCart | CartStrapped | CartFree
+
+type ServiceStep = std.provision_order.ProvisionStep<ServiceState, ServiceState>
+
+fn service_problems(steps: std.types.List<ServiceStep>, starts: std.types.List<ServiceState>) -> std.types.List<std.provision_order.UnmetNeed<ServiceState>> {
+  std.provision_order.unmet_needs(steps: steps, available: starts, resource_of: n => n, eq: (a, b) => a == b)
+}

@@ -1,0 +1,296 @@
+module product.enclosure_layers
+
+
+type Grain
+  = OneMachine
+  | OneRack
+  | OneRow
+  | OneRoom
+  | OneSite
+  | Everywhere
+
+fn grain_rank(grain: Grain) -> std.nat.Nat {
+  match grain {
+    OneMachine => 0
+    OneRack => 1
+    OneRow => 2
+    OneRoom => 3
+    OneSite => 4
+    Everywhere => 5
+  }
+}
+
+fn next_grain(grain: Grain) -> Grain {
+  match grain {
+    OneMachine => OneRack
+    OneRack => OneRow
+    OneRow => OneRoom
+    OneRoom => OneSite
+    OneSite => Everywhere
+    Everywhere => Everywhere
+  }
+}
+
+fn inside(a: Grain, b: Grain) -> Bool { grain_rank(grain: a) < grain_rank(grain: b) }
+
+fn wider_grain(a: Grain, b: Grain) -> Grain { if inside(a: a, b: b) { b } else { a } }
+
+type Duty
+  = CarryWeight
+  | MoveAsOne
+  | StopShock
+  | StopFire
+  | ShieldRadio
+  | KeepWeatherOut
+  | KeepStrangersOut
+  | KeepNeighboursOut
+  | KeepWarmAirBack
+  | MuffleFans
+  | MoveAir
+  | SpareFans
+  | TurnMainsToDirect
+  | SpareSupply
+  | RideThroughOutage
+
+type FanNoise = NoFans | QuietFans | LoudFans | NoiseUnread
+
+type HookupSide = FrontSide | BackSide
+
+type Hookup {
+  carries: std.types.NonEmptyStr
+  side: HookupSide
+}
+
+type ComesOut
+  = AloneWhileRunning
+  | WithAllItsPeers
+  | AfterItsLayerStops
+  | ComesOutUnread
+
+type WorkingPart {
+  label: std.types.NonEmptyStr
+  does: Duty
+  comes_out: ComesOut
+  from: HookupSide
+}
+
+type EmptyPlace
+  = ClosesItself
+  | BlankedByHand
+  | StaysOpen
+  | EmptyUnread
+
+type Layer {
+  label: std.types.NonEmptyStr
+  holds: Grain
+  made_of: std.types.NonEmptyStr
+  does: std.types.List<Duty>
+  unread: std.types.List<Duty>
+  fans: FanNoise
+  by_hand: std.types.List<Hookup>
+  parts: std.types.List<WorkingPart>
+  when_taken_out: EmptyPlace?
+}
+
+type LossAllowed
+  = NothingMayStop
+  | MayStop { grain: Grain }
+
+type Neighbours = OneOwner | ManyOwners
+
+type Aims {
+  loss: LossAllowed
+  fire_may_take: Grain
+  neighbours: Neighbours
+  doubled_on_purpose: std.types.List<Duty>
+}
+
+type EnclosureDesign {
+  label: std.types.NonEmptyStr
+  aims: Aims
+  layers: std.types.List<Layer>
+  seen_in: std.types.List<extdeps.external_authority.ExternalAuthority>
+  still_to_read: std.types.NonEmptyStr
+}
+
+type DutySpan {
+  duty: Duty
+  from: Grain
+  until: Grain
+}
+
+fn span(duty: Duty, from: Grain, until: Grain) -> DutySpan { DutySpan { duty: duty, from: from, until: until } }
+
+fn does_duty(layer: Layer, duty: Duty) -> Bool { any(layer.does, d => d == duty) }
+
+fn layers_doing(layers: std.types.List<Layer>, duty: Duty) -> std.types.List<Layer> { filter(layers, l => does_duty(layer: l, duty: duty)) }
+
+fn mains_reaches(layers: std.types.List<Layer>) -> Grain {
+  fold(layers_doing(layers: layers, duty: TurnMainsToDirect), init: Everywhere, f: (acc, l) => if inside(a: l.holds, b: acc) { l.holds } else { acc })
+}
+
+fn loss_exceeded(loss: LossAllowed, grain: Grain) -> Bool {
+  match loss {
+    NothingMayStop => true
+    MayStop { grain: g } => inside(a: g, b: grain)
+  }
+}
+
+fn spares_wanted(design: EnclosureDesign, worker: Duty, spare: Duty) -> std.types.List<DutySpan> {
+  map(
+    filter(layers_doing(layers: design.layers, duty: worker), l => loss_exceeded(loss: design.aims.loss, grain: l.holds)),
+    l => span(duty: spare, from: l.holds, until: next_grain(grain: l.holds)),
+  )
+}
+
+fn noise_spans(layers: std.types.List<Layer>) -> std.types.List<DutySpan> {
+  map(filter(layers, l => l.fans == LoudFans || l.fans == NoiseUnread), l => span(duty: MuffleFans, from: l.holds, until: wider_grain(a: OneRow, b: next_grain(grain: l.holds))))
+}
+
+fn duty_spans(design: EnclosureDesign) -> std.types.List<DutySpan> {
+  let always = [
+    span(duty: MoveAsOne, from: OneMachine, until: OneRack),
+    span(duty: CarryWeight, from: OneRack, until: OneRoom),
+    span(duty: StopShock, from: mains_reaches(layers: design.layers), until: OneRow),
+    span(duty: StopFire, from: OneMachine, until: next_grain(grain: design.aims.fire_may_take)),
+    span(duty: ShieldRadio, from: OneMachine, until: Everywhere),
+    span(duty: KeepWeatherOut, from: OneMachine, until: Everywhere),
+    span(duty: KeepStrangersOut, from: OneMachine, until: Everywhere),
+    span(duty: KeepWarmAirBack, from: OneMachine, until: OneRack),
+    span(duty: KeepWarmAirBack, from: OneRack, until: OneRow),
+    span(duty: KeepWarmAirBack, from: OneRow, until: OneRoom),
+    span(duty: MoveAir, from: OneMachine, until: Everywhere),
+    span(duty: TurnMainsToDirect, from: OneMachine, until: Everywhere),
+    span(duty: RideThroughOutage, from: OneMachine, until: Everywhere),
+  ]
+  let neighbours = match design.aims.neighbours {
+    OneOwner => [] as std.types.List<DutySpan>
+    ManyOwners => [span(duty: KeepNeighboursOut, from: OneMachine, until: OneRow)]
+  }
+  filter(concat(concat(always, neighbours), concat(
+    noise_spans(layers: design.layers),
+    concat(
+      spares_wanted(design: design, worker: MoveAir, spare: SpareFans),
+      spares_wanted(design: design, worker: TurnMainsToDirect, spare: SpareSupply),
+    ),
+  )), s => inside(a: s.from, b: s.until))
+}
+
+fn stands_in(layer: Layer, span: DutySpan) -> Bool {
+  !inside(a: layer.holds, b: span.from) && inside(a: layer.holds, b: span.until)
+}
+
+type SpanStanding
+  = DoneOnce { by: std.types.NonEmptyStr }
+  | DoneAgain { by: std.types.List<std.types.NonEmptyStr> }
+  | DoneAgainOnPurpose { by: std.types.List<std.types.NonEmptyStr> }
+  | NotDone
+  | NotKnown { ask: std.types.List<std.types.NonEmptyStr> }
+
+type AssessedSpan {
+  span: DutySpan
+  standing: SpanStanding
+}
+
+fn labels_of(layers: std.types.List<Layer>) -> std.types.List<std.types.NonEmptyStr> { map(layers, l => l.label) }
+
+fn span_standing(design: EnclosureDesign, span: DutySpan) -> SpanStanding {
+  let between = filter(design.layers, l => stands_in(layer: l, span: span))
+  let doing = layers_doing(layers: between, duty: span.duty)
+  let unread = filter(between, l => any(l.unread, d => d == span.duty))
+  match first(doing) {
+    std.optional.Absent => if std.algebra.length(unread) > 0 { NotKnown { ask: labels_of(layers: unread) } } else { NotDone }
+    std.optional.Present { value: only } =>
+      if std.algebra.length(doing) == 1 { DoneOnce { by: only.label } } else {
+        if any(design.aims.doubled_on_purpose, d => d == span.duty) { DoneAgainOnPurpose { by: labels_of(layers: doing) } } else { DoneAgain { by: labels_of(layers: doing) } }
+      }
+  }
+}
+
+fn assess_enclosure(design: EnclosureDesign) -> std.types.List<AssessedSpan> {
+  map(duty_spans(design: design), s => AssessedSpan { span: s, standing: span_standing(design: design, span: s) })
+}
+
+fn only_done_by(assessed: std.types.List<AssessedSpan>, layer: Layer) -> std.types.List<Duty> {
+  flat_map(assessed, a => match a.standing {
+    DoneOnce { by: b } => if (b as String) == (layer.label as String) { [a.span.duty] } else { [] as std.types.List<Duty> }
+    _ => [] as std.types.List<Duty>
+  })
+}
+
+fn idle_duties(design: EnclosureDesign, layer: Layer) -> std.types.List<Duty> {
+  let spans = duty_spans(design: design)
+  filter(layer.does, d => !any(spans, s => s.duty == d && stands_in(layer: layer, span: s)))
+}
+
+fn reached_behind(layer: Layer) -> std.types.List<std.types.NonEmptyStr> {
+  map(filter(layer.by_hand, h => h.side == BackSide), h => h.carries)
+}
+
+fn spare_for(duty: Duty) -> Duty? {
+  match duty {
+    MoveAir => std.optional.Present { value: SpareFans }
+    TurnMainsToDirect => std.optional.Present { value: SpareSupply }
+    _ => none
+  }
+}
+
+type SpareKept = SpareThere | SpareMissing | SpareUnread
+
+fn spare_kept(layer: Layer, duty: Duty) -> SpareKept {
+  match spare_for(duty: duty) {
+    std.optional.Absent => SpareMissing
+    std.optional.Present { value: s } => if does_duty(layer: layer, duty: s) { SpareThere } else { if any(layer.unread, d => d == s) { SpareUnread } else { SpareMissing } }
+  }
+}
+
+type Stops
+  = StopsNothing
+  | StopsAll { grain: Grain }
+  | StopsUnread
+
+fn failure_stops(layer: Layer, part: WorkingPart) -> Stops {
+  match spare_kept(layer: layer, duty: part.does) {
+    SpareThere => StopsNothing
+    SpareMissing => StopsAll { grain: layer.holds }
+    SpareUnread => StopsUnread
+  }
+}
+
+fn repair_stops(layer: Layer, part: WorkingPart) -> Stops {
+  match part.comes_out {
+    AloneWhileRunning => failure_stops(layer: layer, part: part)
+    WithAllItsPeers => StopsAll { grain: layer.holds }
+    AfterItsLayerStops => StopsAll { grain: layer.holds }
+    ComesOutUnread => StopsUnread
+  }
+}
+
+type LifeStanding
+  = Tolerated { stops: Stops }
+  | TooMuchStops { grain: Grain }
+  | LifeUnread
+
+fn life_standing(loss: LossAllowed, stops: Stops) -> LifeStanding {
+  match stops {
+    StopsNothing => Tolerated { stops: stops }
+    StopsAll { grain: g } => if loss_exceeded(loss: loss, grain: g) { TooMuchStops { grain: g } } else { Tolerated { stops: stops } }
+    StopsUnread => LifeUnread
+  }
+}
+
+type PartLife {
+  layer: std.types.NonEmptyStr
+  part: WorkingPart
+  on_failure: LifeStanding
+  on_repair: LifeStanding
+}
+
+fn part_lives(design: EnclosureDesign) -> std.types.List<PartLife> {
+  flat_map(design.layers, l => map(l.parts, p => PartLife {
+    layer: l.label,
+    part: p,
+    on_failure: life_standing(loss: design.aims.loss, stops: failure_stops(layer: l, part: p)),
+    on_repair: life_standing(loss: design.aims.loss, stops: repair_stops(layer: l, part: p)),
+  }))
+}
