@@ -14,8 +14,8 @@ use super::format_error_node;
 use super::provider_acquire::{BatchFrontend, ParsedSource, ParsedSources};
 use super::source_layout_lookup::module_storage_relative;
 use super::{
-    extract_module_path, workspace_relative_repo_path, workspace_root, ModuleSourceIndex,
-    MultiEntryIndex,
+    extract_module_path, workspace_relative_repo_path, workspace_root, GraphWithIndices,
+    ModuleSourceIndex, MultiEntryIndex,
 };
 use crate::source_layout_seed_projection_generated::{
     layout_root_is_governed, LAYOUT_DEFAULT_TREE_DIRECTORY, LAYOUT_GOVERNED_ROOTS,
@@ -277,32 +277,18 @@ fn read_set_record_acquired(out: Option<&str>, kind: &str, path: &str, observati
 /// and cost equal to the loop it replaces: run's consumer reads no ownership facts and no complexity
 /// report, and the interpreter does not enforce the test-reference gate (a `test` declaration is
 /// entered only by the witness runner), so none of the three may be added to a run.
-#[allow(clippy::type_complexity)]
 pub fn resolve_entry_graph_demand_acquired(
     source_roots: &[String],
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &[])
 }
 
-#[allow(clippy::type_complexity)]
 pub fn resolve_entry_graph_demand_acquired_scoped(
     source_roots: &[String],
     entry_file: &str,
     requested: &[String],
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     let acquisition = DemandAcquisition::for_entry(source_roots, CustomRootDuplicate::Refuse)?;
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     let entry = acquisition

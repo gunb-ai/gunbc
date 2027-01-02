@@ -3,9 +3,9 @@ module test.claim.gpu_market_census_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data no_rows: Nat = 0
+data no_rows: std.nat.Nat = 0
 
-fn spec_row_count(page: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecPage) -> Nat {
+fn spec_row_count(page: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecPage) -> std.nat.Nat {
   fold(page.tables, init: no_rows, f: (acc, t) => acc + match t {
     extdeps.wikipedia.gpu_spec_table.WikipediaSpecTable { ordinal: _, heading: _, row_count: n, rows: _ } => n
     extdeps.wikipedia.gpu_spec_table.WikipediaNonSpecTable { ordinal: _, heading: _, reason: _ } => 0
@@ -50,7 +50,7 @@ fn disposition_at_ref(ref: gunbc.gpu_market.census.CensusRowRef) -> gunbc.gpu_ma
   first(gunbc.gpu_market.census.census_dispositions() |> filter(d => gunbc.gpu_market.census.census_row_ref_eq(a: gunbc.gpu_market.census.census_disposition_row(d: d), b: ref)))
 }
 
-fn disposition_at(revision: extdeps.external_authority.ExternalAuthority, table: Nat, row: Nat) -> gunbc.gpu_market.census.CensusDisposition? {
+fn disposition_at(revision: extdeps.external_authority.ExternalAuthority, table: std.nat.Nat, row: std.nat.Nat) -> gunbc.gpu_market.census.CensusDisposition? {
   disposition_at_ref(ref: gunbc.gpu_market.census.CensusRowRef { revision: revision, table: table, row: row })
 }
 
@@ -92,8 +92,8 @@ fn only_card(d: gunbc.gpu_market.census.CensusDisposition?) -> gunbc.gpu_market.
   }
 }
 
-fn gib(n: Nat) -> Nat { n * 1073741824 }
-fn mib(n: Nat) -> Nat { n * 1048576 }
+fn gib(n: std.nat.Nat) -> std.nat.Nat { n * 1073741824 }
+fn mib(n: std.nat.Nat) -> std.nat.Nat { n * 1048576 }
 
 test fn w_p40_is_one_card_at_its_stated_figures() -> Bool {
   match only_card(d: disposition_at(revision: extdeps.wikipedia.list_of_nvidia_graphics_processing_units.list_of_nvidia_graphics_processing_units_page.revision, table: 89, row: 29)) {
@@ -223,7 +223,7 @@ data fixture_covered_source: gunbc.gpu_market.census.CensusSourcePage = gunbc.gp
   page: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecPage { revision: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page.revision, html_sha256: "fixture", table_count: 0, tables: [] },
 }
 
-fn fixture_row(model: String, launch: String?, year: Nat?, gpus: Nat, sizes_mib: std.types.List<Nat>, bw_gpus: Nat, rates: std.types.List<Nat>, power_mw: std.types.List<Nat>) -> extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow {
+fn fixture_row(model: String, launch: String?, year: std.nat.Nat?, gpus: std.nat.Nat, sizes_mib: std.types.List<std.nat.Nat>, bw_gpus: std.nat.Nat, rates: std.types.List<std.nat.Nat>, power_mw: std.types.List<std.nat.Nat>) -> extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow {
   extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow {
     ordinal: 0, model: Present { value: model }, launch_cell: launch, launch_year: year,
     memory_cell: none, memory: Present { value: extdeps.wikipedia.gpu_spec_table.WikipediaMemoryCell { gpu_count: gpus, sizes_mib: sizes_mib } },
@@ -233,7 +233,7 @@ fn fixture_row(model: String, launch: String?, year: Nat?, gpus: Nat, sizes_mib:
   }
 }
 
-fn card_row(model: String, year: Nat, sizes_mib: std.types.List<Nat>) -> extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow {
+fn card_row(model: String, year: std.nat.Nat, sizes_mib: std.types.List<std.nat.Nat>) -> extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow {
   fixture_row(model: model, launch: none, year: Present { value: year }, gpus: 1, sizes_mib: sizes_mib, bw_gpus: 1, rates: [1], power_mw: [1])
 }
 
@@ -299,7 +299,7 @@ test fn w_arm_a_board_of_four_carries_one_board_power() -> Bool {
   }
 }
 
-fn tier_of_card_at(revision: extdeps.external_authority.ExternalAuthority, table: Nat, row: Nat) -> gunbc.gpu_market.workload_tier.GpuTierVerdict? {
+fn tier_of_card_at(revision: extdeps.external_authority.ExternalAuthority, table: std.nat.Nat, row: std.nat.Nat) -> gunbc.gpu_market.workload_tier.GpuTierVerdict? {
   match only_card(d: disposition_at(revision: revision, table: table, row: row)) {
     Present { value: c } => Present { value: gunbc.gpu_market.workload_tier.gpu_workload_tier(policy: gunbc.gpu_market.workload_tier.warm_agent_tier_policy, card: c) }
     Absent => none

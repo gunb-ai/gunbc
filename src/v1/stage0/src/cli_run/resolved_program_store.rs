@@ -1555,20 +1555,7 @@ fn read_set(ws: &Path, entries: &[(&str, &str)]) -> super::demand_acquire::Acqui
 mod key_algebra_tests {
     use super::*;
 
-    /// A private temporary directory per case, removed at the end of it.
-    struct Scratch(crate::cli_run::PrivateProbeRoot);
-    impl Scratch {
-        fn new() -> Self {
-            Self(crate::cli_run::test_directory())
-        }
-        fn write(&self, rel: &str, content: &str) {
-            let path = self.0.join(rel);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).expect("parent");
-            }
-            std::fs::write(path, content).expect("write");
-        }
-    }
+    use crate::cli_run::{test_directory, write_test_files};
 
     fn scope(ws: &Path, compiler: &str, functions: &[&str]) -> ProgramScope {
         program_scope(
@@ -1594,12 +1581,12 @@ mod key_algebra_tests {
     #[test]
     fn the_compiler_axis_moves_with_the_slice_and_the_toolchain_and_nothing_else() {
         use crate::closure_identity::compiler_identity_from_sources;
-        let s = Scratch::new();
+        let s = test_directory();
         let base = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: x");
         let same = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: x");
         let slice = compiler_identity_from_sources("sha256:slice-b", "rustc 1.93.0; host: x");
         let toolchain = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: y");
-        let slot = |c: &str| scope(&s.0, c, &["serve"]).slot;
+        let slot = |c: &str| scope(&s, c, &["serve"]).slot;
         assert_eq!(slot(&base), slot(&same), "one cause set is one compiler");
         assert_ne!(
             slot(&base),
@@ -1625,11 +1612,11 @@ mod key_algebra_tests {
     /// and scope under another compiler must not find the previous program.
     #[test]
     fn a_different_compiler_moves_only_the_compiler_axis() {
-        let s = Scratch::new();
-        s.write("dag/probe/serve.dag", "module probe.serve\n");
-        let closure = closure_digest(&facts(&s.0, &[("file", "dag/probe/serve.dag")]));
-        let a = scope(&s.0, "sha256:aaaa", &["serve"]);
-        let b = scope(&s.0, "sha256:bbbb", &["serve"]);
+        let s = test_directory();
+        write_test_files(&s, &[("dag/probe/serve.dag", "module probe.serve\n")]);
+        let closure = closure_digest(&facts(&s, &[("file", "dag/probe/serve.dag")]));
+        let a = scope(&s, "sha256:aaaa", &["serve"]);
+        let b = scope(&s, "sha256:bbbb", &["serve"]);
         assert_eq!(a.scope, b.scope, "the scope axis is build-independent");
         assert_ne!(
             a.slot, b.slot,
@@ -1642,33 +1629,42 @@ mod key_algebra_tests {
     /// not read does not.
     #[test]
     fn only_a_consulted_file_moves_the_closure_axis() {
-        let s = Scratch::new();
-        s.write(
-            "dag/probe/serve.dag",
-            "module probe.serve\nfn serve() -> Int { 1 }\n",
+        let s = test_directory();
+        write_test_files(
+            &s,
+            &[(
+                "dag/probe/serve.dag",
+                "module probe.serve\nfn serve() -> Int { 1 }\n",
+            )],
         );
-        s.write("dag/probe/unread.dag", "module probe.unread\n");
+        write_test_files(&s, &[("dag/probe/unread.dag", "module probe.unread\n")]);
         let recorded = [
             ("file", "dag/probe/serve.dag"),
             ("probe", "dag/probe/absent.dag"),
         ];
-        let before = closure_digest(&facts(&s.0, &recorded));
-        s.write(
-            "dag/probe/unread.dag",
-            "module probe.unread\nfn x() -> Int { 2 }\n",
+        let before = closure_digest(&facts(&s, &recorded));
+        write_test_files(
+            &s,
+            &[(
+                "dag/probe/unread.dag",
+                "module probe.unread\nfn x() -> Int { 2 }\n",
+            )],
         );
         assert_eq!(
             before,
-            closure_digest(&facts(&s.0, &recorded)),
+            closure_digest(&facts(&s, &recorded)),
             "an unread file is not in the key"
         );
-        s.write(
-            "dag/probe/serve.dag",
-            "module probe.serve\nfn serve() -> Int { 2 }\n",
+        write_test_files(
+            &s,
+            &[(
+                "dag/probe/serve.dag",
+                "module probe.serve\nfn serve() -> Int { 2 }\n",
+            )],
         );
         assert_ne!(
             before,
-            closure_digest(&facts(&s.0, &recorded)),
+            closure_digest(&facts(&s, &recorded)),
             "one byte of a read file is"
         );
     }
@@ -1676,13 +1672,13 @@ mod key_algebra_tests {
     /// A PROBED PATH THAT APPEARS moves the closure axis: the resolve chose without it.
     #[test]
     fn a_probed_path_that_appears_invalidates_the_manifest() {
-        let s = Scratch::new();
-        s.write("dag/probe/serve.dag", "module probe.serve\n");
-        let held = facts(&s.0, &[("probe", "dag/probe/shadow")]);
-        assert!(manifest_holds(&s.0, &held).expect("observable"));
-        s.write("dag/probe/shadow/x.dag", "module probe.shadow.x\n");
+        let s = test_directory();
+        write_test_files(&s, &[("dag/probe/serve.dag", "module probe.serve\n")]);
+        let held = facts(&s, &[("probe", "dag/probe/shadow")]);
+        assert!(manifest_holds(&s, &held).expect("observable"));
+        write_test_files(&s, &[("dag/probe/shadow/x.dag", "module probe.shadow.x\n")]);
         assert!(
-            !manifest_holds(&s.0, &held).expect("observable"),
+            !manifest_holds(&s, &held).expect("observable"),
             "the probe now finds a directory"
         );
     }
@@ -1690,9 +1686,9 @@ mod key_algebra_tests {
     /// THE SCOPE AXIS: the same closure asked for another function is another program.
     #[test]
     fn a_different_requested_function_moves_the_scope_axis() {
-        let s = Scratch::new();
-        let one = scope(&s.0, "sha256:aaaa", &["serve"]);
-        let two = scope(&s.0, "sha256:aaaa", &["serve", "helper"]);
+        let s = test_directory();
+        let one = scope(&s, "sha256:aaaa", &["serve"]);
+        let two = scope(&s, "sha256:aaaa", &["serve", "helper"]);
         assert_ne!(one.scope, two.scope);
         assert_ne!(one.slot, two.slot);
     }
@@ -1701,16 +1697,13 @@ mod key_algebra_tests {
     /// parse as this scope's or does not digest to its name.
     #[test]
     fn a_manifest_parses_back_to_its_facts_and_nothing_else() {
-        let s = Scratch::new();
-        s.write("dag/probe/serve.dag", "module probe.serve\n");
-        let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
-        let f = facts(
-            &s.0,
-            &[("file", "dag/probe/serve.dag"), ("dir", "dag/probe")],
-        );
+        let s = test_directory();
+        write_test_files(&s, &[("dag/probe/serve.dag", "module probe.serve\n")]);
+        let sc = scope(&s, "sha256:aaaa", &["serve"]);
+        let f = facts(&s, &[("file", "dag/probe/serve.dag"), ("dir", "dag/probe")]);
         let text = manifest_text(&sc, &f);
         assert_eq!(parse_manifest(&text, &sc).expect("parses"), f);
-        let other = scope(&s.0, "sha256:bbbb", &["serve"]);
+        let other = scope(&s, "sha256:bbbb", &["serve"]);
         assert!(
             parse_manifest(&text, &other).is_err(),
             "another compiler's manifest is refused"
@@ -1727,11 +1720,11 @@ mod key_algebra_tests {
     /// A store nested inside a source root is REFUSED with both paths named.
     #[test]
     fn a_store_nested_in_a_source_root_is_refused() {
-        let s = Scratch::new();
+        let s = test_directory();
         let err = program_scope(
             "sha256:aaaa",
-            &s.0.join("dag").join(STORE_LEAF),
-            &s.0,
+            &s.join("dag").join(STORE_LEAF),
+            &s,
             &["dag".to_string()],
             "Modules/Refuse",
             "dag/probe/serve.dag",
@@ -1745,8 +1738,8 @@ mod key_algebra_tests {
     #[test]
     fn a_private_service_store_is_selected_only_for_its_owner() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let scratch = Scratch::new();
-        let root = scratch.0.join(STORE_LEAF);
+        let scratch = test_directory();
+        let root = scratch.join(STORE_LEAF);
         let service = root.join(SERVICE_LEAF);
         std::fs::create_dir_all(&service).unwrap();
         let owner = service.metadata().unwrap().uid();
@@ -1761,7 +1754,7 @@ mod key_algebra_tests {
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o711)).unwrap();
         std::fs::remove_dir(&service).unwrap();
         assert_eq!(select(owner).unwrap(), Some(root.clone()));
-        std::os::unix::fs::symlink(scratch.0.path(), &service).unwrap();
+        std::os::unix::fs::symlink(scratch.path(), &service).unwrap();
         assert!(select(owner).is_err());
     }
 
@@ -1778,9 +1771,9 @@ mod key_algebra_tests {
     /// manifest of a removed program goes with it.
     #[test]
     fn the_budget_removes_the_least_recently_used_program_and_its_manifest() {
-        let s = Scratch::new();
-        let root = s.0.join(STORE_LEAF);
-        let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
+        let s = test_directory();
+        let root = s.join(STORE_LEAF);
+        let sc = scope(&s, "sha256:aaaa", &["serve"]);
         std::fs::create_dir_all(layout(&root).join(PROGRAMS_DIR)).unwrap();
         std::fs::create_dir_all(scope_dir(&root, &sc)).unwrap();
         let old_key = program_key(&sc, "old");
@@ -1841,9 +1834,7 @@ mod binary_slice_tests {
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         }
         fn write(&self, rel: &str, content: &str) {
-            let path = self.0.join(rel);
-            std::fs::create_dir_all(path.parent().expect("parent")).expect("parent");
-            std::fs::write(path, content).expect("write");
+            crate::cli_run::write_test_files(&self.0, &[(rel, content)]);
         }
         fn commit(&self) -> String {
             self.git(&["add", "-A"]);
