@@ -5416,6 +5416,8 @@ pub struct MultiEntryIndex {
     pool_path_lookup: std::cell::OnceCell<Rc<HashMap<String, Rc<v1_compiler_compile::SourceFile>>>>,
     /// Demand acquisition has already parsed these files in the batch's shared symbol namespace.
     acquired_syntax: provider_acquire::ParsedSources,
+    /// Paths in this index's layout admission order. A whole-pool index has no entry yet.
+    admitted_paths: Rc<im::Vector<String>>,
     /// Full parses performed while deriving reference rows. An acquired index reuses its syntax.
     reference_reading_parses: Cell<usize>,
     /// Each demanded file's full-parse reference reading (`parsed_file_references_of`), refusals
