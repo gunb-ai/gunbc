@@ -6,13 +6,15 @@ data not_issued_head: String = "the deactivation was never issued: "
 
 data released_text: String = "the controller accepted the deactivation"
 
-data unrecognised_head: String = "the controller answered something we do not recognise (exit "
+data unrecognised_head: String = "ipmitool ended with exit "
+
+data unrecognised_tail: String = " and a text we do not recognise: "
 
 data text_lead: String = ": "
 
 data clause_head: String = "the deactivation answer: "
 
-data unissued_clause: String = "the deactivation was never issued, so there is no answer"
+data recorded_lead: String = "; it is in "
 
 data unrecorded_head: String = " and it could not be recorded in "
 
@@ -25,21 +27,11 @@ fn sol_release_attempt_of(success: Bool, exit_code: Int, tool_text: String) -> S
   if success {
     SolReleaseReleased
   } else {
-    match exit_code {
-      0 => SolReleaseReleased
-      _ => SolReleaseNotReleased { answer: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer(stderr_text: tool_text), exit_code: exit_code, tool_text: tool_text }
-    }
+    SolReleaseNotReleased { answer: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer(stderr_text: tool_text), exit_code: exit_code, tool_text: tool_text }
   }
 }
 
 fn sol_release_is_issued(attempt: SolReleaseAttempt) -> Bool {
-  match attempt {
-    SolReleaseNotIssued { reason: _ } => false
-    _ => true
-  }
-}
-
-fn sol_release_answer_is_recorded(attempt: SolReleaseAttempt) -> Bool {
   match attempt {
     SolReleaseNotIssued { reason: _ } => false
     _ => true
@@ -52,8 +44,8 @@ fn sol_release_answer_text(attempt: SolReleaseAttempt) -> String {
     SolReleaseReleased => released_text
     SolReleaseNotReleased { answer: a, exit_code: e, tool_text: t } =>
       match a {
-        std.optional.Present { value: v } => extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: v)
-        std.optional.Absent => concat(unrecognised_head, concat(to_string(e), concat(text_lead, t)))
+        std.optional.Present { value: v } => extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text_with_tool_text(answer: v, tool_text: t)
+        std.optional.Absent => concat(unrecognised_head, concat(to_string(e), concat(unrecognised_tail, t)))
       }
   }
 }
@@ -62,11 +54,13 @@ fn sol_release_answer_event_act(attempt: SolReleaseAttempt) -> String {
   concat(clause_head, sol_release_answer_text(attempt: attempt))
 }
 
-fn sol_release_answer_clause(attempt: SolReleaseAttempt, event_path: String) -> String {
-  if sol_release_is_issued(attempt: attempt) {
-    concat(clause_head, concat(sol_release_answer_text(attempt), concat(events_lead, event_path)))
+fn sol_release_answer_clause(attempt: SolReleaseAttempt, recorded: Bool, event_path: String) -> String {
+  if !sol_release_is_issued(attempt: attempt) {
+    sol_release_answer_text(attempt: attempt)
+  } else if recorded {
+    concat(clause_head, concat(sol_release_answer_text(attempt: attempt), concat(recorded_lead, concat(events_lead, event_path))))
   } else {
-    unissued_clause
+    concat(clause_head, sol_release_answer_text(attempt: attempt))
   }
 }
 
@@ -74,6 +68,6 @@ fn sol_release_answer_record_note(attempt: SolReleaseAttempt, recorded: Bool, ev
   if !sol_release_is_issued(attempt: attempt) || recorded {
     ""
   } else {
-    concat(unrecorded_head, event_path)
+    concat(unrecorded_head, concat(events_lead, event_path))
   }
 }

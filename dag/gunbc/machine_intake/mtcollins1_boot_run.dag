@@ -101,9 +101,9 @@ fn mtcollins1_sol_acquire_under_unit_hold(
           }
           }
         gunbc.machine_intake.sol_capture.SolAcquireReleaseThenStart => {
-          let report = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: username, password_file: password_file, capture_path: capture_path)
+          let attempt = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: username, password_file: password_file)
           let started = mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
-          mtcollins1_sol_start_after_release(start: started, report: report, event_path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path))
+          mtcollins1_sol_start_after_release(start: started, attempt: attempt, recorded: gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: capture_path, attempt: attempt), event_path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path))
         }
         gunbc.machine_intake.sol_capture.SolAcquireStart =>
           mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
@@ -113,13 +113,20 @@ fn mtcollins1_sol_acquire_under_unit_hold(
 
 fn mtcollins1_sol_start_after_release(
   start: std.process.ProcessExit,
-  report: gunbc.machine_intake.sol_capture.SolReleaseReport,
+  attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt,
+  recorded: Bool,
   event_path: String,
-) -> std.process.ProcessExit {
+) -> std.process.ProcessExit
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_start_failure_text_names_the_answer_and_the_missing_record"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_start_of_a_session_after_a_refused_deactivation_still_starts"),
+  ]
+{
   match start {
     std.process.ExitSuccess => std.process.ExitSuccess
     std.process.ExitFailure { code: c, reason: r } =>
-      std.process.ExitFailure { code: c, reason: concat(concat(r, gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: report.attempt, event_path: event_path)), gunbc.machine_intake.sol_release_answer.sol_release_answer_record_note(attempt: report.attempt, recorded: report.answer_recorded, event_path: event_path)) }
+      std.process.ExitFailure { code: c, reason: concat(concat(r, gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: attempt, recorded: recorded, event_path: event_path)), gunbc.machine_intake.sol_release_answer.sol_release_answer_record_note(attempt: attempt, recorded: recorded, event_path: event_path)) }
   }
 }
 
@@ -1592,7 +1599,7 @@ type MtCollins1SolRelease {
 }
 
 fn mtcollins1_sol_release_failure_text(teardown: MtCollins1SolRelease, event_path: String) -> String {
-  concat(concat("mtcollins1 boot: ", gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: teardown.outcome)), concat(concat("; ", gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: teardown.attempt, event_path: event_path)), gunbc.machine_intake.sol_release_answer.sol_release_answer_record_note(attempt: teardown.attempt, recorded: teardown.answer_recorded, event_path: event_path)))
+  concat(concat("mtcollins1 boot: ", gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: teardown.outcome)), concat("; ", concat(gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: teardown.attempt, recorded: teardown.answer_recorded, event_path: event_path), gunbc.machine_intake.sol_release_answer.sol_release_answer_record_note(attempt: teardown.attempt, recorded: teardown.answer_recorded, event_path: event_path))))
 }
 
 fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, password_file: String, pid_path: String, capture_path: String) -> gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease
@@ -1604,9 +1611,9 @@ fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHold
     std.optional.Absent => gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: gunbc.machine_intake.sol_capture.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }, attempt: gunbc.machine_intake.sol_release_answer.SolReleaseNotIssued { reason: "the BMC is not BmcSecured, so no deactivate was issued" }, answer_recorded: true }
     std.optional.Present { value: user } => {
       let _recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: capture_path, act: gunbc.machine_intake.sol_capture.sol_teardown_act)
-      let report = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr, capture_path: capture_path)
+      let attempt = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr)
       let outcome = gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
-      gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: outcome, attempt: report.attempt, answer_recorded: report.answer_recorded }
+      gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: outcome, attempt: attempt, answer_recorded: gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: capture_path, attempt: attempt) }
     }
   }
 }
