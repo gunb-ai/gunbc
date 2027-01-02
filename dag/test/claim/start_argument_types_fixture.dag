@@ -1,0 +1,18 @@
+module test.claim.start_argument_types_fixture
+
+
+fn named_cli(node_id: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  if (node_id as String) == "node-1" { std.process.ExitSuccess } else { std.process.exit_failure(reason: "another value arrived") }
+}
+
+fn minted_cli(node_id: gunbc.planning.piece.MintedIdentity) -> std.process.ProcessExit {
+  if (node_id as String) == "node-1" { std.process.ExitSuccess } else { std.process.exit_failure(reason: "another value arrived") }
+}
+
+fn optional_cli(path: String?) -> std.process.ProcessExit {
+  match path {
+    std.optional.Present { value } =>
+      if value == "path-1" { std.process.ExitSuccess } else { std.process.exit_failure(reason: "another text arrived") }
+    std.optional.Absent => std.process.exit_failure(reason: "no text arrived")
+  }
+}

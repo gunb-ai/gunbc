@@ -1,0 +1,50 @@
+module test.claim.start_argument_types_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data fixture_entry: String = "dag/test/claim/start_argument_types_fixture.dag"
+
+fn program_path(root: String) -> std.types.FilePath {
+  concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root), "/gunbc") as std.types.FilePath
+}
+
+fn run_words(function: String, argument: String) -> std.types.List<String> {
+  ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", test.claim.start_argument_types_wet_witness.fixture_entry, "--function", function, "--arg", argument]
+}
+
+test fn a_nonempty_string_parameter_takes_a_start_argument() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: test.claim.start_argument_types_wet_witness.program_path(root: root),
+    args: test.claim.start_argument_types_wet_witness.run_words(function: "named_cli", argument: "node_id=node-1"),
+    stderr_capture: std.shell_stream_capture.Complete,
+  )
+  run.exit_code == 0
+}
+
+test fn a_minted_identity_parameter_refuses_a_start_argument() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: test.claim.start_argument_types_wet_witness.program_path(root: root),
+    args: test.claim.start_argument_types_wet_witness.run_words(function: "minted_cli", argument: "node_id=node-1"),
+    stderr_capture: std.shell_stream_capture.Complete,
+  )
+  run.exit_code != 0 && std.algebra.string_contains(s: run.stderr, pattern: "which `gunbc run --arg` cannot inhabit")
+}
+
+test fn an_optional_string_parameter_takes_the_text_it_is_given() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+  let codes = ["path=path-1", "path=path-2"] |> map(argument => {
+    let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: root,
+      bin_path: test.claim.start_argument_types_wet_witness.program_path(root: root),
+      args: test.claim.start_argument_types_wet_witness.run_words(function: "optional_cli", argument: argument),
+      stderr_capture: std.shell_stream_capture.Complete,
+    )
+    [run.exit_code == 0, std.algebra.string_contains(s: run.stderr, pattern: "another text arrived")]
+  })
+  codes == [[true, false], [false, true]]
+}

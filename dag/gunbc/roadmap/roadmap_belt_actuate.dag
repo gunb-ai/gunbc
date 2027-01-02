@@ -15328,6 +15328,21 @@ fn belt_obligation_start(instance: gunbc.roadmap.roadmap_dashboard_instance.Host
 data belt_attempt_obligations_function: String = "belt_attempt_obligations_cli"
 data belt_instance_obligation_function: String = "belt_instance_obligation_cli"
 
+fn belt_attempt_obligations_arguments(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.types.List<String> {
+  [join(["node_id=", node_id], ""), join(["attempt_key=", attempt_key], "")]
+}
+
+fn belt_instance_obligation_arguments(kind: gunbc.roadmap.roadmap_belt_obligation.BeltInstanceObligationKind) -> std.types.List<String> {
+  [join(["kind=", gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_kind_key(kind: kind)], "")]
+}
+
+fn belt_operator_step_arguments(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, step: gunbc.roadmap.roadmap_spawn_mode.OperatorStepKind, expected_head: String) -> std.types.List<String> {
+  concat(gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_arguments(node_id: node_id, attempt_key: attempt_key), [
+    join(["step=", gunbc.roadmap.roadmap_spawn_mode.operator_step_kind_label(k: step)], ""),
+    join(["expected_head=", expected_head], ""),
+  ])
+}
+
 fn belt_attempt_obligations_enqueue(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue {
   let unit = gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key)
   match gunbc.roadmap.roadmap_attempt_exit_spool.attempt_exit_hook(instance_root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key, role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptObligationRole, record_owner: instance.directory_owner) {
@@ -15338,7 +15353,7 @@ fn belt_attempt_obligations_enqueue(instance: gunbc.roadmap.roadmap_dashboard_in
         work: gunbc.roadmap.roadmap_spawn_mode.AutomaticAttemptWork { node_id: node_id as std.types.NonEmptyStr, attempt_key: attempt_key as std.types.NonEmptyStr },
         unit: unit,
         function: belt_attempt_obligations_function,
-        args: [join(["node_id=", node_id], ""), join(["attempt_key=", attempt_key], "")],
+        args: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_arguments(node_id: node_id, attempt_key: attempt_key),
         stop_hook: Present { value: exec_line },
         run_bound: gunbc.live_deploy.belt_cadence.belt_attempt_obligation_unit_run_bound(),
       )
@@ -15351,7 +15366,7 @@ fn belt_instance_obligation_enqueue(instance: gunbc.roadmap.roadmap_dashboard_in
     work: belt_instance_obligation_work(kind: kind),
     unit: gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_unit_name(instance_id: instance.instance_id as String, kind: kind),
     function: belt_instance_obligation_function,
-    args: [join(["kind=", gunbc.roadmap.roadmap_belt_obligation.belt_instance_obligation_kind_key(kind: kind)], "")],
+    args: gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_arguments(kind: kind),
     stop_hook: Absent,
     run_bound: gunbc.live_deploy.belt_cadence.instance_obligation_run_bound(kind: kind),
   )
@@ -16500,7 +16515,7 @@ fn belt_operator_step_start_for_instance(instance: gunbc.roadmap.roadmap_dashboa
             work: (gunbc.roadmap.roadmap_spawn_mode.OperatorStep { node_id: node_id as std.types.NonEmptyStr, attempt_key: attempt_key as std.types.NonEmptyStr, step: step, expected_head: expected_head as std.types.NonEmptyStr }),
             unit: gunbc.systemd_unit_names.belt_attempt_obligation_unit_name(node_id: node_id, attempt_key: attempt_key),
             function: belt_operator_step_run_function,
-            args: [join(["node_id=", node_id], ""), join(["attempt_key=", attempt_key], ""), join(["step=", gunbc.roadmap.roadmap_spawn_mode.operator_step_kind_label(k: step)], ""), join(["expected_head=", expected_head], "")],
+            args: gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_arguments(node_id: node_id, attempt_key: attempt_key, step: step, expected_head: expected_head),
             stop_hook: Absent,
             run_bound: gunbc.live_deploy.belt_cadence.belt_attempt_obligation_unit_run_bound(),
           ) {
