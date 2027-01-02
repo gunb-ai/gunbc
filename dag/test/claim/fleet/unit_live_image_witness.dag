@@ -902,6 +902,7 @@ type UnitCopyScript sole_constructor {
   placed: Bool
   runner_scratch_lost: Bool
   room_unreadable: Bool
+  edge_removal_fails: Bool
 }
 
 fn unit_script(standing: Bool, free: std.types.NonEmptyStr, size: std.types.NonEmptyStr, hex: std.types.NonEmptyStr, staged: std.types.NonEmptyStr, pull_bad: Bool, push_bad: Bool, stray: Bool, placed: Bool, scratch_lost: Bool, room_bad: Bool) -> UnitCopyScript {
@@ -917,6 +918,7 @@ fn unit_script(standing: Bool, free: std.types.NonEmptyStr, size: std.types.NonE
     placed: placed,
     runner_scratch_lost: scratch_lost,
     room_unreadable: room_bad,
+    edge_removal_fails: false,
   }
 }
 
@@ -937,6 +939,7 @@ fn unit_script_with_stray(base: UnitCopyScript, stray: Bool) -> UnitCopyScript {
     placed: base.placed,
     runner_scratch_lost: base.runner_scratch_lost,
     room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -953,6 +956,7 @@ fn unit_script_with_push(base: UnitCopyScript, push_bad: Bool) -> UnitCopyScript
     placed: base.placed,
     runner_scratch_lost: base.runner_scratch_lost,
     room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -969,6 +973,7 @@ fn unit_script_with_pull(base: UnitCopyScript, pull_bad: Bool) -> UnitCopyScript
     placed: base.placed,
     runner_scratch_lost: base.runner_scratch_lost,
     room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -985,6 +990,7 @@ fn unit_script_with_free(base: UnitCopyScript, free: std.types.NonEmptyStr, room
     placed: base.placed,
     runner_scratch_lost: base.runner_scratch_lost,
     room_unreadable: room_bad,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -1001,6 +1007,7 @@ fn unit_script_with_scratch(base: UnitCopyScript, scratch_lost: Bool) -> UnitCop
     placed: base.placed,
     runner_scratch_lost: scratch_lost,
     room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -1017,6 +1024,7 @@ fn unit_script_with_placed(base: UnitCopyScript, placed: Bool) -> UnitCopyScript
     placed: placed,
     runner_scratch_lost: base.runner_scratch_lost,
     room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -1033,6 +1041,7 @@ fn unit_script_with_staged_hex(base: UnitCopyScript, staged: std.types.NonEmptyS
     placed: base.placed,
     runner_scratch_lost: base.runner_scratch_lost,
     room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -1049,6 +1058,7 @@ fn unit_script_with_standing(base: UnitCopyScript, standing: Bool) -> UnitCopySc
     placed: base.placed,
     runner_scratch_lost: base.runner_scratch_lost,
     room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
   }
 }
 
@@ -1090,6 +1100,23 @@ fn unit_script_scratch_lost() -> UnitCopyScript {
 
 fn unit_script_edge_placed() -> UnitCopyScript {
   unit_script_with_placed(base: unit_good_base(), placed: true)
+}
+
+fn unit_script_with_removal_failure(base: UnitCopyScript) -> UnitCopyScript {
+  UnitCopyScript {
+    standing: base.standing,
+    free_bytes: base.free_bytes,
+    size_bytes: base.size_bytes,
+    copy_hex: base.copy_hex,
+    staged_hex: base.staged_hex,
+    pull_fails: base.pull_fails,
+    push_fails: base.push_fails,
+    stray: base.stray,
+    placed: base.placed,
+    runner_scratch_lost: base.runner_scratch_lost,
+    room_unreadable: base.room_unreadable,
+    edge_removal_fails: true,
+  }
 }
 
 fn unit_script_not_standing() -> UnitCopyScript {
@@ -1276,6 +1303,8 @@ fn unit_reply_for(s: UnitCopyScript, remote: Bool, words: std.types.List<String>
     } else {
       unit_replied(code: 0, out: "", err: "")
     }
+  } else if tool == "rm" && remote && s.edge_removal_fails && unit_words_contain(words: words, wanted: edge_scratch_dir as String) {
+    unit_replied(code: 1, out: "", err: "rm: cannot remove the edge scratch folder: Device or resource busy")
   } else if tool == "mkdir" || tool == "install" || tool == "ln" || tool == "chmod" || tool == "sync" || tool == "rm" || tool == "mv" || tool == "cp" || tool == "touch" || tool == "stat" || tool == "getfacl" {
     unit_replied(code: 0, out: "", err: "")
   } else {
@@ -1804,9 +1833,19 @@ test fn the_observation_and_the_receipt_sentence_name_no_location() -> Bool {
 test fn the_copy_text_names_the_removals_that_really_happened() -> Bool {
   let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
   let text = gunbc.fleet.unit_live_image.unit_live_image_stage_text(stage: unit_run_stage(run: run))
-  string_contains(s: text, pattern: "runner scratch")
-    && string_contains(s: text, pattern: "edge scratch")
+  string_contains(s: text, pattern: runner_scratch_dir as String)
+    && string_contains(s: text, pattern: edge_scratch_dir as String)
+    && string_contains(s: text, pattern: " removed")
     && !string_contains(s: text, pattern: "no scratch folder was acquired")
+}
+
+test fn a_scratch_folder_that_refused_to_be_removed_is_named_as_left_behind() -> Bool {
+  let run = unit_stage_in_frame(s: unit_script_with_removal_failure(base: unit_good_base()), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
+  let text = gunbc.fleet.unit_live_image.unit_live_image_stage_text(stage: unit_run_stage(run: run))
+  string_contains(s: text, pattern: edge_scratch_dir as String)
+    && string_contains(s: text, pattern: "REMOVAL FAILED")
+    && string_contains(s: text, pattern: runner_scratch_dir as String)
+    && !string_contains(s: text, pattern: "both scratch folders were removed")
 }
 
 test fn an_image_that_was_never_built_reaches_the_build_and_copies_nothing() -> Bool {
