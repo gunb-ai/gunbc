@@ -268,55 +268,92 @@ test fn env_command_without_git_is_admitted() -> Bool {
 }
 
 test fn env_with_an_unreadable_option_before_git_is_refused() -> Bool {
-  !gunbc.command_runner.git_route_wall_admits(
+  match gunbc.git_argv_route_wall.git_route_wall_verdict(
     command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--chdir=/tmp/seed-repo", "git", "commit", "--allow-empty", "-m", "guard"]),
-  )
-    && !gunbc.command_runner.git_route_wall_admits(
-      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-S", "git status --porcelain"]),
-    )
-    && !gunbc.command_runner.git_route_wall_admits(
-      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-Sgit commit --allow-empty -m guard"]),
-    )
-    && !gunbc.command_runner.git_route_wall_admits(
-      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--split-string=git commit --allow-empty -m guard"]),
-    )
-    && !gunbc.command_runner.git_route_wall_admits(
-      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-vS", "git", "commit", "--allow-empty", "-m", "guard"]),
-    )
-    && !gunbc.command_runner.git_route_wall_admits(
-      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--split=git commit --allow-empty -m guard"]),
-    )
-    && !gunbc.command_runner.git_route_wall_admits(
-      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--chdir=/tmp/seed-repo", "-S", "git commit --allow-empty -m guard"]),
-    )
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-S", "git status --porcelain"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-Sgit commit --allow-empty -m guard"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--split-string=git commit --allow-empty -m guard"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-vS", "git", "commit", "--allow-empty", "-m", "guard"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--split=git commit --allow-empty -m guard"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--chdir=/tmp/seed-repo", "-S", "git commit --allow-empty -m guard"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
 }
 
-test fn the_unreadable_verdict_names_its_option_and_not_bare_mutation() -> Bool {
+test fn the_unreadable_verdict_gives_the_place_and_not_bare_mutation() -> Bool {
   match gunbc.git_argv_route_wall.git_route_wall_verdict(
     command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-S", "git commit --allow-empty -m guard"]),
   ) {
     gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env option -S at workdir-free route")
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
         && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
         && std.algebra.string_contains(s: exit_reason, pattern: " for program /usr/bin/env; use gunbc.git_workdir_free_route")
     gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
   }
     && match gunbc.git_argv_route_wall.git_route_wall_verdict(
-      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--chdir=/tmp/seed-repo", "git", "commit", "--allow-empty", "-m", "guard"]),
+      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-u", "GIT_DIR", "--foo bar marker-not-printed"]),
     ) {
-      gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
-        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env option --chdir at workdir-free route")
+      gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
+        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 3 at workdir-free route")
           && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+          && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
+          && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
       gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
     }
 }
 
-test fn the_unreadable_name_is_cut_and_carries_no_value() -> Bool {
+test fn the_unreadable_verdict_carries_no_text_of_the_word() -> Bool {
   match gunbc.git_argv_route_wall.git_route_wall_verdict(
     command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-Sgit -c marker-not-printed commit"]),
   ) {
     gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env option -S at workdir-free route")
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
         && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
         && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
     gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
@@ -325,7 +362,16 @@ test fn the_unreadable_name_is_cut_and_carries_no_value() -> Bool {
       command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--split-string=marker-not-printed"]),
     ) {
       gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env option --split-string at workdir-free route")
+        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+          && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
+          && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
+      gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+    }
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--foo bar marker-not-printed"]),
+    ) {
+      gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
+        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
           && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
           && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
       gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
@@ -357,6 +403,9 @@ test fn two_unsets_and_a_setting_in_front_of_git_are_read_as_envs_own_words() ->
     && !gunbc.command_runner.git_route_wall_admits(
       command: test.claim.git_command_runner_route_wall_witness.witness_guarded_command(bindings: bindings, arguments: extdeps.git.shape_git_commit_allow_empty_args(message: "guard")),
     )
+    && gunbc.command_runner.git_route_wall_admits(
+      command: test.claim.git_command_runner_route_wall_witness.witness_guarded_command(bindings: bindings, arguments: concat(["-C", "/tmp/seed-repo"], items: extdeps.git.shape_git_commit_allow_empty_args(message: "guard"))),
+    )
 }
 
 test fn env_chdir_folder_naming_github_is_read_as_a_directory_not_as_git() -> Bool {
@@ -387,4 +436,69 @@ test fn env_behind_env_is_walked_further() -> Bool {
     && gunbc.command_runner.git_route_wall_admits(
       command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-u", "GIT_DIR", "env", "-i", "git", "status", "--porcelain", "-z"]),
     )
+}
+
+test fn an_unreadable_option_word_whose_last_part_reads_as_env_is_still_unreadable() -> Bool {
+  match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-Sgit commit --allow-empty -m a/env"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
+        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+}
+
+test fn a_setting_naming_git_is_not_the_program() -> Bool {
+  match gunbc.git_argv_route_wall.git_route_wall_verdict(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["X=/bin/git", "git", "commit", "--allow-empty", "-m", "guard"]),
+  ) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } => cause == "git route wall: bare mutating argv refused at workdir-free route; use gunbc.git_workdir_free_route"
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+  }
+    && gunbc.command_runner.git_route_wall_admits(
+      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["X=/bin/git", "git", "-C", "/tmp/seed-repo", "commit", "--allow-empty", "-m", "guard"]),
+    )
+}
+
+test fn a_setting_naming_git_before_a_plain_program_is_admitted() -> Bool {
+  gunbc.command_runner.git_route_wall_admits(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["X=/bin/git", "ls"]),
+  )
+}
+
+test fn the_option_operand_is_read_as_the_options_whatever_it_looks_like() -> Bool {
+  gunbc.command_runner.git_route_wall_admits(
+    command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-u", "git", "ls"]),
+  )
+    && match gunbc.git_argv_route_wall.git_route_wall_verdict(
+      command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-C", "-S", "git", "commit", "--allow-empty", "-m", "guard"]),
+    ) {
+      gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } => cause == "git route wall: bare mutating argv refused at workdir-free route; use gunbc.git_workdir_free_route"
+      gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
+    }
+}
+
+test fn env_before_a_bare_commit_is_refused_in_run_shell_command() -> Bool {
+  match test.claim.git_command_runner_route_wall_witness.wall_answer(fn(_s) { gunbc.command_runner.run_shell_command(command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-u", "GIT_DIR", "git", "commit", "--allow-empty", "-m", "guard"]), transport: extdeps.exec.command.LocalExec) }) {
+    test.claim.git_command_runner_route_wall_witness.WallRan { value: r, dispatched: d } => test.claim.git_command_runner_route_wall_witness.exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
+    test.claim.git_command_runner_route_wall_witness.WallFrameRefused => false
+    test.claim.git_command_runner_route_wall_witness.WallFrameInterrupted => false
+  }
+}
+
+test fn env_before_a_bare_commit_is_refused_in_stdin_local() -> Bool {
+  match test.claim.git_command_runner_route_wall_witness.wall_answer(fn(_s) { test.claim.git_command_runner_route_wall_witness.witness_stdin_command(command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-u", "GIT_DIR", "git", "commit", "--allow-empty", "-m", "guard"])) }) {
+    test.claim.git_command_runner_route_wall_witness.WallRan { value: r, dispatched: d } => test.claim.git_command_runner_route_wall_witness.exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
+    test.claim.git_command_runner_route_wall_witness.WallFrameRefused => false
+    test.claim.git_command_runner_route_wall_witness.WallFrameInterrupted => false
+  }
+}
+
+test fn env_before_a_bare_commit_is_refused_in_observe_outcome() -> Bool {
+  match test.claim.git_command_runner_route_wall_witness.wall_answer(fn(_s) { gunbc.command_runner.run_shell_command_observe_outcome(command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-u", "GIT_DIR", "git", "commit", "--allow-empty", "-m", "guard"]), transport: extdeps.exec.command.LocalExec) }) {
+    test.claim.git_command_runner_route_wall_witness.WallRan { value: o, dispatched: d } => test.claim.git_command_runner_route_wall_witness.outcome_is_wall_not_spawned(o: o, dispatched: d, program: "/usr/bin/env" as std.types.NonEmptyStr)
+    test.claim.git_command_runner_route_wall_witness.WallFrameRefused => false
+    test.claim.git_command_runner_route_wall_witness.WallFrameInterrupted => false
+  }
 }
