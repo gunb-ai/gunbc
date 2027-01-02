@@ -6,12 +6,16 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data control_root: String = "/tmp/gunbc-belt-spawn-instance-control"
 
 fn control_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  test.claim.roadmap.belt_spawn_instance_wet_witness.control_instance_under(root: test.claim.roadmap.belt_spawn_instance_wet_witness.control_root)
+}
+
+fn control_instance_under(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
     deployment: gunbc.deployment_risk.deployment_id(name: "belt-spawn-instance-control" as std.types.NonEmptyStr),
     instance_id: "belt-spawn-instance-control" as std.types.NonEmptyStr,
     stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     layout: gunbc.host.host_layout.srv1_host_layout(),
-    root: control_root as std.types.FilePath,
+    root: root as std.types.FilePath,
     serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18131,
     source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
@@ -47,7 +51,9 @@ fn admission_detail(o: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> S
 }
 
 test fn the_timer_route_spawn_probes_the_instance_it_was_handed() -> Bool {
-  let instance = control_instance()
+  let parent = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_belt_spawn_parent.") { std.optional.Present { value } => value, std.optional.Absent => return false }
+  let child_root = join([parent, "/belt-spawn-instance-control"], "")
+  let instance = test.claim.roadmap.belt_spawn_instance_wet_witness.control_instance_under(root: child_root)
   let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_tick_spawn_decided(
     instance: instance,
     decisions: [gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided {
@@ -58,13 +64,16 @@ test fn the_timer_route_spawn_probes_the_instance_it_was_handed() -> Bool {
     start_answer: m => gunbc.roadmap.roadmap_belt_actuate.belt_start_answer_for_member(instance: instance, m: m),
   )
   let details = outcomes |> map(o => admission_detail(o: o))
-  count(details) == 1
-    && all(details, d => string_contains(s: d, pattern: control_root))
-    && all(details, d => !string_contains(s: d, pattern: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().repo_root as String))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent)
+  removed.success && count(details) == 1
+    && all(details, d => std.algebra.string_contains(s: d, pattern: child_root))
+    && all(details, d => !std.algebra.string_contains(s: d, pattern: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().repo_root as String))
 }
 
 test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
-  let instance = control_instance()
+  let parent = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_belt_spawn_parent.") { std.optional.Present { value } => value, std.optional.Absent => return false }
+  let child_root = join([parent, "/belt-spawn-instance-control"], "")
+  let instance = test.claim.roadmap.belt_spawn_instance_wet_witness.control_instance_under(root: child_root)
   let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_tick_spawn_decided(
     instance: instance,
     decisions: [gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided {
@@ -74,7 +83,8 @@ test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
     workdir: instance.repo_root as String,
     start_answer: m => gunbc.roadmap.roadmap_belt_actuate.belt_start_answer_for_member(instance: instance, m: m),
   )
-  count(outcomes) == 1
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent)
+  removed.success && count(outcomes) == 1
     && all(outcomes, o => match o {
       gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: _, step, detail: _, provider: _, launch: _ } => step == "footprint-root-absent"
       gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: _, session_name: _, provider: _, launch: _ } => false

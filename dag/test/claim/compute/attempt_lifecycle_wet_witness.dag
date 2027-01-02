@@ -3,8 +3,8 @@ module test.claim.compute.attempt_lifecycle_wet_witness
 
 
 
-fn fresh_root() -> String {
-  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_attempt.XXXXXX").path
+fn fresh_root() -> std.optional.Optional<String> {
+  test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_attempt.")
 }
 
 fn record_for(reference: String) -> gunbc.compute.attempt_lifecycle.AttemptRecord {
@@ -87,7 +87,7 @@ fn lost_race(t: gunbc.compute.attempt_lifecycle.AttemptTransition) -> Bool {
 }
 
 test fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: root as std.types.NonEmptyStr)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -117,7 +117,7 @@ fn a_terminal_transition_refuses_a_launch_that_had_not_spawned_yet_cell(root: st
 }
 
 test fn a_launch_that_won_refuses_a_recovery_arriving_behind_it() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: root as std.types.NonEmptyStr)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -145,7 +145,7 @@ fn a_launch_that_won_refuses_a_recovery_arriving_behind_it_cell(root: std.types.
 }
 
 test fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: root as std.types.NonEmptyStr)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -170,7 +170,7 @@ fn the_unit_binding_is_read_back_from_the_record_the_attempt_wrote_cell(root: st
 }
 
 test fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: root)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -195,7 +195,7 @@ fn begin_launch_refuses_a_record_whose_reference_is_not_the_slot_key_cell(root: 
 }
 
 test fn settling_records_why_and_does_not_erase_what_it_settled() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = settling_records_why_and_does_not_erase_what_it_settled_cell(root: root as std.types.NonEmptyStr)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -267,7 +267,7 @@ test fn a_launched_attempt_is_recovered_only_on_an_ended_unit() -> Bool {
 }
 
 test fn an_undecodable_slot_is_unreadable_and_never_absent() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = an_undecodable_slot_is_unreadable_and_never_absent_cell(root: root as std.types.NonEmptyStr)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -350,7 +350,7 @@ test fn a_terminal_verdict_outside_the_closed_set_is_unreadable() -> Bool {
 }
 
 test fn an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = an_over_long_pre_launch_declaration_refuses_at_open_and_is_not_clamped_cell(root: root as std.types.NonEmptyStr)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -395,7 +395,7 @@ fn layout_at(root: String) -> gunbc.compute.work_provider_local.ComputeLayout {
 }
 
 test fn the_loser_of_a_launch_race_never_reports_that_it_settled_the_slot() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = the_loser_of_a_launch_race_never_reports_that_it_settled_the_slot_cell(root: root)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -454,7 +454,7 @@ fn fixture_toolchain(rustc: String) -> gunbc.compute.work_request.AdmittedToolch
 }
 
 test fn the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spawn() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spawn_cell(root: root)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -479,7 +479,7 @@ fn the_ceiling_retry_opens_its_own_attempt_and_a_held_slot_refuses_it_before_spa
 }
 
 test fn a_refused_reservation_closes_the_slot_it_was_taken_under() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = a_refused_reservation_closes_the_slot_it_was_taken_under_cell(root: root)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -509,7 +509,7 @@ fn a_refused_reservation_closes_the_slot_it_was_taken_under_cell(root: String) -
 }
 
 test fn a_build_record_round_trips_and_a_dependent_resolves_verified_binaries() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_matstore.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let root = gunbc.compute.work_provider_local.ComputeStore { root: std.materialization_store_grant.WitnessScratchRoot { root: root_path }, budgets: [extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: std.cache_identity.compute_work_artifact_kind, budget: std.measure.byte_size(count: 1048576) }] }
   let layout = gunbc.compute.work_provider_local.ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
@@ -570,7 +570,7 @@ fn target_lifetime_settle(root_path: String, write_log: Bool) -> gunbc.compute.w
 }
 
 test fn a_settlement_that_landed_removes_the_owned_target() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_life.XXXXXX").path
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_target_life.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let r = target_lifetime_settle(root_path: root_path, write_log: true)
   let gone = reuse_path_absent(path: gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: "owned"))
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
@@ -579,7 +579,7 @@ test fn a_settlement_that_landed_removes_the_owned_target() -> Bool {
 }
 
 test fn a_settlement_that_failed_keeps_the_owned_target_and_refuses_located() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_target_life.XXXXXX").path
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_target_life.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let r = target_lifetime_settle(root_path: root_path, write_log: false)
   let kept = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([gunbc.owned_cargo_target.owned_cargo_target_dir(base_root: root_path, owner: "owned"), "/artifact"], "")).success
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
@@ -626,7 +626,7 @@ fn fence_document_is(served: String?, expected: String) -> Bool {
 }
 
 test fn a_superseded_producers_late_commit_is_refused_and_the_successors_record_stands() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_commit_fence.XXXXXX").path
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_commit_fence.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let successor = fence_settle(root_path: root_path, who: "successor", blob: "b-successor")
   let successor_document = gunbc.compute.work_request.work_outcome_wire(o: fence_outcome(layout: fence_layout(root_path: root_path, who: "successor"), blob: "b-successor"), subject: fixture_subject(tree: reuse_tree()), op: gunbc.compute.work_request.work_default_build())
   let after_successor = fence_served_document(root_path: root_path)
@@ -730,9 +730,9 @@ fn reuse_served_without_production(root_path: String) -> Bool {
 }
 
 test fn the_production_leaf_attaches_to_a_committed_record_and_does_not_enter_production() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
-  let committed = reuse_commit(root_path: root_path)
-  let served = reuse_served_without_production(root_path: root_path)
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_matstore.") { std.optional.Present { value } => value, std.optional.Absent => return false }
+  let committed = test.claim.compute.attempt_lifecycle_wet_witness.reuse_commit(root_path: root_path)
+  let served = if !committed { false } else { test.claim.compute.attempt_lifecycle_wet_witness.reuse_served_without_production(root_path: root_path) }
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   committed && served
 }
@@ -768,7 +768,7 @@ fn reuse_refuses_both_reads(root_path: String) -> Bool {
 }
 
 test fn a_stored_binary_whose_bytes_changed_refuses_and_is_not_served_or_rebuilt() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_matstore.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let committed = reuse_commit(root_path: root_path)
   let before = reuse_served_and_resolved(root_path: root_path)
   let part = reuse_gunbc_part_path(root_path: root_path)
@@ -779,7 +779,7 @@ test fn a_stored_binary_whose_bytes_changed_refuses_and_is_not_served_or_rebuilt
 }
 
 test fn a_stored_binary_that_went_missing_refuses_and_is_not_served_or_rebuilt() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_matstore.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let committed = reuse_commit(root_path: root_path)
   let before = reuse_served_and_resolved(root_path: root_path)
   let part = reuse_gunbc_part_path(root_path: root_path)
@@ -790,7 +790,7 @@ test fn a_stored_binary_that_went_missing_refuses_and_is_not_served_or_rebuilt()
 }
 
 test fn a_build_whose_declared_output_is_missing_commits_no_record() -> Bool {
-  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_matstore.XXXXXX").path
+  let root_path = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_matstore.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let layout = gunbc.compute.work_provider_local.ComputeLayout {
     root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
     leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
@@ -818,7 +818,7 @@ test fn a_build_whose_declared_output_is_missing_commits_no_record() -> Bool {
 }
 
 test fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: root as std.types.NonEmptyStr)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
@@ -844,7 +844,7 @@ fn a_settled_attempt_refuses_a_second_terminal_on_the_payload_route_cell(root: s
 }
 
 test fn a_retry_opened_at_a_claim_owned_store_refuses_an_uncited_cause_and_leaves_the_slot_absent() -> Bool {
-  let root = fresh_root()
+  let root = match test.claim.compute.attempt_lifecycle_wet_witness.fresh_root() { std.optional.Present { value } => value, std.optional.Absent => return false }
   let ok = match flat_slots_at(root: root as String) {
     Absent => false
     Present { value: slots } => {
