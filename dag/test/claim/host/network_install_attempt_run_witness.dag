@@ -894,7 +894,8 @@ test fn a_flush_that_fails_refuses_the_run_and_leaves_the_attempt_open() -> Bool
         os_observation: call.os_observation,
         decided_at: call.decided_at
       )
-      test.claim.host.network_install_attempt_run_witness.refusal_names(answer: answer, needle: "was not recorded")
+      test.claim.host.network_install_attempt_run_witness.refusal_names(answer: answer, needle: "no confirmed record")
+        && test.claim.host.network_install_attempt_run_witness.refusal_names(answer: answer, needle: "nothing was published")
         && test.claim.host.network_install_attempt_run_witness.store_open_with(
              answer: answer, attempt_id: (call.install_subject.attempt.attempt as std.types.NonEmptyStr)
            )
@@ -1201,7 +1202,8 @@ test fn a_refused_record_publishes_nothing_and_asks_no_controller() -> Bool {
         sync_exit: 1,
         close_answer: test.claim.host.network_install_attempt_run_witness.CloseAsked
       )
-      test.claim.host.network_install_attempt_run_witness.refusal_names(answer: answer, needle: "was not recorded")
+      test.claim.host.network_install_attempt_run_witness.refusal_names(answer: answer, needle: "no confirmed record")
+        && test.claim.host.network_install_attempt_run_witness.refusal_names(answer: answer, needle: "nothing was published")
         && ! test.claim.host.network_install_attempt_run_witness.controller_was_asked(answer: answer)
   }
 }

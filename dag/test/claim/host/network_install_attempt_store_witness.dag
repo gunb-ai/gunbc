@@ -494,10 +494,10 @@ fn witness_provider_unit() -> gunbc.machine_intake.subject.UnitKey {
 }
 
 fn slot_path_at(generation: std.durable_compare_and_set.CasGeneration) -> String {
-  std.durable_compare_and_set.cas_file_slot_path(root: test.claim.host.network_install_attempt_store_witness.attempt_root, key: gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit), generation: generation)
+  gunbc.durable_cas_file_store.cas_file_slot_path(root: test.claim.host.network_install_attempt_store_witness.attempt_root, key: gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit), generation: generation)
 }
 
-fn lost_reply_write_binding_hiding_the_slot(stored: std.optional.Optional<String>, hidden: std.types.List<String>) -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
+fn lost_reply_write_binding_hiding_the_slot(stored: std.optional.Optional<String>) -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.operation_realization.OperationBinding {
     at: gunbc.filesystem_model.filesystem_operation(operation: "WriteOwnerOnly")
     handler: fn(state, call) {
@@ -506,7 +506,7 @@ fn lost_reply_write_binding_hiding_the_slot(stored: std.optional.Optional<String
       let next = gunbc.filesystem_model.ModeledFilesystem {
         directories: state.directories,
         files: concat(state.files, [gunbc.filesystem_model.ModeledFile { path: path, content: written }]),
-        refused_reads: concat(state.refused_reads, hidden),
+        refused_reads: concat(state.refused_reads, [path]),
         stats: state.stats,
       }
       gunbc.filesystem_model.file_step(state: next, observation: extdeps.transports.file.FileOperationFailed { kind: extdeps.filesystem.filesystem_io.FilesystemAlreadyExists, error: "witness: the write landed but its reply was lost" })
@@ -514,7 +514,7 @@ fn lost_reply_write_binding_hiding_the_slot(stored: std.optional.Optional<String
   }
 }
 
-fn hidden_after_write_frame(initial: gunbc.filesystem_model.ModeledFilesystem, stored: std.optional.Optional<String>, hidden: std.types.List<String>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+fn hidden_after_write_frame(initial: gunbc.filesystem_model.ModeledFilesystem, stored: std.optional.Optional<String>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
   let modelled = filter(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }), b => b.at.operation != "WriteOwnerOnly")
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
@@ -531,14 +531,14 @@ fn hidden_after_write_frame(initial: gunbc.filesystem_model.ModeledFilesystem, s
       identity: test.claim.host.network_install_attempt_store_witness.realization_identity,
       initial: initial,
       epoch: v2.std.operation_realization.virtual_clock_origin(),
-      bindings: concat(modelled, [test.claim.host.network_install_attempt_store_witness.lost_reply_write_binding_hiding_the_slot(stored: stored, hidden: hidden), test.claim.host.network_install_attempt_store_witness.sync_binding()]),
+      bindings: concat(modelled, [test.claim.host.network_install_attempt_store_witness.lost_reply_write_binding_hiding_the_slot(stored: stored), test.claim.host.network_install_attempt_store_witness.sync_binding()]),
       advance: fn(fs, now) { fs },
     } }
   }
 }
 
 fn sync_invocations(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
-  let execs = filter(route, r => string_contains(s: string_join(parts: concat(concat(r.invocation.at.service, "."), r.invocation.at.operation), separator: ""), pattern: "shell.Exec.RunArgvOutcome"))
+  let execs = filter(route, r => string_contains(s: concat(concat(r.invocation.at.service, "."), r.invocation.at.operation), pattern: "shell.Exec.RunArgvOutcome"))
   map(execs, r => match v2.std.operation_realization.operation_input_text_list(invocation: r.invocation, name: "arguments") { std.optional.Present { value: a } => join(a, " ") std.optional.Absent => "" })
 }
 
@@ -557,7 +557,7 @@ test fn a_read_of_a_provider_unit_with_a_boards_value_is_refused_by_name() -> Bo
         unit: test.claim.host.network_install_attempt_store_witness.witness_provider_unit(),
       ) {
         gunbc.host.network_install_attempt.AttemptKindRefused { unit_value: value, kind: kind } =>
-          value == test.claim.host.network_install_attempt_store_witness.witness_unit_value
+          value == test.claim.host.network_install_attempt_store_witness.witness_new().unit.value
             && kind == gunbc.machine_intake.subject.ProviderUnitKey
             && test.claim.host.network_install_attempt_store_witness.read_stands_open()
         _ => false
@@ -595,18 +595,14 @@ test fn a_close_whose_second_read_cannot_be_answered_says_the_close_is_not_known
   match v2.std.witness_evaluation.evaluate_in_witness_frame(
     frame: test.claim.host.network_install_attempt_store_witness.hidden_after_write_frame(
       initial: test.claim.host.network_install_attempt_store_witness.open_standing_store(),
-      stored: test.claim.host.network_install_attempt_store_witness.foreign_open_payload(),
-      hidden: [
-        test.claim.host.network_install_attempt_store_witness.slot_path_at(generation: std.durable_compare_and_set.cas_generation_first()),
-        test.claim.host.network_install_attempt_store_witness.slot_path_at(generation: std.durable_compare_and_set.cas_generation_successor(g: std.durable_compare_and_set.cas_generation_first())),
-      ],
+      stored: std.optional.Present { value: test.claim.host.network_install_attempt_store_witness.foreign_open_payload() },
     ),
     subject: fn(_scope) {
       match gunbc.host.network_install_attempt.network_install_attempt_close(
         root: test.claim.host.network_install_attempt_store_witness.attempt_root,
         unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit,
         attempt_id: test.claim.host.network_install_attempt_store_witness.witness_attempt_id,
-        generation: std.durable_compare_and_set.cas_generation_successor(g: std.durable_compare_and_set.cas_generation_first()),
+        generation: std.durable_compare_and_set.cas_generation_first(),
       ) {
         gunbc.host.network_install_attempt.AttemptCloseRefused { reason: reason, standing: gunbc.host.network_install_attempt.SlotMalformed } =>
           string_contains(s: reason, pattern: "whether the close landed is not known")
@@ -640,18 +636,23 @@ test fn a_reopened_slot_writes_and_flushes_the_file_of_its_own_generation() -> B
                 root: test.claim.host.network_install_attempt_store_witness.attempt_root,
                 new: test.claim.host.network_install_attempt_store_witness.second_new(),
               ) {
-                gunbc.host.network_install_attempt.AttemptRecorded { proof: next } => test.claim.host.network_install_attempt_store_witness.gen_count(g: next.generation) == test.claim.host.network_install_attempt_store_witness.gen_count(g: closed) + 1
-                _ => false
+                gunbc.host.network_install_attempt.AttemptRecorded { proof: next } =>
+                  if test.claim.host.network_install_attempt_store_witness.gen_count(g: next.generation) == test.claim.host.network_install_attempt_store_witness.gen_count(g: closed) + 1 {
+                    test.claim.host.network_install_attempt_store_witness.slot_path_at(generation: next.generation)
+                  } else {
+                    ""
+                  }
+                _ => ""
               }
-            _ => false
+            _ => ""
           }
-        _ => false
+        _ => ""
       }
     },
   ) {
     v2.std.witness_evaluation.WitnessReturned { value: value, route: route } =>
-      value
-        && test.claim.host.network_install_attempt_store_witness.route_named_text(route: route, needle: test.claim.host.network_install_attempt_store_witness.slot_path_at(generation: std.durable_compare_and_set.cas_generation_successor(g: std.durable_compare_and_set.cas_generation_first())))
+      value != ""
+        && test.claim.host.network_install_attempt_store_witness.route_named_text(route: route, needle: value)
     _ => false
   }
 }
