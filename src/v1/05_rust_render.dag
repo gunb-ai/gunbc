@@ -3548,27 +3548,13 @@ fn collect_pattern_string_guards_outside(pattern: v1.std.core.MatchPattern, path
   }
 }
 
-fn all_arms_are_string_lit(arms: List<v1.std.core.Node>) -> Bool {
-  arms |> all(arm =>
-    match v1.std.core.arm_pattern(n: arm) {
-      LitPattern { value: v } =>
-        match v { LitStr { value: _ } => true  _ => false }
+fn match_borrows_str(arms: List<v1.std.core.Node>, scrutinee_type: v1.std.core.Node) -> Bool {
+  scrutinee_type.return_cardinality != v1.std.core.CardOptional
+    && arms |> any(arm => is_string_lit_pattern(p: v1.std.core.arm_pattern(n: arm)))
+    && arms |> all(arm => match v1.std.core.arm_pattern(n: arm) {
       v1.std.core.Wildcard => true
-      _ => false
-    }
-  ) && arms |> count > 0
-}
-
-fn has_string_lit_with_bind(arms: List<v1.std.core.Node>) -> Bool {
-  let has_lit = arms |> any(arm => match v1.std.core.arm_pattern(n: arm) {
-    LitPattern { value: v } => match v { LitStr { value: _ } => true  _ => false }
-    _ => false
-  })
-  let has_bind = arms |> any(arm => match v1.std.core.arm_pattern(n: arm) {
-    Bind { declaration: _ } => true
-    _ => false
-  })
-  has_lit && has_bind
+      other => is_string_lit_pattern(p: other)
+    })
 }
 
 fn rust_ambiguous_type_name_refusal(leaf: String) -> String {

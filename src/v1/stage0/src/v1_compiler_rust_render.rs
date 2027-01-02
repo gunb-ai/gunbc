@@ -7915,42 +7915,21 @@ pub fn collect_pattern_string_guards_outside(
     }
 }
 
-pub fn all_arms_are_string_lit(arms: Rc<Vec<Rc<Node>>>) -> bool {
-    (arms.iter().cloned().all(|arm| {
-        match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-            crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                match (*v.clone()).clone() {
-                    crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
-                    _ => false,
+pub fn match_borrows_str(arms: Rc<Vec<Rc<Node>>>, scrutinee_type: Rc<Node>) -> bool {
+    (((scrutinee_type.return_cardinality.clone() != crate::v1_std_core::Cardinality::CardOptional)
+        && arms
+            .iter()
+            .cloned()
+            .any(|arm| is_string_lit_pattern(crate::v1_std_core::arm_pattern(arm.clone()))))
+        && arms.iter().cloned().all(|arm| {
+            match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
+                crate::v1_std_core::MatchPattern::Wildcard => true,
+                other => {
+                    let other = Rc::new(other.clone());
+                    is_string_lit_pattern(other.clone())
                 }
             }
-            crate::v1_std_core::MatchPattern::Wildcard => true,
-            _ => false,
-        }
-    }) && ((arms.clone().len() as i64) > 0))
-}
-
-pub fn has_string_lit_with_bind(arms: Rc<Vec<Rc<Node>>>) -> bool {
-    {
-        let has_lit = arms.iter().cloned().any(|arm| {
-            match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-                crate::v1_std_core::MatchPattern::LitPattern { value: v, .. } => {
-                    match (*v.clone()).clone() {
-                        crate::std_syntax::LiteralValue::LitStr { value: _, .. } => true,
-                        _ => false,
-                    }
-                }
-                _ => false,
-            }
-        });
-        let has_bind = arms.iter().cloned().any(|arm| {
-            match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
-                crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
-                _ => false,
-            }
-        });
-        (has_lit.clone() && has_bind.clone())
-    }
+        }))
 }
 
 pub fn rust_ambiguous_type_name_refusal(leaf: String) -> String {
