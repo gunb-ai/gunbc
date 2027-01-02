@@ -1,7 +1,7 @@
 module test.claim.start_argument_types_wet_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data fixture_entry: String = "dag/test/claim/start_argument_types_fixture.dag"
 
@@ -32,7 +32,7 @@ test fn a_minted_identity_parameter_refuses_a_start_argument() -> Bool {
     args: test.claim.start_argument_types_wet_witness.run_words(function: "minted_cli", argument: "node_id=node-1"),
     stderr_capture: std.shell_stream_capture.Complete,
   )
-  run.exit_code != 0 && string_contains(s: run.stderr, pattern: "which `gunbc run --arg` cannot inhabit")
+  run.exit_code != 0 && std.algebra.string_contains(s: run.stderr, pattern: "which `gunbc run --arg` cannot inhabit")
 }
 
 test fn an_optional_string_parameter_takes_the_text_it_is_given() -> Bool {
