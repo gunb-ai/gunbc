@@ -175,13 +175,10 @@ mod generated_cli_dispatch_allocator_integration_tests {
             .into(),
         );
 
-        let emitted = crate::v1_compiler_rust_render::emit_gunbc_cli_dispatch_generated_for_rows(
-            "fixture_crate".to_string(),
-            rows,
-        )
-        .file
-        .content
-        .clone();
+        let emitted =
+            crate::gunbc_cli_dispatch_surface::emit_gunbc_cli_dispatch_generated_for_rows(rows)
+                .text
+                .clone();
         assert_eq!(
             emitted.matches(&format!("{shifted}: &H")).count(),
             1,
@@ -5290,10 +5287,6 @@ pub enum FixtureCheckRefusal {
     MultiModuleTreeFileUnsupported {
         read_from: String,
     },
-    ManifestArmUnsupported {
-        module_count: usize,
-        arm: String,
-    },
     PositiveControlNotHermetic,
     /// THE PROJECTED DECLARATION THE CHECK NAMES DOES NOT EXIST in the compile's resolved registry.
     /// The named `(owner_module, declaration_name)` matched nothing, so there was no signature to
@@ -5324,7 +5317,6 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
                 "multi_module_tree_file_unsupported"
             }
-            FixtureCheckRefusal::ManifestArmUnsupported { .. } => "manifest_arm_unsupported",
             FixtureCheckRefusal::PositiveControlNotHermetic => "positive_control_not_hermetic",
             FixtureCheckRefusal::ProjectionDeclarationAbsent { .. } => {
                 "projection_declaration_absent"
@@ -5373,10 +5365,6 @@ impl std::fmt::Display for FixtureCheckRefusal {
             FixtureCheckRefusal::MultiModuleTreeFileUnsupported { read_from } => write!(
                 f,
                 "a hermetic fixture requires inline modules, but a module reads '{read_from}'"
-            ),
-            FixtureCheckRefusal::ManifestArmUnsupported { module_count, arm } => write!(
-                f,
-                "a hermetic manifest of {module_count} module(s) cannot check '{arm}'"
             ),
             FixtureCheckRefusal::PositiveControlNotHermetic => f.write_str(
                 "completed emission, module counts and resolved signatures require a hermetic fixture"

@@ -869,14 +869,10 @@ pub fn algebra_value_field(name: String, type_node: Rc<Node>) -> Rc<Node> {
     )
 }
 
-pub fn algebra_method_field(
-    name: String,
-    param_types: Rc<Vec<Rc<Node>>>,
-    return_type: Rc<Node>,
-) -> Rc<Node> {
+pub fn algebra_callable(params: Rc<Vec<Rc<Node>>>, result: Rc<Node>) -> Rc<Node> {
     {
-        let params = Rc::new(
-            param_types
+        let nodes = Rc::new(
+            params
                 .iter()
                 .cloned()
                 .map(|t| {
@@ -891,47 +887,8 @@ pub fn algebra_method_field(
                 })
                 .collect::<Vec<_>>(),
         );
-        let callable = make_callable_type(params, return_type);
-        crate::v1_std_core::make_kernel_node(
-            name.clone(),
-            crate::v1_std_core::kernel_span(name.clone()),
-            Rc::new(vec![]),
-            Some(Rc::new(InferredNode::Resolved {
-                node: callable.clone(),
-            })),
-        )
+        make_callable_type(nodes, result)
     }
-}
-
-pub fn enrich_base_with_fields(
-    name: String,
-    base: Rc<Node>,
-    fields: Rc<Vec<Rc<Node>>>,
-) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        ident: std::option::Option::None,
-        occurrence_identity: base.occurrence_identity.clone(),
-        name: name.clone(),
-        span: base.span.clone(),
-        ident_span: base.ident_span.clone(),
-        children: fields.clone(),
-        connective: Connective::Conj,
-        params: base.params.clone(),
-        inferred: base.inferred.clone(),
-        return_cardinality: base.return_cardinality.clone(),
-        uses: base.uses.clone(),
-        body: base.body.clone(),
-        transport: base.transport.clone(),
-        properties: base.properties.clone(),
-        type_annotation: base.type_annotation.clone(),
-        is_self_recursive: base.is_self_recursive.clone(),
-        has_non_tail_self_call: base.has_non_tail_self_call.clone(),
-        match_pattern: base.match_pattern.clone(),
-        module_item_kind: base.module_item_kind.clone(),
-        declaration_marker: base.declaration_marker.clone(),
-        declaration: base.declaration.clone(),
-        expr_data: base.expr_data.clone(),
-    })
 }
 
 pub fn nominal_type_ref(name: String) -> Rc<Node> {
@@ -983,33 +940,200 @@ pub fn instantiate_algebra_type(
     base: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KernelTypeBuild> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*template.as_ref()).clone() {
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => Rc::new(KernelTypeBuild {
-                ty: base.clone(),
+    build_algebra_type(template, base, std::option::Option::None, source_indices)
+}
+
+pub fn substituted_receiver(
+    receiver: Rc<Node>,
+    subst: Rc<HashMap<String, Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<KernelTypeBuild> {
+    {
+        let receiver_name_str = container_kind_canonical(crate::v1_std_core::authored_name_at(
+            source_indices.clone(),
+            receiver.clone(),
+        ));
+        let is_bare = (crate::std_types::is_container_type(receiver_name_str.clone())
+            && receiver.children.clone().iter().cloned().all(|ch| {
+                let inner = child_type_node(ch.clone());
+                if (inner.inferred.clone() != std::option::Option::None) {
+                    is_type_variable(inner.inferred.clone().clone().unwrap())
+                } else {
+                    ((inner.ident_span.clone() == std::option::Option::None)
+                        || !crate::std_types::is_kernel_type(crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            inner.clone(),
+                        )))
+                }
+            }));
+        if is_bare.clone() {
+            {
+                let arity = crate::std_types::container_expected_arity(receiver_name_str.clone());
+                if (arity.clone() == Some(2)) {
+                    match v1_rt::map_get(&subst, "__key__".to_string()) {
+                        Some(key) => {
+                            let val = match v1_rt::map_get(&subst, "__value__".to_string()) {
+                                Some(v) => v.clone(),
+                                std::option::Option::None => type_variable_node("V".to_string()),
+                            };
+                            make_map_type(key.clone(), val)
+                        }
+                        std::option::Option::None => Rc::new(KernelTypeBuild {
+                            ty: receiver.clone(),
+                            diagnostics: Rc::new(vec![]),
+                        }),
+                    }
+                } else {
+                    if (arity.clone() == Some(1)) {
+                        match v1_rt::map_get(&subst, "__element__".to_string()) {
+                            Some(elem) => make_container_type(
+                                container_kind_canonical(receiver_name_str.clone()),
+                                elem.clone(),
+                            ),
+                            std::option::Option::None => Rc::new(KernelTypeBuild {
+                                ty: receiver.clone(),
+                                diagnostics: Rc::new(vec![]),
+                            }),
+                        }
+                    } else {
+                        Rc::new(KernelTypeBuild {
+                            ty: receiver.clone(),
+                            diagnostics: Rc::new(vec![]),
+                        })
+                    }
+                }
+            }
+        } else {
+            Rc::new(KernelTypeBuild {
+                ty: receiver.clone(),
+                diagnostics: Rc::new(vec![]),
+            })
+        }
+    }
+}
+
+pub fn algebra_receiver_argument(
+    receiver: Rc<Node>,
+    index: i64,
+    placeholder: String,
+    key: String,
+    bindings: Option<Rc<HashMap<String, Rc<Node>>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<KernelTypeBuild> {
+    match bindings.clone() {
+        std::option::Option::None => {
+            algebra_child_or_placeholder(receiver.clone(), index.clone(), placeholder)
+        }
+        Some(subst) => match receiver
+            .children
+            .clone()
+            .get((index.clone()) as usize)
+            .cloned()
+        {
+            Some(child) => Rc::new(KernelTypeBuild {
+                ty: child_type_node(child.clone()),
                 diagnostics: Rc::new(vec![]),
             }),
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElement => {
-                algebra_child_or_placeholder(base.clone(), 0, "T".to_string())
+            std::option::Option::None => match v1_rt::map_get(&subst, key.clone()) {
+                Some(arg) => Rc::new(KernelTypeBuild {
+                    ty: arg.clone(),
+                    diagnostics: Rc::new(vec![]),
+                }),
+                std::option::Option::None => {
+                    let kind = container_kind_canonical(crate::v1_std_core::authored_name_at(
+                        source_indices,
+                        receiver.clone(),
+                    ));
+                    match crate::std_types::container_param_name(kind.clone(), index.clone()) {
+                        Some(n) => Rc::new(KernelTypeBuild {
+                            ty: type_variable_node(n.clone()),
+                            diagnostics: Rc::new(vec![]),
+                        }),
+                        std::option::Option::None => Rc::new(KernelTypeBuild {
+                            ty: missing_kernel_container_profile_type(kind.clone()),
+                            diagnostics: Rc::new(vec![kernel_container_profile_miss_diagnostic(
+                                kind.clone(),
+                            )]),
+                        }),
+                    }
+                }
+            },
+        },
+    }
+}
+
+pub fn build_algebra_type(
+    template: Rc<AlgebraTypeTemplate>,
+    receiver: Rc<Node>,
+    bindings: Option<Rc<HashMap<String, Rc<Node>>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<KernelTypeBuild> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match (*template.as_ref()).clone() {
+            crate::std_algebra::AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
+                let ty = match bindings.clone() {
+                    Some(subst) => v1_rt::map_get(&subst, var_id.clone()),
+                    std::option::Option::None => std::option::Option::None,
+                };
+                match ty.clone() {
+                    Some(resolved) => Rc::new(KernelTypeBuild {
+                        ty: resolved.clone(),
+                        diagnostics: Rc::new(vec![]),
+                    }),
+                    std::option::Option::None => Rc::new(KernelTypeBuild {
+                        ty: type_variable_node(var_id.clone()),
+                        diagnostics: Rc::new(vec![]),
+                    }),
+                }
             }
+            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => match bindings.clone() {
+                Some(subst) => {
+                    substituted_receiver(receiver.clone(), subst.clone(), source_indices.clone())
+                }
+                std::option::Option::None => Rc::new(KernelTypeBuild {
+                    ty: receiver.clone(),
+                    diagnostics: Rc::new(vec![]),
+                }),
+            },
             crate::std_algebra::AlgebraTypeTemplate::ReceiverElementOrSelf => {
-                algebra_child_or_placeholder(base.clone(), 0, "T".to_string())
+                match bindings.clone() {
+                    Some(subst) => substituted_receiver(
+                        receiver.clone(),
+                        subst.clone(),
+                        source_indices.clone(),
+                    ),
+                    std::option::Option::None => {
+                        algebra_child_or_placeholder(receiver.clone(), 0, "T".to_string())
+                    }
+                }
             }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverKey => {
-                algebra_child_or_placeholder(base.clone(), 0, "K".to_string())
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverValue => {
-                algebra_child_or_placeholder(base.clone(), 1, "V".to_string())
-            }
+            crate::std_algebra::AlgebraTypeTemplate::ReceiverElement => algebra_receiver_argument(
+                receiver.clone(),
+                0,
+                "T".to_string(),
+                "__element__".to_string(),
+                bindings.clone(),
+                source_indices.clone(),
+            ),
+            crate::std_algebra::AlgebraTypeTemplate::ReceiverKey => algebra_receiver_argument(
+                receiver.clone(),
+                0,
+                "K".to_string(),
+                "__key__".to_string(),
+                bindings.clone(),
+                source_indices.clone(),
+            ),
+            crate::std_algebra::AlgebraTypeTemplate::ReceiverValue => algebra_receiver_argument(
+                receiver.clone(),
+                1,
+                "V".to_string(),
+                "__value__".to_string(),
+                bindings.clone(),
+                source_indices.clone(),
+            ),
             crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
                 Rc::new(KernelTypeBuild {
                     ty: nominal_type_ref(n.clone()),
-                    diagnostics: Rc::new(vec![]),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
-                Rc::new(KernelTypeBuild {
-                    ty: type_variable_node(var_id.clone()),
                     diagnostics: Rc::new(vec![]),
                 })
             }
@@ -1022,44 +1146,68 @@ pub fn instantiate_algebra_type(
                     crate::std_algebra::ContainerSource::SameAsReceiver => {
                         container_kind_canonical(crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
-                            base.clone(),
+                            receiver.clone(),
                         ))
                     }
                     crate::std_algebra::ContainerSource::Named { name: n, .. } => n.clone(),
                 };
-                let inner_b =
-                    instantiate_algebra_type(inner.clone(), base.clone(), source_indices.clone());
-                let built = make_container_type(kind_name, inner_b.ty.clone());
+                let inner_applied = build_algebra_type(
+                    inner.clone(),
+                    receiver.clone(),
+                    bindings.clone(),
+                    source_indices.clone(),
+                );
+                let built = make_container_type(kind_name, inner_applied.ty.clone());
                 Rc::new(KernelTypeBuild {
                     ty: built.ty.clone(),
                     diagnostics: v1_rt::concat(
-                        inner_b.diagnostics.clone(),
+                        inner_applied.diagnostics.clone(),
                         built.diagnostics.clone(),
                     ),
                 })
             }
             crate::std_algebra::AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => {
-                let ib =
-                    instantiate_algebra_type(inner.clone(), base.clone(), source_indices.clone());
+                let ib = build_algebra_type(
+                    inner.clone(),
+                    receiver.clone(),
+                    bindings.clone(),
+                    source_indices.clone(),
+                );
                 Rc::new(KernelTypeBuild {
                     ty: crate::v1_std_core::with_optional_cardinality(ib.ty.clone()),
                     diagnostics: ib.diagnostics.clone(),
                 })
             }
             crate::std_algebra::AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => {
-                let ib =
-                    instantiate_algebra_type(inner.clone(), base.clone(), source_indices.clone());
+                let ib = build_algebra_type(
+                    inner.clone(),
+                    receiver.clone(),
+                    bindings.clone(),
+                    source_indices.clone(),
+                );
                 let built = make_container_type("Witness".to_string(), ib.ty.clone());
                 Rc::new(KernelTypeBuild {
                     ty: built.ty.clone(),
                     diagnostics: v1_rt::concat(ib.diagnostics.clone(), built.diagnostics.clone()),
                 })
             }
-            crate::std_algebra::AlgebraTypeTemplate::TupleOf { first, second, .. } => {
-                let fb =
-                    instantiate_algebra_type(first.clone(), base.clone(), source_indices.clone());
-                let sb =
-                    instantiate_algebra_type(second.clone(), base.clone(), source_indices.clone());
+            crate::std_algebra::AlgebraTypeTemplate::TupleOf {
+                first: ft,
+                second: st,
+                ..
+            } => {
+                let fb = build_algebra_type(
+                    ft.clone(),
+                    receiver.clone(),
+                    bindings.clone(),
+                    source_indices.clone(),
+                );
+                let sb = build_algebra_type(
+                    st.clone(),
+                    receiver.clone(),
+                    bindings.clone(),
+                    source_indices.clone(),
+                );
                 Rc::new(KernelTypeBuild {
                     ty: make_tuple_type(fb.ty.clone(), sb.ty.clone()),
                     diagnostics: v1_rt::concat(fb.diagnostics.clone(), sb.diagnostics.clone()),
@@ -1074,14 +1222,17 @@ pub fn instantiate_algebra_type(
                     p.iter()
                         .cloned()
                         .map(|tp| {
-                            instantiate_algebra_type(
+                            build_algebra_type(
                                 tp.clone(),
-                                base.clone(),
+                                receiver.clone(),
+                                bindings.clone(),
                                 source_indices.clone(),
                             )
                         })
                         .collect::<Vec<_>>(),
                 );
+                let param_nodes =
+                    Rc::new(param_bs.iter().map(|b| b.ty.clone()).collect::<Vec<_>>());
                 let param_diags = Rc::new(
                     param_bs
                         .iter()
@@ -1089,29 +1240,14 @@ pub fn instantiate_algebra_type(
                         .flat_map(v1_rt::take_owned)
                         .collect::<Vec<_>>(),
                 );
-                let param_nodes =
-                    Rc::new(param_bs.iter().map(|b| b.ty.clone()).collect::<Vec<_>>());
-                let rb = instantiate_algebra_type(r.clone(), base.clone(), source_indices.clone());
+                let rb = build_algebra_type(
+                    r.clone(),
+                    receiver.clone(),
+                    bindings.clone(),
+                    source_indices.clone(),
+                );
                 Rc::new(KernelTypeBuild {
-                    ty: make_callable_type(
-                        Rc::new(
-                            param_nodes
-                                .iter()
-                                .cloned()
-                                .map(|pn| {
-                                    crate::v1_std_core::make_param_node(
-                                        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                                        "_".to_string(),
-                                        pn.clone(),
-                                        std::option::Option::None,
-                                        crate::v1_std_core::no_span(),
-                                        crate::v1_std_core::no_span(),
-                                    )
-                                })
-                                .collect::<Vec<_>>(),
-                        ),
-                        rb.ty.clone(),
-                    ),
+                    ty: algebra_callable(param_nodes, rb.ty.clone()),
                     diagnostics: v1_rt::concat(param_diags.clone(), rb.diagnostics.clone()),
                 })
             }
@@ -1149,62 +1285,16 @@ pub fn instantiate_algebra_field(
             base.clone(),
             source_indices.clone(),
         );
-        let field_ty = if ((param_types.clone().len() as i64) > 0) {
-            algebra_method_field(
-                template.name.clone(),
-                param_types.clone(),
-                return_b.ty.clone(),
-            )
+        let ty = if ((param_types.clone().len() as i64) > 0) {
+            algebra_callable(param_types.clone(), return_b.ty.clone())
         } else {
-            algebra_value_field(template.name.clone(), return_b.ty.clone())
+            return_b.ty.clone()
         };
+        let field_ty = algebra_value_field(template.name.clone(), ty);
         Rc::new(KernelTypeBuild {
             ty: field_ty.clone(),
             diagnostics: v1_rt::concat(param_diags.clone(), return_b.diagnostics.clone()),
         })
-    }
-}
-
-pub fn enrich_kernel_type(
-    name: String,
-    base: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<KernelTypeBuild> {
-    {
-        let profile = kernel_profile_lookup(name.clone());
-        match profile.clone() {
-            Some(p) => {
-                let field_bs = Rc::new(
-                    crate::std_algebra::algebra_templates_for_profile(p.clone())
-                        .iter()
-                        .cloned()
-                        .map(|template| {
-                            instantiate_algebra_field(
-                                template.clone(),
-                                base.clone(),
-                                source_indices.clone(),
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                );
-                let fields = Rc::new(field_bs.iter().map(|b| b.ty.clone()).collect::<Vec<_>>());
-                let field_diags = Rc::new(
-                    field_bs
-                        .iter()
-                        .map(|b| b.diagnostics.clone())
-                        .flat_map(v1_rt::take_owned)
-                        .collect::<Vec<_>>(),
-                );
-                Rc::new(KernelTypeBuild {
-                    ty: enrich_base_with_fields(name.clone(), base.clone(), fields),
-                    diagnostics: field_diags.clone(),
-                })
-            }
-            std::option::Option::None => Rc::new(KernelTypeBuild {
-                ty: base.clone(),
-                diagnostics: Rc::new(vec![]),
-            }),
-        }
     }
 }
 
@@ -1414,6 +1504,17 @@ pub fn is_receiver_self(t: Rc<AlgebraTypeTemplate>) -> bool {
     }
 }
 
+pub fn algebra_argument_templates(
+    param_templates: Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>>,
+) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
+    match param_templates.clone().first().cloned().as_deref().cloned() {
+        Some(crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf) => {
+            Rc::new(v1_rt::list_skip(&param_templates.clone(), 1))
+        }
+        _ => param_templates.clone(),
+    }
+}
+
 pub fn build_type_substitution(
     param_templates: Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>>,
     arg_types: Rc<Vec<Rc<Node>>>,
@@ -1422,15 +1523,7 @@ pub fn build_type_substitution(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, Rc<Node>>> {
     {
-        let first_is_self = match param_templates.clone().first().cloned() {
-            Some(t) => is_receiver_self(t.clone()),
-            std::option::Option::None => false,
-        };
-        let non_receiver_templates = if first_is_self.clone() {
-            Rc::new(v1_rt::list_skip(&param_templates.clone(), 1))
-        } else {
-            param_templates.clone()
-        };
+        let non_receiver_templates = algebra_argument_templates(param_templates);
         let pairs = Rc::new(
             non_receiver_templates
                 .iter()
@@ -1471,340 +1564,7 @@ pub fn apply_type_substitution(
     receiver: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<KernelTypeBuild> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*template.as_ref()).clone() {
-            crate::std_algebra::AlgebraTypeTemplate::AlgebraTypeVariable { id: var_id, .. } => {
-                match v1_rt::map_get(&subst, var_id.clone()) {
-                    Some(resolved) => Rc::new(KernelTypeBuild {
-                        ty: resolved.clone(),
-                        diagnostics: Rc::new(vec![]),
-                    }),
-                    std::option::Option::None => Rc::new(KernelTypeBuild {
-                        ty: type_variable_node(var_id.clone()),
-                        diagnostics: Rc::new(vec![]),
-                    }),
-                }
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
-                let receiver_name_str = container_kind_canonical(
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), receiver.clone()),
-                );
-                let is_bare = (crate::std_types::is_container_type(receiver_name_str.clone())
-                    && receiver.children.clone().iter().cloned().all(|ch| {
-                        let inner = child_type_node(ch.clone());
-                        if (inner.inferred.clone() != std::option::Option::None) {
-                            is_type_variable(inner.inferred.clone().clone().unwrap())
-                        } else {
-                            ((inner.ident_span.clone() == std::option::Option::None)
-                                || !crate::std_types::is_kernel_type(
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        inner.clone(),
-                                    ),
-                                ))
-                        }
-                    }));
-                if is_bare.clone() {
-                    {
-                        let arity =
-                            crate::std_types::container_expected_arity(receiver_name_str.clone());
-                        if (arity.clone() == Some(2)) {
-                            match v1_rt::map_get(&subst, "__key__".to_string()) {
-                                Some(key) => {
-                                    let val = match v1_rt::map_get(&subst, "__value__".to_string())
-                                    {
-                                        Some(v) => v.clone(),
-                                        std::option::Option::None => {
-                                            type_variable_node("V".to_string())
-                                        }
-                                    };
-                                    make_map_type(key.clone(), val.clone())
-                                }
-                                std::option::Option::None => Rc::new(KernelTypeBuild {
-                                    ty: receiver.clone(),
-                                    diagnostics: Rc::new(vec![]),
-                                }),
-                            }
-                        } else {
-                            if (arity.clone() == Some(1)) {
-                                match v1_rt::map_get(&subst, "__element__".to_string()) {
-                                    Some(elem) => make_container_type(
-                                        container_kind_canonical(receiver_name_str.clone()),
-                                        elem.clone(),
-                                    ),
-                                    std::option::Option::None => Rc::new(KernelTypeBuild {
-                                        ty: receiver.clone(),
-                                        diagnostics: Rc::new(vec![]),
-                                    }),
-                                }
-                            } else {
-                                Rc::new(KernelTypeBuild {
-                                    ty: receiver.clone(),
-                                    diagnostics: Rc::new(vec![]),
-                                })
-                            }
-                        }
-                    }
-                } else {
-                    Rc::new(KernelTypeBuild {
-                        ty: receiver.clone(),
-                        diagnostics: Rc::new(vec![]),
-                    })
-                }
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElementOrSelf => {
-                apply_type_substitution(
-                    Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                )
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverElement => {
-                match receiver.children.clone().first().cloned() {
-                    Some(child) => Rc::new(KernelTypeBuild {
-                        ty: child_type_node(child.clone()),
-                        diagnostics: Rc::new(vec![]),
-                    }),
-                    std::option::Option::None => {
-                        match v1_rt::map_get(&subst, "__element__".to_string()) {
-                            Some(elem) => Rc::new(KernelTypeBuild {
-                                ty: elem.clone(),
-                                diagnostics: Rc::new(vec![]),
-                            }),
-                            std::option::Option::None => {
-                                let rname =
-                                    container_kind_canonical(crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        receiver.clone(),
-                                    ));
-                                match crate::std_types::container_param_name(rname.clone(), 0) {
-                                    Some(n) => Rc::new(KernelTypeBuild {
-                                        ty: type_variable_node(n.clone()),
-                                        diagnostics: Rc::new(vec![]),
-                                    }),
-                                    std::option::Option::None => Rc::new(KernelTypeBuild {
-                                        ty: missing_kernel_container_profile_type(rname.clone()),
-                                        diagnostics: Rc::new(vec![
-                                            kernel_container_profile_miss_diagnostic(rname.clone()),
-                                        ]),
-                                    }),
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverKey => {
-                match receiver.children.clone().first().cloned() {
-                    Some(child) => Rc::new(KernelTypeBuild {
-                        ty: child_type_node(child.clone()),
-                        diagnostics: Rc::new(vec![]),
-                    }),
-                    std::option::Option::None => {
-                        match v1_rt::map_get(&subst, "__key__".to_string()) {
-                            Some(key) => Rc::new(KernelTypeBuild {
-                                ty: key.clone(),
-                                diagnostics: Rc::new(vec![]),
-                            }),
-                            std::option::Option::None => {
-                                let rname =
-                                    container_kind_canonical(crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        receiver.clone(),
-                                    ));
-                                match crate::std_types::container_param_name(rname.clone(), 0) {
-                                    Some(n) => Rc::new(KernelTypeBuild {
-                                        ty: type_variable_node(n.clone()),
-                                        diagnostics: Rc::new(vec![]),
-                                    }),
-                                    std::option::Option::None => Rc::new(KernelTypeBuild {
-                                        ty: missing_kernel_container_profile_type(rname.clone()),
-                                        diagnostics: Rc::new(vec![
-                                            kernel_container_profile_miss_diagnostic(rname.clone()),
-                                        ]),
-                                    }),
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ReceiverValue => {
-                match receiver.children.clone().get((1) as usize).cloned() {
-                    Some(child) => Rc::new(KernelTypeBuild {
-                        ty: child_type_node(child.clone()),
-                        diagnostics: Rc::new(vec![]),
-                    }),
-                    std::option::Option::None => {
-                        match v1_rt::map_get(&subst, "__value__".to_string()) {
-                            Some(val) => Rc::new(KernelTypeBuild {
-                                ty: val.clone(),
-                                diagnostics: Rc::new(vec![]),
-                            }),
-                            std::option::Option::None => {
-                                let rname =
-                                    container_kind_canonical(crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        receiver.clone(),
-                                    ));
-                                match crate::std_types::container_param_name(rname.clone(), 1) {
-                                    Some(n) => Rc::new(KernelTypeBuild {
-                                        ty: type_variable_node(n.clone()),
-                                        diagnostics: Rc::new(vec![]),
-                                    }),
-                                    std::option::Option::None => Rc::new(KernelTypeBuild {
-                                        ty: missing_kernel_container_profile_type(rname.clone()),
-                                        diagnostics: Rc::new(vec![
-                                            kernel_container_profile_miss_diagnostic(rname.clone()),
-                                        ]),
-                                    }),
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
-                Rc::new(KernelTypeBuild {
-                    ty: nominal_type_ref(n.clone()),
-                    diagnostics: Rc::new(vec![]),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::ContainerOf {
-                source: src,
-                element: inner,
-                ..
-            } => {
-                let kind_name = match (*src.as_ref()).clone() {
-                    crate::std_algebra::ContainerSource::SameAsReceiver => {
-                        container_kind_canonical(crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            receiver.clone(),
-                        ))
-                    }
-                    crate::std_algebra::ContainerSource::Named { name: n, .. } => n.clone(),
-                };
-                let inner_applied = apply_type_substitution(
-                    inner.clone(),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                );
-                let built = make_container_type(kind_name, inner_applied.ty.clone());
-                Rc::new(KernelTypeBuild {
-                    ty: built.ty.clone(),
-                    diagnostics: v1_rt::concat(
-                        inner_applied.diagnostics.clone(),
-                        built.diagnostics.clone(),
-                    ),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::OptionalOf { inner: inner, .. } => {
-                let ib = apply_type_substitution(
-                    inner.clone(),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                );
-                Rc::new(KernelTypeBuild {
-                    ty: crate::v1_std_core::with_optional_cardinality(ib.ty.clone()),
-                    diagnostics: ib.diagnostics.clone(),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::WitnessOf { inner: inner, .. } => {
-                let ib = apply_type_substitution(
-                    inner.clone(),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                );
-                let built = make_container_type("Witness".to_string(), ib.ty.clone());
-                Rc::new(KernelTypeBuild {
-                    ty: built.ty.clone(),
-                    diagnostics: v1_rt::concat(ib.diagnostics.clone(), built.diagnostics.clone()),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::TupleOf {
-                first: ft,
-                second: st,
-                ..
-            } => {
-                let fb = apply_type_substitution(
-                    ft.clone(),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                );
-                let sb = apply_type_substitution(
-                    st.clone(),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                );
-                Rc::new(KernelTypeBuild {
-                    ty: make_tuple_type(fb.ty.clone(), sb.ty.clone()),
-                    diagnostics: v1_rt::concat(fb.diagnostics.clone(), sb.diagnostics.clone()),
-                })
-            }
-            crate::std_algebra::AlgebraTypeTemplate::CallableOf {
-                params: p,
-                return_type: r,
-                ..
-            } => {
-                let param_bs = Rc::new(
-                    p.iter()
-                        .cloned()
-                        .map(|tp| {
-                            apply_type_substitution(
-                                tp.clone(),
-                                subst.clone(),
-                                receiver.clone(),
-                                source_indices.clone(),
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                );
-                let param_nodes =
-                    Rc::new(param_bs.iter().map(|b| b.ty.clone()).collect::<Vec<_>>());
-                let param_diags = Rc::new(
-                    param_bs
-                        .iter()
-                        .map(|b| b.diagnostics.clone())
-                        .flat_map(v1_rt::take_owned)
-                        .collect::<Vec<_>>(),
-                );
-                let rb = apply_type_substitution(
-                    r.clone(),
-                    subst.clone(),
-                    receiver.clone(),
-                    source_indices.clone(),
-                );
-                Rc::new(KernelTypeBuild {
-                    ty: make_callable_type(
-                        Rc::new(
-                            param_nodes
-                                .iter()
-                                .cloned()
-                                .map(|pn| {
-                                    crate::v1_std_core::make_param_node(
-                                        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                                        "_".to_string(),
-                                        pn.clone(),
-                                        std::option::Option::None,
-                                        crate::v1_std_core::no_span(),
-                                        crate::v1_std_core::no_span(),
-                                    )
-                                })
-                                .collect::<Vec<_>>(),
-                        ),
-                        rb.ty.clone(),
-                    ),
-                    diagnostics: v1_rt::concat(param_diags.clone(), rb.diagnostics.clone()),
-                })
-            }
-        }
-    })
+    build_algebra_type(template, receiver, Some(subst.clone()), source_indices)
 }
 
 pub fn template_return_is_receiver_self(template: Rc<AlgebraFieldTemplate>) -> bool {

@@ -10,7 +10,7 @@ fn witness_allocation_conserves(
   runner_pool: std.measure.ByteSize,
   session_pool: std.measure.ByteSize,
   compile_pool: std.measure.ByteSize,
-  control_plane: HostFabricControlPlaneClaim,
+  control_plane: gunbc.fabric.fabric_control_plane_charge.HostFabricControlPlaneClaim,
   served_deployment: gunbc.live_deploy.served_slice_charge.HostServedDeploymentClaim,
   serving: std.optional.Optional<std.measure.ByteSize>
 ) -> Bool {
@@ -69,7 +69,7 @@ type LiveHostConservationAtWidth
 fn live_conservation_at_width(
   host: product.host_identity.HostIdentity,
   slots: Int,
-  control_plane: HostFabricControlPlaneClaim
+  control_plane: gunbc.fabric.fabric_control_plane_charge.HostFabricControlPlaneClaim
 ) -> LiveHostConservationAtWidth {
   match gunbc.ci.ci_runner_placement.host_session_slice_resolution(host: host) {
     gunbc.ci.ci_runner_placement.SessionSliceCharged { bytes: b } =>
@@ -93,7 +93,7 @@ fn live_verdict_with_session_charge(
   host: product.host_identity.HostIdentity,
   slots: Int,
   session_pool: std.measure.ByteSize,
-  control_plane: HostFabricControlPlaneClaim
+  control_plane: gunbc.fabric.fabric_control_plane_charge.HostFabricControlPlaneClaim
 ) -> gunbc.fleet.fleet_host_budget.HostAllocationVerdict {
   gunbc.fleet.fleet_host_budget.host_allocation_verdict(
     host: usable_ram_of(host: host),
@@ -115,7 +115,7 @@ fn live_verdict_with_runner_pool_over(
   slots: Int,
   session_pool: std.measure.ByteSize,
   rows: std.types.List<gunbc.runner.runner_slot_allocation.MicrovmSlotRealizationRow>,
-  control_plane: HostFabricControlPlaneClaim
+  control_plane: gunbc.fabric.fabric_control_plane_charge.HostFabricControlPlaneClaim
 ) -> gunbc.fleet.fleet_host_budget.HostAllocationVerdict {
   gunbc.fleet.fleet_host_budget.host_allocation_verdict(
     host: usable_ram_of(host: host),
@@ -136,7 +136,7 @@ fn live_conservation_at_width_over(
   host: product.host_identity.HostIdentity,
   slots: Int,
   rows: std.types.List<gunbc.runner.runner_slot_allocation.MicrovmSlotRealizationRow>,
-  control_plane: HostFabricControlPlaneClaim
+  control_plane: gunbc.fabric.fabric_control_plane_charge.HostFabricControlPlaneClaim
 ) -> LiveHostConservationAtWidth {
   match gunbc.ci.ci_runner_placement.host_session_slice_resolution(host: host) {
     gunbc.ci.ci_runner_placement.SessionSliceCharged { bytes: b } =>
@@ -344,9 +344,9 @@ test fn sessions_subtract_from_the_same_budget() -> Bool {
     && !sessions_fixture_at(session_pool: std.measure.byte_size(42949672960))
 }
 
-fn synthetic_usable_ram_for(host: product.host_identity.HostIdentity) -> HostUsableRam {
+fn synthetic_usable_ram_for(host: product.host_identity.HostIdentity) -> gunbc.host.host_memory_carrier.HostUsableRam {
   if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) {
-    HostUsableRamMeasured { bytes: std.measure.byte_size(268435456000), provenance: "synthetic fixture: srv3 alone perturbed to prove the lookup is keyed by host" }
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: std.measure.byte_size(268435456000), provenance: "synthetic fixture: srv3 alone perturbed to prove the lookup is keyed by host" }
   } else {
     gunbc.host.host_memory_observation.gunbc_ci_host_usable_ram_for(host: host)
   }
@@ -374,27 +374,27 @@ test fn perturbing_one_host_moves_only_that_host() -> Bool {
     && synthetic_bytes_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) != std.measure.byte_size_count(b: usable_ram_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
 }
 
-data bound_arm_fixture: HostUsableRam = HostUsableRamConservativeLowerBound {
+data bound_arm_fixture: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound {
   bytes: std.measure.byte_size(134217728000),
   basis: "CONSTRUCTED FIXTURE, not a fleet row. It reproduces the shape the deleted fleet-wide bound had -- the MemTotal-shaped figure captured on srv3 on 2026-07-16 -- so the two controls below keep an authored subject after every real host was promoted to a measurement.",
 }
 
 test fn a_larger_host_reading_is_not_admissible_as_a_lower_bound() -> Bool {
   match bound_arm_fixture {
-    HostUsableRamMeasured { bytes: _, provenance: _ } => false
-    HostUsableRamUnmeasured { reason: _ } => false
-    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } =>
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: _, provenance: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: b, basis: _ } =>
       std.measure.byte_size_count(b: b) <= std.measure.byte_size_count(b: usable_ram_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
   }
 }
 
 test fn measured_usable_ram_is_the_kernel_figure_not_the_dimm_total() -> Bool {
   match gunbc.host.host_memory_observation.gunbc_ci_host_usable_ram_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
-    HostUsableRamMeasured { bytes: b, provenance: _ } =>
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } =>
       std.measure.byte_size_count(b: b) == 539282522112
         && std.measure.byte_size_count(b: b) < 549755813888
-    HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => false
-    HostUsableRamUnmeasured { reason: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => false
   }
 }
 
@@ -410,9 +410,9 @@ test fn unclassified_host_refuses_rather_than_borrowing() -> Bool {
 
 test fn middle_arm_is_a_bound_not_a_measurement() -> Bool {
   match bound_arm_fixture {
-    HostUsableRamMeasured { bytes: _, provenance: _ } => false
-    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => std.measure.byte_size_count(b: b) == 134217728000
-    HostUsableRamUnmeasured { reason: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: _, provenance: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => std.measure.byte_size_count(b: b) == 134217728000
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => false
   }
 }
 
@@ -420,9 +420,9 @@ test fn every_enrolled_host_carries_its_own_measured_reading() -> Bool {
   all(
     [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
     h => match gunbc.host.host_memory_observation.gunbc_ci_host_usable_ram_for(host: h) {
-      HostUsableRamMeasured { bytes: _, provenance: _ } => true
-      HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => false
-      HostUsableRamUnmeasured { reason: _ } => false
+      gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: _, provenance: _ } => true
+      gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => false
+      gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => false
     }
   )
 }

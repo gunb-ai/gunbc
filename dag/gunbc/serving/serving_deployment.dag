@@ -35,6 +35,7 @@ type EngineInstall
 type KeptConversations
   = AsManyAsRequests
   | KeepsConversations { count: std.nat.Nat, read: std.types.NonEmptyStr }
+  | KeepsByReplay { replay: gunbc.serving.kept_conversations.KeptReplay }
 
 type Traffic
   = TakesTraffic
@@ -116,7 +117,11 @@ fn requests_routed(d: ServingDeployment) -> std.nat.Nat {
 }
 
 fn conversations_kept(d: ServingDeployment) -> std.nat.Nat {
-  match d.keeps { KeepsConversations { count: n, read: _ } => n, AsManyAsRequests => requests_routed(d: d) }
+  match d.keeps { KeepsConversations { count: n, read: _ } => n, KeepsByReplay { replay: r } => gunbc.serving.kept_conversations.chosen(replay: r).conversations, AsManyAsRequests => requests_routed(d: d) }
+}
+
+fn kept_store(d: ServingDeployment) -> gunbc.serving.kept_conversations.KeptStore? {
+  match d.keeps { KeepsByReplay { replay: r } => std.optional.Present { value: gunbc.serving.kept_conversations.chosen(replay: r) }, _ => std.optional.Absent }
 }
 
 fn has_router_row(d: ServingDeployment) -> Bool { d.traffic != NoRouterRow }
@@ -126,7 +131,7 @@ fn takes_traffic(d: ServingDeployment) -> Bool { d.traffic == TakesTraffic }
 fn engine_runs(d: ServingDeployment) -> Bool { match d.traffic { TrafficHeld { since: _ } => false, _ => true } }
 
 fn stands_for(d: ServingDeployment) -> std.types.List<std.types.NonEmptyStr> {
-  concat(match d.keeps { KeepsConversations { count: _, read: r } => [r], AsManyAsRequests => [] }, match d.traffic { TrafficHeld { since: s } => [s], _ => [] })
+  concat(match d.keeps { KeepsConversations { count: _, read: r } => [r], KeepsByReplay { replay: r } => [r.read_from], AsManyAsRequests => [] }, match d.traffic { TrafficHeld { since: s } => [s], _ => [] })
 }
 
 type FoundBoard {
@@ -203,7 +208,7 @@ fn r9700_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetId
   ServingDeployment {
     machine: machine_6ce85c, card: card, boards: [board], setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, port: port,
     install: by_hand(unit: join(["h11-strata@", bus, ".service"], ""), launch: join(["/home/briansrls/strata-pool/cfg-", bus, ".json"], ""), key_file: "/home/briansrls/strata-pool/api_key", run_as: std.optional.Present { value: "briansrls" }),
-    keeps: KeepsConversations { count: 4, read: "retain is the engine's --conversation-cache-slots 4: read it from the running engine" as std.types.NonEmptyStr },
+    keeps: KeepsByReplay { replay: gunbc.serving.kept_conversations.dan_r9700_replay },
     retiring: retiring, traffic: TakesTraffic,
   }
 }
@@ -223,7 +228,7 @@ data cards_e2d4b7: ServingDeployment = ServingDeployment {
   machine: machine_e2d4b7, card: 0, setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, port: 18081,
   boards: [gunbc.fleet.fleet_asset_identity.gpu_board_11, gunbc.fleet.fleet_asset_identity.gpu_board_12, gunbc.fleet.fleet_asset_identity.gpu_board_13],
   install: by_hand(unit: "ken-strata.service", launch: "/home/ubuntu/strata-pool/cfg-ken.json", key_file: "/home/ubuntu/strata-pool/api_key", run_as: nobody()),
-  keeps: KeepsConversations { count: 6, read: "retain is the engine's six conversation-cache slots, trimmed 2026-11-19: read it from the running engine" as std.types.NonEmptyStr },
+  keeps: KeepsByReplay { replay: gunbc.serving.kept_conversations.ken_replay },
   retiring: ["ken"], traffic: TakesTraffic,
 }
 
@@ -231,7 +236,7 @@ data cards_ba61f9: ServingDeployment = ServingDeployment {
   machine: machine_ba61f9, card: 0, setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, port: 18081,
   boards: [gunbc.fleet.fleet_asset_identity.gpu_board_14, gunbc.fleet.fleet_asset_identity.gpu_board_15, gunbc.fleet.fleet_asset_identity.gpu_board_16],
   install: by_hand(unit: "john-strata.service", launch: "/home/ubuntu/strata-pool/cfg-john3.json", key_file: "/home/ubuntu/strata-pool/api_key", run_as: nobody()),
-  keeps: KeepsConversations { count: 6, read: "retain is set by hand, 2026-11-27: read it from the running engine" as std.types.NonEmptyStr },
+  keeps: KeepsByReplay { replay: gunbc.serving.kept_conversations.john_replay },
   retiring: ["john"], traffic: TakesTraffic,
 }
 

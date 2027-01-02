@@ -42,10 +42,10 @@ pub use crate::v1_compiler_rust_imports::{ModuleIndex, RustUseLine};
 pub use crate::v1_compiler_rust_render::{
     AliasDeclArityVerdict, AnonymousRecordLiteralCensusRow, AnonymousRecordLiteralSite,
     BoundFixpointCaller, BoundFixpointOutcome, BoundTableBuild, CursorWalk, DyingLitPlan,
-    DyingLitShape, FieldStorage, FmArmPlan, GeneratedFragmentCarriage, HostOptionArmReading,
-    ItemTypeSurfaceRow, ModuleEmission, NativeEffectBindingText, NativeIngressResolution,
-    PhantomZstMarker, PipelineMain, RcGroupedArmAcc, RcGroupedArmEntry, RcGroupedArmPlan,
-    RcMatchAnalysis, RcPatternAnalysis, RecordUpdatePatch, ReferenceDerivedNameOccurrence,
+    DyingLitShape, FieldStorage, FmArmPlan, HostOptionArmReading, ItemTypeSurfaceRow,
+    ModuleEmission, NativeEffectBindingText, NativeIngressResolution, PhantomZstMarker,
+    PipelineMain, RcGroupedArmAcc, RcGroupedArmEntry, RcGroupedArmPlan, RcMatchAnalysis,
+    RcPatternAnalysis, RecordUpdatePatch, ReferenceDerivedNameOccurrence,
     ReferenceDerivedProviderBinding, ReferenceDerivedUseLinePlan, RenderedUseLines, RestRefusalArm,
     RustCallablePosition, RustReferenceSpelling, TcoCursorPlan, WirePathProjection,
     WitnessCtorPathVerdict,
@@ -3802,15 +3802,6 @@ pub fn emit_rust_selected(
             }
         };
         let main_file = emit_main_rs(pipeline_main, crate_name.clone(), native_effects.clone());
-        let cli_dispatch_file = if has_pipeline.clone() {
-            Rc::new(vec![
-                crate::v1_compiler_rust_render::emit_gunbc_cli_dispatch_generated(
-                    crate_name.clone(),
-                ),
-            ])
-        } else {
-            Rc::new(vec![])
-        };
         let cli_host_boundary_file = if has_pipeline.clone() {
             Rc::new(vec![
                 crate::v1_compiler_rust_render::emit_gunbc_cli_dispatch_host_generated(
@@ -3832,11 +3823,24 @@ pub fn emit_rust_selected(
             ctx.emit_info.type_decl_items.clone(),
             ctx.closure_source_indices.clone(),
         )]);
-        let dry_run_file = if has_services.clone() {
-            Rc::new(vec![crate::v1_compiler_rust_render::emit_dry_run_module()])
-        } else {
-            Rc::new(vec![])
-        };
+        let generated_modules = v1_rt::concat(
+            if has_services.clone() {
+                Rc::new(vec![crate::v1_compiler_rust_render::generated_rust_module(
+                    crate::gunbc_rust_emitted_edge::rust_service_runtime_module(),
+                    crate::gunbc_rust_emitted_edge::emit_dry_run_module(),
+                )])
+            } else {
+                Rc::new(vec![])
+            },
+            if has_pipeline.clone() {
+                Rc::new(vec![crate::v1_compiler_rust_render::generated_rust_module(
+                    "gunbc_cli_dispatch_generated".to_string(),
+                    crate::gunbc_cli_dispatch_surface::emit_gunbc_cli_dispatch_generated(),
+                )])
+            } else {
+                Rc::new(vec![])
+            },
+        );
         let v2_std_text_stub = if closure_needs_module_filename_stub(
             typed.clone(),
             ctx.clone(),
@@ -3859,24 +3863,14 @@ pub fn emit_rust_selected(
         } else {
             Rc::new(vec![])
         };
+        let runtime_files = v1_rt::rc_list_push(
+            v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone()),
+            rt_file.clone(),
+        );
         let all_mod_files = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::rc_list_push(
-                    v1_rt::concat(
-                        v1_rt::concat(module_files.clone(), v2_std_text_stub.clone()),
-                        v2_std_integer_stub.clone(),
-                    ),
-                    rt_file.clone(),
-                ),
-                Rc::new(
-                    dry_run_file
-                        .iter()
-                        .map(|g| g.file.clone())
-                        .collect::<Vec<_>>(),
-                ),
-            ),
+            v1_rt::concat(module_files.clone(), runtime_files.clone()),
             Rc::new(
-                cli_dispatch_file
+                generated_modules
                     .iter()
                     .map(|g| g.file.clone())
                     .collect::<Vec<_>>(),
@@ -3884,35 +3878,16 @@ pub fn emit_rust_selected(
         );
         let all_mod_paths = v1_rt::concat(
             v1_rt::concat(
-                v1_rt::rc_list_push(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            module_paths.clone(),
-                            Rc::new(
-                                v2_std_text_stub
-                                    .iter()
-                                    .map(|f| f.path.clone())
-                                    .collect::<Vec<_>>(),
-                            ),
-                        ),
-                        Rc::new(
-                            v2_std_integer_stub
-                                .iter()
-                                .map(|f| f.path.clone())
-                                .collect::<Vec<_>>(),
-                        ),
-                    ),
-                    rt_file.path.clone(),
-                ),
+                module_paths.clone(),
                 Rc::new(
-                    dry_run_file
+                    runtime_files
                         .iter()
-                        .map(|g| g.file.path.clone())
+                        .map(|f| f.path.clone())
                         .collect::<Vec<_>>(),
                 ),
             ),
             Rc::new(
-                cli_dispatch_file
+                generated_modules
                     .iter()
                     .map(|g| g.file.path.clone())
                     .collect::<Vec<_>>(),
@@ -4066,33 +4041,29 @@ pub fn emit_rust_selected(
                 )
             },
         );
-        let generated_fragment_carriages = v1_rt::concat(
+        let references = v1_rt::concat(
             v1_rt::concat(
-                v1_rt::rc_list_push(
+                v1_rt::concat(
                     Rc::new(
-                        v1_rt::concat(v2_std_text_stub.clone(), v2_std_integer_stub.clone())
+                        published_module_emissions
+                            .iter()
+                            .map(|e| e.references.clone())
+                            .collect::<Vec<_>>(),
+                    ),
+                    Rc::new(
+                        runtime_files
                             .iter()
                             .cloned()
                             .map(|f| {
-                                Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
-                                    file: f.clone(),
-                                })
+                                crate::v1_compiler_rust_render::scanned_module_references(f.clone())
                             })
                             .collect::<Vec<_>>(),
                     ),
-                    Rc::new(GeneratedFragmentCarriage::ScanFragmentSource {
-                        file: rt_file.clone(),
-                    }),
                 ),
                 Rc::new(
-                    v1_rt::concat(dry_run_file.clone(), cli_dispatch_file.clone())
+                    generated_modules
                         .iter()
-                        .cloned()
-                        .map(|g| {
-                            Rc::new(GeneratedFragmentCarriage::CarryFragmentSource {
-                                facts: g.clone(),
-                            })
-                        })
+                        .map(|g| g.references.clone())
                         .collect::<Vec<_>>(),
                 ),
             ),
@@ -4100,20 +4071,12 @@ pub fn emit_rust_selected(
                 compiler_tests_file
                     .iter()
                     .cloned()
-                    .map(|f| {
-                        Rc::new(GeneratedFragmentCarriage::ScanFragmentSource { file: f.clone() })
-                    })
+                    .map(|f| crate::v1_compiler_rust_render::scanned_module_references(f.clone()))
                     .collect::<Vec<_>>(),
             ),
         );
-        let generated_fragment_files = crate::v1_compiler_rust_render::generated_fragment_sources(
-            generated_fragment_carriages,
-        );
-        let inline_edges = crate::v1_compiler_rust_render::emitted_fragment_edges(
-            published_module_emissions.clone(),
-            generated_fragment_files,
-            module_basenames,
-        );
+        let inline_edges =
+            crate::gunbc_rust_emitted_edge::emitted_fragment_edges(references, module_basenames);
         Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
             files: files.clone(),
             diagnostics: module_refusals.clone(),
@@ -4620,7 +4583,7 @@ pub fn collect_type_node_realized_surface_names(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> Rc<Vec<String>> {
-    crate::v1_compiler_rust_render::rust_identifier_tokens(render_rust_type(
+    crate::gunbc_rust_emitted_edge::rust_identifier_tokens(render_rust_type(
         n,
         shared_types,
         source_indices,
@@ -4877,15 +4840,8 @@ pub fn reference_derived_use_line_plan(
             ),
             source_indices.clone(),
         );
-        let emitted_source_tokens = crate::v1_compiler_rust_render::rust_identifier_tokens(
-            crate::v1_compiler_rust_render::rust_qualified_segments_marked(
-                crate::v1_compiler_rust_render::rust_code_outside_string_literals(emitted_source),
-            ),
-        );
-        let emitted_source_token_set = emitted_source_tokens.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, bool>(),
-            |acc: Rc<HashMap<String, bool>>, t: String| v1_rt::rc_map_insert(acc, t.clone(), true),
-        );
+        let emitted_source_token_set =
+            crate::gunbc_rust_emitted_edge::unqualified_rust_names(emitted_source);
         let origin_candidates = crate::std_repair_input_origin::repair_input_origin_candidates(
             this_module_name.clone(),
             Rc::new(
@@ -4903,59 +4859,19 @@ pub fn reference_derived_use_line_plan(
         let surface_names = crate::std_repair_input_origin::repair_input_origin_compatibility_names(
             origin_candidates.clone(),
         );
-        let qualified_leaves = Rc::new(
-            {
-                let mut __result = std::vec::Vec::new();
-                for n in surface_names.iter().cloned() {
-                    if v1_rt::contains(n.clone(), ".".to_string()) {
-                        __result.push(n);
-                    }
-                }
-                __result
-            }
-            .into_iter()
-            .map(|n| crate::v1_std_core::qualified_last_segment(n.clone()))
-            .collect::<Vec<_>>(),
-        );
-        let witness_names = Rc::new(
-            emitted_source_tokens
-                .iter()
-                .cloned()
-                .filter_map(|token| {
-                    if crate::v1_compiler_rust_render::rust_witness_parent_leaf(token.clone()) {
-                        std::option::Option::Some(token)
-                    } else {
-                        std::option::Option::None
-                    }
-                })
-                .collect::<Vec<_>>(),
-        );
         let candidates = Rc::new(
-            {
-                let mut __result = std::vec::Vec::new();
-                for name in crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
-                    surface_names.clone(),
-                    v1_rt::concat(qualified_leaves.clone(), witness_names.clone()),
-                ))
-                .iter()
-                .cloned()
-                {
-                    if (crate::v1_compiler_rust_render::rust_witness_parent_leaf(name.clone())
-                        || !crate::v1_compiler_rust_render::reference_is_host_realized_builtin(
-                            name.clone(),
-                        ))
-                    {
-                        __result.push(name);
-                    }
-                }
-                __result
-            }
-            .into_iter()
+            crate::gunbc_rust_emitted_edge::visible_reference_names(
+                surface_names,
+                emitted_source_token_set.clone(),
+            )
+            .iter()
+            .cloned()
             .filter_map(|name| {
-                if crate::v1_compiler_infer_types::emit_map_has(
-                    emitted_source_token_set.clone(),
-                    name.clone(),
-                ) {
+                if (crate::v1_compiler_rust_render::rust_witness_parent_leaf(name.clone())
+                    || !crate::v1_compiler_rust_render::reference_is_host_realized_builtin(
+                        name.clone(),
+                    ))
+                {
                     std::option::Option::Some(name)
                 } else {
                     std::option::Option::None
@@ -5813,25 +5729,27 @@ v1_rt::concat(row.occurrences.clone(), from_decl_children.clone())
                 path: module_emit_path.clone(),
                 content: content.clone(),
             }),
-            reference_rows: reference_plan.rows.clone(),
-            fragment_crate_targets: crate::v1_compiler_rust_render::fragment_crate_targets_for(
-                v1_rt::concat(
-                    Rc::new(vec![
-                        module_attrs.clone(),
-                        prelude.clone(),
-                        imports_section.clone(),
-                        svc_imports_str.clone(),
-                        coproduct_wire_contract_validation_section.clone(),
-                    ]),
+            references: Rc::new(crate::gunbc_rust_emitted_edge::ModuleReferences {
+                from: this_mod_endpoint.clone(),
+                crate_targets: crate::gunbc_rust_emitted_edge::fragment_crate_targets_for(
                     v1_rt::concat(
-                        item_fragments.clone(),
+                        v1_rt::concat(
+                            Rc::new(vec![
+                                module_attrs.clone(),
+                                prelude.clone(),
+                                imports_section.clone(),
+                                svc_imports_str.clone(),
+                                coproduct_wire_contract_validation_section.clone(),
+                            ]),
+                            item_fragments.clone(),
+                        ),
                         Rc::new(vec![
                             phantom_section.clone(),
                             ctor_tag_refusal_section.clone(),
                         ]),
                     ),
                 ),
-            ),
+            }),
             emitted_edges: v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
@@ -18362,7 +18280,7 @@ pub fn emit_rust_higher_order_method(
 };
                         let p = if ((dag_name.clone() == "_".to_string()) && retains_input.clone())
                         {
-                            match crate::extdeps_languages_rust_emit::fresh_rust_value_binding_name(crate::v1_compiler_rust_render::rust_identifier_tokens(body_str.clone()), "__filter_item".to_string()) {
+                            match crate::extdeps_languages_rust_emit::fresh_rust_value_binding_name(crate::gunbc_rust_emitted_edge::rust_identifier_tokens(body_str.clone()), "__filter_item".to_string()) {
     Some(name) => name.clone(),
     std::option::Option::None => return crate::v1_compiler_rust_render::emit_rust_compile_error_expr("filter requires a fresh binding for its retained input".to_string()),
 }
