@@ -1,6 +1,10 @@
 module gunbc.roadmap.piece_start
 
 
+data own_line: String = "prepare-programs: "
+
+data progress: std.types.List<String> = ["loading ", "readbacks ", "ready "]
+
 fn load_words(program: String) -> std.types.List<String> {
   ["-u", "GUNBC_WORKSPACE_ROOT", program, "stage0", "prepare-programs", "--source-root", "dag", "--source-root", "src/v2", gunbc.live_deploy.spec.piece_acceptor_entry_file, gunbc.live_deploy.spec.piece_acceptor_function]
 }
@@ -9,10 +13,10 @@ fn why_not(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExec) -> String? {
   match ran {
     gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: _ } => none
     gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code, stderr } => {
-      let lines = filter(map(split(s: stderr, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != "")
-      match filter(lines, l => starts_with(s: l, prefix: "cause: ")) |> first {
-        Present { value: line } => Present { value: substring(s: line, start: string_length(s: "cause: "), end: string_length(s: line)) }
-        Absent => Present { value: join(["exit ", to_string(value: exit_code), ", ", fold(lines, init: "nothing said", f: (_, l) => l)], "") }
+      let own = filter(split(s: stderr, delimiter: "\n"), l => starts_with(s: l, prefix: gunbc.roadmap.piece_start.own_line) && !any(gunbc.roadmap.piece_start.progress, p => starts_with(s: l, prefix: concat(gunbc.roadmap.piece_start.own_line, p))))
+      match first(own) {
+        Present { value: line } => Present { value: substring(s: line, start: string_length(s: gunbc.roadmap.piece_start.own_line), end: string_length(s: line)) }
+        Absent => Present { value: join(["it ended with exit ", to_string(value: exit_code), " and gave no cause"], "") }
       }
     }
   }

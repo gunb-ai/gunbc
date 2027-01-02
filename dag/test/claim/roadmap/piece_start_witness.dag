@@ -8,14 +8,14 @@ fn said(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExec) -> String {
 }
 
 test fn code_that_does_not_load_is_named_in_one_sentence_with_its_first_cause() -> Bool {
-  said(ran: failed(code: 1, text: "prepare-programs: loading a.dag once\nprepare-programs: resolve failed for a.dag\n  cause: src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope\nsrc/v2/a.dag:5:3: error: effect summary incomplete\n"))
+  said(ran: failed(code: 1, text: "prepare-programs: loading a.dag once\n[resolved-program] miss\nprepare-programs: src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope\nsrc/v2/a.dag:5:3: error: effect summary incomplete\n[floor-teardown] released\n"))
       == "Release aaa did not load the judge's code from main bbb: src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope"
+    && said(ran: failed(code: 1, text: "prepare-programs: loading a.dag x\nprepare-programs: readbacks after writes=1\nprepare-programs: a.dag has no function x\n[floor-teardown] released\n")) == "Release aaa did not load the judge's code from main bbb: a.dag has no function x"
     && said(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: "" }) == "loaded"
 }
 
 test fn a_load_that_ended_without_a_cause_says_how_it_ended() -> Bool {
-  said(ran: failed(code: 137, text: "first\nlast words\n")) == "Release aaa did not load the judge's code from main bbb: exit 137, last words"
-    && said(ran: failed(code: 2, text: "")) == "Release aaa did not load the judge's code from main bbb: exit 2, nothing said"
+  said(ran: failed(code: 137, text: "prepare-programs: loading a.dag once\n")) == "Release aaa did not load the judge's code from main bbb: it ended with exit 137 and gave no cause"
 }
 
 test fn the_judge_is_loaded_and_not_run() -> Bool {
