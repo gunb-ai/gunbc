@@ -26,9 +26,9 @@ fn contains_all(hay: String, needles: std.types.List<String>) -> Bool {
   filter(needles, n => !std.algebra.string_contains(s: hay, pattern: n)).is_empty()
 }
 
-fn ipmi_grant() -> std.effect_grant.Grant {
+fn ipmi_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
   std.effect_grant.Grant {
-    verb: std.effect_grant.Read
+    verb: verb
     root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "diagnostic.ipmi.Tool" }, path: [] }
     binding: std.effect_grant.ModeledRealization { realization: witness_realization_identity as String }
     lifecycle: std.effect_grant.LifecycleByConstruction
@@ -48,6 +48,15 @@ fn clock_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
   std.effect_grant.Grant {
     verb: verb
     root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "Clock" }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: witness_realization_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn sleep_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "sleep.Delay" }, path: [] }
     binding: std.effect_grant.ModeledRealization { realization: witness_realization_identity as String }
     lifecycle: std.effect_grant.LifecycleByConstruction
   }
@@ -96,7 +105,7 @@ fn answer_frame(handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.ope
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: "sol-release-answer-witness", kind: std.materialization_ladder.SharedStateFrame }
-      grants: [filesystem_grant(verb: std.effect_grant.Read), filesystem_grant(verb: std.effect_grant.Write), clock_grant(verb: std.effect_grant.Read), clock_grant(verb: std.effect_grant.Write), ipmi_grant()]
+      grants: [filesystem_grant(verb: std.effect_grant.Read), filesystem_grant(verb: std.effect_grant.Write), clock_grant(verb: std.effect_grant.Read), clock_grant(verb: std.effect_grant.Write), ipmi_grant(verb: std.effect_grant.Read), ipmi_grant(verb: std.effect_grant.Write), sleep_grant(verb: std.effect_grant.Write)]
     }
     rest_fixtures: []
     realization: Present {
@@ -104,7 +113,7 @@ fn answer_frame(handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.ope
         identity: witness_realization_identity,
         initial: store_with_events(),
         epoch: v2.std.operation_realization.virtual_clock_origin(),
-        bindings: concat(concat(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), gunbc.wall_clock_model.wall_clock_bindings(get: fn(_fs) { modeled_clock() })), [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SolDeactivate"), handler: handler }]),
+        bindings: concat(concat(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), gunbc.wall_clock_model.wall_clock_bindings(get: fn(_fs) { modeled_clock() })), [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SolDeactivate"), handler: handler }, v2.std.operation_realization.virtual_delay_binding(at: gunbc.bmc_dry_realization.sleep_delay_seconds_operation, seconds_input: "seconds")]),
         advance: fn(fs, _now) { fs },
       }
     }
