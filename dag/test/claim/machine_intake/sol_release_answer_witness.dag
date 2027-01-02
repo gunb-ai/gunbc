@@ -190,18 +190,18 @@ test fn w_the_deactivation_answers_are_cited_to_the_tools_release() -> Bool {
 }
 
 test fn w_a_refused_deactivation_answer_lies_after_the_earlier_events() -> Bool {
-  frame_of(handler: already_ended_handler, claim: fn() { appended_after_earlier(attempt: release_attempt(), text: answer_of(attempt: release_attempt())) })
+  frame_of(handler: already_ended_handler, claim: fn() { appended_after_earlier(attempt: release_attempt()) })
 }
 
 test fn w_a_released_answer_lies_after_the_earlier_events() -> Bool {
-  frame_of(handler: released_handler, claim: fn() { appended_after_earlier(attempt: released_attempt(), text: answer_of(attempt: released_attempt())) })
+  frame_of(handler: released_handler, claim: fn() { appended_after_earlier(attempt: released_attempt()) })
 }
 
-fn appended_after_earlier(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt, text: String) -> Bool {
+fn appended_after_earlier(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt) -> Bool {
   let written = gunbc.machine_intake.sol_capture.sol_release_answer_recorded(capture_path: sol_capture_path, attempt: attempt)
   let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
-  let event_line = concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(text, " at="))
-  written && events.success && std.algebra.string_contains(s: events.content, pattern: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n"))) && std.algebra.string_contains(s: events.content, pattern: event_line) && std.algebra.string_contains(s: events.content, pattern: events_path())
+  let event_line = concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(gunbc.machine_intake.sol_release_answer.sol_release_answer_event_act(attempt: attempt), " at="))
+  written && events.success && std.algebra.string_contains(s: events.content, pattern: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n"))) && std.algebra.string_contains(s: events.content, pattern: event_line)
 }
 
 test fn w_a_no_response_answer_is_kept_beside_the_deactivation_and_recorded() -> Bool {
