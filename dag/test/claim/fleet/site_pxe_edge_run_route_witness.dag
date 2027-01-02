@@ -1009,6 +1009,7 @@ test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool 
     && edge_category_count(run: closed, category: "file-remove") == 0
     && edge_leftover_paths(run: closed) == []
     && edge_removed_paths(run: closed) == []
+    && edge_stale_names_not_tried(run: closed, paths: [stray])
     && !edge_run_succeeded(run: closed)
     && edge_removes_path(run: open, path: stray)
     && edge_category_count(run: open, category: "file-stage") > 0
@@ -1388,6 +1389,7 @@ fn edge_q2_gated(run: EdgeRun, stray: String, wants_unread: Bool) -> Bool {
     && edge_category_count(run: run, category: "tree-list") == 1
     && edge_leftover_paths(run: run) == []
     && edge_removed_paths(run: run) == []
+    && edge_stale_names_not_tried(run: run, paths: [stray])
     && !edge_run_succeeded(run: run)
 }
 
@@ -1409,4 +1411,183 @@ test fn an_unread_permanent_start_file_gates_the_run() -> Bool {
   )
   let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
   edge_q2_gated(run: run, stray: stray, wants_unread: true)
+}
+
+fn edge_write_fails_leg() -> EdgeLeg {
+  EdgeLeg { needles: ["mv", "-fT"], answer: edge_shell_failed(exit_code: 1, stderr: "") }
+}
+
+fn edge_activate_fails_leg() -> EdgeLeg {
+  EdgeLeg { needles: ["systemctl", "restart"], answer: edge_shell_failed(exit_code: 1, stderr: "") }
+}
+
+fn edge_readings_with_permanent(
+  scenario: EdgeScenario,
+  requests: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>,
+  causes: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePermanentCause>,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeReadings {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeReadings {
+    privilege: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld,
+    dnsmasq_binary: if scenario.dnsmasq_executable {
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld
+    } else {
+      gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeObservedNegative { reason: "test -x dnsmasq exit=1 " }
+    },
+    member_observations: edge_member_observations(),
+    live_admissions: [],
+    lan: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_binding_of(route_stdout: scenario.lan_route_stdout, addr_stdout: scenario.lan_addr_stdout),
+    installer_image_observations: edge_installer_image_observations(requests: requests),
+    permanent_causes: causes,
+  }
+}
+
+fn edge_build_with_permanent(
+  scenario: EdgeScenario,
+  purpose: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRunPurpose,
+  requests: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>,
+  causes: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePermanentCause>,
+) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeBuild {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_build(
+    readings: edge_readings_with_permanent(scenario: scenario, requests: requests, causes: causes),
+    purpose: purpose,
+    install_requests: requests,
+    permanent: gunbc.host.board_network_start.network_started_machines,
+    decided_at: edge_witness_decision_at,
+  )
+}
+
+fn edge_gate_has_permanent(build: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeBuild) -> Bool {
+  any(build.gate_causes, c => match c {
+    gunbc.fleet.site_pxe_edge_converge.PermanentStartUnverified { cause: _ } => true
+    _ => false
+  })
+}
+
+fn edge_gate_has_request_unparseable(build: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeBuild) -> Bool {
+  any(build.gate_causes, c => match c {
+    gunbc.fleet.site_pxe_edge_converge.InstallRequestClientUnparseable { error: _ } => true
+    _ => false
+  })
+}
+
+fn edge_desired_is_known(build: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeBuild) -> Bool {
+  match build.desired_set {
+    gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: _ } => true
+    _ => false
+  }
+}
+
+fn edge_desired_is_unknown(build: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeBuild) -> Bool {
+  match build.desired_set {
+    gunbc.fleet.site_pxe_edge_converge.DesiredSetUnknown { reason: _ } => true
+    _ => false
+  }
+}
+
+fn edge_unparseable_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+    client: extdeps.network.mac.MacParseFailed { error: extdeps.network.mac.MacWrongOctetCount { observed_count: 5 } },
+    target_disk: test.claim.fleet.site_pxe_edge_converge_witness.disk_report(
+      host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+      serial: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_serial,
+      model: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_model,
+      read_at: test.claim.fleet.site_pxe_edge_converge_witness.witness_host_021171_disk_read_at),
+    disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+    architecture: extdeps.toolchain.types.X86_64,
+  }
+}
+
+test fn a_failing_write_leaves_the_run_unsuccessful_and_removes_nothing() -> Bool {
+  let stray = edge_stale_unowned_path()
+  let scenario = edge_scenario_with(
+    scenario: edge_scenario(files: [stray], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true),
+    extra_legs: [edge_write_fails_leg()],
+  )
+  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
+  !edge_run_succeeded(run: run)
+    && edge_removed_paths(run: run) == []
+    && edge_stale_names_not_tried(run: run, paths: [stray])
+    && string_contains(s: edge_run_text(run: run), pattern: join(["stale-install-files=the edge tried no removal for: ", stray], ""))
+    && edge_category_count(run: run, category: "file-stage") >= 1
+    && edge_category_count(run: run, category: "file-rename") >= 1
+}
+
+test fn a_failed_activation_leaves_the_run_unsuccessful_and_removes_nothing() -> Bool {
+  let stray = edge_stale_unowned_path()
+  let scenario = edge_scenario_with(
+    scenario: edge_scenario(files: [stray], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true),
+    extra_legs: [edge_activate_fails_leg()],
+  )
+  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
+  !edge_run_succeeded(run: run)
+    && edge_removed_paths(run: run) == []
+    && edge_stale_names_not_tried(run: run, paths: [stray])
+    && edge_category_count(run: run, category: "unit-control") >= 1
+    && edge_category_count(run: run, category: "file-stage") >= 1
+}
+
+test fn a_permanent_start_cause_closes_the_writes_but_the_desired_set_stays_known() -> Bool {
+  let causes = match first(gunbc.host.board_network_start.network_started_machines) {
+    std.optional.Present { value: mm } => match first(gunbc.host.board_network_start.network_start_files(machine: mm)) {
+      std.optional.Present { value: ff } => [gunbc.fleet.site_pxe_edge_converge.PermanentFileUnread { host: mm.host, path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_start_file_path(file: ff), reason: "witness unread" }]
+      std.optional.Absent => []
+    }
+    std.optional.Absent => []
+  }
+  let build = edge_build_with_permanent(
+    scenario: edge_scenario_daily(),
+    purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily,
+    requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests,
+    causes: causes,
+  )
+  edge_gate_has_permanent(build: build)
+    && edge_desired_is_known(build: build)
+    && length(build.files) > 0
+}
+
+test fn the_desired_set_is_unknown_only_from_the_edge_readings_not_from_request_causes() -> Bool {
+  let bad = edge_unparseable_request()
+  let known_build = edge_build(
+    scenario: edge_scenario(files: [], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: true, dnsmasq_executable: true),
+    purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily,
+    requests: [bad],
+  )
+  let unknown_build = edge_build(
+    scenario: EdgeScenario { files: [], lan_route_stdout: "", lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: true, dnsmasq_executable: true, extra_legs: [] },
+    purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily,
+    requests: [bad],
+  )
+  edge_desired_is_known(build: known_build)
+    && edge_desired_is_unknown(build: unknown_build)
+    && edge_gate_has_request_unparseable(build: known_build)
+    && edge_gate_has_request_unparseable(build: unknown_build)
+}
+
+fn edge_not_tried_paths(run: EdgeRun) -> std.types.List<String> {
+  match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => match r.stale_install_files {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: _, not_tried: not_tried, outcome: _, dirs: _ } => not_tried
+      _ => []
+    }
+    EdgeRunEnded { cause: _, legs: _ } => []
+  }
+}
+
+fn edge_stale_names_not_tried(run: EdgeRun, paths: std.types.List<String>) -> Bool {
+  let found = match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => match r.stale_install_files {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: removed, not_tried: _, outcome: _, dirs: _ } => length(removed) == 0
+      _ => false
+    }
+    EdgeRunEnded { cause: _, legs: _ } => false
+  }
+  found && edge_not_tried_paths(run: run) == paths
+}
+
+
+fn edge_run_text(run: EdgeRun) -> String {
+  match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: r, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: r))
+    EdgeRunEnded { cause: why, legs: _ } => why
+  }
 }
