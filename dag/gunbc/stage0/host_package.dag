@@ -19,8 +19,8 @@ fn binaries() -> std.types.List<extdeps.rust.cargo_package.Binary> {
       name: gunbc.stage0.stage0_partition_package_graph.stage0_next_pass_bin_name,
       path: "src/main.rs"
     },
-    auxiliary_binary(name: "cssl_assemble"),
-    auxiliary_binary(name: "codex_app_server_stdio_session")
+    gunbc.stage0.host_package.auxiliary_binary(name: "cssl_assemble"),
+    gunbc.stage0.host_package.auxiliary_binary(name: "codex_app_server_stdio_session")
   ]
 }
 
@@ -56,13 +56,13 @@ fn host_manifest(direct: std.types.List<gunbc.stage0.stage0_crate_partition.Stag
       edition: extdeps.rust.cargo.default_rust_edition,
       path: gunbc.stage0.stage0_cargo_manifest.stage0_package_root
     },
-    features: host_features(direct: direct, owner: owner),
-    dependencies: concat(direct |> map(partition_dependency), concat(explicit, inherited)),
+    features: gunbc.stage0.host_package.host_features(direct: direct, owner: owner),
+    dependencies: concat(direct |> map(gunbc.stage0.host_package.partition_dependency), concat(explicit, inherited)),
     build_dependencies: [
       extdeps.rust.cargo_package.Explicit { dependency: gunbc.stage0.stage0_partition_package_graph.runtime_registry_dep(name: "syn", version: "2", features: ["full", "visit"]) },
       extdeps.rust.cargo_package.Explicit { dependency: gunbc.repo.cargo_workspace_emit.registry(name: "sha2", version: "0.10") }
     ],
-    binaries: binaries()
+    binaries: gunbc.stage0.host_package.binaries()
   }
 }
 
@@ -80,30 +80,29 @@ fn supports_counter(
   }
 }
 
-fn plan_over(rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>, deps: std.types.List<String>) -> HostPackagePlan {
+fn plan_over(rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>, deps: std.types.List<String>) -> gunbc.stage0.host_package.HostPackagePlan {
   let direct = deps |> flat_map(dep => rows |> filter(row => row.package_name == dep))
-  let owners = rows |> filter(row => gunbc.stage0.stage0_partition_package_graph.stage0_partition_row_is_module_bearing_package(row: row)
-    && gunbc.stage0.stage0_partition_package_graph.stage0_includes_interpreter(modules: row.modules))
   if !std.algebra.unique(xs: deps, eq: fn(a, b) { a == b })
     || !(deps |> all(dep => count(direct |> filter(row => row.package_name == dep)) == 1)) {
-    HostPackageRefused { reason: "each direct host dependency must resolve to one partition row" }
-  } else if !(direct |> all(row => supports_counter(row: row, rows: rows, deps: deps))) {
-    HostPackageRefused { reason: "a direct host dependency cannot forward the work counter" }
+    gunbc.stage0.host_package.HostPackageRefused { reason: "each direct host dependency must resolve to one partition row" }
+  } else if !(direct |> all(row => gunbc.stage0.host_package.supports_counter(row: row, rows: rows, deps: deps))) {
+    gunbc.stage0.host_package.HostPackageRefused { reason: "a direct host dependency cannot forward the work counter" }
   } else {
-    match owners {
-      std.algebra.Cons { head: owner, tail: std.algebra.Empty } =>
-        if (deps |> any(name => name == owner.package_name)) {
-          HostPackagePlanned { manifest: host_manifest(direct: direct, owner: owner.package_name) }
+    match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "v1_interpreter", rows: rows) {
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: owner } =>
+        if (deps |> any(name => name == owner)) {
+          gunbc.stage0.host_package.HostPackagePlanned { manifest: gunbc.stage0.host_package.host_manifest(direct: direct, owner: owner) }
         } else {
-          HostPackageRefused { reason: "the interpreter owner must be a direct host dependency" }
+          gunbc.stage0.host_package.HostPackageRefused { reason: "the interpreter owner must be a direct host dependency" }
         }
-      _ => HostPackageRefused { reason: "expected a unique interpreter owner" }
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerMissing { module_basename: _ } => gunbc.stage0.host_package.HostPackageRefused { reason: "missing interpreter owner" }
+      gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerAmbiguous { module_basename: _, packages: _ } => gunbc.stage0.host_package.HostPackageRefused { reason: "ambiguous interpreter owner" }
     }
   }
 }
 
-fn plan() -> HostPackagePlan {
-  plan_over(
+fn plan() -> gunbc.stage0.host_package.HostPackagePlan {
+  gunbc.stage0.host_package.plan_over(
     rows: gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows(),
     deps: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_partition_dependencies
   )
@@ -120,15 +119,15 @@ fn render(manifest: extdeps.rust.cargo_package.Manifest) -> String {
 }
 
 fn host_package_artifact() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
-  match plan() {
-    HostPackageRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason }
-    HostPackagePlanned { manifest } => gunbc.generated_artifact_production.ArtifactGenerated { content: render(manifest: manifest) }
+  match gunbc.stage0.host_package.plan() {
+    gunbc.stage0.host_package.HostPackageRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason }
+    gunbc.stage0.host_package.HostPackagePlanned { manifest } => gunbc.generated_artifact_production.ArtifactGenerated { content: gunbc.stage0.host_package.render(manifest: manifest) }
   }
 }
 
 data host_package_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
   artifact: gunbc.generated_artifact.Stage0HostPackageArtifact,
-  generate: host_package_artifact,
+  generate: gunbc.stage0.host_package.host_package_artifact,
   extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

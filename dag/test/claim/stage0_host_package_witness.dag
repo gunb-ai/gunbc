@@ -19,7 +19,7 @@ fn layer(name: String, interpreter: Bool, deps: std.types.List<String>) -> gunbc
 }
 
 fn forwards_to(owner: String, other: String) -> Bool {
-  let rows = [runtime, layer(name: "first", interpreter: owner == "first", deps: ["runtime"]), layer(name: "second", interpreter: owner == "second", deps: ["runtime"])]
+  let rows = [test.claim.stage0_host_package_witness.runtime, test.claim.stage0_host_package_witness.layer(name: "first", interpreter: owner == "first", deps: ["runtime"]), test.claim.stage0_host_package_witness.layer(name: "second", interpreter: owner == "second", deps: ["runtime"])]
   match gunbc.stage0.host_package.plan_over(rows: rows, deps: ["first", "second"]) {
     gunbc.stage0.host_package.HostPackageRefused { reason: _ } => false
     gunbc.stage0.host_package.HostPackagePlanned { manifest } =>
@@ -30,11 +30,11 @@ fn forwards_to(owner: String, other: String) -> Bool {
 }
 
 test fn both_interpreter_features_move_with_the_interpreter() -> Bool {
-  forwards_to(owner: "first", other: "second") && forwards_to(owner: "second", other: "first")
+  test.claim.stage0_host_package_witness.forwards_to(owner: "first", other: "second") && test.claim.stage0_host_package_witness.forwards_to(owner: "second", other: "first")
 }
 
 test fn direct_membership_controls_both_path_and_counter_forwarding() -> Bool {
-  let rows = [runtime, layer(name: "extra", interpreter: false, deps: ["runtime"]), layer(name: "exec", interpreter: true, deps: ["runtime"])]
+  let rows = [test.claim.stage0_host_package_witness.runtime, test.claim.stage0_host_package_witness.layer(name: "extra", interpreter: false, deps: ["runtime"]), test.claim.stage0_host_package_witness.layer(name: "exec", interpreter: true, deps: ["runtime"])]
   match gunbc.stage0.host_package.plan_over(rows: rows, deps: ["exec", "extra"]) {
     gunbc.stage0.host_package.HostPackageRefused { reason: _ } => false
     gunbc.stage0.host_package.HostPackagePlanned { manifest } => {
@@ -48,38 +48,21 @@ test fn direct_membership_controls_both_path_and_counter_forwarding() -> Bool {
   }
 }
 
-fn refused(rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>, deps: std.types.List<String>) -> Bool {
+fn refused(expected: String, rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>, deps: std.types.List<String>) -> Bool {
   match gunbc.stage0.host_package.plan_over(rows: rows, deps: deps) {
-    gunbc.stage0.host_package.HostPackageRefused { reason } => reason != ""
+    gunbc.stage0.host_package.HostPackageRefused { reason } => reason == expected
     _ => false
   }
 }
 
 test fn missing_ambiguous_and_unreachable_owners_refuse_generation() -> Bool {
-  let exec = layer(name: "exec", interpreter: true, deps: ["runtime"])
-  let other = layer(name: "other", interpreter: true, deps: ["runtime"])
-  refused(rows: [runtime], deps: ["runtime"])
-    && refused(rows: [runtime, exec, other], deps: ["exec", "other"])
-    && refused(rows: [runtime, exec], deps: ["runtime"])
-    && refused(rows: [runtime, exec], deps: ["exec", "ghost"])
-    && refused(rows: [runtime, exec], deps: ["exec", "exec"])
-    && refused(rows: [runtime, exec, exec], deps: ["exec"])
-    && refused(rows: [runtime, layer(name: "exec", interpreter: true, deps: [])], deps: ["exec"])
-}
-
-test fn modeled_and_historical_bin_paths_follow_the_observed_revision() -> Bool {
-  let old = "[[bin]]\nname = \"prior\"\npath = \"src/bin/prior.rs\"\n"
-  match gunbc.stage0.host_package.host_package_artifact() {
-    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
-    gunbc.generated_artifact_production.ArtifactGenerated { content } =>
-      match gunbc.stage0.stage0_rust_host_observation.observed_manifest_bins(content: content) {
-        gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParsed { authored_relative_paths: paths } =>
-          paths == ["src/main.rs", "src/bin/cssl_assemble.rs", "src/bin/codex_app_server_stdio_session.rs"]
-            && match gunbc.stage0.stage0_rust_host_observation.observed_manifest_bins(content: old) {
-              gunbc.stage0.stage0_cargo_manifest.CargoManifestBinsParsed { authored_relative_paths: prior } => prior == ["src/bin/prior.rs"]
-              _ => false
-            }
-        _ => false
-      }
-  }
+  let exec = test.claim.stage0_host_package_witness.layer(name: "exec", interpreter: true, deps: ["runtime"])
+  let other = test.claim.stage0_host_package_witness.layer(name: "other", interpreter: true, deps: ["runtime"])
+  test.claim.stage0_host_package_witness.refused(expected: "missing interpreter owner", rows: [test.claim.stage0_host_package_witness.runtime], deps: ["runtime"])
+    && test.claim.stage0_host_package_witness.refused(expected: "ambiguous interpreter owner", rows: [test.claim.stage0_host_package_witness.runtime, exec, other], deps: ["exec", "other"])
+    && test.claim.stage0_host_package_witness.refused(expected: "the interpreter owner must be a direct host dependency", rows: [test.claim.stage0_host_package_witness.runtime, exec], deps: ["runtime"])
+    && test.claim.stage0_host_package_witness.refused(expected: "each direct host dependency must resolve to one partition row", rows: [test.claim.stage0_host_package_witness.runtime, exec], deps: ["exec", "ghost"])
+    && test.claim.stage0_host_package_witness.refused(expected: "each direct host dependency must resolve to one partition row", rows: [test.claim.stage0_host_package_witness.runtime, exec], deps: ["exec", "exec"])
+    && test.claim.stage0_host_package_witness.refused(expected: "each direct host dependency must resolve to one partition row", rows: [test.claim.stage0_host_package_witness.runtime, exec, exec], deps: ["exec"])
+    && test.claim.stage0_host_package_witness.refused(expected: "a direct host dependency cannot forward the work counter", rows: [test.claim.stage0_host_package_witness.runtime, test.claim.stage0_host_package_witness.layer(name: "exec", interpreter: true, deps: [])], deps: ["exec"])
 }

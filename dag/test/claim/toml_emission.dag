@@ -197,3 +197,15 @@ test fn repeated_tables_escape_each_path_component() -> Bool {
   extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.ArrayElementTable, path: ["bin"]) == "[[bin]]\n"
     && extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.ArrayElementTable, path: ["a.b", "nested"]) == "[[\"a.b\".nested]]\n"
 }
+
+test fn repeated_tables_survive_document_serialization() -> Bool {
+  let bins = ["one", "two"] |> map(name => extdeps.languages.toml.types.TomlTable {
+    kind: extdeps.languages.toml.types.ArrayElementTable,
+    path: ["bin"],
+    leading_comments: [],
+    entries: [extdeps.languages.toml.types.toml_entry(key: "name", value: extdeps.languages.toml.types.TomlString { value: name })]
+  })
+  extdeps.languages.toml.emit.serialize_toml(doc: extdeps.languages.toml.types.TomlDocument {
+    preamble_comments: [], tables: bins
+  }) == "[[bin]]\nname = \"one\"\n\n[[bin]]\nname = \"two\"\n"
+}
