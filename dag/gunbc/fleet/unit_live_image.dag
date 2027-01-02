@@ -178,51 +178,42 @@ fn unit_live_image_image_plan(unit: UnitLiveImageUnit, baked: gunbc.runner.runne
   }
 }
 
-fn unit_live_image_observe_standing(unit: UnitLiveImageUnit, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice, export: gunbc.host_command_binding.CommandHost, edge: gunbc.host_command_binding.CommandHost) -> UnitLiveImageObservation {
-  match unit_live_image_image_plan(unit: unit, baked: baked) {
-    PlanStoppedBeforeAnyCommand { observation: stopped } => stopped
-    PlanReadyToRead { input: i } =>
-      unit_live_image_observe(
-        unit: unit,
-        asked_build_key: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: i),
-        resolution: gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: export, input: i, dir: gunbc.host.boot_medium.bmc_boot_image_export.dir),
-        measure: fn(path) { gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of(host: export, path: path) },
-        room: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: edge, dir: unit_live_image_scratch_parent),
-      )
-  }
+fn unit_live_image_observe_standing(unit: UnitLiveImageUnit, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, export: gunbc.host_command_binding.CommandHost, edge: gunbc.host_command_binding.CommandHost) -> UnitLiveImageObservation {
+  unit_live_image_observe(
+    unit: unit,
+    asked_build_key: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input),
+    resolution: gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: export, input: input, dir: gunbc.host.boot_medium.bmc_boot_image_export.dir),
+    measure: fn(path) { gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of(host: export, path: path) },
+    room: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: edge, dir: unit_live_image_scratch_parent),
+  )
 }
 
 fn unit_live_image_observe(unit: UnitLiveImageUnit, asked_build_key: std.types.NonEmptyStr, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, measure: fn(std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> UnitLiveImageObservation {
-  match unit_live_image_row_speed(unit: unit) {
-    std.optional.Absent => ConsoleSpeedMissing { unit: unit }
-    std.optional.Present { value: SpeedRefused { why: w } } => ConsoleSpeedRefusedOnTheRow { unit: unit, answer: SpeedRefused { why: w } }
-    std.optional.Present { value: SpeedKnown { speed: _, read_from: _ } } =>
-      match resolution {
-        gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } =>
-          if b.build_key == asked_build_key {
-            StandingImage { unit: unit, built: b, path: p, size: measure(p) }
-          } else {
-            AnotherUnitImage { unit: unit, asked_build_key: asked_build_key, found: b }
-          }
-        gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: _ } =>
-          NotBuiltYet { unit: unit, asked_build_key: asked_build_key, room: room }
-        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: r } =>
-          match unit_live_image_recorded_digest(text: r) {
-            std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, why: RecordNamesNoDigest { record_text: r } }
-            std.optional.Present { value: d } => RecordedImageGone { unit: unit, asked_build_key: asked_build_key, path: p, recorded: d }
-          }
-        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
-          match unit_live_image_recorded_digest(text: r) {
-            std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, why: RecordNamesNoDigest { record_text: r } }
-            std.optional.Present { value: dr } =>
-              match unit_live_image_recorded_digest(text: o) {
-                std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, why: FileAnswersNoDigest { file_text: o } }
-                std.optional.Present { value: dov } => RecordDisagrees { unit: unit, asked_build_key: asked_build_key, path: p, recorded: dr, observed: dov }
-              }
-          }
-        gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: _ } =>
-          CannotSee { unit: unit, asked_build_key: asked_build_key, why: ResolutionUnreadable { resolution: resolution } }
+  match resolution {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } =>
+      if b.build_key == asked_build_key {
+        StandingImage { unit: unit, built: b, path: p, size: measure(p) }
+      } else {
+        AnotherUnitImage { unit: unit, asked_build_key: asked_build_key, found: b }
       }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: _ } =>
+      NotBuiltYet { unit: unit, asked_build_key: asked_build_key, room: room }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: r } =>
+      match unit_live_image_recorded_digest(text: r) {
+        std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, why: RecordNamesNoDigest { record_text: r } }
+        std.optional.Present { value: d } => RecordedImageGone { unit: unit, asked_build_key: asked_build_key, path: p, recorded: d }
+      }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
+      match unit_live_image_recorded_digest(text: r) {
+        std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, why: RecordNamesNoDigest { record_text: r } }
+        std.optional.Present { value: dr } =>
+          match unit_live_image_recorded_digest(text: o) {
+            std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, why: FileAnswersNoDigest { file_text: o } }
+            std.optional.Present { value: dov } => RecordDisagrees { unit: unit, asked_build_key: asked_build_key, path: p, recorded: dr, observed: dov }
+          }
+      }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: _ } =>
+      CannotSee { unit: unit, asked_build_key: asked_build_key, why: ResolutionUnreadable { resolution: resolution } }
   }
 }
 
@@ -392,43 +383,29 @@ type UnitLiveImageBuildRefusal
   | StockMediaAbsent { architecture: extdeps.toolchain.types.Architecture }
   | BakedReleaseArchitectureDiffers { host_architecture: extdeps.toolchain.types.Architecture, baked_architecture: extdeps.toolchain.types.Architecture }
 
-type UnitLiveImageBuild
-  = ImageBuilt { unit: UnitLiveImageUnit, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt? }
-  | BuildRefused { unit: UnitLiveImageUnit, why: UnitLiveImageBuildRefusal }
+type UnitLiveImageBuild {
+  unit: UnitLiveImageUnit
+  publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication
+  receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?
+}
 
-fn unit_live_image_build(unit: UnitLiveImageUnit, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice, export: gunbc.host_command_binding.CommandHost) -> UnitLiveImageBuild {
-  match unit_live_image_runner_host_row(unit: unit) {
-    std.optional.Absent => BuildRefused { unit: unit, why: ConsoleSpeedNotOnTheRow }
-    std.optional.Present { value: row } =>
-      match gunbc.runner.runner_host_medium.runner_host_medium_image(host: row, baked: baked) {
-        gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-          let publication = gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(
-            host: export,
-            input: i,
-            stock_path: gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir, image_name: extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: i.stock_artifact)),
-            boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir },
-          )
-          ImageBuilt {
-            unit: unit,
-            publication: publication,
-            receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication),
-          }
-        }
-        gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: r } =>
-          BuildRefused { unit: unit, why: RunnerBinaryUnpublished { version: r.version } }
-        gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } =>
-          BuildRefused { unit: unit, why: BootSeedDidNotRender { account: r } }
-        gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: a } =>
-          BuildRefused { unit: unit, why: StockMediaAbsent { architecture: a } }
-        gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } =>
-          BuildRefused { unit: unit, why: BakedReleaseArchitectureDiffers { host_architecture: h, baked_architecture: b } }
-      }
+fn unit_live_image_build(unit: UnitLiveImageUnit, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, export: gunbc.host_command_binding.CommandHost) -> UnitLiveImageBuild {
+  let publication = gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(
+    host: export,
+    input: input,
+    stock_path: gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir, image_name: extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: input.stock_artifact)),
+    boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir },
+  )
+  UnitLiveImageBuild {
+    unit: unit,
+    publication: publication,
+    receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: publication),
   }
 }
 
 fn unit_live_image_build_text(answer: UnitLiveImageBuild) -> String {
   match answer {
-    ImageBuilt { unit: u, publication: _, receipt: rec } =>
+    UnitLiveImageBuild { unit: u, publication: _, receipt: rec } =>
       match rec {
         std.optional.Present { value: r } =>
           join([
@@ -447,7 +424,6 @@ fn unit_live_image_build_text(answer: UnitLiveImageBuild) -> String {
             ": the image was built and no receipt was issued for it; nothing is admitted.",
           ], "")
       }
-    BuildRefused { unit: u, why: w } => unit_live_image_build_refusal_text(unit: u, why: w)
   }
 }
 
@@ -487,54 +463,72 @@ fn unit_live_image_build_refusal_text(unit: UnitLiveImageUnit, why: UnitLiveImag
   }
 }
 
-type UnitLiveImageEdgeFileSystemRelation
-  = ScratchAndFinalSameFileSystem
-  | ScratchAndFinalDifferentFileSystem
-  | FileSystemRelationUnobserved
-
 type UnitLiveImageCopyFailure
   = RunnerScratchNotAcquired { outcome: gunbc.host_command_binding.ScratchOutcome }
   | EdgeScratchNotAcquired { outcome: gunbc.host_command_binding.ScratchOutcome }
   | PullNotDone { outcome: gunbc.host_command_binding.HostCommandOutcome }
   | RoomUnreadable { reading: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace }
-  | RoomTooSmall { available: std.measure.ByteSize, required: std.measure.ByteSize, relation: UnitLiveImageEdgeFileSystemRelation }
+  | RoomTooSmall { available: std.measure.ByteSize, required: std.measure.ByteSize }
   | PushNotDone { outcome: gunbc.host_command_binding.HostCommandOutcome }
 
 type UnitLiveImageCopy
   = Copied { unit: UnitLiveImageUnit, image_name: std.types.NonEmptyStr, needed: std.measure.ByteSize, staged: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome, runner_scratch_removed: gunbc.host_command_binding.ScratchOutcome, edge_scratch_removed: gunbc.host_command_binding.ScratchOutcome }
   | CopyRefused { unit: UnitLiveImageUnit, image_name: std.types.NonEmptyStr, why: UnitLiveImageCopyFailure, runner_scratch_removed: gunbc.host_command_binding.ScratchOutcome?, edge_scratch_removed: gunbc.host_command_binding.ScratchOutcome? }
 
-fn unit_live_image_copy_required_bytes(needed: std.measure.ByteSize, relation: UnitLiveImageEdgeFileSystemRelation) -> std.measure.ByteSize {
-  match relation {
-    ScratchAndFinalDifferentFileSystem => needed
-    ScratchAndFinalSameFileSystem => std.measure.measure_add(a: needed, b: std.measure.measure_add(a: needed, b: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_reserve))
-    FileSystemRelationUnobserved => std.measure.measure_add(a: needed, b: std.measure.measure_add(a: needed, b: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_reserve))
-  }
+fn unit_live_image_copy_required_bytes(needed: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.measure_add(a: needed, b: std.measure.measure_add(a: needed, b: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_reserve))
+}
+
+fn unit_live_image_pull(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, export_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, published: std.types.NonEmptyStr, local_path: std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.host_command(
+    host: gunbc.host_command_binding.LocalCommandHost,
+    command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_download_command(context: context, target: export_target, remote_path: published, local_path: local_path),
+  )
+}
+
+fn unit_live_image_push(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, edge_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, local_path: std.types.NonEmptyStr, remote_path: std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.host_command(
+    host: gunbc.host_command_binding.LocalCommandHost,
+    command: gunbc.fleet.fleet_known_hosts_anchor.fleet_scp_upload_command(context: context, target: edge_target, local_path: local_path, remote_path: remote_path),
+  )
+}
+
+fn unit_live_image_runner_cleanup(dir: std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome {
+  gunbc.host_command_binding.scratch_removal_of(
+    kind: gunbc.host_command_binding.host_transport_kind(host: gunbc.host_command_binding.LocalCommandHost),
+    dir: dir,
+    leg: gunbc.host_command_binding.host_run(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)),
+  )
+}
+
+fn unit_live_image_edge_cleanup(edge: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome {
+  gunbc.host_command_binding.scratch_removal_of(
+    kind: gunbc.host_command_binding.host_transport_kind(host: edge),
+    dir: dir,
+    leg: gunbc.host_command_binding.host_run(host: edge, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)),
+  )
 }
 
 fn unit_live_image_copy_to_edge(
   unit: UnitLiveImageUnit,
   image_name: std.types.NonEmptyStr,
   needed: std.measure.ByteSize,
-  runner_scratch: gunbc.host_command_binding.ScratchAcquisition,
-  edge_scratch: gunbc.host_command_binding.ScratchAcquisition,
-  pull: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome,
-  read_room: fn(std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace,
-  relation: UnitLiveImageEdgeFileSystemRelation,
-  push: fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome,
+  served_root: std.types.NonEmptyStr,
+  edge: gunbc.host_command_binding.CommandHost,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  export_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  edge_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  published: std.types.NonEmptyStr,
   publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication,
   receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?,
-  stage: fn(std.types.NonEmptyStr, gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, gunbc.host.host_image_manifest.HostImageBuildReceipt?) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome,
-  runner_cleanup: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome,
-  edge_cleanup: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome,
 ) -> UnitLiveImageCopy {
-  match runner_scratch {
+  match unit_live_image_acquire_scratch(kind: gunbc.host_command_binding.host_transport_kind(host: gunbc.host_command_binding.LocalCommandHost), host: gunbc.host_command_binding.LocalCommandHost) {
     gunbc.host_command_binding.ScratchNotAcquired { outcome: o } =>
       CopyRefused { unit: unit, image_name: image_name, why: RunnerScratchNotAcquired { outcome: o }, runner_scratch_removed: std.optional.Absent, edge_scratch_removed: std.optional.Absent }
     gunbc.host_command_binding.ScratchAcquired { dir: rdir } =>
-      match edge_scratch {
+      match unit_live_image_acquire_scratch(kind: gunbc.host_command_binding.host_transport_kind(host: edge), host: edge) {
         gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => {
-          let removed_runner = runner_cleanup(rdir)
+          let removed_runner = unit_live_image_runner_cleanup(rdir)
           CopyRefused {
             unit: unit,
             image_name: image_name,
@@ -546,13 +540,13 @@ fn unit_live_image_copy_to_edge(
         gunbc.host_command_binding.ScratchAcquired { dir: edir } => {
           let local_path = join([rdir as String, "/", image_name as String], "") as std.types.NonEmptyStr
           let pushed_path = join([edir as String, "/", image_name as String], "") as std.types.NonEmptyStr
-          match pull(local_path) {
+          match unit_live_image_pull(context: context, export_target: export_target, published: published, local_path: local_path) {
             gunbc.host_command_binding.HostCommandDone { stdout: _ } => {
-              let reading = read_room(edir)
+              let reading = gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: edge, dir: edir)
               match reading {
                 gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: _ } => {
-                  let removed_runner = runner_cleanup(rdir)
-                  let removed_edge = edge_cleanup(edir)
+                  let removed_runner = unit_live_image_runner_cleanup(rdir)
+                  let removed_edge = unit_live_image_edge_cleanup(edge: edge, dir: edir)
                   CopyRefused {
                     unit: unit,
                     image_name: image_name,
@@ -562,23 +556,30 @@ fn unit_live_image_copy_to_edge(
                   }
                 }
                 gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceRead { available: a } => {
-                  let required = unit_live_image_copy_required_bytes(needed: needed, relation: relation)
+                  let required = unit_live_image_copy_required_bytes(needed: needed)
                   if std.measure.byte_size_count(b: a) < std.measure.byte_size_count(b: required) {
-                    let removed_runner = runner_cleanup(rdir)
-                    let removed_edge = edge_cleanup(edir)
+                    let removed_runner = unit_live_image_runner_cleanup(rdir)
+                    let removed_edge = unit_live_image_edge_cleanup(edge: edge, dir: edir)
                     CopyRefused {
                       unit: unit,
                       image_name: image_name,
-                      why: RoomTooSmall { available: a, required: required, relation: relation },
+                      why: RoomTooSmall { available: a, required: required },
                       runner_scratch_removed: std.optional.Present { value: removed_runner },
                       edge_scratch_removed: std.optional.Present { value: removed_edge },
                     }
                   } else {
-                    match push(local_path, edir) {
+                    match unit_live_image_push(context: context, edge_target: edge_target, local_path: local_path, remote_path: pushed_path) {
                       gunbc.host_command_binding.HostCommandDone { stdout: _ } => {
-                        let staged = stage(pushed_path, publication, receipt)
-                        let removed_runner = runner_cleanup(rdir)
-                        let removed_edge = edge_cleanup(edir)
+                        let staged = gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_on(
+                          host: edge,
+                          mode: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRealize,
+                          root: served_root,
+                          source: pushed_path,
+                          publication: publication,
+                          receipt: receipt,
+                        )
+                        let removed_runner = unit_live_image_runner_cleanup(rdir)
+                        let removed_edge = unit_live_image_edge_cleanup(edge: edge, dir: edir)
                         Copied {
                           unit: unit,
                           image_name: image_name,
@@ -589,8 +590,8 @@ fn unit_live_image_copy_to_edge(
                         }
                       }
                       other => {
-                        let removed_runner = runner_cleanup(rdir)
-                        let removed_edge = edge_cleanup(edir)
+                        let removed_runner = unit_live_image_runner_cleanup(rdir)
+                        let removed_edge = unit_live_image_edge_cleanup(edge: edge, dir: edir)
                         CopyRefused {
                           unit: unit,
                           image_name: image_name,
@@ -605,8 +606,8 @@ fn unit_live_image_copy_to_edge(
               }
             }
             other => {
-              let removed_runner = runner_cleanup(rdir)
-              let removed_edge = edge_cleanup(edir)
+              let removed_runner = unit_live_image_runner_cleanup(rdir)
+              let removed_edge = unit_live_image_edge_cleanup(edge: edge, dir: edir)
               CopyRefused {
                 unit: unit,
                 image_name: image_name,
@@ -632,11 +633,8 @@ fn unit_live_image_copy_text(answer: UnitLiveImageCopy) -> String {
         to_string(std.measure.byte_size_count(b: need)),
         " bytes) was pulled to the runner scratch, pushed to the edge scratch, and staging answered: ",
         gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_outcome_text(o: st),
-        " Both scratch folders were removed afterwards: ",
-        gunbc.host_command_binding.render_scratch_outcome(label: "runner scratch", prefix: unit_live_image_scratch_prefix, o: rr),
-        ", ",
-        gunbc.host_command_binding.render_scratch_outcome(label: "edge scratch", prefix: unit_live_image_scratch_prefix, o: er),
-        ".",
+        " ",
+        unit_live_image_copy_removals_text(runner_scratch_removed: std.optional.Present { value: rr }, edge_scratch_removed: std.optional.Present { value: er }),
       ], "")
     CopyRefused { unit: u, image_name: n, why: w, runner_scratch_removed: rr, edge_scratch_removed: er } =>
       join([
@@ -655,58 +653,33 @@ fn unit_live_image_copy_failure_text(w: UnitLiveImageCopyFailure) -> String {
     RunnerScratchNotAcquired { outcome: o } =>
       join(["the runner scratch folder was never acquired: ", gunbc.host_command_binding.render_scratch_outcome(label: "runner scratch", prefix: unit_live_image_scratch_prefix, o: o)], "")
     EdgeScratchNotAcquired { outcome: o } =>
-      join(["the edge scratch folder was never acquired: ", gunbc.host_command_binding.render_scratch_outcome(label: "edge scratch", prefix: unit_live_image_scratch_prefix, o: o), "; the runner scratch folder was still removed afterwards"], "")
+      join(["the edge scratch folder was never acquired: ", gunbc.host_command_binding.render_scratch_outcome(label: "edge scratch", prefix: unit_live_image_scratch_prefix, o: o)], "")
     PullNotDone { outcome: o } =>
-      join(["the image could not be pulled to the runner scratch: ", gunbc.host_command_binding.host_command_outcome_text(e: o), "; both scratch folders were still removed afterwards"], "")
+      join(["the image could not be pulled to the runner scratch: ", gunbc.host_command_binding.host_command_outcome_text(e: o)], "")
     RoomUnreadable { reading: r } =>
-      join(["the free room of the edge scratch could not be read: ", unit_live_image_room_sentence(room: r), "; both scratch folders were still removed afterwards"], "")
-    RoomTooSmall { available: a, required: r, relation: rel } =>
+      join(["the free room of the edge scratch could not be read: ", unit_live_image_room_sentence(room: r)], "")
+    RoomTooSmall { available: a, required: r } =>
       join([
         "the edge scratch has ",
         to_string(std.measure.byte_size_count(b: a)),
         " bytes free and this copy needs ",
         to_string(std.measure.byte_size_count(b: r)),
-        " bytes, because ",
-        unit_live_image_relation_text(relation: rel),
-        "; the image was not pushed, and both scratch folders were removed afterwards",
+        " bytes, because the scratch copy, the staged copy and the policy reserve are all counted against the room that was read",
       ], "")
     PushNotDone { outcome: o } =>
-      join(["the image could not be pushed to the edge: ", gunbc.host_command_binding.host_command_outcome_text(e: o), "; both scratch folders were still removed afterwards"], "")
-  }
-}
-
-fn unit_live_image_relation_text(relation: UnitLiveImageEdgeFileSystemRelation) -> String {
-  match relation {
-    ScratchAndFinalSameFileSystem =>
-      "the scratch folder and the served root stand on one file system, so the copy, the staged copy and the policy reserve must all fit there",
-    ScratchAndFinalDifferentFileSystem =>
-      "only the scratch copy itself must fit on the file system that was read",
-    FileSystemRelationUnobserved =>
-      "no reading says whether the scratch folder and the served root share a file system, so the copy, the staged copy and the policy reserve are all counted against the room that was read",
+      join(["the image could not be pushed to the edge: ", gunbc.host_command_binding.host_command_outcome_text(e: o)], "")
   }
 }
 
 fn unit_live_image_copy_removals_text(runner_scratch_removed: gunbc.host_command_binding.ScratchOutcome?, edge_scratch_removed: gunbc.host_command_binding.ScratchOutcome?) -> String {
   match runner_scratch_removed {
-    std.optional.Absent => "; no scratch folder was acquired"
+    std.optional.Absent => "no scratch folder was acquired"
     std.optional.Present { value: rr } =>
       match edge_scratch_removed {
         std.optional.Absent =>
-          join(["; ", gunbc.host_command_binding.render_scratch_outcome(label: "runner scratch", prefix: unit_live_image_scratch_prefix, o: rr)], "")
+          join([gunbc.host_command_binding.render_scratch_outcome(label: "runner scratch", prefix: unit_live_image_scratch_prefix, o: rr), "; no edge scratch folder was acquired"], "")
         std.optional.Present { value: er } =>
-          join(["; ", gunbc.host_command_binding.render_scratch_outcome(label: "runner scratch", prefix: unit_live_image_scratch_prefix, o: rr), ", and ", gunbc.host_command_binding.render_scratch_outcome(label: "edge scratch", prefix: unit_live_image_scratch_prefix, o: er)], "")
-      }
-  }
-}
-
-fn unit_live_image_asked_build_key(unit: UnitLiveImageUnit, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice) -> std.types.NonEmptyStr? {
-  match unit_live_image_runner_host_row(unit: unit) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: row } =>
-      match gunbc.runner.runner_host_medium.runner_host_medium_image(host: row, baked: baked) {
-        gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
-          std.optional.Present { value: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: i) }
-        _ => std.optional.Absent
+          join([gunbc.host_command_binding.render_scratch_outcome(label: "runner scratch", prefix: unit_live_image_scratch_prefix, o: rr), ", and ", gunbc.host_command_binding.render_scratch_outcome(label: "edge scratch", prefix: unit_live_image_scratch_prefix, o: er)], "")
       }
   }
 }
@@ -719,17 +692,6 @@ fn unit_live_image_acquire_scratch(kind: gunbc.host_command_binding.HostTranspor
   )
 }
 
-fn unit_live_image_acquire_scratch_pair(runner: fn() -> gunbc.host_command_binding.ScratchAcquisition, edge: fn() -> gunbc.host_command_binding.ScratchAcquisition) -> UnitLiveImageScratchPair {
-  match runner() {
-    gunbc.host_command_binding.ScratchAcquired { dir: runner_dir } =>
-      match edge() {
-        gunbc.host_command_binding.ScratchAcquired { dir: edge_dir } => ScratchPairAcquired { runner_dir: runner_dir, edge_dir: edge_dir }
-        gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => EdgeDirMissing { runner_dir: runner_dir, outcome: o }
-      }
-    gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => RunnerDirMissing { outcome: o }
-  }
-}
-
 type UnitLiveImageStagingMode
   = ObserveOnly
   | BuildAndCopyToEdge
@@ -739,7 +701,6 @@ type UnitLiveImageStagePlan {
   baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice
   export_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget
   served_root: std.types.NonEmptyStr
-  relation: UnitLiveImageEdgeFileSystemRelation
 }
 
 type UnitLiveImagePublicationFacts
@@ -772,91 +733,62 @@ type UnitLiveImageStage
   = NothingStaged { observation: UnitLiveImageObservation }
   | SshContextForTheEdgeRefused { preparation: gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation }
   | EdgeAdmissionRefused { admission: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmission }
-  | ImageBuildRefused { observation: UnitLiveImageObservation, build: UnitLiveImageBuild }
   | ImageNotPublishedOnExportHost { observation: UnitLiveImageObservation, build: UnitLiveImageBuild }
   | StagedOnEdge { observation: UnitLiveImageObservation, build: UnitLiveImageBuild, copy: UnitLiveImageCopy }
 
-fn unit_live_image_wants_build(observation: UnitLiveImageObservation) -> Bool {
+fn unit_live_image_copy_may_proceed(observation: UnitLiveImageObservation) -> Bool {
   match observation {
+    StandingImage { unit: _, built: _, path: _, size: _ } => true
     NotBuiltYet { unit: _, asked_build_key: _, room: _ } => true
+    RecordedImageGone { unit: _, asked_build_key: _, path: _, recorded: _ } => true
     _ => false
   }
 }
 
 fn unit_live_image_stage(
   plan: UnitLiveImageStagePlan,
+  input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput,
   mode: UnitLiveImageStagingMode,
-  ssh_context: fn() -> gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation,
-  edge_subject: fn() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmission,
-  build: fn(UnitLiveImageUnit, gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice, gunbc.host_command_binding.CommandHost) -> UnitLiveImageBuild,
-  runner_scratch: fn() -> gunbc.host_command_binding.ScratchAcquisition,
-  edge_scratch: fn(gunbc.host_command_binding.CommandHost) -> gunbc.host_command_binding.ScratchAcquisition,
-  pull: fn(gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome,
-  push: fn(gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, gunbc.fleet.fleet_known_hosts_anchor.SshTarget, std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome,
-  runner_cleanup: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome,
-  edge_cleanup: fn(gunbc.host_command_binding.CommandHost, std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome,
+  preparation: gunbc.fleet.fleet_ssh_locus.FleetSshContextPreparation,
+  admission: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmission,
 ) -> UnitLiveImageStage {
-  match unit_live_image_image_plan(unit: plan.unit, baked: plan.baked) {
-    PlanStoppedBeforeAnyCommand { observation: stopped } => NothingStaged { observation: stopped }
-    PlanReadyToRead { input: _ } => {
-      let preparation = ssh_context()
-      match preparation {
-        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: _ } => SshContextForTheEdgeRefused { preparation: preparation }
-        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
-          let admission = edge_subject()
-          match admission {
-            gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: _ } => EdgeAdmissionRefused { admission: admission }
-            gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: edge_target } => {
-              let export = gunbc.host_command_binding.FleetSshCommandHost { target: plan.export_target, context: context }
-              let edge = gunbc.host_command_binding.FleetSshCommandHost { target: edge_target, context: context }
-              let observation = unit_live_image_observe_standing(unit: plan.unit, baked: plan.baked, export: export, edge: edge)
-              if mode == ObserveOnly || !unit_live_image_wants_build(observation: observation) {
-                NothingStaged { observation: observation }
-              } else {
-                let build = build(plan.unit, plan.baked, export)
-                match build {
-                  BuildRefused { unit: _, why: _ } => ImageBuildRefused { observation: observation, build: build }
-                  ImageBuilt { unit: _, publication: publication, receipt: receipt } =>
-                    match unit_live_image_publication_facts(publication: publication) {
-                      PublicationFactsMissing => ImageNotPublishedOnExportHost { observation: observation, build: build }
-                      PublicationFacts { path: published, image_name: image_name, size: size } =>
-                        StagedOnEdge {
-                          observation: observation,
-                          build: build,
-                          copy: unit_live_image_copy_to_edge(
-                            unit: plan.unit,
-                            image_name: image_name,
-                            needed: size,
-                            runner_scratch: runner_scratch(),
-                            edge_scratch: edge_scratch(edge),
-                            pull: fn(local_path) { pull(context, published, local_path) },
-                            read_room: fn(dir) { gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: edge, dir: dir) },
-                            relation: plan.relation,
-                            push: fn(local_path, edge_dir) { push(context, edge_target, local_path, join([edge_dir as String, "/", image_name as String], "") as std.types.NonEmptyStr) },
-                            publication: publication,
-                            receipt: receipt,
-                            stage: fn(pushed_path, staged_publication, staged_receipt) {
-                              gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_on(
-                                host: edge,
-                                mode: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRealize,
-                                root: plan.served_root,
-                                source: pushed_path,
-                                publication: staged_publication,
-                                receipt: staged_receipt,
-                              )
-                            },
-                            runner_cleanup: runner_cleanup,
-                            edge_cleanup: fn(dir) { edge_cleanup(edge, dir) },
-                          ),
-                        }
-                    }
+  match preparation {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: _ } => SshContextForTheEdgeRefused { preparation: preparation }
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+      match admission {
+        gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: _ } => EdgeAdmissionRefused { admission: admission }
+        gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: edge_target } => {
+          let export = gunbc.host_command_binding.FleetSshCommandHost { target: plan.export_target, context: context }
+          let edge = gunbc.host_command_binding.FleetSshCommandHost { target: edge_target, context: context }
+          let observation = unit_live_image_observe_standing(unit: plan.unit, input: input, export: export, edge: edge)
+          if mode == ObserveOnly || !unit_live_image_copy_may_proceed(observation: observation) {
+            NothingStaged { observation: observation }
+          } else {
+            let build = unit_live_image_build(unit: plan.unit, input: input, export: export)
+            match unit_live_image_publication_facts(publication: build.publication) {
+              PublicationFactsMissing => ImageNotPublishedOnExportHost { observation: observation, build: build }
+              PublicationFacts { path: published, image_name: image_name, size: size } =>
+                StagedOnEdge {
+                  observation: observation,
+                  build: build,
+                  copy: unit_live_image_copy_to_edge(
+                    unit: plan.unit,
+                    image_name: image_name,
+                    needed: size,
+                    served_root: plan.served_root,
+                    edge: edge,
+                    context: context,
+                    export_target: plan.export_target,
+                    edge_target: edge_target,
+                    published: published,
+                    publication: build.publication,
+                    receipt: build.receipt,
+                  ),
                 }
-              }
             }
           }
         }
       }
-    }
   }
 }
 
@@ -871,8 +803,6 @@ fn unit_live_image_stage_text(stage: UnitLiveImageStage) -> String {
       join(["The edge was not admitted as the copy's destination: ", cause, ". Nothing was read, built, copied or staged."], "")
     EdgeAdmissionRefused { admission: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: _ } } =>
       join(["The edge was not admitted as the copy's destination. Nothing was read, built, copied or staged."], "")
-    ImageBuildRefused { observation: o, build: b } =>
-      join([unit_live_image_observation_text(observation: o), " ", unit_live_image_build_text(answer: b)], "")
     ImageNotPublishedOnExportHost { observation: o, build: b } =>
       join([unit_live_image_observation_text(observation: o), " ", unit_live_image_build_text(answer: b), " The image is not published on the export host with a size measured at its own path, so nothing was copied to the edge."], "")
     StagedOnEdge { observation: o, build: b, copy: c } =>
@@ -883,7 +813,6 @@ fn unit_live_image_stage_text(stage: UnitLiveImageStage) -> String {
 fn unit_live_image_stage_observation(stage: UnitLiveImageStage) -> UnitLiveImageObservation? {
   match stage {
     NothingStaged { observation: o } => std.optional.Present { value: o }
-    ImageBuildRefused { observation: o, build: _ } => std.optional.Present { value: o }
     ImageNotPublishedOnExportHost { observation: o, build: _ } => std.optional.Present { value: o }
     StagedOnEdge { observation: o, build: _, copy: _ } => std.optional.Present { value: o }
     SshContextForTheEdgeRefused { preparation: _ } => std.optional.Absent
@@ -891,9 +820,22 @@ fn unit_live_image_stage_observation(stage: UnitLiveImageStage) -> UnitLiveImage
   }
 }
 
+fn unit_live_image_observe_exit(stage: UnitLiveImageStage) -> std.process.ProcessExit {
+  match unit_live_image_stage_observation(stage: stage) {
+    std.optional.Present { value: StandingImage { unit: _, built: _, path: p, size: gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } } } =>
+      if (m.path as String) == (p as String) {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: unit_live_image_stage_text(stage: stage))
+      }
+    _ => std.process.exit_failure(reason: unit_live_image_stage_text(stage: stage))
+  }
+}
+
 fn unit_live_image_staging_holds(stage: UnitLiveImageStage) -> Bool {
   match stage {
     StagedOnEdge { copy: Copied { staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: _, record_path: _, receipt_path: _, size: _, leftovers: _, cause: _ }, unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } } => true
+    StagedOnEdge { copy: Copied { staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingNothingToWrite { image_path: _, reason: _ }, unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } } => true
     _ => false
   }
 }
