@@ -1,0 +1,34 @@
+module gunbc.integration_concern.unit_live_image_slot_start_without_a_baked_release
+
+
+data unit_live_image_slot_start_without_a_baked_release: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "unit_live_image_slot_start_without_a_baked_release",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.fleet.unit_live_image", decl_name: "unit_live_image_image_plan"),
+    requirement: "a unit whose live-image row declares no baked release has no release to start a runner service slot from, and the refusal that stops a slot on such a unit names that unit and its missing release",
+    standing: gunbc.integration_concern.RequirementUnestablished { decided_by: "the operator" },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.fleet.unit_live_image", decl_name: "unit_live_image_image_plan"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit_identity", decl_name: "supermicro_h11ssl_unit4_plan"),
+      std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_over"),
+    ],
+  },
+  question: "What stands today between a unit whose live-image row declares no baked release and a runner service slot started on it, and does the operator want a baked release for every unit that takes jobs or a decision per unit?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "0e2126969473a2084a485d8555e1865009713109" as std.types.CommitSha,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.fleet.unit_live_image", decl_name: "unit_live_image_runner_host_row") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_host_medium", decl_name: "runner_host_medium_image") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_service_slot_start", decl_name: "service_slot_start_over") },
+        ],
+      },
+      account: "The live-image plan builds its input from the unit's own runner host row and takes the baked-release choice as a separate input, so a unit whose row declares no baked release derives an image with the two release stages, their section names and the seed artifact absent together. The slot start entry takes a host and a revision and never reads the unit's live-image row, so nothing on that path names the missing release. Which x86 unit may build a release, and when, is undecided.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

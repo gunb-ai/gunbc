@@ -55,6 +55,7 @@ fn boot_image_measurement_of(
 ) -> BootImageMeasurement
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.boot_image_fetch", decl_name: "boot_image_measured_digest_on"),
+    decl_ref(module_path: "gunbc.machine_intake.boot_image_fetch", decl_name: "boot_image_measured_digest_as_root_on"),
     decl_ref(module_path: "test.claim.host.host_command_step_witness", decl_name: "image_measurement_at"),
   ]
 {
@@ -73,6 +74,16 @@ fn boot_image_measurement_of(
     gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } =>
       BootImageMeasurementUnread { reason: gunbc.host_command_binding.host_command_outcome_text(e: outcome) }
   }
+}
+
+fn boot_image_measured_digest_as_root_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> BootImageMeasurement {
+  boot_image_measurement_of(
+    outcome: gunbc.host_command_binding.host_command(
+      host: host,
+      command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))),
+    ),
+    path: path,
+  )
 }
 
 fn boot_image_measured_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> BootImageMeasurement {

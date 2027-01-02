@@ -1,8 +1,48 @@
 module gunbc.machine_intake.supermicro_h11ssl_unit_identity
 
-
 data supermicro_h11ssl_unit1_bmc_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 245, octet6: 123)
 data supermicro_h11ssl_unit2_bmc_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 227, octet5: 246, octet6: 34)
 data supermicro_h11ssl_unit3_bmc_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 114, octet6: 22)
 
 data supermicro_h11ssl_unit4_bmc_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 172, octet2: 31, octet3: 107, octet4: 230, octet5: 118, octet6: 162)
+
+data supermicro_h11ssl_unit4_live_image: gunbc.fleet.unit_live_image.UnitLiveImageUnit = gunbc.fleet.unit_live_image.UnitLiveImageUnit {
+  machine: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+  architecture: extdeps.toolchain.types.X86_64,
+  console_device: "ttyS1" as std.types.NonEmptyStr,
+  console_speed_reading: std.optional.Absent,
+}
+
+data supermicro_h11ssl_unit4_stage_attempt_raw: String = "supermicro-h11ssl-unit4-live-image-stage"
+
+fn supermicro_h11ssl_unit4_plan() -> gunbc.fleet.unit_live_image.UnitLiveImageStagePlan {
+  gunbc.fleet.unit_live_image.UnitLiveImageStagePlan {
+    unit: supermicro_h11ssl_unit4_live_image,
+    baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice.ReleaseNotBakedOnThisUnit,
+    export_target: gunbc.host.boot_medium.bmc_boot_image_export.target,
+    served_root: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_root() as std.types.NonEmptyStr,
+  }
+}
+
+fn supermicro_h11ssl_unit4_observe_wet() -> std.process.ProcessExit {
+  gunbc.fleet.unit_live_image.unit_live_image_observe_exit(
+    stage: gunbc.fleet.unit_live_image.unit_live_image_stage_attempt(
+      plan: supermicro_h11ssl_unit4_plan(),
+      attempt_raw: supermicro_h11ssl_unit4_stage_attempt_raw,
+      mode: gunbc.fleet.unit_live_image.ObserveOnly,
+    ),
+  )
+}
+
+fn supermicro_h11ssl_unit4_stage_wet() -> std.process.ProcessExit {
+  let stage = gunbc.fleet.unit_live_image.unit_live_image_stage_attempt(
+    plan: supermicro_h11ssl_unit4_plan(),
+    attempt_raw: supermicro_h11ssl_unit4_stage_attempt_raw,
+    mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge,
+  )
+  if gunbc.fleet.unit_live_image.unit_live_image_staging_holds(stage: stage) {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: gunbc.fleet.unit_live_image.unit_live_image_stage_text(stage: stage))
+  }
+}

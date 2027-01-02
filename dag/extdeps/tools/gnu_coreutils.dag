@@ -394,8 +394,30 @@ data coreutils_timeout_expired_exit_code: Int = 124
 
 data df_program: std.types.NonEmptyStr = "df"
 
+data df_block_size_operand: std.types.NonEmptyStr = "-B1"
+data df_avail_output_operand: std.types.NonEmptyStr = "--output=avail"
+
+fn df_program_identity() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: df_program as String)
+
+fn df_available_bytes_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: df_program_identity(),
+    arguments: [df_block_size_operand as String, df_avail_output_operand as String, path],
+  )
+}
+
 fn df_available_bytes_argv(path: String) -> std.types.List<String> {
-  [df_program as String, "-B1", "--output=avail", path]
+  extdeps.exec.command.argv_words(command: df_available_bytes_command(path: path))
+}
+
+data sync_program: std.types.NonEmptyStr = "sync"
+
+data sync_end_of_options_operand: std.types.NonEmptyStr = "--"
+
+fn sync_program_identity() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: sync_program as String)
+
+fn sync_files_command(paths: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: sync_program_identity(), arguments: [sync_end_of_options_operand as String] + paths)
 }
 
 

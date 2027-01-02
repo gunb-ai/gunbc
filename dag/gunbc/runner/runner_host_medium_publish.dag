@@ -283,7 +283,7 @@ fn mtcollins1_runner_image_publish_at(revision: std.types.CommitSha, export: gun
       let published = match built {
         BakedReleaseNotBuilt { reason: r } => RunnerImageNotDerived { reason: concat("the baked release was not built: ", r) }
         BakedReleaseBuilt { baked: baked } =>
-          runner_image_publication_on(host: export, image: gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: baked))
+          runner_image_publication_on(host: export, image: gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: gunbc.runner.runner_host_medium.runner_host_baked_release_row(baked: baked)))
       }
       let removed = gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: dir, leg: gunbc.host_command_binding.host_run(host: export, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String)))
       runner_image_attempt_after_scratch(published: published, removed: removed)

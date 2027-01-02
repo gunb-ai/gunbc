@@ -1059,7 +1059,7 @@ fn site_pxe_edge_live_role_identity(role: SitePxeEdgeLiveRole) -> SitePxeEdgeLiv
         gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => LiveRoleIdentity { build: i, commands: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands }
       }
     LiveRoleRunner { host: h, baked: b } =>
-      match gunbc.runner.runner_host_medium.runner_host_medium_image(host: h, baked: b) {
+      match gunbc.runner.runner_host_medium.runner_host_medium_image(host: h, baked: gunbc.runner.runner_host_medium.runner_host_baked_release_row(baked: b)) {
         gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => LiveRoleIdentityRefused { reason: concat("the runner host image has no published runner tarball for the release on ", extdeps.toolchain.types.architecture_diagnostic_name(arch: h.architecture) as String, " (runner_host_medium_image)") }
         gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } => LiveRoleIdentityRefused { reason: r }
         gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => LiveRoleIdentityRefused { reason: "the runner host image has no base media row for its architecture (runner_host_medium_image)" }

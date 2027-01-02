@@ -82,8 +82,12 @@ fn seeded_image_wc_number(count_field: String, path: std.types.NonEmptyStr) -> S
 fn seeded_image_size_of_wc_answer(answer: String, path: std.types.NonEmptyStr) -> SeededImageSize
   admit_callers: [
     decl_ref(module_path: "gunbc.provisioning.seeded_install_media_publish", decl_name: "seeded_image_size_of"),
+    decl_ref(module_path: "gunbc.provisioning.seeded_install_media_publish", decl_name: "seeded_image_size_of_as_root_on"),
+    decl_ref(module_path: "test.claim.fleet.unit_live_image_witness", decl_name: "unit_size_at"),
+    decl_ref(module_path: "test.claim.fleet.unit_live_image_witness", decl_name: "unreadable_size"),
     decl_ref(module_path: "test.claim.fleet.host_image_admission_witness", decl_name: "seeded_publication_size"),
     decl_ref(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.fleet.site_pxe_edge_live_staging_witness", decl_name: "staging_publication_size"),
     decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "a_publication_and_size_at_another_file_give_no_receipt"),
     decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "publication_size_at_count"),
     decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "publication_with_size_measured_elsewhere"),
@@ -125,6 +129,17 @@ fn seeded_image_byte_count_command(path: std.types.NonEmptyStr) -> extdeps.exec.
     program: extdeps.tools.wc.wc_program(),
     arguments: extdeps.tools.wc.wc_bytes_arguments(paths: [path as String]),
   )
+}
+
+fn seeded_image_byte_count_as_root_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: seeded_image_byte_count_command(path: path)))
+}
+
+fn seeded_image_size_of_as_root_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
+  match gunbc.host_command_binding.host_command(host: host, command: seeded_image_byte_count_as_root_command(path: path)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } => seeded_image_size_of_wc_answer(answer: o, path: path)
+    other => SizeUnreadable { reason: join(["wc as root of ", path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
+  }
 }
 
 fn seeded_image_size_of(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
@@ -328,6 +343,15 @@ fn seeded_image_publication_holds(p: SeededImagePublication) -> Bool {
       seeded_image_byte_count_was_measured_at(size: size, path: path) && gunbc.host_command_binding.scratch_removed(o: w) && match residue { Absent => true std.optional.Present { value: _ } => false }
     SeededImagePublicationRefused { reason: _, work: _ } => false
     SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } => false
+  }
+}
+
+fn seeded_image_publication_path(p: SeededImagePublication) -> std.types.NonEmptyStr? {
+  match p {
+    SeededImageAlreadyPublished { path: path } => std.optional.Present { value: path }
+    SeededImagePublished { path: published } => std.optional.Present { value: published }
+    SeededImagePublishedRecordNotWritten { path: path } => std.optional.Present { value: path }
+    SeededImagePublicationRefused { reason: _, work: _ } => std.optional.Absent
   }
 }
 
