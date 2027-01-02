@@ -181,8 +181,263 @@ type ArrivalWetRunRecord
       dissolution: std.dissolution.DissolutionCondition,
     }
 
+fn arrival_wet_read_clause() -> std.types.NonEmptyStr {
+  "the controller was read and the evidence stored" as std.types.NonEmptyStr
+}
+
+fn arrival_wet_phase_name(phase: gunbc.machine_intake.phase.ArrivalPhase) -> std.types.NonEmptyStr {
+  match phase {
+    gunbc.machine_intake.phase.AccessDiscover => "AccessDiscover"
+    gunbc.machine_intake.phase.IdentityBindProvisional => "IdentityBindProvisional"
+    gunbc.machine_intake.phase.PriorLifeBoundary => "PriorLifeBoundary"
+    gunbc.machine_intake.phase.BmcSecure => "BmcSecure"
+    gunbc.machine_intake.phase.BootDeliveryEstablish => "BootDeliveryEstablish"
+    gunbc.machine_intake.phase.DiagnosticBootAttest => "DiagnosticBootAttest"
+    gunbc.machine_intake.phase.InventoryConform => "InventoryConform"
+    gunbc.machine_intake.phase.MemoryFastQualify => "MemoryFastQualify"
+    gunbc.machine_intake.phase.MemoryAuthoritativeQualify => "MemoryAuthoritativeQualify"
+    gunbc.machine_intake.phase.SubsystemQualify => "SubsystemQualify"
+    gunbc.machine_intake.phase.AcceptanceSoak => "AcceptanceSoak"
+    gunbc.machine_intake.phase.ArrivalCleanup => "ArrivalCleanup"
+  }
+}
+
+fn arrival_wet_plan_refusal_clause(cause: gunbc.machine_intake.prior_life_boundary.PriorLifeRefusal) -> std.types.NonEmptyStr {
+  match cause {
+    gunbc.machine_intake.prior_life_boundary.PriorLifePolicyAbsent { platform: p } => join(["the prior-life policy for platform ", p.decl_name, " is absent"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.prior_life_boundary.PriorLifeAssessmentRefused { cause: _ } => "the prior-life assessment was refused" as std.types.NonEmptyStr
+    gunbc.machine_intake.prior_life_boundary.PriorLifeObservationRefused { cause: c } => c
+    gunbc.machine_intake.prior_life_boundary.PriorLifeDecisionRefused { reason: r } => r
+    gunbc.machine_intake.prior_life_boundary.PriorLifeSatisfiedWithoutEvidence => "the prior-life step reported satisfied without evidence" as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_step_refusal_clause(cause: gunbc.machine_intake.arrival_converge.ArrivalStepRefusal) -> std.types.NonEmptyStr {
+  match cause {
+    gunbc.machine_intake.arrival_converge.AccessDiscoverObserveRefused { cause: _ } => "the access discovery observation was refused" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.AccessDiscoverRecoveryStandingForAnotherUnit { standing_unit: u, step_unit: _ } => join(["an access recovery standing of unit ", u, " belongs to another unit"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.AccessDiscoverCredentialUnknownRecoveryRouteAvailable { cause: _ } => "the access credential is unknown while a recovery route is available" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.IdentityBindObserveRefused { cause: _ } => "the identity bind observation was refused" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.IdentityBindAccessForAnotherInstance { access: _ } => "the identity bind consumed an access of another instance" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ReadOnlyPhaseRefused { phase: p, reason: r } => join(["the read-only phase ", arrival_wet_phase_name(phase: p), " was refused: ", r], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ReadOnlyPhaseDecidedApply { phase: p } => join(["the read-only phase ", arrival_wet_phase_name(phase: p), " decided to apply"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ReadOnlyPhaseSatisfiedWithoutEvidence { phase: p } => join(["the read-only phase ", arrival_wet_phase_name(phase: p), " reported satisfied without evidence"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.PriorLifeIdentityForAnotherInstance { identity: _ } => "the prior-life step names another identity instance" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.PriorLifeBoundaryRefused { cause: c } => join(["the prior-life boundary was refused: ", arrival_wet_plan_refusal_clause(cause: c)], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.PriorLiveArchiveForcedWriteNotAdmitted { platform: p } => join(["the forced write's archive for platform ", p.decl_name, " was not admitted"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.BmcSecureIdentityForAnotherInstance { identity: _ } => "the secure step names another identity instance" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.BmcSecureAuthorizationUndischarged => "the secure step's authorization is undischarged" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.BmcSecurePhaseDomainRefused => "the secure step's phase domain was refused" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.BmcSecureApplyInputsMissing => "this run carries no approval to secure the controller" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.BmcSecureApplicationForAnotherInstance { subject: _ } => "the secure step's application belongs to another instance" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.BmcSecureApplicationNotTheInspectedTransition => "the secure step's application is not the inspected transition" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.BmcSecureForcedBuildDisagreesWithForcedResponse { inferred: _, read: _ } => "the forced build disagrees with the forced response" as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_instance_refusal_clause(cause: gunbc.fleet.convergence_fold.StepInstanceRefusal<gunbc.machine_intake.arrival_converge.ArrivalStepRefusal>) -> std.types.NonEmptyStr {
+  match cause {
+    gunbc.fleet.convergence_fold.DomainRefused { cause: c } => arrival_wet_step_refusal_clause(cause: c)
+    gunbc.fleet.convergence_fold.StepOutcomeAbsent => "the step gave no outcome" as std.types.NonEmptyStr
+    gunbc.fleet.convergence_fold.PreconditionUnmet { precondition: p, consumed: _ } => join(["the step's precondition ", p.step_identity.decl_name, " was not met"], "") as std.types.NonEmptyStr
+    gunbc.fleet.convergence_fold.ConsumedReceiptNotAPrecondition { consumed: c } => join(["a receipt the step consumed is not one of its preconditions: ", c.step_identity.decl_name], "") as std.types.NonEmptyStr
+    gunbc.fleet.convergence_fold.AuthorizationUndischarged => "the step's authorization was not discharged" as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_incomplete_clause(cause: gunbc.machine_intake.arrival_converge.ArrivalStepIncomplete) -> std.types.NonEmptyStr {
+  match cause {
+    gunbc.machine_intake.arrival_converge.PriorLifeBoundaryIncomplete { cause: gunbc.machine_intake.prior_life_boundary.ArchiveWriteLegNotCompleted { write: _, completion: _ } } =>
+      "the prior-life archive write did not finish inside its deadline" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.PriorLifeBoundaryIncomplete { cause: gunbc.machine_intake.prior_life_boundary.ArchiveWrittenButNotReadBack { write: _, digest: _ } } =>
+      "the prior-life archive was written but did not read back from the store" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.PriorLifeBoundaryIncomplete { cause: gunbc.machine_intake.prior_life_boundary.ArchiveReadBackDiffersFromWrite { write: _, digest: _, read: _ } } =>
+      "the prior-life archive read back differs from what was written" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ForcedWritePriorLifeIndeterminate { verdict: _ } => "the forced write left the prior-life archive indeterminate" as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_outcome_refusal_clause(cause: gunbc.fleet.convergence_fold.RunOutcomeRefusal) -> std.types.NonEmptyStr {
+  match cause {
+    gunbc.fleet.convergence_fold.OutcomeDuplicated { key: k } => join(["an outcome was given twice for step ", k.step_identity.decl_name], "") as std.types.NonEmptyStr
+    gunbc.fleet.convergence_fold.OutcomeForUnplannedStep { key: k } => join(["an outcome named a step the prefix does not run: ", k.step_identity.decl_name], "") as std.types.NonEmptyStr
+    gunbc.fleet.convergence_fold.OutcomeOutsideRun { key: k } => join(["an outcome named a step outside this run: ", k.step_identity.decl_name], "") as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_ledger_write_clause(l: gunbc.fleet.convergence_fold.ConvergenceRunLedger<gunbc.machine_intake.arrival_converge.ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, gunbc.machine_intake.arrival_converge.ArrivalStepIncomplete>) -> std.types.NonEmptyStr {
+  match l.instances.filter(s => match s {
+    gunbc.fleet.convergence_fold.InstanceIncomplete { key: _, cause: gunbc.machine_intake.arrival_converge.ForcedWritePriorLifeIndeterminate { verdict: _ } } => true
+    _ => false
+  }).length() > 0 {
+    true => "a write may have reached the controller; read it before anything else" as std.types.NonEmptyStr
+    false => match l.instances.filter(s => match s {
+      gunbc.fleet.convergence_fold.InstanceConverged { key: _, receipt: gunbc.machine_intake.arrival_converge.BmcSecureReceipt { receipt: e } } => match e.phase.decision {
+        gunbc.machine_intake.bmc_secure.BmcSecurePhaseApplied { plan: _, application: _, post_read: _ } => true
+        gunbc.machine_intake.bmc_secure.BmcSecurePhaseNoop { observation: _ } => false
+      }
+      _ => false
+    }).length() > 0 {
+      true => "this run applied the account write it was approved for and read the controller back" as std.types.NonEmptyStr
+      false => match l.instances.filter(s => match s {
+        gunbc.fleet.convergence_fold.InstanceConverged { key: _, receipt: gunbc.machine_intake.arrival_converge.PriorLifeBoundaryReceipt { receipt: p } } => match p.forced_write_inference {
+          Present { value: _ } => true
+          Absent => false
+        }
+        _ => false
+      }).length() > 0 {
+        true => "the forced credential write this run carried was made before the prior-life boundary" as std.types.NonEmptyStr
+        false => "nothing was written to the controller" as std.types.NonEmptyStr
+      }
+    }
+  }
+}
+
+fn arrival_wet_write_clause(verdict: gunbc.machine_intake.arrival_converge.ArrivalPrefixVerdict?) -> std.types.NonEmptyStr {
+  match verdict {
+    Absent => "nothing was written to the controller" as std.types.NonEmptyStr
+    Present { value: gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: _ } } => "nothing was written to the controller" as std.types.NonEmptyStr
+    Present { value: gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: _ } } => "nothing was written to the controller" as std.types.NonEmptyStr
+    Present { value: gunbc.machine_intake.arrival_converge.ArrivalForcedRowNotAdmitted { key: _ } } => "nothing was written to the controller" as std.types.NonEmptyStr
+    Present { value: gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunConverged { run: r } } } => arrival_wet_ledger_write_clause(l: r.ledger)
+    Present { value: gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunStopped { ledger: l, at: _ } } } => arrival_wet_ledger_write_clause(l: l)
+    Present { value: gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunIncomplete { ledger: l, at: _ } } } => arrival_wet_ledger_write_clause(l: l)
+    Present { value: gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunOutcomesRefused { cause: _ } } } => "the run's outcomes were refused, so what the controller holds is not known from this run; read it before anything else" as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_stopped_for_apply_inputs_missing(l: gunbc.fleet.convergence_fold.ConvergenceRunLedger<gunbc.machine_intake.arrival_converge.ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, gunbc.machine_intake.arrival_converge.ArrivalStepIncomplete>, at: gunbc.fleet.convergence_fold.StepInstanceKey) -> Bool {
+  match first(l.instances.filter(s => match s {
+    gunbc.fleet.convergence_fold.InstanceRefused { key: k, cause: _ } => gunbc.fleet.convergence_fold.step_instance_key_eq(a: k, b: at)
+    _ => false
+  })) {
+    Present { value: gunbc.fleet.convergence_fold.InstanceRefused { key: _, cause: gunbc.fleet.convergence_fold.DomainRefused { cause: gunbc.machine_intake.arrival_converge.BmcSecureApplyInputsMissing } } } => true
+    _ => false
+  }
+}
+
+fn arrival_wet_stopped_refusal_clause(l: gunbc.fleet.convergence_fold.ConvergenceRunLedger<gunbc.machine_intake.arrival_converge.ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, gunbc.machine_intake.arrival_converge.ArrivalStepIncomplete>, at: gunbc.fleet.convergence_fold.StepInstanceKey) -> std.types.NonEmptyStr {
+  match first(l.instances.filter(s => match s {
+    gunbc.fleet.convergence_fold.InstanceRefused { key: k, cause: _ } => gunbc.fleet.convergence_fold.step_instance_key_eq(a: k, b: at)
+    _ => false
+  })) {
+    Present { value: gunbc.fleet.convergence_fold.InstanceRefused { key: _, cause: c } } => arrival_wet_instance_refusal_clause(cause: c)
+    _ => "the step that stopped the visit carries no refusal in the ledger" as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_ended_incomplete_clause(l: gunbc.fleet.convergence_fold.ConvergenceRunLedger<gunbc.machine_intake.arrival_converge.ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, gunbc.machine_intake.arrival_converge.ArrivalStepIncomplete>, at: gunbc.fleet.convergence_fold.StepInstanceKey) -> std.types.NonEmptyStr {
+  match first(l.instances.filter(s => match s {
+    gunbc.fleet.convergence_fold.InstanceIncomplete { key: k, cause: _ } => gunbc.fleet.convergence_fold.step_instance_key_eq(a: k, b: at)
+    _ => false
+  })) {
+    Present { value: gunbc.fleet.convergence_fold.InstanceIncomplete { key: _, cause: c } } => arrival_wet_incomplete_clause(cause: c)
+    _ => "the step that ended the visit carries no incompleteness in the ledger" as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_netrc_exit(outcome: gunbc.auth.private_secret_file.PrivateSecretFileBracket<std.process.ProcessExit>) -> std.process.ProcessExit {
+  match outcome {
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: inner } => inner
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: inner } => arrival_run_netrc_residue(outcome: inner)
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: cause } => arrival_run_netrc_not_entered(cause: cause)
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: cause } => arrival_run_netrc_not_entered_with_residue(cause: cause)
+  }
+}
+
+fn arrival_wet_verdict_sentence(verdict: gunbc.machine_intake.arrival_converge.ArrivalPrefixVerdict) -> std.types.NonEmptyStr {
+  match verdict {
+    gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: p } => join(["ARRIVAL PREFIX NOT STEPPED: ", arrival_wet_read_clause(), "; ", arrival_wet_write_clause(verdict: Present { value: verdict }), "; the step ", arrival_wet_phase_name(phase: p), " was not stepped"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: c } => join(["ARRIVAL PLAN REFUSED: ", arrival_wet_read_clause(), "; ", arrival_wet_write_clause(verdict: Present { value: verdict }), "; ", arrival_wet_plan_refusal_clause(cause: c)], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ArrivalForcedRowNotAdmitted { key: k } => join(["ARRIVAL FORCED ROW NOT ADMITTED: ", arrival_wet_read_clause(), "; ", arrival_wet_write_clause(verdict: Present { value: verdict }), "; the row ", k.board.subject.decl_name, " with firmware ", k.firmware.raw_version, " is not admitted"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunConverged { run: r } } => join(["ARRIVAL CONVERGED: ", arrival_wet_read_clause(), "; ", arrival_wet_ledger_write_clause(l: r.ledger), "; every step of the prefix converged"], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunStopped { ledger: l, at: at } } => match std.decl_ref.declaration_ref_eq(a: at.step_identity, b: gunbc.machine_intake.arrival_converge.bmc_secure_step_ref) && arrival_wet_stopped_for_apply_inputs_missing(l: l, at: at) {
+      true => join(["ARRIVAL READ, CONTROLLER NOT YET SECURED: ", arrival_wet_read_clause(), "; ", arrival_wet_ledger_write_clause(l: l), ". Next step: secure the controller. This run had no approval for that (stopped at bmc_secure)."], "") as std.types.NonEmptyStr
+      false => join(["ARRIVAL STOPPED AT ", at.step_identity.decl_name, ": ", arrival_wet_read_clause(), "; ", arrival_wet_ledger_write_clause(l: l), "; the visit ended at ", at.step_identity.decl_name, " because ", arrival_wet_stopped_refusal_clause(l: l, at: at)], "") as std.types.NonEmptyStr
+    }
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunIncomplete { ledger: l, at: at } } => join(["ARRIVAL INCOMPLETE AT ", at.step_identity.decl_name, ": ", arrival_wet_read_clause(), "; ", arrival_wet_ledger_write_clause(l: l), "; the visit ended at ", at.step_identity.decl_name, " because ", arrival_wet_ended_incomplete_clause(l: l, at: at)], "") as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunOutcomesRefused { cause: c } } => join(["ARRIVAL OUTCOMES REFUSED: ", arrival_wet_read_clause(), "; ", arrival_wet_write_clause(verdict: Present { value: verdict }), "; ", arrival_wet_outcome_refusal_clause(cause: c)], "") as std.types.NonEmptyStr
+  }
+}
+
+fn arrival_wet_exit_of(verdict: gunbc.machine_intake.arrival_converge.ArrivalPrefixVerdict) -> std.process.ProcessExit {
+  match verdict {
+    gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: _ } => std.process.exit_failure(reason: arrival_wet_verdict_sentence(verdict: verdict) as String)
+    gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: _ } => std.process.exit_failure(reason: arrival_wet_verdict_sentence(verdict: verdict) as String)
+    gunbc.machine_intake.arrival_converge.ArrivalForcedRowNotAdmitted { key: _ } => std.process.exit_failure(reason: arrival_wet_verdict_sentence(verdict: verdict) as String)
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunConverged { run: _ } } => std.process.ExitSuccess
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunStopped { ledger: _, at: _ } } => std.process.exit_failure(reason: arrival_wet_verdict_sentence(verdict: verdict) as String)
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunIncomplete { ledger: _, at: _ } } => std.process.exit_failure(reason: arrival_wet_verdict_sentence(verdict: verdict) as String)
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: gunbc.fleet.convergence_fold.RunOutcomesRefused { cause: _ } } => std.process.exit_failure(reason: arrival_wet_verdict_sentence(verdict: verdict) as String)
+  }
+}
 
 
+
+
+type ArrivalWetArchiveSubject
+  = ArrivalWetArchiveSubjectBound { subject: gunbc.machine_intake.subject.MachineIntakeSubject }
+  | ArrivalWetArchiveSubjectUnbound { reason: std.types.NonEmptyStr }
+
+fn arrival_wet_archive_subject(
+  unit: product.host_identity.HostIdentity,
+  row: gunbc.machine_intake.arrival_unit_captures.ArrivalUnitCaptureRow,
+  bmc_host: std.types.NonEmptyStr,
+  manager_evidence: gunbc.provider_wire_evidence.PrivateEvidenceRef,
+  manager_body: String,
+  lan_print_text: String,
+  fru_text: String,
+  fru_store_path: std.types.NonEmptyStr,
+  run_wire: std.types.NonEmptyStr,
+) -> ArrivalWetArchiveSubject
+  uses fs: std.resources.Filesystem
+{
+  let endpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: bmc_host }
+  match gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: lan_print_text, asked: endpoint) {
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkObserved { network: network } => {
+      let manager_read = gunbc.machine_intake.mtjade1_access_observation.fresh_manager_answer_of(
+        content: manager_body,
+        subject: unit as std.types.NonEmptyStr,
+        resource: row.manager_resource,
+        endpoint: network,
+        binding: row.capture_binding,
+        capture_path: gunbc.provider_wire_evidence.private_evidence_object_path(root: manager_evidence.root, hex: manager_evidence.content_address_hex) as std.types.NonEmptyStr,
+      )
+      match manager_read.identity.decoded {
+        gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: _observed } => {
+          let mint = gunbc.machine_intake.mtjade1_access_observation.mint_committed_bmc_fru_capture(
+            text: fru_text,
+            row: gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRow {
+              unit: row.unit,
+              capture_path: fru_store_path,
+              capture_sha256: std.content_hash.sha256_hex_of_text(text: fru_text) as std.types.NonEmptyStr,
+              capture_section: none,
+              attribution: gunbc.machine_intake.mtjade1_access_observation.FruReadIssuedToBoundController { fleet_bound_bmc_address: bmc_host },
+              attribution_basis: gunbc.machine_intake.mtjade1_access_observation.altrad8ud_bmc_fru_identity_read_obligation,
+            },
+          )
+          match mint {
+            gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureObserved { observation: _board } =>
+              match gunbc.machine_intake.arrival_converge.arrival_identity_subject(
+                run: run_wire as gunbc.fleet.convergence_fold.ConvergenceRunId,
+                subject: gunbc.machine_intake.arrival_unit_captures.arrival_step_subject(row: row),
+                read: manager_read,
+                inputs: gunbc.machine_intake.arrival_converge.altrad8ud_identity_bind_inputs_with_fru(unit: row.unit, fru: gunbc.machine_intake.arrival_converge.identity_fru_slot_of(read: mint)),
+              ) {
+                std.optional.Present { value: bound } => ArrivalWetArchiveSubjectBound { subject: bound }
+                std.optional.Absent => ArrivalWetArchiveSubjectUnbound { reason: "this run's captured evidence binds no provisional identity for this unit, so its prior-life archive has no subject to be written under" as std.types.NonEmptyStr }
+              }
+            gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRefused { gap: _ } =>
+              ArrivalWetArchiveSubjectUnbound { reason: "the FRU bytes read back from the store do not decode an identity-grade board area, so the identity has no second source and the archive is not written" as std.types.NonEmptyStr }
+          }
+        }
+        gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: g } =>
+          ArrivalWetArchiveSubjectUnbound { reason: gunbc.machine_intake.mtjade1_access_observation.manager_answer_refusal_reason(gap: g) }
+      }
+    }
+    gap => ArrivalWetArchiveSubjectUnbound { reason: gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network_refusal(gap: gap) }
+  }
+}
 
 fn arrival_wet_prefix_record(
   unit: product.host_identity.HostIdentity,
@@ -194,6 +449,7 @@ fn arrival_wet_prefix_record(
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_run_wet_after_hold"),
     decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_run_wet_gated"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "wet_run_observation_subject"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_boundary_stop_receipt_names_the_dissolution"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_unbound_unit_refuses_before_any_op"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_ambiguous_census_refuses_without_guessing"),
@@ -207,6 +463,7 @@ fn arrival_wet_prefix_record(
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_failed_live_read_refuses_the_run_closed"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "wet_record_of_manager_answer"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "wet_record_of_lan_print"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "wet_verdict_of_captures"),
   ]
 {
   match gunbc.machine_intake.arrival_unit_captures.arrival_unit_capture_row(unit) {
@@ -445,6 +702,26 @@ fn arrival_run_credential_residue(outcome: std.process.ProcessExit, cause: std.t
   }
 }
 
+fn arrival_run_netrc_residue(outcome: std.process.ProcessExit) -> std.process.ProcessExit {
+  match outcome {
+    std.process.ExitSuccess =>
+      std.process.exit_failure(reason: "ARRIVAL WET COMPLETED WITH NETRC RESIDUE: the arrival reached its own verdict; the netrc file could not be removed, so a password file may still lie in the private secret directory and requires cleanup" as std.types.NonEmptyStr)
+    std.process.ExitFailure { code: code, reason: reason } =>
+      std.process.ExitFailure {
+        code: code,
+        reason: concat(reason, "; the netrc bracket left residue: a password file may still lie in the private secret directory and requires cleanup"),
+      }
+  }
+}
+
+fn arrival_run_netrc_not_entered(cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  std.process.exit_failure(reason: concat("ARRIVAL WET NETRC NOT ENTERED: ", concat((cause as String), "; the arrival performed no controller traffic and wrote nothing")))
+}
+
+fn arrival_run_netrc_not_entered_with_residue(cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  std.process.exit_failure(reason: concat("ARRIVAL WET NETRC NOT ENTERED WITH RESIDUE: ", concat((cause as String), "; the arrival performed no controller traffic, and a password file may still lie in the private secret directory and requires cleanup")))
+}
+
 fn arrival_run_wet_after_hold(subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted, run_wire: std.types.NonEmptyStr) -> std.process.ProcessExit
   uses fs: std.resources.Filesystem
 {
@@ -464,10 +741,7 @@ fn arrival_run_wet_after_hold(subject: gunbc.machine_intake.arrival_subject.Arri
                 ArrivalEpochNoIntegerVersion { version: v } => std.process.exit_failure(reason: concat("ARRIVAL WET EPOCH UNREADABLE: the resolved secret version id carries no integer version number, so the credential reference cannot bind an epoch: ", v as String))
                 ArrivalEpochRead { epoch: credential_epoch } => match gunbc.auth.netrc_binding.with_private_netrc_binding(machine: host, login: row.managed_account, password: bundle.credential, use: fn(netrc) {
                   arrival_run_wet_gated(row: row, binding: binding, host: host, netrc: netrc, password_file: bundle.credential_file, credential_epoch: credential_epoch, subject: subject, run_wire: run_wire, accessor: bundle.accessor)
-                }) {
-                  gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: inner } => inner
-                  _ => std.process.exit_failure(reason: "ARRIVAL WET NETRC BRACKET: the netrc binding did not open, or left residue after teardown")
-                }
+                }) { bracket => arrival_wet_netrc_exit(outcome: bracket) }
               }
             },
           ) {
@@ -713,14 +987,21 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
       return std.process.exit_failure(reason: concat("ARRIVAL WET CLOCK UNREADABLE: ", d as String))
     }
   }
-  let attempt_value = concat("arrival-attempt-", run_wire as String) as std.types.NonEmptyStr
-  let intake_subject = gunbc.machine_intake.subject.MachineIntakeSubject {
-    subject: gunbc.machine_intake.subject.QualificationSubject {
-      unit_key: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: row.unit as std.types.NonEmptyStr },
-      assembly_manifest_digest: std.content_hash.content_hash_of_value(census_text),
-      firmware_manifest_digest: std.content_hash.content_hash_of_value(accounts_collection_body),
-    },
-    attempt_id: attempt_value as gunbc.machine_intake.subject.IntakeAttemptId,
+  let intake_subject = match arrival_wet_archive_subject(
+    unit: subject.host,
+    row: row,
+    bmc_host: host,
+    manager_evidence: manager_ref,
+    manager_body: manager_body,
+    lan_print_text: lan_print_text,
+    fru_text: fru_text,
+    fru_store_path: concat(evidence_root as String, "/", fru_ref.content_address_hex as String) as std.types.NonEmptyStr,
+    run_wire: run_wire,
+  ) {
+    ArrivalWetArchiveSubjectBound { subject: bound } => bound
+    ArrivalWetArchiveSubjectUnbound { reason: reason } => {
+      return std.process.exit_failure(reason: concat("ARRIVAL WET ARCHIVE SUBJECT UNBOUND: ", reason as String))
+    }
   }
   let live_read = gunbc.machine_intake.prior_life_capture_live.live_prior_life_captures(
     bmc_host: host,
@@ -795,23 +1076,25 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
     password_file: password_file,
     netrc_file: netrc_path as std.types.NonEmptyStr,
     observation_time: observation_time,
-    attempt: attempt_value as std.scoped_authorization.AttemptIdentity,
+    attempt: (intake_subject.attempt_id as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity,
     credential_epoch: credential_epoch,
-    observation_subject: gunbc.machine_intake.subject.MachineIntakeSubject {
-      subject: gunbc.machine_intake.subject.QualificationSubject {
-        unit_key: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: row.unit as std.types.NonEmptyStr },
-        assembly_manifest_digest: std.content_hash.content_hash_of_value(census_text),
-        firmware_manifest_digest: std.content_hash.content_hash_of_value(accounts_collection_body),
-      },
-      attempt_id: attempt_value as gunbc.machine_intake.subject.IntakeAttemptId,
-    },
+    observation_subject: intake_subject,
     census_channel: census_channel,
     channel_info_store_paths: roster_paths,
     prior_life: prior_life,
   }
   match arrival_wet_prefix_record(unit: subject.host, run_wire: run_wire, captures: captures, accessor: accessor) {
-    ArrivalRunRefused { reason: reason } => std.process.exit_failure(reason: concat("ARRIVAL WET REFUSED: ", reason as String))
+    ArrivalRunRefused { reason: reason } => {
+      let sentence = join(["ARRIVAL WET REFUSED: ", reason as String, "; ", arrival_wet_read_clause() as String, "; ", arrival_wet_write_clause(verdict: none) as String], "") as std.types.NonEmptyStr
+      let receipt_path = concat(gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: host_tree), concat("/arrival-receipt-", concat(run_wire as String, ".md"))) as std.types.FilePath
+      let receipt_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path as String, content: sentence as String)
+      if !receipt_write.success {
+        return std.process.exit_failure(reason: join([sentence as String, "; the receipt was NOT written at ", receipt_path as String], ""))
+      }
+      std.process.exit_failure(reason: join([sentence as String, "; receipt: ", receipt_path as String], ""))
+    }
     ArrivalRunObserved { observation: observation, fru_read: fru_read, managed_user: managed_user, published_user: published_user, policy: policy, verdict: verdict, dissolution: dissolution } => {
+      let sentence = arrival_wet_verdict_sentence(verdict: verdict)
       let receipt = [
         concat("# Arrival run ", run_wire as String),
         concat("- unit: ", row.unit as String),
@@ -823,15 +1106,18 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
         concat("- observed firmware: ", observation.firmware.raw_version as String),
         concat("- managed account (row name, users derived this run): ", row.managed_account as String),
         concat("- evidence root: ", evidence_root as String),
-        "FOLDED: stopped at the boundary, not converged",
+        sentence as String,
         concat("- dissolution: ", std.dissolution.dissolution_description(condition: dissolution) as String),
       ].join("\n")
       let receipt_path = concat(gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: host_tree), concat("/arrival-receipt-", concat(run_wire as String, ".md"))) as std.types.FilePath
       let receipt_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path as String, content: receipt)
       if !receipt_write.success {
-        return std.process.exit_failure(reason: "ARRIVAL WET RECEIPT UNWRITTEN: the run's receipt could not be committed to the store")
+        return std.process.exit_failure(reason: join([sentence as String, "; the receipt was NOT written at ", receipt_path as String], ""))
       }
-      std.process.ExitSuccess
+      match arrival_wet_exit_of(verdict: verdict) {
+        std.process.ExitSuccess => std.process.ExitSuccess
+        std.process.ExitFailure { code: code, reason: reason } => std.process.ExitFailure { code: code, reason: join([reason, "; receipt: ", receipt_path as String], "") }
+      }
     }
   }
 }

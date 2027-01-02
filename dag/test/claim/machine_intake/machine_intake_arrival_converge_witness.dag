@@ -1644,6 +1644,8 @@ fn srv13_witness_fru_fields() -> gunbc.machine_intake.mtjade1_access_observation
 
 fn srv13_identity_bind_inputs() -> gunbc.machine_intake.arrival_converge.IdentityBindInputs
   admit_callers: [
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "wet_subject_forced_fold"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "the_wet_runs_own_subject_is_admitted_on_the_forced_route"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "srv13_witness_fru_observation"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_forced_change_unit_sequence_converges_under_the_row"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_a_forced_state_from_another_run_or_controller_cannot_take_the_row"),
@@ -1651,6 +1653,10 @@ fn srv13_identity_bind_inputs() -> gunbc.machine_intake.arrival_converge.Identit
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_a_matching_forced_pair_for_another_controller_cannot_take_the_row"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_zero_pre_write_entries_take_the_indeterminate_third_outcome_on_the_real_path"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_a_post_write_build_that_disagrees_with_the_forced_response_makes_bmc_secure_refuse"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "the_indeterminate_forced_write_sentence_warns_before_anything_else"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "the_converged_forced_run_names_the_write_it_carried"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "the_converged_forced_run_exits_successfully"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "the_stopped_forced_run_keeps_the_generic_form_for_a_disagreeing_build"),
   ]
 {
   gunbc.machine_intake.arrival_converge.witness_identity_bind_inputs(
@@ -1964,9 +1970,9 @@ test fn w_a_forced_state_from_another_run_or_controller_cannot_take_the_row() ->
         Absent => false
         Present { value: foreign } =>
           match forced_fold(
-            run: run_a,
+            run: wet_subject_run,
             subject: srv13_key,
-            pending: forced_pending_for(run: run_a, subject: srv13_key, forced: leg.sequence.transition.leg.write.forced),
+            pending: forced_pending_for(run: wet_subject_run, subject: srv13_key, forced: leg.sequence.transition.leg.write.forced),
             read: gunbc.machine_intake.mtjade1_access_observation.read_srv13_current_manager_read(),
             bind: srv13_identity_bind_inputs(),
             world: srv13_post_world(),
@@ -2143,5 +2149,242 @@ test fn the_recorded_fru_and_smbios_reads_agree_under_the_units_own_step_subject
           }
         _ => std.process.exit_failure(reason: "identity bind gave neither establishment nor refusal")
       }
+  }
+}
+
+test fn the_wet_runs_own_subject_is_admitted_on_the_forced_route() -> Bool uses fs: std.resources.Filesystem {
+  match wet_subject_forced_fold() {
+    std.optional.Present { value: gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: _ } } => true
+    std.optional.Present { value: gunbc.machine_intake.arrival_converge.ArrivalForcedRowNotAdmitted { key: _ } } => false
+    std.optional.Present { value: gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: _ } } => false
+    std.optional.Present { value: gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: _ } } => false
+    std.optional.Absent => false
+  }
+}
+
+data wet_subject_run: gunbc.fleet.convergence_fold.ConvergenceRunId = test.claim.machine_intake.arrival_run_wet_witness.host_021171_wet_run_wire as gunbc.fleet.convergence_fold.ConvergenceRunId
+
+fn wet_subject_forced_fold() -> gunbc.machine_intake.arrival_converge.ArrivalPrefixVerdict? {
+  match captured_leg_for_run(run: wet_subject_run, began: t_srv13_write_began, finished: t_srv13_write_finished) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: leg } =>
+      match test.claim.machine_intake.arrival_run_wet_witness.wet_run_observation_subject(run_wire: test.claim.machine_intake.arrival_run_wet_witness.host_021171_wet_run_wire) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: subject } => std.optional.Present {
+          value: forced_fold(
+            run: wet_subject_run,
+            subject: srv13_key,
+            pending: forced_pending_for(run: wet_subject_run, subject: srv13_key, forced: leg.sequence.transition.leg.write.forced),
+            read: gunbc.machine_intake.mtjade1_access_observation.read_srv13_current_manager_read(),
+            bind: srv13_identity_bind_inputs(),
+            world: srv13_post_world(),
+            transition: leg.sequence.transition,
+            write: leg.sequence.transition.leg.write,
+            bmc: forced_bmc_inputs(
+              goal: leg.sequence.goal,
+              readback: srv13_read_at_build(subject: subject, firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: "3.03.00" as std.types.NonEmptyStr)),
+            ),
+          )
+        }
+      }
+  }
+}
+
+
+
+test fn the_wet_runs_own_subject_reaches_the_fold() -> Bool uses fs: std.resources.Filesystem {
+  match wet_subject_forced_fold() {
+    std.optional.Present { value: gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: _ } } => true
+    _ => false
+  }
+}
+
+test fn the_wet_runs_fold_stops_at_bmc_secure() -> Bool uses fs: std.resources.Filesystem {
+  match wet_subject_forced_fold() {
+    std.optional.Present { value: gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: v } } =>
+      match v {
+        gunbc.fleet.convergence_fold.RunStopped { ledger: _, at: at } => gunbc.fleet.convergence_fold.step_instance_key_eq(a: at, b: gunbc.fleet.convergence_fold.step_instance_key(run: run_a, step: gunbc.machine_intake.arrival_converge.bmc_secure_step_ref, subject: srv13_key))
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn the_indeterminate_forced_write_sentence_warns_before_anything_else() -> Bool uses fs: std.resources.Filesystem {
+  match captured_leg_for_run(
+    run: run_a,
+    began: t_srv13_write_began,
+    finished: t_srv13_write_finished,
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } => {
+      let folded = forced_fold(
+        run: run_a,
+        subject: srv13_key,
+        pending: forced_pending_for(run: run_a, subject: srv13_key, forced: leg.sequence.transition.leg.write.forced),
+        read: gunbc.machine_intake.mtjade1_access_observation.read_srv13_current_manager_read(),
+        bind: srv13_identity_bind_inputs(),
+        world: srv13_empty_post_world(),
+        transition: leg.sequence.transition,
+        write: leg.sequence.transition.leg.write,
+        bmc: forced_bmc_inputs(goal: leg.sequence.goal, readback: leg.sequence.post_read),
+      )
+      match folded {
+        gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: inner } => match inner {
+          gunbc.fleet.convergence_fold.RunIncomplete { ledger: _, at: at } =>
+            gunbc.fleet.convergence_fold.step_instance_key_eq(
+              a: at,
+              b: gunbc.fleet.convergence_fold.step_instance_key(run: run_a, step: gunbc.machine_intake.arrival_converge.prior_life_boundary_step_ref, subject: srv13_key),
+            )
+              && gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) == "ARRIVAL INCOMPLETE AT prior_life_boundary: the controller was read and the evidence stored; a write may have reached the controller; read it before anything else; the visit ended at prior_life_boundary because the forced write left the prior-life archive indeterminate" as std.types.NonEmptyStr
+          _ => false
+        }
+        _ => false
+      }
+    }
+  }
+}
+
+test fn the_converged_forced_run_names_the_write_it_carried() -> Bool uses fs: std.resources.Filesystem {
+  match captured_leg_for_run(
+    run: run_a,
+    began: t_srv13_write_began,
+    finished: t_srv13_write_finished,
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } => {
+      let folded = forced_fold(
+        run: run_a,
+        subject: srv13_key,
+        pending: forced_pending_for(run: run_a, subject: srv13_key, forced: leg.sequence.transition.leg.write.forced),
+        read: gunbc.machine_intake.mtjade1_access_observation.read_srv13_current_manager_read(),
+        bind: srv13_identity_bind_inputs(),
+        world: srv13_post_world(),
+        transition: leg.sequence.transition,
+        write: leg.sequence.transition.leg.write,
+        bmc: forced_bmc_inputs(goal: leg.sequence.goal, readback: leg.sequence.post_read),
+      )
+      match folded {
+        gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: inner } => match inner {
+          gunbc.fleet.convergence_fold.RunConverged { run: _ } =>
+            gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) == "ARRIVAL CONVERGED: the controller was read and the evidence stored; the forced credential write this run carried was made before the prior-life boundary; every step of the prefix converged" as std.types.NonEmptyStr
+          _ => false
+        }
+        _ => false
+      }
+    }
+  }
+}
+
+test fn the_converged_forced_run_exits_successfully() -> Bool uses fs: std.resources.Filesystem {
+  match captured_leg_for_run(
+    run: run_a,
+    began: t_srv13_write_began,
+    finished: t_srv13_write_finished,
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } => {
+      let folded = forced_fold(
+        run: run_a,
+        subject: srv13_key,
+        pending: forced_pending_for(run: run_a, subject: srv13_key, forced: leg.sequence.transition.leg.write.forced),
+        read: gunbc.machine_intake.mtjade1_access_observation.read_srv13_current_manager_read(),
+        bind: srv13_identity_bind_inputs(),
+        world: srv13_post_world(),
+        transition: leg.sequence.transition,
+        write: leg.sequence.transition.leg.write,
+        bmc: forced_bmc_inputs(goal: leg.sequence.goal, readback: leg.sequence.post_read),
+      )
+      match folded {
+        gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: inner } => match inner {
+          gunbc.fleet.convergence_fold.RunConverged { run: _ } => match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: folded) {
+            std.process.ExitSuccess => true
+            std.process.ExitFailure { code: _code, reason: _reason } => false
+          }
+          _ => false
+        }
+        _ => false
+      }
+    }
+  }
+}
+
+test fn the_stopped_forced_run_keeps_the_generic_form_for_a_disagreeing_build() -> Bool uses fs: std.resources.Filesystem {
+  match captured_leg_for_run(
+    run: run_a,
+    began: t_srv13_write_began,
+    finished: t_srv13_write_finished,
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: leg } => {
+      let folded = forced_fold(
+        run: run_a,
+        subject: srv13_key,
+        pending: forced_pending_for(run: run_a, subject: srv13_key, forced: leg.sequence.transition.leg.write.forced),
+        read: gunbc.machine_intake.mtjade1_access_observation.read_srv13_current_manager_read(),
+        bind: srv13_identity_bind_inputs(),
+        world: srv13_post_world(),
+        transition: leg.sequence.transition,
+        write: leg.sequence.transition.leg.write,
+        bmc: forced_bmc_inputs(
+          goal: leg.sequence.goal,
+          readback: srv13_read_at_build(subject: leg.subject, firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: "3.03.00" as std.types.NonEmptyStr)),
+        ),
+      )
+      match folded {
+        gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: inner } => match inner {
+          gunbc.fleet.convergence_fold.RunStopped { ledger: _, at: at } =>
+            gunbc.fleet.convergence_fold.step_instance_key_eq(
+              a: at,
+              b: gunbc.fleet.convergence_fold.step_instance_key(run: run_a, step: gunbc.machine_intake.arrival_converge.bmc_secure_step_ref, subject: srv13_key),
+            )
+              && gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) == "ARRIVAL STOPPED AT bmc_secure: the controller was read and the evidence stored; the forced credential write this run carried was made before the prior-life boundary; the visit ended at bmc_secure because the forced build disagrees with the forced response" as std.types.NonEmptyStr
+          _ => false
+        }
+        _ => false
+      }
+    }
+  }
+}
+
+test fn the_first_visit_of_a_controller_not_yet_secured_sentences_the_arrival_read() -> Bool {
+  let census_value = mtjade1_bmc_census(published_lan_privilege_closed: true)
+  let reading = gunbc.machine_intake.bmc_secure.dry_read_bmc_account_state(
+    world: mtjade1_account_world(
+      users: [gunbc.bmc_model.BmcIpmiUser { id: 3, password: "managed-generation-1!" }, gunbc.bmc_model.BmcIpmiUser { id: 2, password: "admin" }],
+      published_lan_privilege_closed: true,
+    ),
+    subject: mtjade1_intake_subject(),
+    endpoint: mtjade1_bmc_endpoint(),
+    board: none,
+    firmware: mtjade1_bmc_firmware(),
+    managed: mtjade1_bmc_goal().managed,
+    managed_user: mtjade1_managed_ipmi_user,
+    managed_password: "managed-generation-1!",
+    census: census_value,
+    published_user: mtjade1_published_ipmi_user,
+    published_password: "admin",
+    published_account: gunbc.machine_intake.bmc_secure.PublishedAccountRetired,
+    break_glass: mtjade1_bmc_goal().published_break_glass,
+    break_glass_password: "break-glass-generation-4!",
+    published_reading: gunbc.machine_intake.bmc_secure.DryProbePublished,
+    attempt: "o1c1-witness-run-a" as std.scoped_authorization.AttemptIdentity,
+    read_at_millis: mtjade1_bmc_read_at,
+  lockout: test.fixture.machine_intake.bmc_lockout.lockout_served_channels(read_at: mtjade1_bmc_read_at, redfish_threshold: 20, ipmi_channels: [1, 8], ipmi_threshold: 20),
+  )
+  let folded = gunbc.machine_intake.arrival_converge.converge_mtjade1_arrival_through_bmc_secure(run: run_a, prior_life: test.claim.machine_intake.machine_intake_prior_life_boundary_witness.prior_life_minimal_dry_world(), bmc: mtjade1_bmc_inputs(reading: reading, grant: none, apply: none, capability: none))
+  match folded {
+    gunbc.machine_intake.arrival_converge.ArrivalRunFolded { verdict: inner } => match inner {
+      gunbc.fleet.convergence_fold.RunStopped { ledger: _, at: at } =>
+        std.decl_ref.declaration_ref_eq(a: at.step_identity, b: gunbc.machine_intake.arrival_converge.bmc_secure_step_ref)
+          && gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) == "ARRIVAL READ, CONTROLLER NOT YET SECURED: the controller was read and the evidence stored; nothing was written to the controller. Next step: secure the controller. This run had no approval for that (stopped at bmc_secure)." as std.types.NonEmptyStr
+          && match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: folded) {
+               std.process.ExitFailure { code: _code, reason: reason } =>
+                 reason == (gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) as String)
+               std.process.ExitSuccess => false
+             }
+      _ => false
+    }
+    _ => false
   }
 }

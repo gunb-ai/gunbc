@@ -358,6 +358,17 @@ type IdentityBoundProvisional sole_constructor {
   agreement: BoardSerialAgreement
 }
 
+fn arrival_identity_subject(run: gunbc.fleet.convergence_fold.ConvergenceRunId, subject: gunbc.fleet.convergence_fold.StepSubjectKey, read: gunbc.machine_intake.mtjade1_access_observation.CurrentManagerRead, inputs: IdentityBindInputs) -> gunbc.machine_intake.subject.MachineIntakeSubject? {
+  match access_discover(key: gunbc.fleet.convergence_fold.step_instance_key(run: run, step: access_discover_step_ref, subject: subject), read: read, locked: none) {
+    gunbc.fleet.convergence_fold.StepEstablished { receipt: AccessDiscoverReceipt { receipt: access } } =>
+      match identity_bind_provisional(key: gunbc.fleet.convergence_fold.step_instance_key(run: run, step: identity_bind_provisional_step_ref, subject: subject), access: access, inputs: inputs) {
+        gunbc.fleet.convergence_fold.StepEstablished { receipt: IdentityBindReceipt { receipt: bound } } => std.optional.Present { value: bound.subject }
+        _ => std.optional.Absent
+      }
+    _ => std.optional.Absent
+  }
+}
+
 fn intake_attempt_of_run(run: gunbc.fleet.convergence_fold.ConvergenceRunId) -> gunbc.machine_intake.subject.IntakeAttemptId {
   (run as std.types.NonEmptyStr) as gunbc.machine_intake.subject.IntakeAttemptId
 }
