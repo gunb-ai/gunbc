@@ -568,7 +568,7 @@ fn router_dev_stats_lines() -> std.types.List<String> {
     "  local value_micro = state:get(k .. 'value_micro')",
     "  return \{",
     "    name = name, state = listed, model = u and u.model or state:get(k .. 'model'), billing = billing,",
-    "    tier = u and (u.tier or 0) or 0, cap = (u and listed == 'in_service') and (u.cap or 0) or 0,",
+    "    tier = u and (u.tier or 0) or 0, cap = (u and listed == 'in_service') and (u.cap or 0) or 0, retain = u and u.retain or cjson.null,",
     "    active = retired_into and 0 or (u and active(u) or (state:get('active:' .. name) or 0)), retired_into = retired_into or cjson.null,",
     "    unavailable = state:get('unavailable:' .. name) and true or false,",
     "    requests = state:get(k .. 'requests') or 0,",
@@ -1365,8 +1365,8 @@ data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = Router
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
     how_bytes_reach_the_host: "router_dev_config at the router_dev_srv1_site; staged by router_dev_srv1_write_candidate and written in place by router_dev_srv1_write_config." as std.types.NonEmptyStr,
   },
-  comparison: ByteIdenticalToRender,
-  why_it_differs: "It does not differ: the live file is the render.",
+  comparison: DeclaredDivergenceFromRender,
+  why_it_differs: "The render adds each row's kept conversations to the router's stats; the live file does not report them until this render is written to the host.",
 }
 
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {

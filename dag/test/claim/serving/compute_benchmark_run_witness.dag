@@ -288,7 +288,7 @@ fn row_edits(former: std.types.List<String>) -> std.types.List<std.types.List<St
 
 test fn a_card_goes_back_exactly_as_it_was_found() -> Bool {
   let row = card().router.row
-  row_edits(former: was(state: "in")) == [concat([row, "in", "1", "6"], kept_out_words()), ["-", row, "serving", "1"]]
+  row_edits(former: was(state: "in")) == [concat([row, "in", "1", "6"], kept_out_words()), ["-", row, "serving", "1", "6"]]
     && row_edits(former: was(state: "out")) == [concat([row, "hold", "1", "6"], kept_out_words()), ["-", row, "withdrawn"]]
 }
 
@@ -305,7 +305,7 @@ test fn a_card_that_took_traffic_again_is_emptied_before_it_is_put_back() -> Boo
 test fn the_running_router_is_asked_about_every_change() -> Bool {
   let asked = fn(change) { map(filter(gunbc.instruments.compute_benchmark_run.router_change(b: card(), change: change), s => s.payload == gunbc.instruments.compute_benchmark_run.router_live), s => s.argv) }
   let words = fn(wanted) { [concat(["python3", "-I", "-", card().router.row], wanted)] }
-  asked(["out"]) == words(["resting"]) && asked(["hold"]) == words(["resting"]) && asked(["in", "2", "6"]) == words(["serving", "2"])
+  asked(["out"]) == words(["resting"]) && asked(["hold"]) == words(["resting"]) && asked(["in", "2", "6"]) == words(["serving", "2", "6"])
 }
 
 fn router_says(row: String, live_state: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
