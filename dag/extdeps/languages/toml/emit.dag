@@ -117,6 +117,8 @@ fn toml_render_value(v: extdeps.languages.toml.types.TomlValue) -> String {
     extdeps.languages.toml.types.TomlBool { value } => if value { "true" } else { "false" }
     extdeps.languages.toml.types.TomlArray { elements } =>
       concat("[", concat(elements |> map(toml_render_value) |> join(separator: ", "), "]"))
+    extdeps.languages.toml.types.TomlMultilineArray { elements } =>
+      concat("[\n", join(elements |> map(item => concat("    ", toml_render_value(v: item), ",\n")), ""), "]")
     extdeps.languages.toml.types.TomlInlineTable { entries } =>
       concat("{ ", concat(entries |> map(toml_render_pair) |> join(separator: ", "), " }"))
   }
@@ -164,10 +166,9 @@ fn toml_render_entry(e: extdeps.languages.toml.types.TomlEntry) -> String {
   )
 }
 
-fn toml_render_table_header(name: String?) -> String {
-  match name {
-    std.optional.Present { value: n } => concat("[", concat(toml_render_key(key: n), "]\n"))
-    std.optional.Absent => ""
+fn toml_render_table_header(path: std.types.List<String>) -> String {
+  if count(path) == 0 { "" } else {
+    concat("[", join(path |> map(segment => toml_render_key(key: segment)), "."), "]\n")
   }
 }
 
@@ -175,7 +176,7 @@ fn toml_render_table(t: extdeps.languages.toml.types.TomlTable) -> String {
   concat(
     toml_render_comments(texts: t.leading_comments),
     concat(
-      toml_render_table_header(name: t.name),
+      toml_render_table_header(path: t.path),
       t.entries |> map(toml_render_entry) |> join(separator: "")
     )
   )

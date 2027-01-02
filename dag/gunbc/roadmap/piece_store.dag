@@ -281,14 +281,16 @@ fn load(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, b
     gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step, reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: concat(step, reason) }
     gunbc.roadmap.roadmap_event_carrier.CarrierReady => match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: layout) {
       gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: concat(step, reason) }
-      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => {
-        let main = gunbc.roadmap.piece_store.main_tip(layout: layout)
-        let head = gunbc.roadmap.piece_store.git(layout: layout, args: ["rev-parse", "HEAD"])
-        match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today, tip: main) {
-          gunbc.roadmap.piece_store.ListingFailed { reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: reason }
-          gunbc.roadmap.piece_store.Listed { pulls } => gunbc.roadmap.piece_snapshot.snapshot_of(main: main, head: head, events: envelopes, pulls: pulls)
-        }
-      }
+      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
+        load_inventory(layout: layout, baseline: baseline, today: today, head: git(layout: layout, args: ["rev-parse", "HEAD"]), events: envelopes)
     }
+  }
+}
+
+fn load_inventory(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, today: String, head: String, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> gunbc.roadmap.piece_snapshot.Read {
+  let main = main_tip(layout: layout)
+  match inventory(layout: layout, baseline: baseline, today: today, tip: main) {
+    ListingFailed { reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: reason }
+    Listed { pulls } => gunbc.roadmap.piece_snapshot.snapshot_of(main: main, head: head, events: events, pulls: pulls)
   }
 }

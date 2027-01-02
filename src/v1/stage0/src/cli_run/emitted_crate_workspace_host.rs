@@ -790,7 +790,7 @@ mod tests {
     use crate::gunbc_rust_emitted_crate::{EmittedCrateDependencyDemand, EmittedRustCrate};
     use crate::gunbc_rust_emitted_edge::{
         declared_import_edge, rust_module_emit_filename, rust_prelude_emitted_edges, EmittedEdge,
-        EmittedEdgeProvenance, EmittedEdgeTarget,
+        EmittedEdgeProvenance,
     };
     use crate::v1_compiler_emitted_workspace::{
         emitted_workspace_realization, EmittedWorkspaceRealization,
@@ -1054,10 +1054,7 @@ mod tests {
         )
         .iter()
         .filter(|e| matches!(e.provenance, EmittedEdgeProvenance::InlinePathReference))
-        .filter_map(|e| match &*e.to {
-            EmittedEdgeTarget::EmittedModuleTarget { module } => Some(module.to_string()),
-            EmittedEdgeTarget::EmittedCrateRootTarget => None,
-        })
+        .map(|e| e.to.clone())
         .collect()
     }
 

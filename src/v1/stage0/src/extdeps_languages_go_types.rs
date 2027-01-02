@@ -3,14 +3,10 @@
 
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_coercion::{CallableRepr, CastSyntax, InhabitantDecl, TypeCheckpoint};
 pub use crate::std_decl_ref::DeclField;
-use crate::std_decl_ref::DeclField::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -78,39 +74,19 @@ pub fn go_callable() -> Rc<CallableRepr> {
 }
 
 pub fn pointer_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "*{0}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "*{0}".to_string()
 }
 
 pub fn go_optional_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "*{0}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "*{0}".to_string()
 }
 
 pub fn address_of_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "&{value}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "&{value}".to_string()
 }
 
 pub fn nil_literal() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "nil".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "nil".to_string()
 }
 
 pub fn visibility_by_case() -> bool {
@@ -118,39 +94,19 @@ pub fn visibility_by_case() -> bool {
 }
 
 pub fn embedded_field_syntax() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "{type}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "{type}".to_string()
 }
 
 pub fn empty_interface() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "interface{}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "interface{}".to_string()
 }
 
 pub fn any_type() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "any".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "any".to_string()
 }
 
 pub fn interface_def_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "type {name} interface {\n{methods}\n}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "type {name} interface {\n{methods}\n}".to_string()
 }
 
 pub fn integer_types() -> Rc<Vec<String>> {
@@ -172,12 +128,7 @@ pub fn float_types() -> Rc<Vec<String>> {
 }
 
 pub fn type_conversion_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "{type}({expr})".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "{type}({expr})".to_string()
 }
 
 pub fn go_cast_syntax() -> Rc<CastSyntax> {

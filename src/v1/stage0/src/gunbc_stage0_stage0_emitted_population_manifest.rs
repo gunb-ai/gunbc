@@ -3,54 +3,27 @@
 
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn emitted_population_manifest_basename() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "emitted_population.rs".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "emitted_population.rs".to_string()
 }
 
 pub fn self_host_frontier_verdict_passed_word() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "controls-passed".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "controls-passed".to_string()
 }
 
 pub fn self_host_frontier_verdict_not_passed_word() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "controls-not-passed".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "controls-not-passed".to_string()
 }
 
 pub fn emitted_population_manifest_line_prefix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "// ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "// ".to_string()
 }
 
 pub fn emitted_population_manifest_line_separator() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "\n".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "\n".to_string()
 }
 
 pub fn emitted_population_paths_from_manifest(content: String) -> Rc<Vec<String>> {
@@ -64,15 +37,22 @@ pub fn emitted_population_paths_from_manifest(content: String) -> Rc<Vec<String>
                 .collect::<Vec<_>>(),
         );
         crate::std_algebra::list_map(
-            Rc::new({
-                let mut __result = Vec::new();
-                for line in lines.iter().cloned() {
-                    if v1_rt::starts_with(line.clone(), emitted_population_manifest_line_prefix()) {
-                        __result.push(line);
-                    }
-                }
-                __result
-            }),
+            Rc::new(
+                lines
+                    .iter()
+                    .cloned()
+                    .filter_map(|line| {
+                        if v1_rt::starts_with(
+                            line.clone(),
+                            emitted_population_manifest_line_prefix(),
+                        ) {
+                            std::option::Option::Some(line)
+                        } else {
+                            std::option::Option::None
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            ),
             |line| v1_rt::substring(&line, prefix_length.clone(), v1_rt::string_length(&line)),
         )
     }

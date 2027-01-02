@@ -1618,16 +1618,13 @@ fn run_native_binary(
     // sequences, so a corrupted stream would be PARSED AND PERSISTED as though it were the bytes
     // the child wrote -- the decoder silently repairing the evidence it is supposed to carry. A
     // receipt surface cannot transform its own subject; invalid UTF-8 on this stream is a refusal.
-    let stdout = match String::from_utf8(output.stdout.clone()) {
-        Ok(text) => text,
-        Err(cause) => {
-            return Err(format!(
-                "V2-NATIVE REFUSAL cause=NativeRunStdoutNotUtf8 — {} wrote {} byte(s) that are not valid UTF-8: {cause}",
-                binary.display(),
-                output.stdout.len()
-            ))
-        }
-    };
+    let stdout = std::str::from_utf8(&output.stdout).map_err(|cause| {
+        format!(
+            "V2-NATIVE REFUSAL cause=NativeRunStdoutNotUtf8 — {} wrote {} byte(s) that are not valid UTF-8: {cause}",
+            binary.display(),
+            output.stdout.len()
+        )
+    })?;
     // THE CHILD'S STDERR IS RELAYED, NOT SWALLOWED. The spawned binary writes its cost receipt
     // (`[native-cost-partition]`, `[native-prepare]`) to its own stderr, and `Command::output`
     // buffers it, so without this relay those rows would exist inside the child and reach nobody
@@ -1648,20 +1645,8 @@ fn run_native_binary(
         eprintln!("{line}");
     }
     if let Some(path) = rows_out {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=NativeRunRowsUnwritable — creating {}: {e}",
-                    parent.display()
-                )
-            })?;
-        }
-        std::fs::write(path, &output.stdout).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=NativeRunRowsUnwritable — writing {}: {e}",
-                path.display()
-            )
-        })?;
+        write_with_parents(path, &output.stdout)
+            .map_err(|e| format!("V2-NATIVE REFUSAL cause=NativeRunRowsUnwritable — {e}"))?;
         // STORAGE INTEGRITY IS A BYTE COMPARISON, AND NOTHING ELSE IS (side-chat 10:23). The
         // earlier form of this check counted records carrying identity+verdict and compared that
         // count with the terminal marker, then claimed the file could not silently disagree with
@@ -1690,51 +1675,8 @@ fn run_native_binary(
             output.stdout.len()
         );
     }
-    match parse_native_run_output(&stdout) {
-        Ok(parsed) => {
-            if let Some(path) = rows_out {
-                let persisted = std::fs::read_to_string(path).map_err(|e| {
-                    format!(
-                        "V2-NATIVE REFUSAL cause=NativeRunRowsUnreadable — reading back {}: {e}",
-                        path.display()
-                    )
-                })?;
-                let in_file = persisted
-                    .lines()
-                    .filter(|line| {
-                        serde_json::from_str::<serde_json::Value>(line)
-                            .ok()
-                            .is_some_and(|v| {
-                                v.get("identity").is_some() && v.get("verdict").is_some()
-                            })
-                    })
-                    .count() as u64;
-                // A census cannot have persisted population rows.
-                let expected = parsed.terminal.admission.as_ref().map_or(0, |a| a.rows);
-                if in_file != expected {
-                    return Err(format!(
-                        "V2-NATIVE REFUSAL cause=NativeRunRowsDisagree — {} carries {in_file} population row(s) but the terminal marker declares {}; a persisted receipt that disagrees with the verdict path is not a receipt",
-                        path.display(),
-                        expected
-                    ));
-                }
-            }
-            // An adjudication refusal exits nonzero and still carries its
-            // verdict. Refuse contradictions in either direction. A census
-            // has no admission bit to compare with its exit status.
-            if let Some(admission) = &parsed.terminal.admission {
-                if output.status.success() != admission.lane_qualified {
-                    return Err(format!(
-                        "V2-NATIVE REFUSAL cause=NativeRunStatusReceiptDisagree — {} exited {:?} but its terminal marker reports admitted={}; the exit status and the receipt are two observations of one run and they disagree",
-                        binary.display(),
-                        output.status.code(),
-                        admission.lane_qualified
-                    ));
-                }
-            }
-            Ok(parsed)
-        }
-        Err(parse_cause) => Err(format!(
+    let parsed = parse_native_run_output(stdout).map_err(|parse_cause| {
+        format!(
             "V2-NATIVE REFUSAL cause=NativeRunFailed status={:?} — {} — {parse_cause}\n{}",
             output.status.code(),
             binary.display(),
@@ -1747,8 +1689,47 @@ fn run_native_binary(
                 .rev()
                 .collect::<Vec<_>>()
                 .join("\n")
-        )),
+        )
+    })?;
+    if let Some(path) = rows_out {
+        let persisted = std::fs::read_to_string(path).map_err(|e| {
+            format!(
+                "V2-NATIVE REFUSAL cause=NativeRunRowsUnreadable — reading back {}: {e}",
+                path.display()
+            )
+        })?;
+        let in_file = persisted
+            .lines()
+            .filter(|line| {
+                serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .is_some_and(|v| v.get("identity").is_some() && v.get("verdict").is_some())
+            })
+            .count() as u64;
+        // A census cannot have persisted population rows.
+        let expected = parsed.terminal.admission.as_ref().map_or(0, |a| a.rows);
+        if in_file != expected {
+            return Err(format!(
+                "V2-NATIVE REFUSAL cause=NativeRunRowsDisagree — {} carries {in_file} population row(s) but the terminal marker declares {}; a persisted receipt that disagrees with the verdict path is not a receipt",
+                path.display(),
+                expected
+            ));
+        }
     }
+    // An adjudication refusal exits nonzero and still carries its
+    // verdict. Refuse contradictions in either direction. A census
+    // has no admission bit to compare with its exit status.
+    if let Some(admission) = &parsed.terminal.admission {
+        if output.status.success() != admission.lane_qualified {
+            return Err(format!(
+                "V2-NATIVE REFUSAL cause=NativeRunStatusReceiptDisagree — {} exited {:?} but its terminal marker reports admitted={}; the exit status and the receipt are two observations of one run and they disagree",
+                binary.display(),
+                output.status.code(),
+                admission.lane_qualified
+            ));
+        }
+    }
+    Ok(parsed)
 }
 
 /// THE HOST FACTS ARE EXACTLY WHAT THE ROUTE CANNOT OBSERVE OF ITSELF, and nothing else. Each row
@@ -1825,11 +1806,15 @@ fn write_host_facts(
         text.push_str(value);
         text.push('\n');
     }
+    write_with_parents(path, text.as_bytes())
+}
+
+fn write_with_parents(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("creating {}: {e}", parent.display()))?;
     }
-    std::fs::write(path, text).map_err(|e| format!("writing {}: {e}", path.display()))
+    std::fs::write(path, bytes).map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
 /// Both instruments report the same build and carry the evidence from the
@@ -3007,14 +2992,12 @@ fn write_parse_verdict_github_outputs(parse_compiler_identity: &str) -> Result<(
         return Ok(());
     }
     use std::io::Write;
-    let mut f = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&path)
-        .map_err(|e| format!("V2-NATIVE REFUSAL cause=GithubOutputUnwritable — {path}: {e}"))?;
-    writeln!(f, "compiler_identity={parse_compiler_identity}")
-        .map_err(|e| format!("V2-NATIVE REFUSAL cause=GithubOutputUnwritable — {path}: {e}"))?;
-    Ok(())
+        .and_then(|mut f| writeln!(f, "compiler_identity={parse_compiler_identity}"))
+        .map_err(|e| format!("V2-NATIVE REFUSAL cause=GithubOutputUnwritable — {path}: {e}"))
 }
 
 /// THE GENERATION-ONE EXECUTABLE OUTLIVES THE RUN, because generation two is that executable
@@ -3026,35 +3009,33 @@ fn write_parse_verdict_github_outputs(parse_compiler_identity: &str) -> Result<(
 /// provenance is one record. Declared at `gunbc.gen_one_executable_keep_seed_growth`; it
 /// dissolves when the door writes its own crate.
 fn keep_generation_one_executable(prepared: &EmittedPreparation) -> Result<PathBuf, String> {
-    let base = prepared
-        ._probe_root
-        .path()
-        .parent()
-        .ok_or_else(|| {
-            format!(
-                "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — probe root {} has no parent",
-                prepared._probe_root.display()
-            )
-        })?
-        .to_path_buf();
-    let kept = base.join(format!(
-        "v2-native-cli-gen-one-{}",
-        prepared.binary_identity
-    ));
-    std::fs::copy(&prepared.binary_path, &kept).map_err(|e| {
+    let base = prepared._probe_root.path().parent().ok_or_else(|| {
         format!(
-            "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — copy {} -> {}: {e}",
-            prepared.binary_path.display(),
-            kept.display()
+            "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — probe root {} has no parent",
+            prepared._probe_root.display()
         )
     })?;
-    if sha256_file(&kept)? != prepared.binary_identity {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — {} does not hash to {}",
-            kept.display(),
-            prepared.binary_identity
-        ));
-    }
+    let identity = &prepared.binary_identity;
+    let kept = base.join(format!(
+        "{PARSE_VERDICT_GENERATION_ONE_BASENAME}-{identity}"
+    ));
+    let copy_verified = |source: &Path, destination: &Path| {
+        std::fs::copy(source, destination).map_err(|e| {
+            format!(
+                "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — copy {} -> {}: {e}",
+                source.display(),
+                destination.display()
+            )
+        })?;
+        if sha256_file(destination)? != *identity {
+            return Err(format!(
+                "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — {} does not hash to {identity}",
+                destination.display()
+            ));
+        }
+        Ok(())
+    };
+    copy_verified(&prepared.binary_path, &kept)?;
     eprintln!(
         "v2-native-cli: generation-one executable kept path={} binary_sha256={} closure_identity={} seed_sha256={}",
         kept.display(),
@@ -3062,46 +3043,24 @@ fn keep_generation_one_executable(prepared: &EmittedPreparation) -> Result<PathB
         prepared.closure_identity,
         prepared.seed_identity
     );
-    let identity_path = PathBuf::from(format!("{}.closure_identity", kept.display()));
-    std::fs::write(&identity_path, prepared.closure_identity.as_bytes()).map_err(|e| {
-        format!(
-            "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — write {}: {e}",
-            identity_path.display()
-        )
-    })?;
-    if !prepared.parse_compiler_identity.is_empty() {
-        let parse_identity_path =
-            PathBuf::from(format!("{}.parse_compiler_identity", kept.display()));
-        std::fs::write(
-            &parse_identity_path,
-            prepared.parse_compiler_identity.as_bytes(),
-        )
-        .map_err(|e| {
+    let write_identity = |suffix: &str, value: &str| {
+        let path = PathBuf::from(format!("{}.{suffix}", kept.display()));
+        std::fs::write(&path, value).map_err(|e| {
             format!(
                 "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — write {}: {e}",
-                parse_identity_path.display()
+                path.display()
             )
-        })?;
+        })
+    };
+    write_identity("closure_identity", &prepared.closure_identity)?;
+    if !prepared.parse_compiler_identity.is_empty() {
+        write_identity("parse_compiler_identity", &prepared.parse_compiler_identity)?;
     }
-    if let Ok(runner_temp) = std::env::var("RUNNER_TEMP") {
-        if !runner_temp.is_empty() {
-            let publisher =
-                std::path::Path::new(&runner_temp).join(PARSE_VERDICT_GENERATION_ONE_BASENAME);
-            std::fs::copy(&kept, &publisher).map_err(|e| {
-                format!(
-                    "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — copy {} -> {}: {e}",
-                    kept.display(),
-                    publisher.display()
-                )
-            })?;
-            if sha256_file(&publisher)? != prepared.binary_identity {
-                return Err(format!(
-                    "V2-NATIVE REFUSAL cause=GenOneExecutableNotKept — {} does not hash to {}",
-                    publisher.display(),
-                    prepared.binary_identity
-                ));
-            }
-        }
+    if let Some(dir) = std::env::var("RUNNER_TEMP").ok().filter(|s| !s.is_empty()) {
+        copy_verified(
+            &kept,
+            &Path::new(&dir).join(PARSE_VERDICT_GENERATION_ONE_BASENAME),
+        )?;
     }
     Ok(kept)
 }

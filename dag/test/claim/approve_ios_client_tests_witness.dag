@@ -1,0 +1,77 @@
+module test.claim.approve_ios_client_tests_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn ran(exit_code: Int, stdout: String, stderr: String) -> extdeps.shell.exec.ProcessRunOutcome {
+  extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: exit_code, stdout: stdout, stderr: stderr) }
+}
+
+fn missing(program: String) -> extdeps.shell.exec.ProcessRunOutcome {
+  extdeps.shell.exec.ProcessNotSpawned { program: program as std.types.NonEmptyStr, cause: "No such file or directory" as std.types.NonEmptyStr }
+}
+
+fn ios(major: Int, minor: Int) -> extdeps.apple.simctl.IosRuntimeVersion {
+  extdeps.apple.simctl.IosRuntimeVersion { major: major, minor: minor }
+}
+
+data listing: String = "{\"devices\":{\"com.apple.CoreSimulator.SimRuntime.iOS-16-4\":[{\"udid\":\"OLD\",\"deviceTypeIdentifier\":\"com.apple.CoreSimulator.SimDeviceType.iPhone-14\",\"name\":\"iPhone 14\"}],\"com.apple.CoreSimulator.SimRuntime.iOS-26-2\":[{\"udid\":\"PAD\",\"deviceTypeIdentifier\":\"com.apple.CoreSimulator.SimDeviceType.iPad-Pro\",\"name\":\"iPad Pro\"},{\"udid\":\"NEW\",\"deviceTypeIdentifier\":\"com.apple.CoreSimulator.SimDeviceType.iPhone-17\",\"name\":\"iPhone 17\"}],\"com.apple.CoreSimulator.SimRuntime.iOS-18-5\":[{\"udid\":\"MID\",\"deviceTypeIdentifier\":\"com.apple.CoreSimulator.SimDeviceType.iPhone-16\",\"name\":\"iPhone 16\"}],\"com.apple.CoreSimulator.SimRuntime.watchOS-26-2\":[{\"udid\":\"WATCH\",\"deviceTypeIdentifier\":\"com.apple.CoreSimulator.SimDeviceType.Apple-Watch\",\"name\":\"Apple Watch\"}]}}"
+
+fn chosen(outcome: extdeps.shell.exec.ProcessRunOutcome, floor: extdeps.apple.simctl.IosRuntimeVersion) -> String {
+  match gunbc.approve_ios_client_build.simulator_choice(outcome: outcome, floor: floor) {
+    gunbc.approve_ios_client_build.SimulatorChosen { simulator } => simulator.udid
+    gunbc.approve_ios_client_build.SimulatorRefused { reason } => first_word(s: reason)
+  }
+}
+
+fn first_word(s: String) -> String {
+  match std.algebra.list_at_optional(xs: split(s: s, delimiter: ":"), index: 0) {
+    std.optional.Present { value: w } => w
+    std.optional.Absent => ""
+  }
+}
+
+test fn the_newest_iphone_at_or_above_the_deployment_target_is_chosen() -> Bool {
+  chosen(outcome: ran(exit_code: 0, stdout: listing, stderr: ""), floor: ios(major: 17, minor: 0)) == "NEW"
+    && chosen(outcome: ran(exit_code: 0, stdout: listing, stderr: ""), floor: ios(major: 26, minor: 2)) == "NEW"
+}
+
+test fn no_usable_simulator_is_refused_by_its_cause() -> Bool {
+  chosen(outcome: ran(exit_code: 0, stdout: listing, stderr: ""), floor: ios(major: 26, minor: 3)) == "SimulatorMissing"
+    && chosen(outcome: ran(exit_code: 0, stdout: "not json", stderr: ""), floor: ios(major: 17, minor: 0)) == "SimulatorsUnreadable"
+    && chosen(outcome: ran(exit_code: 72, stdout: listing, stderr: "no developer tools"), floor: ios(major: 17, minor: 0)) == "SimulatorsUnlisted"
+    && chosen(outcome: missing(program: "xcrun"), floor: ios(major: 17, minor: 0)) == "XcodeMissing"
+}
+
+test fn the_deployment_target_is_the_projects() -> Bool {
+  gunbc.approve_ios_client_build.minimum_ios_runtime() == ios(major: 17, minor: 0)
+}
+
+fn converged_with(brew: extdeps.shell.exec.ProcessRunOutcome, xcodegen: extdeps.shell.exec.ProcessRunOutcome) -> String {
+  match gunbc.approve_ios_client_build.xcodegen_converged(run: fn(c) { if (c.program.invocation as String) == "brew" { brew } else { xcodegen } }) {
+    std.process.ExitSuccess => "ready"
+    std.process.ExitFailure { code: _, reason } => reason
+  }
+}
+
+test fn an_installed_xcodegen_is_used_without_homebrew() -> Bool {
+  converged_with(brew: missing(program: "brew"), xcodegen: ran(exit_code: 0, stdout: "Version: 2.46.0", stderr: "")) == "ready"
+}
+
+test fn a_missing_xcodegen_is_refused_unless_it_runs_after_the_install() -> Bool {
+  starts_with(s: converged_with(brew: missing(program: "brew"), xcodegen: missing(program: "xcodegen")), prefix: "XcodeGenMissing: xcodegen is not installed and brew could not run")
+    && starts_with(s: converged_with(brew: ran(exit_code: 0, stdout: "", stderr: ""), xcodegen: missing(program: "xcodegen")), prefix: "XcodeGenMissing: after brew install xcodegen exited 0")
+}
+
+fn answer_exit(outcome: extdeps.shell.exec.ProcessRunOutcome) -> std.process.ProcessExit {
+  match gunbc.approve_ios_client_build.client_tests_answer(simulator: extdeps.apple.simctl.IphoneSimulator { udid: "NEW", name: "iPhone 17", runtime: ios(major: 26, minor: 2) }, outcome: outcome) {
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit } => exit
+    gunbc.cli_wire.CliWireUnprintable { cause } => std.process.exit_failure(reason: cause as String)
+  }
+}
+
+test fn only_a_zero_exit_from_xcodebuild_passes() -> Bool {
+  answer_exit(outcome: ran(exit_code: 0, stdout: "", stderr: "")) == std.process.ExitSuccess
+    && answer_exit(outcome: ran(exit_code: 65, stdout: "", stderr: "")) != std.process.ExitSuccess
+    && answer_exit(outcome: missing(program: "xcodebuild")) != std.process.ExitSuccess
+}
