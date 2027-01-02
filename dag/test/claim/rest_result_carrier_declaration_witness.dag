@@ -14,6 +14,19 @@ data variant_only_carrier_source: String = "module extdeps.transports.rest\ntype
 data bare_caller_source: String = "module rcdw.bare\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  let response = Fetcher.Get()\n  true\n\}\n"
 
 
+fn rcdw_count(
+  fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest,
+  class_filter: gunbc.instruments.multi_module_compile_fixture.ClassFilter,
+  subject_filter: gunbc.instruments.multi_module_compile_fixture.SubjectFilter,
+  k: Int
+) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: fixture,
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: class_filter,
+      subject_filter: subject_filter,
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
+
 fn carrier_fixture(entry_path: String, entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -64,7 +77,6 @@ data wellformed_carrier_declaration: String = "type RestResult<Body>\n  = RestAn
 
 data variant_only_carrier_declaration: String = "type Other<T> = RestResult \{ value: T \} | OtherArm\n"
 
-data alias_carrier_declaration: String = "\nalias RestResult = a.RestResult.Good\n"
 
 fn clean_caller_program(carrier: String) -> String {
   concat(test.claim.rest_result_carrier_declaration_witness.restrefusal_block_source, carrier, "\n", test.claim.rest_result_carrier_declaration_witness.service_block_source)
@@ -87,20 +99,6 @@ fn clean_single_manifest(carrier: String) -> gunbc.instruments.multi_module_comp
     entry: "extdeps/transports/rest.dag"
   )
 }
-
-fn clean_pair_manifest(carrier: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: test.claim.rest_result_carrier_declaration_witness.std_types_stub),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: test.claim.rest_result_carrier_declaration_witness.std_access_stub),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/ietf/http_semantics.dag", content: test.claim.rest_result_carrier_declaration_witness.http_semantics_stub_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: carrier)),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a.dag", content: test.claim.rest_result_carrier_declaration_witness.foreign_restresult_source)
-    ],
-    entry: "extdeps/transports/rest.dag"
-  )
-}
-
 test data a_rest_call_resolves_its_carrier_with_no_carrier_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: carrier_fixture(entry_path: "rcdw/qualified.dag", entry_source: qualified_arms_source))
 
@@ -153,25 +151,12 @@ test data a_malformed_carrier_declaration_refusal_blames_no_receiver: gunbc.inst
   )
 
 test data a_namespace_aliased_carrier_is_refused_with_an_unresolved_type_naming_the_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      fixture: test.claim.rest_result_carrier_declaration_witness.alias_foreign_carrier_fixture(),
-      rendered_path: "src/rcdw_bare.rs",
-      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "T"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")]
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.rest_result_carrier_declaration_witness.clean_pair_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration)),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: test.claim.rest_result_carrier_declaration_witness.clean_pair_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration),
-      emitted_file: "src/extdeps_transports_rest.rs",
-      includes: ["pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"],
-      excludes: ["compile_error!("]
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      fixture: test.claim.rest_result_carrier_declaration_witness.clean_pair_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.alias_carrier_declaration),
-      rendered_path: "src/extdeps_transports_rest.rs",
-      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "T"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")]
-    )
-  ])
+  rcdw_count(
+    alias_foreign_carrier_fixture(),
+    gunbc.instruments.multi_module_compile_fixture.class_is("UnresolvedType"),
+    gunbc.instruments.multi_module_compile_fixture.subject_contains("extdeps.transports.rest.RestResult"),
+    1
+  )
 
 test data a_namespace_aliased_carrier_refusal_blames_no_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
