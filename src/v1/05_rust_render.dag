@@ -1357,75 +1357,17 @@ fn rust_emitted_module_basename(path: String) -> String {
   replace(replace(path, rust_source_root(), ""), rust_source_ext(), "")
 }
 
-fn rust_line_is_use_declaration(line: String) -> Bool {
-  starts_with(s: line, prefix: "use ") || starts_with(s: line, prefix: "pub use ") || starts_with(s: line, prefix: "pub(crate) use ")
-}
-
-fn emitted_fragment_crate_targets(content: String) -> List<String> {
-  let code = rust_code_outside_string_literals(s: content
-    |> split(delimiter: "\n")
-    |> filter(line => {
-      let t = std.algebra.trim(line)
-      !starts_with(s: t, prefix: "//") && !rust_line_is_use_declaration(line: t)
-    })
-    |> join(separator: "\n"))
-  let spellings = rust_identifier_tokens(s: replace(code, "crate::", " @crate@"))
-    |> filter(t => starts_with(s: t, prefix: "@crate@"))
-    |> map(t => replace(t, "@crate@", ""))
-  v1.compiler.emit_core_support.unique_strings(items: spellings)
-}
-
-fn fragment_crate_targets_for(fragments: List<String>) -> List<String> {
-  v1.compiler.emit_core_support.unique_strings(items: fragments |> flat_map(f => emitted_fragment_crate_targets(content: f)))
-}
-
-fn inline_path_edges_from_targets(from: String, targets: List<String>, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  targets |> filter(t => t != from && v1.compiler.infer_types.emit_map_has(m: module_basenames, key: t))
-    |> map(t => gunbc.rust_emitted_edge.inline_path_reference_edge(from: from, to_module: t))
-}
-
-fn emitted_inline_path_edges(file: v1.std.core.TextFile, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  let from = rust_emitted_module_basename(path: file.path)
-  inline_path_edges_from_targets(targets: emitted_fragment_crate_targets(content: file.content), from: from, module_basenames: module_basenames)
-}
-
-type GeneratedFileFacts {
-  file: v1.std.core.TextFile,
-  crate_targets: List<String>
-}
-
-type DispatchArmFacts {
-  text: String,
-  crate_targets: List<String>
-}
-
-type GeneratedFragmentSource
-  = ScannedGeneratedBlob { file: v1.std.core.TextFile }
-  | CarriedGeneratedFile { file: v1.std.core.TextFile, crate_targets: List<String> }
-
-type GeneratedFragmentCarriage
-  = ScanFragmentSource { file: v1.std.core.TextFile }
-  | CarryFragmentSource { facts: GeneratedFileFacts }
-
-fn generated_fragment_sources(sources: List<GeneratedFragmentCarriage>) -> List<GeneratedFragmentSource> {
-  sources |> map(s => match s {
-    ScanFragmentSource { file } => ScannedGeneratedBlob { file: file }
-    CarryFragmentSource { facts } => CarriedGeneratedFile { file: facts.file, crate_targets: facts.crate_targets }
-  })
-}
-
-fn generated_fragment_edges(source: GeneratedFragmentSource, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  match source {
-    ScannedGeneratedBlob { file } => emitted_inline_path_edges(file: file, module_basenames: module_basenames)
-    CarriedGeneratedFile { file, crate_targets } =>
-      inline_path_edges_from_targets(targets: crate_targets, from: rust_emitted_module_basename(path: file.path), module_basenames: module_basenames)
+fn generated_rust_module(name: String, fragment: gunbc.rust_emitted_edge.RustFragment) -> ModuleEmission {
+  ModuleEmission {
+    file: v1.std.core.TextFile { path: rust_module_emit_path(module_name: name), content: fragment.text },
+    references: gunbc.rust_emitted_edge.carried_references(from: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: name), fragment: fragment),
+    emitted_edges: [],
+    module_refusals: []
   }
 }
 
-fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List<GeneratedFragmentSource>, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  let from_published = emissions |> flat_map(e => inline_path_edges_from_targets(targets: e.fragment_crate_targets, from: rust_emitted_module_basename(path: e.file.path), module_basenames: module_basenames))
-  let from_generated = generated_files |> flat_map(s => generated_fragment_edges(source: s, module_basenames: module_basenames))
-  concat(from_published, from_generated)
+fn scanned_module_references(file: v1.std.core.TextFile) -> gunbc.rust_emitted_edge.ModuleReferences {
+  gunbc.rust_emitted_edge.scanned_references(from: rust_emitted_module_basename(path: file.path), content: file.content)
 }
 
 fn rust_module_emit_path(module_name: String) -> String {
@@ -1875,29 +1817,6 @@ fn reference_is_host_realized_builtin(name: String) -> Bool {
   v1.compiler.infer_method.infer_builtin_call_type(name: name) != none || std.types.is_container_type(name: name)
 }
 
-fn rust_code_outside_string_literals(s: String) -> String {
-  replace(replace(s, "\\\\", " "), "\\\"", " ")
-    |> split(delimiter: "\"")
-    |> enumerate
-    |> filter(pair => pair.first % 2 == 0)
-    |> map(pair => pair.second)
-    |> join(separator: " ")
-}
-
-fn rust_qualified_segments_marked(s: String) -> String {
-  replace(s, "::", " @")
-}
-
-fn rust_identifier_tokens(s: String) -> List<String> {
-  let spaced = replace(replace(replace(replace(replace(replace(replace(replace(replace(s,
-    "<", " "), ">", " "), ",", " "), "(", " "), ")", " "), "[", " "), "]", " "), "&", " "), ":", " ")
-  let unpunctuated = replace(replace(replace(replace(replace(replace(replace(replace(replace(spaced,
-    ";", " "), "\{", " "), "\}", " "), ".", " "), "=", " "), "\n", " "), "\t", " "), "\r", " "), "*", " ")
-  let untokened = replace(replace(replace(replace(replace(unpunctuated,
-    "!", " "), "?", " "), "|", " "), "+", " "), "#", " ")
-  untokened |> split(delimiter: " ") |> map(t => std.algebra.trim(t)) |> filter(t => t != "")
-}
-
 fn local_coproduct_variant_names(items: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   items
     |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
@@ -2048,8 +1967,7 @@ fn registry_row_is_type_declared_in(info: v1.compiler.infer_items.ItemInfo, modu
 
 type ModuleEmission {
   file: v1.std.core.TextFile
-  fragment_crate_targets: List<String>,
-  reference_rows: List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow>
+  references: gunbc.rust_emitted_edge.ModuleReferences
   emitted_edges: List<gunbc.rust_emitted_edge.EmittedEdge>
   module_refusals: List<v1.std.core.ErrorNode>
 }
@@ -6438,28 +6356,9 @@ fn emit_cargo_features_section(features: List<extdeps.rust.cargo.CargoFeature>) 
   }
 }
 
-fn cli_dispatch_field_type(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, field: String) -> String {
-  match gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_operands(sub: sub) |> filter(o => o.field == field) |> first {
-    Present { value: operand } => match operand.arity {
-      CliExactlyOneOperand => "String"
-      CliOneOrMoreOperands => "Vec<String>"
-    }
-    Absent => match gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_options(sub: sub) |> filter(o => o.field == field) |> first {
-      Present { value: opt } => cli_option_rust_type(opt: opt)
-      Absent => "compile_error!(\"REFUSED: generated CLI dispatch field has no modeled type\")"
-    }
-  }
-}
-
-fn emit_cli_dispatch_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
-  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
-  concat("    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> !;\n")
-}
-
 fn emit_candidate_cli_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
+  let params = fields |> map(field => concat(field, ": ", gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
   match cli_dispatch_host_boundary_template(method: method) {
     Present { value: _ } => emit_candidate_host_boundary_delegation(sub: sub, method: method)
     Absent => match method {
@@ -6471,7 +6370,7 @@ fn emit_candidate_cli_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandR
 
 fn emit_candidate_host_boundary_delegation(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   concat(
     "    fn ", method, "(\n",
     "        &self,\n",
@@ -6486,7 +6385,7 @@ fn emit_candidate_host_boundary_delegation(sub: gunbc.cli_dispatch_surface.CliSu
 
 fn emit_stage0_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let request_fields = fields |> map(field => concat("            ", concat(field, ",\n"))) |> join(separator: "")
   concat(
     "pub fn ", method, "_host_body(\n",
@@ -6560,7 +6459,7 @@ fn run_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomman
   if slot == "@host.dry_run" {
     "        host.dry_run,\n"
   } else {
-    let ty = cli_dispatch_field_type(sub: sub, field: slot)
+    let ty = gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: slot)
     let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
     if bound {
       host_body_argument_text(ty: ty, field: slot, passing: if ty == "bool" { "by_value" } else { "by_reference" })
@@ -6572,7 +6471,7 @@ fn run_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomman
 
 fn emit_run_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let call_args = run_verb_host_body_argument_slots() |> map(slot => run_verb_host_body_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
   concat(
     "pub fn ", method, "_host_body(\n",
@@ -6628,7 +6527,7 @@ fn identity_verb_host_body_argument_slots(method: String) -> List<String> {
 }
 
 fn identity_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String, slot: String) -> String {
-  let ty = cli_dispatch_field_type(sub: sub, field: slot)
+  let ty = gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: slot)
   let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
   if !bound {
     concat("        compile_error!(\"REFUSED: identity verb host body slot names a field the row does not bind: ", concat(slot, "\"),\n"))
@@ -6644,7 +6543,7 @@ fn identity_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubc
 
 fn emit_identity_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let call_args = identity_verb_host_body_argument_slots(method: method) |> map(slot => identity_verb_host_body_slot_argument(sub: sub, method: method, slot: slot)) |> join(separator: "")
   match identity_verb_derivation_path(method: method) {
     Present { value: derivation } => match identity_verb_print_form(method: method) {
@@ -6723,7 +6622,7 @@ fn test_producer_kernel_option_text(sub: gunbc.cli_dispatch_surface.CliSubcomman
 
 fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let route_args = ["local", "host"] |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
   let kernel_options = test_producer_kernel_option_slots(method: method) |> map(slot => test_producer_kernel_option_text(sub: sub, slot: slot)) |> join(separator: "")
   match test_producer_kernel_path(method: method) {
@@ -6745,7 +6644,7 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
 }
 
 fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
-  gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
+  gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match gunbc.cli_dispatch_surface.cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => match cli_dispatch_host_boundary_template(method: method) {
       Present { value: template } => [emit_host_boundary_function(sub: sub, method: method, template: template)]
       Absent => []
@@ -6866,7 +6765,7 @@ fn emit_local_compile_host_body() -> String {
 }
 
 fn emit_candidate_cli_host(crate_name: String) -> String {
-  let methods = gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
+  let methods = gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match gunbc.cli_dispatch_surface.cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => [emit_candidate_cli_host_method(sub: sub, method: method)]
     Absent => []
   }) |> join(separator: "")
@@ -6875,90 +6774,6 @@ fn emit_candidate_cli_host(crate_name: String) -> String {
     "impl ", crate_name, "::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliHost {\n",
     methods,
     "}\n\n")
-}
-
-fn cli_dispatch_host_method_name(sub: gunbc.cli_dispatch_surface.CliSubcommandRow) -> String? {
-  match sub.realization {
-    gunbc.cli_dispatch_surface.CliRetainedHostKernel => Present { value: "retained_host_kernel" }
-    gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol } => Present { value: symbol }
-    gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer => Present { value: "invoke_bound_target_producer" }
-    gunbc.cli_dispatch_surface.CliRefusesUnwired { successor: _ } => none
-    gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: _ } => none
-    gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding: _ } => none
-  }
-}
-
-fn emit_generated_dispatch_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, crate_name: String, executor_name: String) -> DispatchArmFacts {
-  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let binds = fields |> join(separator: ", ")
-  let call_args = fields |> join(separator: ", ")
-  match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => DispatchArmFacts {
-      text: concat(
-        "        (Commands::", sub.variant, if binds == "" { "" } else { concat(" { ", binds, " }") }, ", _)" ,
-        " => ", executor_name, ".", method, "(", call_args, "),"),
-      crate_targets: [] }
-    Absent => match sub.realization {
-      gunbc.cli_dispatch_surface.CliRefusesUnwired { successor } => DispatchArmFacts {
-        text: concat(
-          "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: ", successor, " is not wired\"); std::process::exit(2); },"),
-        crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation } => DispatchArmFacts {
-        text: concat(
-          "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ", operation.module_path, ".", operation.decl_name, "\"); std::process::exit(2); },"),
-        crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding } => emit_bootstrap_dag_operation_match_arm(sub: sub, binding: binding, crate_name: crate_name)
-      gunbc.cli_dispatch_surface.CliRetainedHostKernel => DispatchArmFacts { text: "", crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol: _ } => DispatchArmFacts { text: "", crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer => DispatchArmFacts { text: "", crate_targets: [] }
-    }
-  }
-}
-
-fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows: List<gunbc.cli_dispatch_surface.CliSubcommandRow>, executor_name: String) -> GeneratedFileFacts {
-  let variants = rows |> map(sub => emit_modeled_subcommand_variant(sub: sub, depth: 0)) |> join(separator: "\n")
-  let host_methods = rows |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => [emit_cli_dispatch_host_method(sub: sub, method: method)]
-    Absent => []
-  }) |> join(separator: "")
-  let arm_facts = rows |> map(sub => emit_generated_dispatch_match_arm(sub: sub, crate_name: crate_name, executor_name: executor_name))
-  let arms = arm_facts |> map(a => a.text) |> join(separator: "\n")
-  let crate_targets = v1.compiler.emit_core_support.unique_strings(items: arm_facts |> flat_map(a => a.crate_targets))
-  GeneratedFileFacts {
-    file: v1.std.core.TextFile {
-      path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-      content: concat(
-        "// Generated by v1 compiler -- do not edit.\n",
-        "// Authority: gunbc.cli_dispatch_surface.\n\n",
-        "use clap::\{Parser, Subcommand};\n\n",
-        emit_cli_root_struct(binary_name: gunbc.cli_dispatch_surface.gunbc_cli_binary_name(), about: gunbc.cli_dispatch_surface.gunbc_cli_about(), public: true), "\n\n",
-        "#[derive(Subcommand)]\npub enum Commands {\n", variants, "\n}\n\n",
-        "pub trait CliDispatchHost {\n", host_methods, "}\n\n",
-        "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ", executor_name, ": &H) -> ! {\n    match (command, dry_run) {\n",
-        arms, "\n    }\n}\n")
-    },
-    crate_targets: crate_targets
-  }
-}
-
-fn emit_gunbc_cli_dispatch_generated_for_rows(crate_name: String, rows: List<gunbc.cli_dispatch_surface.CliSubcommandRow>) -> GeneratedFileFacts {
-  match extdeps.languages.rust.emit.fresh_rust_value_binding_name(
-    blocked: gunbc.cli_dispatch_surface.dispatch_local_binding_names(rows: rows),
-    prefix: gunbc.cli_dispatch_surface.gunbc_cli_dispatch_executor_binding_prefix()
-  ) {
-    Present { value: executor_name } => emit_gunbc_cli_dispatch_generated_with_executor_name(
-      crate_name: crate_name,
-      rows: rows,
-      executor_name: executor_name
-    )
-    Absent => GeneratedFileFacts {
-      file: v1.std.core.TextFile {
-        path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-        content: "compile_error!(\"REFUSED: generated CLI dispatch has no collision-free executor value binding\");\n",
-      },
-      crate_targets: []
-    }
-  }
 }
 
 data compiler_entry_driver_type_name: String = "CompilerEntryDriver"
@@ -7105,10 +6920,6 @@ fn select_pipeline_main(modules: List<v1.compiler.infer_items.TypedModule>, ingr
           else { unrecognised_pipeline_driver(d: d, reading: d.driver) }
       }
   }
-}
-
-fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> GeneratedFileFacts {
-  emit_gunbc_cli_dispatch_generated_for_rows(crate_name: crate_name, rows: gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands())
 }
 
 type NativeIngressRef {
@@ -10063,139 +9874,6 @@ fn entry_point_absent_refusal_text(crate_name: String) -> String {
     " was emitted from a corpus that declares no compiler_pipeline_entry, so it is a library and there is nothing to run")
 }
 
-fn emit_cli_root_struct(binary_name: String, about: String, public: Bool) -> String {
-  let about_attr = if about != "" { concat(", about = \"", about, "\"") } else { "" }
-  let visibility = if public { "pub " } else { "" }
-  concat(
-    "#[derive(Parser)]\n",
-    "#[command(name = \"", binary_name, "\"", about_attr, ")]\n",
-    visibility, "struct Cli {\n",
-    "    #[command(subcommand)]\n",
-    "    ", visibility, "command: Commands,\n",
-    "    /// Run in dry-run mode (mock all service calls)\n",
-    "    #[arg(long, global = true)]\n",
-    "    ", visibility, "dry_run: bool,\n",
-    "}"
-  )
-}
-
-fn emit_modeled_subcommand_variant(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, depth: Int) -> String {
-  let doc_lines = sub.doc |> map(d => concat("/// ", d))
-  let doc_str = if doc_lines |> count == 0 {
-    ""
-  } else {
-    concat(doc_lines |> join(separator: concat("\n", v1.compiler.emit_core_support.make_indent(level: depth + 1))), "\n")
-  }
-  let emitted_operands = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_operands(sub: sub)
-  let emitted_options = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_options(sub: sub)
-  if (emitted_operands |> count == 0) && (emitted_options |> count == 0) {
-    concat(doc_str, v1.compiler.emit_core_support.make_indent(level: depth + 1), sub.variant, ",")
-  } else {
-    let operand_fields = emitted_operands |> map(operand => emit_modeled_operand_field(operand: operand, depth: depth + 2))
-    let option_fields = emitted_options |> map(opt => emit_modeled_option_field(opt: opt, depth: depth + 2))
-    let field_str = concat(operand_fields, option_fields) |> join(separator: "")
-    concat(
-      doc_str,
-      v1.compiler.emit_core_support.make_indent(level: depth + 1), sub.variant, " {\n",
-      field_str,
-      v1.compiler.emit_core_support.make_indent(level: depth + 1), "},")
-  }
-}
-
-fn emit_modeled_operand_field(operand: gunbc.cli_dispatch_surface.CliOperandRow, depth: Int) -> String {
-  let indent = v1.compiler.emit_core_support.make_indent(level: depth)
-  let doc_str = operand.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
-  match operand.arity {
-    CliExactlyOneOperand => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\")]\n", indent, operand.field, ": String,\n")
-    CliOneOrMoreOperands => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\", num_args = 1..)]\n", indent, operand.field, ": Vec<String>,\n")
-  }
-}
-
-fn emit_modeled_option_field(opt: gunbc.cli_dispatch_surface.CliOptionRow, depth: Int) -> String {
-  let indent = v1.compiler.emit_core_support.make_indent(level: depth)
-  let doc_str = opt.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
-  concat(
-    doc_str,
-    indent, "#[arg(", cli_option_arg_attribute_body(opt: opt), ")]\n",
-    indent, opt.field, ": ", cli_option_rust_type(opt: opt), ",\n")
-}
-
-fn cli_option_arg_attribute_body(opt: gunbc.cli_dispatch_surface.CliOptionRow) -> String {
-  let derived_long = replace(opt.field, "_", "-")
-  let long_part = if derived_long == opt.long {
-    "long"
-  } else {
-    concat("long = \"", opt.long, "\"")
-  }
-  match cli_option_default_literal(value: opt.value) {
-    Present { value: v } => concat(long_part, ", default_value = \"", v, "\"")
-    Absent => long_part
-  }
-}
-
-fn cli_option_default_literal(value: gunbc.cli_dispatch_surface.CliOptionValue) -> String? {
-  match value {
-    gunbc.cli_dispatch_surface.CliTextValue { text_default: d } => d
-    gunbc.cli_dispatch_surface.CliToggleValue => none
-    gunbc.cli_dispatch_surface.CliPortValue { port_default: d } => match d {
-      Present { value: p } => Present { value: v1.compiler.emit_core_support.to_string(value: p) }
-      Absent => none
-    }
-    gunbc.cli_dispatch_surface.CliMillisecondValue { millisecond_default: d } => match d {
-      Present { value: ms } => Present { value: v1.compiler.emit_core_support.to_string(value: std.measure.millisecond_count(m: ms)) }
-      Absent => none
-    }
-  }
-}
-
-fn cli_option_rust_type(opt: gunbc.cli_dispatch_surface.CliOptionRow) -> String {
-  let base = match opt.value {
-    gunbc.cli_dispatch_surface.CliTextValue => "String"
-    gunbc.cli_dispatch_surface.CliToggleValue => "bool"
-    gunbc.cli_dispatch_surface.CliPortValue => "u16"
-    gunbc.cli_dispatch_surface.CliMillisecondValue => "u64"
-  }
-  match opt.arity {
-    gunbc.cli_dispatch_surface.CliRequired => base
-    gunbc.cli_dispatch_surface.CliAtMostOne => v1.compiler.emit_core_support.apply_type_template1(template: extdeps.languages.rust.types.rust_optional_template, arg0: base)
-    gunbc.cli_dispatch_surface.CliRepeated => concat("Vec<", base, ">")
-  }
-}
-
-fn cli_dispatch_runtime_module() -> String {
-  "cli_run"
-}
-
-fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, binding: gunbc.cli_dispatch_surface.CliBootstrapDagOperationBinding, crate_name: String) -> DispatchArmFacts {
-  let operation = gunbc.cli_dispatch_surface.admitted_bootstrap_operation_declaration(identity: binding.operation)
-  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let binds = fields |> join(separator: ", ")
-  let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
-  let public_args = concat(
-      binding.public_operands |> map(arg => concat("(\"", arg.parameter, "\".to_string(), ", arg.operand_field, ")")),
-      binding.public_options |> map(opt => concat("(\"", opt.parameter, "\".to_string(), ", opt.option_field, ")")),
-    )
-    |> join(separator: ", ")
-  let runtime_module = gunbc.rust_emitted_edge.module_to_filename(name: cli_dispatch_runtime_module())
-  match binding.execution_class {
-    gunbc.cli_dispatch_surface.BootstrapSuccessorOperation {} => if operation.field != std.decl_ref.WholeDeclaration {
-      DispatchArmFacts { text: "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");", crate_targets: [] }
-    } else { DispatchArmFacts {
-      text: concat(
-        "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-        "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::run_bootstrap_dag_operation(\n",
-        "            &[", roots, "],\n",
-        "            &crate::", runtime_module, "::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
-        "            \"", operation.module_path, "\",\n",
-        "            \"", operation.decl_name, "\",\n",
-        "            vec![", public_args, "],\n",
-        "            \"", binding.receipt.parameter, "\",\n",
-        "            \"", binding.receipt.path, "\",\n",
-        "        ),"),
-      crate_targets: [runtime_module] } }
-  }
-}
-
 fn emit_main_pipeline_fns(crate_name: String) -> String {
   let artifact_mod = gunbc.rust_emitted_edge.module_to_filename(name: "v1.compiler.artifact")
   concat(
@@ -10371,28 +10049,6 @@ fn emit_main_diagnostic_fns(crate_name: String) -> String {
     "    }\n",
     "    eprintln!(\"\\n{}\", diagnostic_summary(result.diagnostics.len() as i64, blocking, written));\n",
     "}\n\n")
-}
-
-fn emit_dry_run_module() -> GeneratedFileFacts {
-  let content = concat(
-    "// Generated by v1 compiler -- do not edit.\n",
-    "//\n",
-    "// Dry-run support: when DryRunMode(true), service methods return\n",
-    "// mock data instead of performing real I/O.\n\n",
-    "#[derive(Debug, Clone)]\n",
-    "pub struct DryRunMode(pub bool);\n\n",
-    "impl DryRunMode {\n",
-    "    pub fn is_dry_run(&self) -> bool {\n",
-    "        self.0\n",
-    "    }\n",
-    "}\n\n",
-    "impl Default for DryRunMode {\n",
-    "    fn default() -> Self {\n",
-    "        DryRunMode(false)\n",
-    "    }\n",
-    "}\n"
-  )
-  GeneratedFileFacts { file: v1.std.core.TextFile { path: concat(rust_source_root(), "dry_run", rust_source_ext()), content: content }, crate_targets: [] }
 }
 
 type EmitLibRsAdmission

@@ -18890,7 +18890,7 @@ infer_call_arguments_generic(call_args.clone(), call_arg_formal_correspondence, 
                                                 let method_tv = resolve_method_result(
                                                     template.clone(),
                                                     base_result_type.clone(),
-                                                    first_arg_type.clone(),
+                                                    receiver_type.clone(),
                                                     remaining.clone(),
                                                     refined_call_fold_acc_type.clone(),
                                                     rest_result.diagnostics.clone(),
