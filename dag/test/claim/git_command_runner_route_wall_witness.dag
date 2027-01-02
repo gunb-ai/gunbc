@@ -69,7 +69,8 @@ fn wall_answer<A>(subject: fn(Bool) -> A) -> WallAnswer<A> {
 fn outcome_is_wall_not_spawned(o: extdeps.shell.exec.ProcessRunOutcome, dispatched: Int, program: std.types.NonEmptyStr) -> Bool {
   dispatched == 0
     && match o {
-      extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => p == program && std.algebra.string_contains(s: c, pattern: "git route wall")
+      extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => p == program
+        && c == "git route wall: bare mutating argv refused at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
       extdeps.shell.exec.ProcessRan { observation: _ } => false
     }
 }
@@ -331,19 +332,16 @@ test fn the_unreadable_verdict_gives_the_place_and_not_bare_mutation() -> Bool {
     command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-S", "git commit --allow-empty -m guard"]),
   ) {
     gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
-        && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
-        && std.algebra.string_contains(s: exit_reason, pattern: " for program /usr/bin/env; use gunbc.git_workdir_free_route")
+      cause == "git route wall: unreadable env word at position 1 at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
+        && exit_reason == "git route wall: unreadable env word at position 1 at workdir-free route for program /usr/bin/env; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
     gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
   }
     && match gunbc.git_argv_route_wall.git_route_wall_verdict(
       command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-u", "GIT_DIR", "--foo bar marker-not-printed"]),
     ) {
       gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 3 at workdir-free route")
-          && !std.algebra.string_contains(s: cause, pattern: "bare mutating argv refused")
-          && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
-          && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
+        cause == "git route wall: unreadable env word at position 3 at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
+          && exit_reason == "git route wall: unreadable env word at position 3 at workdir-free route for program /usr/bin/env; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
       gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
     }
 }
@@ -353,27 +351,24 @@ test fn the_unreadable_verdict_carries_no_text_of_the_word() -> Bool {
     command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["-Sgit -c marker-not-printed commit"]),
   ) {
     gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-      std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
-        && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
-        && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
+      cause == "git route wall: unreadable env word at position 1 at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
+        && exit_reason == "git route wall: unreadable env word at position 1 at workdir-free route for program /usr/bin/env; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
     gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
   }
     && match gunbc.git_argv_route_wall.git_route_wall_verdict(
       command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--split-string=marker-not-printed"]),
     ) {
       gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
-          && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
-          && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
+        cause == "git route wall: unreadable env word at position 1 at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
+          && exit_reason == "git route wall: unreadable env word at position 1 at workdir-free route for program /usr/bin/env; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
       gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
     }
     && match gunbc.git_argv_route_wall.git_route_wall_verdict(
       command: test.claim.git_command_runner_route_wall_witness.witness_env_option_command(arguments: ["--foo bar marker-not-printed"]),
     ) {
       gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: exit_reason } =>
-        std.algebra.string_contains(s: cause, pattern: "git route wall: unreadable env word at position 1 at workdir-free route")
-          && !std.algebra.string_contains(s: cause, pattern: "marker-not-printed")
-          && !std.algebra.string_contains(s: exit_reason, pattern: "marker-not-printed")
+        cause == "git route wall: unreadable env word at position 1 at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
+          && exit_reason == "git route wall: unreadable env word at position 1 at workdir-free route for program /usr/bin/env; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr
       gunbc.git_argv_route_wall.GitRouteWallAdmitted => false
     }
 }
