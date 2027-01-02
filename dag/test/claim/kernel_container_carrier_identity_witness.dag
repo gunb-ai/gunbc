@@ -136,7 +136,9 @@ data std_types_module: String = "std.types"
 fn std_types_declared_text() -> String {
   match gunbc.source_layout.layout_module_storage_path(module: std_types_module) {
     Absent => ""
-    Present { value: path } => filesystem_read(path: path).content
+    Present { value: path } =>
+      let result = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess)
+      if result.success { result.content } else { "" }
   }
 }
 
@@ -147,7 +149,9 @@ fn std_types_declares_alias_of(spelling: String, carrier: String, text: String) 
         && match split(s: line, separator: "=") |> skip(n: 1) |> first {
              Absent => false,
              Present { value: rhs_head } =>
-               starts_with(s: std.algebra.trim(s: rhs_head), prefix: carrier + "<")
+               let rhs = std.algebra.trim(s: rhs_head)
+               starts_with(s: rhs, prefix: carrier + "<")
+                 || starts_with(s: rhs, prefix: "std.algebra." + carrier + "<")
            })
 }
 
@@ -169,6 +173,15 @@ test fn a_std_types_missing_a_declaration_is_refused_by_the_same_predicate() -> 
 test fn a_std_types_repointing_an_alias_to_another_carrier_is_refused() -> Bool {
   let repointed = "module std.types\ntype List<element> = PointwisePower<element>\ntype Set<element> = FinitePowerSet<element>\n"
   !std_types_declares_alias_of(spelling: "List", carrier: "FreeMonoid", text: repointed)
+}
+
+test fn the_alias_predicate_accepts_the_carrier_bare_or_qualified_by_its_owner() -> Bool {
+  let bare = "module std.types\ntype List<element> = FreeMonoid<element>\n"
+  let owned = "module std.types\ntype List<element> = std.algebra.FreeMonoid<element>\n"
+  let foreign = "module std.types\ntype List<element> = other.FreeMonoid<element>\n"
+  std_types_declares_alias_of(spelling: "List", carrier: "FreeMonoid", text: bare)
+    && std_types_declares_alias_of(spelling: "List", carrier: "FreeMonoid", text: owned)
+    && !std_types_declares_alias_of(spelling: "List", carrier: "FreeMonoid", text: foreign)
 }
 
 test fn the_alias_predicate_is_satisfiable_on_the_real_file() -> Bool {

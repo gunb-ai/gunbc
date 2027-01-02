@@ -9105,7 +9105,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
           let template = method_algebra_template(semantics: method_resolution.semantics)
           let method_tv = resolve_method_result(
             template: template, base_result_type: base_result_type,
-            receiver_type: first_arg_type, args: remaining, fold_accumulator: refined_call_fold_acc_type,
+            receiver_type: receiver_type, args: remaining, fold_accumulator: refined_call_fold_acc_type,
             base_diags: rest_result.diagnostics, source_indices: scope.type_env.source_indices
           )
           let bridge_result_type = method_tv.ty
@@ -15939,22 +15939,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
     map_insert(acc, concat("<kernel:", name, ">"), v1.std.core.build_newline_index(file: concat("<kernel:", name, ">"), source: name))
   )
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
-  let kernel_bindings_base = fold(
-    map_keys(std.types.kernel_type_set),
-    init: empty_map(),
-    f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, plain_type_binding(name: name, resolved: v1.std.core.make_kernel_node(name: name, span: kernel_span(name: name), children: [], inferred: none)))
-  )
-  let unit_span = kernel_span(name: "Unit")
-  let kernel_bindings = map_insert(kernel_bindings_base, v1.std.core.intern(table: intern_table, s: "Unit").id, plain_type_binding(name: "Unit", resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Unit", span: unit_span, ident_span: Present { value: unit_span }, children: [], connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }))
-  let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, plain_type_binding(name: "Optional", resolved: kernel_optional))
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, plain_type_binding(name: "Bool", resolved: kernel_bool_type_node()))
-
-  let node_fields = v1.compiler.infer_env.inductive_fields_list_to_map(fields: std.node.compiler_inductive_fields)
-  let kernel_recursive_types = map_keys(std.node.compiler_recursive_types) |> map(name => v1.std.core.intern(table: intern_table, s: name).id)
-  let kernel_recursive_type_set = fold(map_keys(std.node.compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, true))
-  let kernel_str_bindings = v1.compiler.infer_env.str_bindings_from_bindings(bindings: kernel_bindings)
-  let kernel = v1.compiler.infer_env.TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: v1.compiler.infer_env.build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
+  let kernel = compiler_kernel_type_env(source_indices: source_indices, intern_table: intern_table)
 
   let module_name_str = v1.std.core.authored_name_at(source_indices: source_indices, node: module.module)
   let import_parents = flat_map(module.resolved_imports, imp =>
@@ -16018,7 +16003,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
   let all_local_bindings = map_merge(local_bindings, param_bindings)
 
   let kernel_cache = type_env_cache_from_bindings(
-    bindings: kernel_bindings,
+    bindings: kernel.bindings,
     source_indices: source_indices,
     cycle_set_str: compiler_recursive_name_set()
   )
@@ -18505,7 +18490,7 @@ fn resolve_env_bindings(env: v1.compiler.infer_env.TypeEnv, module_name: String,
     filter(env.bindings |> map_values, b => map_contains_key(local_names, v1.std.core.intern(table: env.intern_table, s: b.name).id)),
     b => b.name
   )
-  topo_resolve_types(remaining: remaining, env: env, module_name: module_name, diagnostics: [], local_names: local_names, deps_map: deps_map, fuel: remaining |> count)
+  topo_resolve_types(remaining: remaining, env: env, module_name: module_name, diagnostics: [], deps_map: deps_map)
 }
 
 fn topo_resolve_types(
@@ -18513,9 +18498,7 @@ fn topo_resolve_types(
     env: v1.compiler.infer_env.TypeEnv,
     module_name: String,
     diagnostics: List<v1.std.core.ErrorNode>,
-    local_names: Map<Int, Bool>,
-    deps_map: Map<String, List<String>>,
-    fuel: Int
+    deps_map: Map<String, List<String>>
 ) -> EnvResolveResult {
   if remaining |> count == 0 {
     return EnvResolveResult { env: env, diagnostics: diagnostics }
@@ -18530,31 +18513,8 @@ fn topo_resolve_types(
     }
   )
 
-  if ready |> count == 0 {
-    let stuck_accum = fold(remaining, init: BindingsAccum { bindings: env.bindings, str_bindings: env.str_bindings, unit_variant_index: env.unit_variant_index, diagnostics: [] }, f: (acc, name) =>
-      let ident = v1.std.core.intern(table: env.intern_table, s: name).id
-      match map_get(env.bindings, ident) {
-        Present { value: binding } =>
-          let pre = binding.resolved
-          let result = v1.compiler.infer_resolve.resolve_node_bounded(n: pre, env: env, module_name: module_name, depth: 0, masked: true, binders: pre.params)
-          let resolved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
-            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
-          let updated_binding = v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: std.induction.SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
-          bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
-        Absent => acc
-      }
-    )
-    return EnvResolveResult {
-      env: with(env, {
-        bindings: stuck_accum.bindings,
-        str_bindings: stuck_accum.str_bindings,
-        unit_variant_index: stuck_accum.unit_variant_index
-      }),
-      diagnostics: concat(diagnostics, stuck_accum.diagnostics)
-    }
-  }
-
-  let ready_accum = fold(ready, init: BindingsAccum { bindings: env.bindings, str_bindings: env.str_bindings, unit_variant_index: env.unit_variant_index, diagnostics: [] }, f: (acc, name) =>
+  let batch = if (ready |> count) == 0 { remaining } else { ready }
+  let resolved_batch = fold(batch, init: BindingsAccum { bindings: env.bindings, str_bindings: env.str_bindings, unit_variant_index: env.unit_variant_index, diagnostics: [] }, f: (acc, name) =>
     let ident = v1.std.core.intern(table: env.intern_table, s: name).id
     match map_get(env.bindings, ident) {
       Present { value: binding } =>
@@ -18567,23 +18527,24 @@ fn topo_resolve_types(
       Absent => acc
     }
   )
-
-  let ready_set = fold(ready, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
-  let next_remaining = filter(remaining, name => v1.compiler.infer_types.emit_map_has(m: ready_set, key: name) == false)
-
-  topo_resolve_types(
-    remaining: next_remaining,
-    env: with(env, {
-      bindings: ready_accum.bindings,
-      str_bindings: ready_accum.str_bindings,
-      unit_variant_index: ready_accum.unit_variant_index
-    }),
-    module_name: module_name,
-    diagnostics: concat(diagnostics, ready_accum.diagnostics),
-    local_names: local_names,
-    deps_map: deps_map,
-    fuel: fuel - 1
-  )
+  let updated = with(env, {
+    bindings: resolved_batch.bindings,
+    str_bindings: resolved_batch.str_bindings,
+    unit_variant_index: resolved_batch.unit_variant_index
+  })
+  let reported = concat(diagnostics, resolved_batch.diagnostics)
+  if (batch |> count) == (remaining |> count) {
+    EnvResolveResult { env: updated, diagnostics: reported }
+  } else {
+    let done = fold(batch, init: empty_set(), f: (acc, name) => set_insert(acc, name))
+    topo_resolve_types(
+      remaining: filter(remaining, name => !set_contains(done, name)),
+      env: updated,
+      module_name: module_name,
+      diagnostics: reported,
+      deps_map: deps_map
+    )
+  }
 }
 
 fn missing_parent_env_diagnostics(resolved: v1.compiler.resolve.ResolvedModule, module_index: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {

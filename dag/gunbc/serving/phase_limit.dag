@@ -1,0 +1,103 @@
+module gunbc.serving.phase_limit
+
+
+type Phase = Reading | Writing
+
+type PhaseReading {
+  seconds: std.nat.Nat
+  unread: std.nat.Nat
+  cards: std.nat.Nat
+  busy_together: std.nat.Nat
+  busiest: std.nat.Nat
+  power_held: std.nat.Nat
+  heat_held: std.nat.Nat?
+  held_watts: std.nat.Nat
+  power_limit: std.nat.Nat
+  degrees: std.nat.Nat
+  megahertz: std.nat.Nat
+}
+
+type MeasuredPhase {
+  setup: std.types.NonEmptyStr
+  prompt: std.nat.Nat
+  width: std.nat.Nat
+  run: std.types.NonEmptyStr
+  phase: Phase
+  rate: std.measure.MilliTokensPerSecond
+  reading: PhaseReading
+}
+
+type UnknownCause = NotRecorded | SamplesMissing | TooShort | HeldBelowItsPowerLimit | HeatNotRecorded
+
+type PhaseLimit
+  = PowerLimit { held: std.nat.Nat }
+  | HeatLimit { held: std.nat.Nat }
+  | NoCardKeptBusy { busiest: std.nat.Nat, together: std.nat.Nat }
+  | NothingHeldIt { megahertz: std.nat.Nat }
+  | UnknownLimit { why: UnknownCause }
+
+data fewest_seconds: std.nat.Nat = 5
+
+data busy_enough: std.nat.Nat = 75
+
+data near_its_limit: std.nat.Nat = 85
+
+fn matters(held: std.nat.Nat) -> Bool { held * 10 >= std.measure.permille_count(p: gunbc.serving.decode_policy.fleet_policy.improvement) }
+
+fn draws_its_limit(r: PhaseReading) -> Bool { r.held_watts * 100 >= r.power_limit * near_its_limit }
+
+fn idle_limit(r: PhaseReading) -> PhaseLimit {
+  if r.busiest >= busy_enough { NothingHeldIt { megahertz: r.megahertz } } else { NoCardKeptBusy { busiest: r.busiest, together: r.busy_together } }
+}
+
+fn limit_of(r: PhaseReading) -> PhaseLimit {
+  let heat = match r.heat_held { std.optional.Present { value: h } => h, std.optional.Absent => 0 }
+  if r.unread > 0 { UnknownLimit { why: SamplesMissing } }
+  else if r.seconds < fewest_seconds { UnknownLimit { why: TooShort } }
+  else if matters(held: heat) && heat >= r.power_held { HeatLimit { held: heat } }
+  else if matters(held: r.power_held) { if draws_its_limit(r: r) { PowerLimit { held: r.power_held } } else { UnknownLimit { why: HeldBelowItsPowerLimit } } }
+  else if r.heat_held == std.optional.Absent { UnknownLimit { why: HeatNotRecorded } }
+  else { idle_limit(r: r) }
+}
+
+fn phase_limits(rows: std.types.List<MeasuredPhase>, setup: std.types.NonEmptyStr, prompt: std.nat.Nat, width: std.nat.Nat, phase: Phase) -> std.types.List<PhaseLimit> {
+  let own = filter(rows, r => r.setup == setup && r.prompt == prompt && r.width == width && r.phase == phase)
+  if count(own) == 0 { [UnknownLimit { why: NotRecorded }] } else { map(own, r => limit_of(r: r.reading)) }
+}
+
+fn cause_text(why: UnknownCause) -> String {
+  match why {
+    NotRecorded => "unknown: not recorded"
+    SamplesMissing => "unknown: some samples were not read"
+    TooShort => "unknown: too short to tell"
+    HeldBelowItsPowerLimit => "unknown: slowed while drawing less than its power limit"
+    HeatNotRecorded => "unknown: heat was not recorded"
+  }
+}
+
+fn limit_text(l: PhaseLimit) -> String {
+  let share = fn(n) { join([" ", to_string(n), "% of the time"], "") }
+  match l {
+    PowerLimit { held: h } => concat("power limit", share(h))
+    HeatLimit { held: h } => concat("heat", share(h))
+    NoCardKeptBusy { busiest: b, together: t } => if b == t { join(["not power or heat: the card is busy ", to_string(b), "%"], "") } else { join(["not power or heat: the busiest card is busy ", to_string(b), "%, all cards added ", to_string(t), "%"], "") }
+    NothingHeldIt { megahertz: f } => join(["nothing held it at ", to_string(f), " MHz"], "")
+    UnknownLimit { why: w } => cause_text(why: w)
+  }
+}
+
+fn limits_text(ls: std.types.List<PhaseLimit>) -> String { join(gunbc.serving.compute_benchmark_coverage.distinct_words(ws: map(ls, l => limit_text(l: l))), "; ") }
+
+type ClockedRun {
+  megahertz: std.nat.Nat
+  rate: std.measure.MilliTokensPerSecond
+}
+
+fn time_following_clock(faster: ClockedRun, slower: ClockedRun) -> std.measure.Permille? {
+  let speed = fn(r) { std.measure.milli_tokens_per_second_count(r: r.rate) }
+  if slower.megahertz == 0 || speed(slower) == 0 || faster.megahertz <= slower.megahertz || speed(faster) < speed(slower) { std.optional.Absent } else {
+    let longer = std.nat.nat_saturating_sub(a: speed(faster) * 1000000 / speed(slower), b: 1000000)
+    let clock = std.nat.nat_saturating_sub(a: faster.megahertz * 1000000 / slower.megahertz, b: 1000000)
+    std.optional.Present { value: std.measure.permille(count: std.nat.nat_min(a: longer * 1000 / std.nat.nat_max(a: clock, b: 1), b: 1000)) }
+  }
+}

@@ -1238,7 +1238,6 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
       return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: ds, emitted_edges: [], rust_crates: [] }
   }
   let main_file = emit_main_rs(main: pipeline_main, crate_name: crate_name, effects: native_effects)
-  let cli_dispatch_file = if has_pipeline { [v1.compiler.rust_render.emit_gunbc_cli_dispatch_generated(crate_name: crate_name)] } else { [] }
   let cli_host_boundary_file = if has_pipeline { [v1.compiler.rust_render.emit_gunbc_cli_dispatch_host_generated(crate_name: crate_name)] } else { [] }
   let rt_file = v1.compiler.rust_render.emit_v2_rt_module()
   let compiler_tests_file = if has_pipeline { [v1.compiler.rust_render.emit_compiler_tests_module()] } else { [] }
@@ -1246,11 +1245,10 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
     type_decl_items: ctx.emit_info.type_decl_items,
     source_indices: ctx.closure_source_indices
   )]
-  let dry_run_file = if has_services {
-    [v1.compiler.rust_render.emit_dry_run_module()]
-  } else {
-    []
-  }
+  let generated_modules = concat(
+    if has_services { [v1.compiler.rust_render.generated_rust_module(name: gunbc.rust_emitted_edge.rust_service_runtime_module, fragment: gunbc.rust_emitted_edge.emit_dry_run_module())] } else { [] },
+    if has_pipeline { [v1.compiler.rust_render.generated_rust_module(name: "gunbc_cli_dispatch_generated", fragment: gunbc.cli_dispatch_surface.emit_gunbc_cli_dispatch_generated())] } else { [] }
+  )
 
   let v2_std_text_stub = if closure_needs_module_filename_stub(typed: typed, ctx: ctx, filename: "v2_std_text") {
     [v1.compiler.rust_render.emit_v2_std_text_closure_stub_module()]
@@ -1262,15 +1260,9 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   } else {
     []
   }
-  let all_mod_files = concat(module_files, v2_std_text_stub, v2_std_integer_stub, [rt_file], dry_run_file |> map(g => g.file), cli_dispatch_file |> map(g => g.file))
-  let all_mod_paths = concat(
-    module_paths,
-    v2_std_text_stub |> map(f => f.path),
-    v2_std_integer_stub |> map(f => f.path),
-    [rt_file.path],
-    dry_run_file |> map(g => g.file.path),
-    cli_dispatch_file |> map(g => g.file.path)
-  )
+  let runtime_files = concat(v2_std_text_stub, v2_std_integer_stub, [rt_file])
+  let all_mod_files = concat(module_files, runtime_files, generated_modules |> map(g => g.file))
+  let all_mod_paths = concat(module_paths, runtime_files |> map(f => f.path), generated_modules |> map(g => g.file.path))
   let lib_path = concat(v1.compiler.rust_render.rust_source_root(), "lib", v1.compiler.rust_render.rust_source_ext())
   let emitted_paths = concat(
     [lib_path, main_file.path],
@@ -1325,15 +1317,13 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   let files = concat(emitted_files, manifest_files)
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, v1.compiler.rust_render.rust_emitted_module_basename(path: f.path), true))
-  let generated_fragment_carriages = concat(
-    concat(
-      concat(
-        concat(v2_std_text_stub, v2_std_integer_stub) |> map(f => v1.compiler.rust_render.ScanFragmentSource { file: f }),
-        [v1.compiler.rust_render.ScanFragmentSource { file: rt_file }]),
-      concat(dry_run_file, cli_dispatch_file) |> map(g => v1.compiler.rust_render.CarryFragmentSource { facts: g })),
-    compiler_tests_file |> map(f => v1.compiler.rust_render.ScanFragmentSource { file: f }))
-  let generated_fragment_files = v1.compiler.rust_render.generated_fragment_sources(sources: generated_fragment_carriages)
-  let inline_edges = v1.compiler.rust_render.emitted_fragment_edges(emissions: published_module_emissions, generated_files: generated_fragment_files, module_basenames: module_basenames)
+  let references = concat(
+    published_module_emissions |> map(e => e.references),
+    runtime_files |> map(f => v1.compiler.rust_render.scanned_module_references(file: f)),
+    generated_modules |> map(g => g.references),
+    compiler_tests_file |> map(f => v1.compiler.rust_render.scanned_module_references(file: f))
+  )
+  let inline_edges = gunbc.rust_emitted_edge.emitted_fragment_edges(references: references, module_basenames: module_basenames)
   v1.compiler.emit_core_support.EmitResult {
     files: files,
     diagnostics: module_refusals,
@@ -1527,7 +1517,7 @@ data reference_derived_use_lines_note: String = "emit_import_closure_root (gunbc
 data host_realized_builtin_needs_no_import_note: String = "A derived use-line must name a provider the EMITTED code actually paths into, and a host-realized builtin is not one. emit_typed_call intercepts a family of free calls by name -- to_string, discriminant, get, with, empty_set among them -- and renders each as a host expression: to_string(value: e) becomes (e.clone()).to_string(), the Rust METHOD, never a path to v1.compiler.emit_core_support. So the SOURCE reference is real and resolves to a real provider module, while the EMITTED module never mentions that provider. Importing it is dead in a single-crate build and FATAL under the seven-crate stage0 partition, where the provider is not even a member of the consuming crate -- which is exactly how this surfaced: E0432 unresolved import crate::v1_compiler_emit_core_support in v1-stage0-std-core, from a `pub use` this derivation emitted for v1.std.core's to_string calls. Two authorities are READ rather than duplicated, and both answer the same question -- does this name's emitted form contain a path to another module. v1.compiler.infer_method builtin_function_registry: a name it resolves is a host builtin, realized as a host expression. std.types is_container_type: List, Set and Map are structural containers rendered inline as Vec and HashMap, so a `pub use crate::std_types::` List-and-Map re-export names a provider the emitted code never paths into either -- dead in one crate, and E0432 in v1-stage0-emit-core where std_types is a member of v1-stage0-extdeps-languages instead. That second half is the same defect one level out: the first filter fixed a host-realized CALL, this one a host-realized TYPE, and the shared property is realization-without-a-path rather than anything about calls or types. LATENT, NOT NEW: import-free modules always received derived use-lines, so the defect predates this cut; deleting the corpus_repr gate merely extended the derivation to import-bearing modules, where v1.std.core is the first member to carry an intercepted free call. CEILING: the roster this consults covers five of the eight names the call emitter intercepts (empty_map, map and utf8_decode_bytes are absent from it), so a module that both references one of those three across a module boundary AND lands in a different partition crate would still refuse. None exists today. The right terminal shape is the one the closure-stub note already names -- derive use-lines from the EMITTED reference set rather than from source references, which needs no roster of intercepts at all because an intercepted call emits no path."
 
 fn collect_type_node_realized_surface_names(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<String> {
-  v1.compiler.rust_render.rust_identifier_tokens(s: render_rust_type(n: n, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info))
+  gunbc.rust_emitted_edge.rust_identifier_tokens(s: render_rust_type(n: n, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info))
 }
 
 fn collect_item_realized_surface_names(item: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<String> {
@@ -1593,9 +1583,7 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
       Absent => []
     }
     let occurrence_index = v1.compiler.rust_render.reference_derived_occurrence_index(entries: concat(unlisted_type_names, concat(value_occurrences, type_occurrences)), source_indices: source_indices)
-    let emitted_source_tokens = v1.compiler.rust_render.rust_identifier_tokens(s: v1.compiler.rust_render.rust_qualified_segments_marked(s: v1.compiler.rust_render.rust_code_outside_string_literals(s: emitted_source)))
-    let emitted_source_token_set = emitted_source_tokens
-      |> fold(init: empty_map(), f: (acc, t) => map_insert(acc, t, true))
+    let emitted_source_token_set = gunbc.rust_emitted_edge.unqualified_rust_names(source: emitted_source)
     let origin_candidates = std.repair_input_origin.repair_input_origin_candidates(
       emitting_module: this_module_name,
       unlisted_type_names: unlisted_type_names |> map(e => e.name),
@@ -1606,11 +1594,8 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
       rendered_type_surface_names: realized_surface_names,
     )
     let surface_names = std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates)
-    let qualified_leaves = surface_names |> filter(n => contains(n, ".")) |> map(n => v1.std.core.qualified_last_segment(name: n))
-    let witness_names = emitted_source_tokens |> filter(token => v1.compiler.rust_render.rust_witness_parent_leaf(parent: token))
-    let candidates = v1.compiler.emit_core_support.unique_strings(items: concat(surface_names, concat(qualified_leaves, witness_names)))
+    let candidates = gunbc.rust_emitted_edge.visible_reference_names(surface_names: surface_names, emitted_names: emitted_source_token_set)
       |> filter(name => v1.compiler.rust_render.rust_witness_parent_leaf(parent: name) || !v1.compiler.rust_render.reference_is_host_realized_builtin(name: name))
-      |> filter(name => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: name))
     let local_decl_names = items |> flat_map(item =>
       let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
       if nm == "" { [] } else { [nm] }
@@ -1891,10 +1876,12 @@ fn emit_module_full(typed_module: v1.compiler.infer_items.TypedModule, ctx: Emit
     coproduct_wire_contract_validation_section, items_str, phantom_section, ctor_tag_refusal_section, bound_fixpoint_refusal_section, "\n")
   v1.compiler.rust_render.ModuleEmission {
     file: v1.std.core.TextFile { path: module_emit_path, content: content },
-    reference_rows: reference_plan.rows,
-    fragment_crate_targets: v1.compiler.rust_render.fragment_crate_targets_for(fragments: concat(
-      concat([module_attrs, prelude, imports_section, svc_imports_str, coproduct_wire_contract_validation_section],
-      concat(item_fragments, [phantom_section, ctor_tag_refusal_section])))),
+    references: gunbc.rust_emitted_edge.ModuleReferences {
+      from: this_mod_endpoint,
+      crate_targets: gunbc.rust_emitted_edge.fragment_crate_targets_for(fragments: concat(
+        [module_attrs, prelude, imports_section, svc_imports_str, coproduct_wire_contract_validation_section],
+        item_fragments, [phantom_section, ctor_tag_refusal_section]))
+    },
     emitted_edges: concat(
       gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: this_mod_endpoint),
       declared_import_edges(from: this_mod_endpoint, imports: v1.std.core.module_imports(n: m), source_indices: scope.type_env.source_indices, module_index: module_index),
@@ -6469,7 +6456,7 @@ fn emit_rust_higher_order_method(downstream: List<v1.std.core.Node>, demand: ext
           let body_str = emit_typed_expr(texpr: bd, registry: registry, scope: lambda_scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
           let p = if dag_name == "_" && (ho_spec.yields == Present { value: extdeps.languages.rust.emit.RustMatchingInput }) {
             match extdeps.languages.rust.emit.fresh_rust_value_binding_name(
-              blocked: v1.compiler.rust_render.rust_identifier_tokens(s: body_str), prefix: "__filter_item"
+              blocked: gunbc.rust_emitted_edge.rust_identifier_tokens(s: body_str), prefix: "__filter_item"
             ) {
               Present { value: name } => name
               Absent => return v1.compiler.rust_render.emit_rust_compile_error_expr(message: "filter requires a fresh binding for its retained input")

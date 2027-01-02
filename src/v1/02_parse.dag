@@ -188,36 +188,12 @@ type ParsedNodeIdentityMint {
   ctx: ParseContext
 }
 
-type ParsedExtentAt
-  = ConsumedWindow { from: TokenStream, to: TokenStream }
-  | FromToken { start: std.types.SourceSpan, to: TokenStream }
-  | AtToken { span: std.types.SourceSpan }
-  | CompletedLater
-
-fn mint_parsed_node_identity(ctx: ParseContext, at: ParsedExtentAt) -> ParsedNodeIdentityMint {
-  let allocated = std.occurrence_identity.alloc_occurrence_id(
-    alloc: ctx.occurrence_allocator
-  )
-  let advanced = parse_context_with_occurrence_state(
-    ctx: ctx,
-    occurrence_allocator: allocated.alloc,
-    occurrence_index: ctx.occurrence_index,
-    declaration_occurrences: ctx.declaration_occurrences,
-    reference_occurrences: ctx.reference_occurrences
-  )
+fn mint_parsed_node_identity(ctx: ParseContext, at: std.types.SourceSpan?) -> ParsedNodeIdentityMint {
+  let allocated = std.occurrence_identity.alloc_occurrence_id(alloc: ctx.occurrence_allocator)
+  let advanced = with(ctx, { occurrence_allocator: allocated.alloc })
   ParsedNodeIdentityMint {
     identity: std.occurrence_identity.node_occurrence_identity_minted(id: allocated.id),
-    ctx: match at {
-      ConsumedWindow { from: from, to: to } =>
-        parse_context_record_window(ctx: advanced, occurrence: allocated.id, from: from, to: to)
-      FromToken { start: start, to: to } =>
-        match token_extent_from(start: start, to: to) {
-          Absent => advanced
-          Present { value: extent } => parse_context_record_extent(ctx: advanced, occurrence: allocated.id, extent: extent)
-        }
-      AtToken { span: span } => parse_context_record_extent(ctx: advanced, occurrence: allocated.id, extent: span)
-      CompletedLater => advanced
-    },
+    ctx: parse_context_record_extent(ctx: advanced, occurrence: allocated.id, extent: at),
   }
 }
 
@@ -256,45 +232,20 @@ fn token_extent_from(start: std.types.SourceSpan, to: TokenStream) -> std.types.
   }
 }
 
-fn parse_context_record_window(ctx: ParseContext, occurrence: std.occurrence_identity.OccurrenceId, from: TokenStream, to: TokenStream) -> ParseContext {
-  match token_window_extent(from: from, to: to) {
+fn parse_context_record_extent(ctx: ParseContext, occurrence: std.occurrence_identity.OccurrenceId, extent: std.types.SourceSpan?) -> ParseContext {
+  match extent {
     Absent => ctx
-    Present { value: extent } => parse_context_record_extent(ctx: ctx, occurrence: occurrence, extent: extent)
+    Present { value: span } =>
+      with(ctx, { source_extents: with(ctx.source_extents, {
+        recorded: map_insert(ctx.source_extents.recorded, occurrence, span)
+      }) })
   }
 }
 
-fn parse_context_record_extent(ctx: ParseContext, occurrence: std.occurrence_identity.OccurrenceId, extent: std.types.SourceSpan) -> ParseContext {
-  parse_context_with_source_extents(ctx: ctx, source_extents: with(ctx.source_extents, {
-    recorded: map_insert(ctx.source_extents.recorded, occurrence, extent)
-  }))
-}
-
-fn parse_context_record_node_from(ctx: ParseContext, node: v1.std.core.Node, start: std.types.SourceSpan, to: TokenStream) -> ParseContext {
+fn parse_context_record_node_extent(ctx: ParseContext, node: v1.std.core.Node, extent: std.types.SourceSpan?) -> ParseContext {
   match node.occurrence_identity {
     std.occurrence_identity.OccurrenceMinted { id: id } =>
-      match token_extent_from(start: start, to: to) {
-        Absent => ctx
-        Present { value: extent } => parse_context_record_extent(ctx: ctx, occurrence: id, extent: extent)
-      }
-    _ => ctx
-  }
-}
-
-fn parse_context_extend_node_extent(ctx: ParseContext, node: v1.std.core.Node, from: TokenStream, to: TokenStream) -> ParseContext {
-  match node.occurrence_identity {
-    std.occurrence_identity.OccurrenceMinted { id: id } =>
-      match token_window_extent(from: from, to: to) {
-        Absent => ctx
-        Present { value: extent } =>
-          parse_context_record_extent(ctx: ctx, occurrence: id, extent: extent)
-      }
-    _ => ctx
-  }
-}
-
-fn parse_context_record_node_window(ctx: ParseContext, node: v1.std.core.Node, from: TokenStream, to: TokenStream) -> ParseContext {
-  match node.occurrence_identity {
-    std.occurrence_identity.OccurrenceMinted { id: id } => parse_context_record_window(ctx: ctx, occurrence: id, from: from, to: to)
+      parse_context_record_extent(ctx: ctx, occurrence: id, extent: extent)
     _ => ctx
   }
 }
@@ -305,9 +256,9 @@ fn parse_context_record_erased_scope(ctx: ParseContext, kind: ErasedSourceScopeK
       match token_window_extent(from: from, to: to) {
         Absent => ctx
         Present { value: extent } =>
-          parse_context_with_source_extents(ctx: ctx, source_extents: with(ctx.source_extents, {
+          with(ctx, { source_extents: with(ctx.source_extents, {
             erased_scopes: list_push(ctx.source_extents.erased_scopes, RecordedErasedScope { kind: kind, extent: extent, enclosed: id })
-          }))
+          }) })
       }
     _ => ctx
   }
@@ -316,9 +267,9 @@ fn parse_context_record_erased_scope(ctx: ParseContext, kind: ErasedSourceScopeK
 fn parse_context_record_absorbed(ctx: ParseContext, absorbed: v1.std.core.Node, into: std.occurrence_identity.NodeOccurrenceIdentity) -> ParseContext {
   match into {
     std.occurrence_identity.OccurrenceMinted { id: to } =>
-      parse_context_with_source_extents(ctx: ctx, source_extents: with(ctx.source_extents, {
+      with(ctx, { source_extents: with(ctx.source_extents, {
         absorbed: absorbed_subtree_into(acc: ctx.source_extents.absorbed, node: absorbed, into: to)
-      }))
+      }) })
     _ => ctx
   }
 }
@@ -357,20 +308,6 @@ fn absorbed_optional_node_into(acc: Map<std.occurrence_identity.OccurrenceId, st
   }
 }
 
-fn parse_context_with_source_extents(ctx: ParseContext, source_extents: ParseSourceExtentState) -> ParseContext {
-  ParseContext {
-    source_indices: ctx.source_indices,
-    intern_table: ctx.intern_table,
-    occurrence_allocator: ctx.occurrence_allocator,
-    occurrence_index: ctx.occurrence_index,
-    declaration_occurrences: ctx.declaration_occurrences,
-    reference_occurrences: ctx.reference_occurrences,
-    heads_only: ctx.heads_only,
-    env: ctx.env,
-    source_extents: source_extents,
-  }
-}
-
 fn parse_context_occurrence_index(ctx: ParseContext) -> std.occurrence_identity.OccurrenceIndex {
   match ctx.occurrence_index {
     Present { value: index } => index
@@ -393,43 +330,6 @@ fn parse_context_reference_occurrences(
   match ctx.reference_occurrences {
     Present { value: occurrences } => occurrences
     Absent => []
-  }
-}
-
-fn parse_context_with_occurrence_state(
-  ctx: ParseContext,
-  occurrence_allocator: std.occurrence_identity.OccurrenceIdAllocator,
-  occurrence_index: std.occurrence_identity.OccurrenceIndex?,
-  declaration_occurrences: List<std.occurrence_identity.DeclarationOccurrence>?,
-  reference_occurrences: List<std.occurrence_identity.ReferenceOccurrence>?
-) -> ParseContext {
-  ParseContext {
-    source_indices: ctx.source_indices,
-    intern_table: ctx.intern_table,
-    occurrence_allocator: occurrence_allocator,
-    occurrence_index: occurrence_index,
-    declaration_occurrences: declaration_occurrences,
-    reference_occurrences: reference_occurrences,
-    heads_only: ctx.heads_only,
-    env: ctx.env,
-    source_extents: ctx.source_extents,
-  }
-}
-
-fn parse_context_with_intern_table(
-  ctx: ParseContext,
-  intern_table: v1.std.core.InternTable
-) -> ParseContext {
-  ParseContext {
-    source_indices: ctx.source_indices,
-    intern_table: intern_table,
-    occurrence_allocator: ctx.occurrence_allocator,
-    occurrence_index: ctx.occurrence_index,
-    declaration_occurrences: ctx.declaration_occurrences,
-    reference_occurrences: ctx.reference_occurrences,
-    heads_only: ctx.heads_only,
-    env: ctx.env,
-    source_extents: ctx.source_extents,
   }
 }
 
@@ -478,7 +378,7 @@ fn parsed_expr_result(
   ctx: ParseContext,
   build: fn(std.occurrence_identity.NodeOccurrenceIdentity) -> v1.std.core.Node
 ) -> ExprResult {
-  let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: from, to: tokens })
+  let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: from, to: tokens))
   ExprResult {
     expr: build(minted.identity),
     tokens: tokens,
@@ -487,7 +387,7 @@ fn parsed_expr_result(
   }
 }
 
-fn parsed_sole_constructor_properties(ctx: ParseContext, enabled: Bool, span: std.types.SourceSpan, at: ParsedExtentAt) -> ParsedPropertiesResult {
+fn parsed_sole_constructor_properties(ctx: ParseContext, enabled: Bool, span: std.types.SourceSpan, at: std.types.SourceSpan?) -> ParsedPropertiesResult {
   if enabled {
     let value_mint = mint_parsed_node_identity(ctx: ctx, at: at)
     let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: at)
@@ -506,7 +406,7 @@ fn parsed_sole_constructor_properties(ctx: ParseContext, enabled: Bool, span: st
   }
 }
 
-fn mint_parsed_bool_property(ctx: ParseContext, name: String, span: std.types.SourceSpan, at: ParsedExtentAt) -> ParsedPropertyResult {
+fn mint_parsed_bool_property(ctx: ParseContext, name: String, span: std.types.SourceSpan, at: std.types.SourceSpan?) -> ParsedPropertyResult {
   let value_mint = mint_parsed_node_identity(ctx: ctx, at: at)
   let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: at)
   ParsedPropertyResult {
@@ -521,7 +421,7 @@ fn mint_parsed_bool_property(ctx: ParseContext, name: String, span: std.types.So
   }
 }
 
-fn parsed_type_alias_modifier_properties(ctx: ParseContext, is_sole: Bool, sole_at: ParsedExtentAt, is_nominal: Bool, nominal_at: ParsedExtentAt, span: std.types.SourceSpan) -> ParsedPropertiesResult {
+fn parsed_type_alias_modifier_properties(ctx: ParseContext, is_sole: Bool, sole_at: std.types.SourceSpan?, is_nominal: Bool, nominal_at: std.types.SourceSpan?, span: std.types.SourceSpan) -> ParsedPropertiesResult {
   if is_sole {
     parsed_sole_constructor_properties(ctx: ctx, enabled: true, span: span, at: sole_at)
   } else if is_nominal {
@@ -547,7 +447,7 @@ fn mint_parsed_optional_int_property(ctx: ParseContext, name: String, value: Ran
   }
 }
 
-type ParsedStringPart { part: v1.std.core.StringPart, at: ParsedExtentAt }
+type ParsedStringPart { part: v1.std.core.StringPart, at: std.types.SourceSpan? }
 
 fn mint_parsed_string_part_nodes(parts: List<ParsedStringPart>, ctx: ParseContext, span: std.types.SourceSpan, acc: List<v1.std.core.Node>) -> ParsedNodesResult {
   match parts |> first {
@@ -565,8 +465,8 @@ fn mint_parsed_string_part_nodes(parts: List<ParsedStringPart>, ctx: ParseContex
 }
 
 fn parsed_predicate_result(
-  value_at: ParsedExtentAt,
-  predicate_at: ParsedExtentAt,
+  value_at: std.types.SourceSpan?,
+  predicate_at: std.types.SourceSpan?,
   tokens: TokenStream,
   ctx: ParseContext,
   build: fn(std.occurrence_identity.NodeOccurrenceIdentity, std.occurrence_identity.NodeOccurrenceIdentity) -> v1.std.core.Node
@@ -665,7 +565,7 @@ type PipeCalleeResult { spine: v1.std.core.Node?, method: String, method_span: s
 type ParserParam { occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, span: std.types.SourceSpan }
 type LambdaCheckResult { is_lambda: Bool, params: List<ParserParam>, tokens: TokenStream, ctx: ParseContext, err: v1.std.core.ErrorNode? }
 type IdentCollectResult { success: Bool, params: List<ParserParam>, tokens: TokenStream, ctx: ParseContext, err: v1.std.core.ErrorNode? }
-type RangeBound { value: Int, property_at: ParsedExtentAt, value_at: ParsedExtentAt }
+type RangeBound { value: Int, property_at: std.types.SourceSpan?, value_at: std.types.SourceSpan? }
 type RangeArgsResult { min_val: RangeBound?, max_val: RangeBound?, tokens: TokenStream, ctx: ParseContext, err: v1.std.core.ErrorNode? }
 type NamedIntResult { arg_name: String, arg_value: RangeBound, tokens: TokenStream, ctx: ParseContext, err: v1.std.core.ErrorNode? }
 type ServiceBodyResult { config: ServiceConfig?, transport: v1.std.core.Node, operations: List<v1.std.core.Node>, tokens: TokenStream, ctx: ParseContext, err: v1.std.core.ErrorNode? }
@@ -1322,7 +1222,7 @@ fn parse_type_angle_arg(tokens: TokenStream, ctx: ParseContext) -> TypeResult {
       if has_err(err: r.err) {
         TypeResult { type_expr: leaf_type_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: span), tokens: r.tokens, ctx: ctx, err: r.err }
       } else {
-        let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+        let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: tokens, to: r.tokens))
         TypeResult { type_expr: literal_width_nat_type_node(occurrence_identity: minted.identity, value: r.value, span: span), tokens: r.tokens, ctx: minted.ctx, err: none }
       }
     }
@@ -1575,10 +1475,7 @@ fn parse_context_record_occurrence(
 ) -> ParseContext {
   match role {
     ParsedOccurrenceDeclaration { category: category } =>
-      parse_context_with_occurrence_state(
-        ctx: ctx,
-        occurrence_allocator: ctx.occurrence_allocator,
-        occurrence_index: ctx.occurrence_index,
+      with(ctx, {
         declaration_occurrences: Present {
           value: list_push(
             parse_context_declaration_occurrences(ctx: ctx),
@@ -1587,18 +1484,14 @@ fn parse_context_record_occurrence(
               containment: containment,
               category: category,
               diagnostic_span: diagnostic_span,
-  bind_slot: std.optional.Absent
-}
+              bind_slot: std.optional.Absent,
+            }
           ),
         },
         reference_occurrences: ctx.reference_occurrences
-      )
+      })
     ParsedOccurrenceReference { category: category } =>
-      parse_context_with_occurrence_state(
-        ctx: ctx,
-        occurrence_allocator: ctx.occurrence_allocator,
-        occurrence_index: ctx.occurrence_index,
-        declaration_occurrences: ctx.declaration_occurrences,
+      with(ctx, {
         reference_occurrences: Present {
           value: list_push(
             parse_context_reference_occurrences(ctx: ctx),
@@ -1609,8 +1502,8 @@ fn parse_context_record_occurrence(
               diagnostic_span: diagnostic_span,
             }
           ),
-        },
-      )
+        }
+      })
     ParsedOccurrenceUnclassified => ctx
   }
 }
@@ -1791,9 +1684,7 @@ fn stamp_parsed_node(
   let indexed_ctx = match occurrence {
     Present { value: id } => {
       let containment = std.occurrence_identity.OccurrenceContainmentPath { ancestors: ancestors, terminal: id }
-      let with_index = parse_context_with_occurrence_state(
-        ctx: ctx,
-        occurrence_allocator: ctx.occurrence_allocator,
+      let with_index = with(ctx, {
         occurrence_index: Present { value: std.occurrence_identity.OccurrenceIndex {
           entries: list_push(
             parse_context_occurrence_index(ctx: ctx).entries,
@@ -1803,14 +1694,13 @@ fn stamp_parsed_node(
             }
           ),
         } },
-        declaration_occurrences: ctx.declaration_occurrences,
         reference_occurrences: ctx.reference_occurrences
-      )
+      })
       let recorded = ctx.source_extents
       let with_extent = match lookup(recorded.recorded, key: id) {
-        Present { value: extent } => parse_context_with_source_extents(ctx: with_index, source_extents: with(recorded, {
+        Present { value: extent } => with(with_index, { source_extents: with(recorded, {
           published: list_push(recorded.published, ParsedSourceExtent { occurrence: id, extent: extent })
-        }))
+        }) })
         Absent => with_index
       }
       parse_context_record_occurrence(ctx: with_extent, role: effective_role, occurrence: id, containment: containment, diagnostic_span: node.span)
@@ -2088,11 +1978,8 @@ fn parse_module(tokens: TokenStream, ctx: ParseContext, first_comment_at: std.ty
   let ctx = r.ctx
 
   let mod_ir = v1.std.core.intern(table: ctx.intern_table, s: mod_name)
-  let ctx = parse_context_with_intern_table(
-    ctx: ctx,
-    intern_table: mod_ir.table
-  )
-  let minted = mint_parsed_node_identity(ctx: ctx, at: FromToken { start: start_span, to: tokens })
+  let ctx = with(ctx, { intern_table: mod_ir.table })
+  let minted = mint_parsed_node_identity(ctx: ctx, at: token_extent_from(start: start_span, to: tokens))
   let base_mod = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity,
     name: mod_name, span: start_span,
     ident_span: Present { value: mod_name_span },
@@ -2222,24 +2109,18 @@ fn parse_import(tokens: TokenStream, ctx: ParseContext) -> ImportResult {
     let r = expect(tokens: tokens, expected: ExpectRBrace)
     if has_err(err: r.err) { return ImportResult { import: err_import, tokens: r.tokens, ctx: ctx, err: r.err } }
     let tokens = skip_newlines(tokens: r.tokens)
-    let minted = mint_parsed_node_identity(ctx: ctx, at: FromToken { start: start_span, to: tokens })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: token_extent_from(start: start_span, to: tokens))
     let base_imp = v1.std.core.import_node(occurrence_identity: minted.identity, module_path: mod_path, is_all: false, specific_names: names, span: start_span, name_span: mod_path_span)
     let imp_ir = v1.std.core.intern(table: ctx.intern_table, s: mod_path)
-    let ctx = parse_context_with_intern_table(
-      ctx: minted.ctx,
-      intern_table: imp_ir.table
-    )
+    let ctx = with(minted.ctx, { intern_table: imp_ir.table })
     let imp = parsed_node_with_ident(node: base_imp, ident: imp_ir.id)
     ImportResult { import: imp, tokens: tokens, ctx: ctx, err: none }
   EatUnchanged { tokens: __eu } =>
     let tokens = skip_newlines(tokens: tokens)
-    let minted = mint_parsed_node_identity(ctx: ctx, at: FromToken { start: start_span, to: tokens })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: token_extent_from(start: start_span, to: tokens))
     let base_imp = v1.std.core.import_node(occurrence_identity: minted.identity, module_path: mod_path, is_all: true, specific_names: [], span: start_span, name_span: mod_path_span)
     let imp_ir = v1.std.core.intern(table: ctx.intern_table, s: mod_path)
-    let ctx = parse_context_with_intern_table(
-      ctx: minted.ctx,
-      intern_table: imp_ir.table
-    )
+    let ctx = with(minted.ctx, { intern_table: imp_ir.table })
     let imp = parsed_node_with_ident(node: base_imp, ident: imp_ir.id)
     ImportResult { import: imp, tokens: tokens, ctx: ctx, err: none }
   }
@@ -2260,7 +2141,7 @@ fn parse_import_names_acc(tokens: TokenStream, ctx: ParseContext, acc: List<v1.s
   } else {
     let r = parse_dotted_ident(tokens: tokens, env: ctx.env)
     if has_err(err: r.err) { return NamesResult { names: [], tokens: r.tokens, ctx: ctx, err: r.err } }
-    let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: tokens, to: r.tokens))
     let name_node = parsed_name_leaf(occurrence_identity: minted.identity, name: r.name, span: r.span)
     let tokens = skip_newlines(tokens: r.tokens)
     let e = eat(tokens: tokens, expected: ExpectComma)
@@ -2451,9 +2332,9 @@ fn parse_type_body_from_prefix(prefix: ItemPrefixResult, start_span: std.types.S
   let named_dummy = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: start_span, ident_span: Present { value: name_span }, children: [], params: type_params, inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, connective: v1.std.core.NoConnective, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
   let raw_tokens = skip_newlines(tokens: prefix.tokens)
   let is_sole_constructor = tok_is_ident_text(tok: token_stream_first(stream: raw_tokens), text: "sole_constructor")
-  let sole_at = AtToken { span: token_span(tok: token_stream_first(stream: raw_tokens)) }
+  let sole_at = Present { value: token_span(tok: token_stream_first(stream: raw_tokens)) }
   let is_nominal_opaque = tok_is_ident_text(tok: token_stream_first(stream: raw_tokens), text: "nominal_opaque")
-  let nominal_at = AtToken { span: token_span(tok: token_stream_first(stream: raw_tokens)) }
+  let nominal_at = Present { value: token_span(tok: token_stream_first(stream: raw_tokens)) }
   let tokens = type_body_tokens_after_modifiers(tokens: raw_tokens)
 
   match eat(tokens: tokens, expected: ExpectLBrace) {
@@ -2466,7 +2347,7 @@ fn parse_type_body_from_prefix(prefix: ItemPrefixResult, start_span: std.types.S
     if has_err(err: r2.err) { return item_failure(placeholder: named_dummy, tokens: r2.tokens, ctx: ctx, err: r2.err) }
     let type_children = r.fields |> map(f => field_to_child_node(field: f, source_indices: ctx.source_indices))
     let sole = parsed_sole_constructor_properties(ctx: ctx, enabled: is_sole_constructor, span: start_span, at: sole_at)
-    let minted = mint_parsed_node_identity(ctx: sole.ctx, at: FromToken { start: start_span, to: r2.tokens })
+    let minted = mint_parsed_node_identity(ctx: sole.ctx, at: token_extent_from(start: start_span, to: r2.tokens))
     let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: name, span: start_span, ident_span: Present { value: name_span }, children: type_children, connective: v1.std.core.Conj, params: type_params, inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: sole.properties, type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.ModuleItemTypeDeclaration, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
     parsed_item(item: item, tokens: skip_newlines(tokens: r2.tokens), ctx: minted.ctx)
   EatUnchanged { tokens: __eu } =>
@@ -2475,8 +2356,8 @@ fn parse_type_body_from_prefix(prefix: ItemPrefixResult, start_span: std.types.S
         let tokens = skip_newlines(tokens: __ec)
         parse_type_body_after_eq(tokens: tokens, ctx: ctx, name: name, name_span: name_span, start_span: start_span, type_params: type_params, is_sole_constructor: is_sole_constructor, sole_at: sole_at, is_nominal_opaque: is_nominal_opaque, nominal_at: nominal_at)
       EatUnchanged { tokens: __eu } =>
-        let type_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: name_span })
-        let item_mint = mint_parsed_node_identity(ctx: type_mint.ctx, at: FromToken { start: start_span, to: __eu })
+        let type_mint = mint_parsed_node_identity(ctx: ctx, at: Present { value: name_span })
+        let item_mint = mint_parsed_node_identity(ctx: type_mint.ctx, at: token_extent_from(start: start_span, to: __eu))
         let item = v1.std.core.Node { ident: Absent, occurrence_identity: item_mint.identity, name: name, span: start_span, ident_span: Present { value: name_span }, children: [], connective: v1.std.core.NoConnective, params: type_params, inferred: Present { value: v1.std.core.Resolved { node: leaf_type_node(occurrence_identity: type_mint.identity, name: name, span: name_span) } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.ModuleItemTypeDeclaration, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
         parsed_item(item: item, tokens: __eu, ctx: item_mint.ctx)
     }
@@ -2497,7 +2378,7 @@ fn type_item_from_alias_rhs(occurrence_identity: std.occurrence_identity.NodeOcc
   }
 }
 
-fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String, name_span: std.types.SourceSpan, start_span: std.types.SourceSpan, type_params: List<v1.std.core.Node>, is_sole_constructor: Bool, sole_at: ParsedExtentAt, is_nominal_opaque: Bool, nominal_at: ParsedExtentAt) -> ItemResult {
+fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String, name_span: std.types.SourceSpan, start_span: std.types.SourceSpan, type_params: List<v1.std.core.Node>, is_sole_constructor: Bool, sole_at: std.types.SourceSpan?, is_nominal_opaque: Bool, nominal_at: std.types.SourceSpan?) -> ItemResult {
   let rhs_from = tokens
   let dummy = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: name, span: start_span, ident_span: Present { value: name_span }, children: [], params: type_params, inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, connective: v1.std.core.NoConnective, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 
@@ -2515,7 +2396,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
     if has_err(err: rest.err) { return item_failure(placeholder: dummy, tokens: rest.tokens, ctx: rest.ctx, err: rest.err) }
     let type_children = rest.variants |> map(v => variant_to_child_node(variant: v, source_indices: ctx.source_indices))
     let sole = parsed_sole_constructor_properties(ctx: rest.ctx, enabled: is_sole_constructor, span: start_span, at: sole_at)
-    let minted = mint_parsed_node_identity(ctx: sole.ctx, at: FromToken { start: start_span, to: rest.tokens })
+    let minted = mint_parsed_node_identity(ctx: sole.ctx, at: token_extent_from(start: start_span, to: rest.tokens))
     let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: name, span: start_span, ident_span: Present { value: name_span }, children: type_children, connective: v1.std.core.Disj, params: type_params, inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: sole.properties, type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.ModuleItemTypeDeclaration, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
     parsed_item(item: item, tokens: skip_newlines(tokens: rest.tokens), ctx: minted.ctx)
   EatUnchanged { tokens: _ } =>
@@ -2534,7 +2415,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
       let variants = rest.variants
       let type_children = variants |> map(v => variant_to_child_node(variant: v, source_indices: ctx.source_indices))
       let sole = parsed_sole_constructor_properties(ctx: rest.ctx, enabled: is_sole_constructor, span: start_span, at: sole_at)
-      let minted = mint_parsed_node_identity(ctx: sole.ctx, at: FromToken { start: start_span, to: rest.tokens })
+      let minted = mint_parsed_node_identity(ctx: sole.ctx, at: token_extent_from(start: start_span, to: rest.tokens))
       let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: name, span: start_span, ident_span: Present { value: name_span }, children: type_children, connective: v1.std.core.Disj, params: type_params, inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: sole.properties, type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.ModuleItemTypeDeclaration, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
       parsed_item(item: item, tokens: skip_newlines(tokens: rest.tokens), ctx: minted.ctx)
     } else {
@@ -2543,7 +2424,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
       let wr = try_where_clause(tokens: r.tokens, ctx: r.ctx, base_te: r.type_expr, base_from: rhs_from, start_span: start_span)
       if has_err(err: wr.err) { return item_failure(placeholder: dummy, tokens: wr.tokens, ctx: wr.ctx, err: wr.err) }
       let sole = parsed_type_alias_modifier_properties(ctx: wr.ctx, is_sole: is_sole_constructor, sole_at: sole_at, is_nominal: is_nominal_opaque, nominal_at: nominal_at, span: start_span)
-      let minted = mint_parsed_node_identity(ctx: sole.ctx, at: FromToken { start: start_span, to: wr.tokens })
+      let minted = mint_parsed_node_identity(ctx: sole.ctx, at: token_extent_from(start: start_span, to: wr.tokens))
       let item = type_item_from_alias_rhs(occurrence_identity: minted.identity, name: name, name_span: name_span, start_span: start_span, type_params: type_params, te: wr.type_expr, sole_constructor_properties: sole.properties)
       parsed_item(item: item, tokens: skip_newlines(tokens: wr.tokens), ctx: minted.ctx)
     }
@@ -2553,7 +2434,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
     let wr = try_where_clause(tokens: r.tokens, ctx: r.ctx, base_te: r.type_expr, base_from: rhs_from, start_span: start_span)
     if has_err(err: wr.err) { return item_failure(placeholder: dummy, tokens: wr.tokens, ctx: wr.ctx, err: wr.err) }
     let sole = parsed_type_alias_modifier_properties(ctx: wr.ctx, is_sole: is_sole_constructor, sole_at: sole_at, is_nominal: is_nominal_opaque, nominal_at: nominal_at, span: start_span)
-    let minted = mint_parsed_node_identity(ctx: sole.ctx, at: FromToken { start: start_span, to: wr.tokens })
+    let minted = mint_parsed_node_identity(ctx: sole.ctx, at: token_extent_from(start: start_span, to: wr.tokens))
     let item = type_item_from_alias_rhs(occurrence_identity: minted.identity, name: name, name_span: name_span, start_span: start_span, type_params: type_params, te: wr.type_expr, sole_constructor_properties: sole.properties)
     parsed_item(item: item, tokens: skip_newlines(tokens: wr.tokens), ctx: minted.ctx)
   }
@@ -2566,8 +2447,8 @@ fn try_where_clause(tokens: TokenStream, ctx: ParseContext, base_te: v1.std.core
       AdvanceOk { token: _, tokens: rest } =>
         let r = parse_predicates(tokens: rest, ctx: ctx)
         if has_err(err: r.err) { return TypeResult { type_expr: base_te, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-        let predicate_mint = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: rest, to: r.tokens })
-        let refined_mint = mint_parsed_node_identity(ctx: predicate_mint.ctx, at: ConsumedWindow { from: base_from, to: r.tokens })
+        let predicate_mint = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: rest, to: r.tokens))
+        let refined_mint = mint_parsed_node_identity(ctx: predicate_mint.ctx, at: token_window_extent(from: base_from, to: r.tokens))
         let predicate_node = v1.std.core.Node { ident: Absent, occurrence_identity: predicate_mint.identity, name: "", span: start_span, ident_span: none, children: r.predicates, connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
         let refined = v1.std.core.Node { ident: Absent, occurrence_identity: refined_mint.identity, name: "", span: start_span, ident_span: none, children: [base_te], connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: Present { value: predicate_node }, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
         TypeResult { type_expr: refined, tokens: r.tokens, ctx: refined_mint.ctx, err: none }
@@ -2613,35 +2494,35 @@ fn parse_single_predicate(tokens: TokenStream, ctx: ParseContext) -> PredResult 
         if has_err(err: r2.err) { return PredResult { predicate: dummy_pred, tokens: r2.tokens, ctx: ctx, err: r2.err } }
         let r3 = expect(tokens: r2.tokens, expected: ExpectRParen)
         if has_err(err: r3.err) { return PredResult { predicate: dummy_pred, tokens: r3.tokens, ctx: ctx, err: r3.err } }
-        parsed_predicate_result(value_at: ConsumedWindow { from: tokens, to: r2.tokens }, predicate_at: ConsumedWindow { from: entry, to: r3.tokens }, tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Pattern", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.value } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: tokens, to: r2.tokens), predicate_at: token_window_extent(from: entry, to: r3.tokens), tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Pattern", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.value } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
       }
       "format" => {
         let r2 = expect_ident(tokens: tokens)
         if has_err(err: r2.err) { return PredResult { predicate: dummy_pred, tokens: r2.tokens, ctx: ctx, err: r2.err } }
         let r3 = expect(tokens: r2.tokens, expected: ExpectRParen)
         if has_err(err: r3.err) { return PredResult { predicate: dummy_pred, tokens: r3.tokens, ctx: ctx, err: r3.err } }
-        parsed_predicate_result(value_at: ConsumedWindow { from: tokens, to: r2.tokens }, predicate_at: ConsumedWindow { from: entry, to: r3.tokens }, tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Format", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.name } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: tokens, to: r2.tokens), predicate_at: token_window_extent(from: entry, to: r3.tokens), tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Format", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.name } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
       }
       "brand" => {
         let r2 = parse_string_literal_value(tokens: tokens)
         if has_err(err: r2.err) { return PredResult { predicate: dummy_pred, tokens: r2.tokens, ctx: ctx, err: r2.err } }
         let r3 = expect(tokens: r2.tokens, expected: ExpectRParen)
         if has_err(err: r3.err) { return PredResult { predicate: dummy_pred, tokens: r3.tokens, ctx: ctx, err: r3.err } }
-        parsed_predicate_result(value_at: ConsumedWindow { from: tokens, to: r2.tokens }, predicate_at: ConsumedWindow { from: entry, to: r3.tokens }, tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Brand", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.value } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: tokens, to: r2.tokens), predicate_at: token_window_extent(from: entry, to: r3.tokens), tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Brand", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.value } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
       }
       "content" => {
         let r2 = expect_ident(tokens: tokens)
         if has_err(err: r2.err) { return PredResult { predicate: dummy_pred, tokens: r2.tokens, ctx: ctx, err: r2.err } }
         let r3 = expect(tokens: r2.tokens, expected: ExpectRParen)
         if has_err(err: r3.err) { return PredResult { predicate: dummy_pred, tokens: r3.tokens, ctx: ctx, err: r3.err } }
-        parsed_predicate_result(value_at: ConsumedWindow { from: tokens, to: r2.tokens }, predicate_at: ConsumedWindow { from: entry, to: r3.tokens }, tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "ContentEncoding", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.name } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: tokens, to: r2.tokens), predicate_at: token_window_extent(from: entry, to: r3.tokens), tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "ContentEncoding", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.name } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
       }
       "domain" => {
         let r2 = expect_ident(tokens: tokens)
         if has_err(err: r2.err) { return PredResult { predicate: dummy_pred, tokens: r2.tokens, ctx: ctx, err: r2.err } }
         let r3 = expect(tokens: r2.tokens, expected: ExpectRParen)
         if has_err(err: r3.err) { return PredResult { predicate: dummy_pred, tokens: r3.tokens, ctx: ctx, err: r3.err } }
-        parsed_predicate_result(value_at: ConsumedWindow { from: tokens, to: r2.tokens }, predicate_at: ConsumedWindow { from: entry, to: r3.tokens }, tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Domain", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.name } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: tokens, to: r2.tokens), predicate_at: token_window_extent(from: entry, to: r3.tokens), tokens: r3.tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "Domain", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: r2.name } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
       }
       "range" => {
         let r2 = parse_named_int_args(tokens: tokens, ctx: ctx)
@@ -2650,7 +2531,7 @@ fn parse_single_predicate(tokens: TokenStream, ctx: ParseContext) -> PredResult 
         if has_err(err: r3.err) { return PredResult { predicate: dummy_pred, tokens: r3.tokens, ctx: r2.ctx, err: r3.err } }
         let min = mint_parsed_optional_int_property(ctx: r2.ctx, name: "min", value: r2.min_val, span: zero_span)
         let max = mint_parsed_optional_int_property(ctx: min.ctx, name: "max", value: r2.max_val, span: zero_span)
-        parsed_predicate_result(value_at: ConsumedWindow { from: tokens, to: r2.tokens }, predicate_at: ConsumedWindow { from: entry, to: r3.tokens }, tokens: r3.tokens, ctx: max.ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "range", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprRecordLit { parent_enum: none }, children: concat(min.properties, max.properties), inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: tokens, to: r2.tokens), predicate_at: token_window_extent(from: entry, to: r3.tokens), tokens: r3.tokens, ctx: max.ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "range", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprRecordLit { parent_enum: none }, children: concat(min.properties, max.properties), inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
       }
       _ =>
         PredResult { predicate: dummy_pred, tokens: tokens, ctx: ctx, err: Present { value: parse_error(msg: concat("unknown where predicate `", pred_name, "`"), span: token_span(tok: token_stream_first(stream: tokens))) } }
@@ -2658,9 +2539,9 @@ fn parse_single_predicate(tokens: TokenStream, ctx: ParseContext) -> PredResult 
   EatUnchanged { tokens: __eu } =>
     match pred_name {
       "string_non_empty" =>
-        parsed_predicate_result(value_at: ConsumedWindow { from: entry, to: tokens }, predicate_at: ConsumedWindow { from: entry, to: tokens }, tokens: tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "string_non_empty", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitBool { value: true } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: entry, to: tokens), predicate_at: token_window_extent(from: entry, to: tokens), tokens: tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: "string_non_empty", value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitBool { value: true } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
       _ =>
-        parsed_predicate_result(value_at: ConsumedWindow { from: entry, to: tokens }, predicate_at: ConsumedWindow { from: entry, to: tokens }, tokens: tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: pred_name, value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitBool { value: true } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
+        parsed_predicate_result(value_at: token_window_extent(from: entry, to: tokens), predicate_at: token_window_extent(from: entry, to: tokens), tokens: tokens, ctx: ctx, build: (value_identity, predicate_identity) => v1.std.core.make_field_init_node(occurrence_identity: predicate_identity, name: pred_name, value: v1.std.core.make_expr_node(occurrence_identity: value_identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitBool { value: true } }, children: [], inferred: none, span: zero_span), span: zero_span, name_span: zero_span))
     }
   }
 }
@@ -2687,7 +2568,7 @@ fn parse_named_int_args(tokens: TokenStream, ctx: ParseContext) -> RangeArgsResu
 }
 
 fn parse_single_named_int(tokens: TokenStream, ctx: ParseContext) -> NamedIntResult {
-  let refused = RangeBound { value: 0, property_at: CompletedLater, value_at: CompletedLater }
+  let refused = RangeBound { value: 0, property_at: Absent, value_at: Absent }
   let r = expect_ident(tokens: tokens)
   if has_err(err: r.err) { return NamedIntResult { arg_name: "", arg_value: refused, tokens: r.tokens, ctx: ctx, err: r.err } }
   let name = r.name
@@ -2699,8 +2580,8 @@ fn parse_single_named_int(tokens: TokenStream, ctx: ParseContext) -> NamedIntRes
     arg_name: name,
     arg_value: RangeBound {
       value: r3.value,
-      property_at: ConsumedWindow { from: tokens, to: r3.tokens },
-      value_at: ConsumedWindow { from: r2.tokens, to: r3.tokens },
+      property_at: token_window_extent(from: tokens, to: r3.tokens),
+      value_at: token_window_extent(from: r2.tokens, to: r3.tokens),
     },
     tokens: r3.tokens,
     ctx: ctx,
@@ -2721,7 +2602,7 @@ fn parse_positional_variant_type_fields(tokens: TokenStream, ctx: ParseContext) 
       err: Present { value: parse_error(msg: "positional variant payload accepts a single type only (comma-separated fields not supported yet)", span: token_span(tok: Present { value: comma_tok })) }
     }
   EatUnchanged { tokens: __eu } =>
-    let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+    let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
     let field = v1.std.core.make_field_node(occurrence_identity: minted.identity,
       name: "0",
       type_expr: r.type_expr,
@@ -2744,7 +2625,7 @@ fn parse_variant_fields(tokens: TokenStream, ctx: ParseContext, vname: String, v
     let tokens = skip_newlines(tokens: r.tokens)
     let r2 = expect(tokens: tokens, expected: ExpectRBrace)
     if has_err(err: r2.err) { return VariantResult { variant: v1.std.core.make_variant_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: vname, fields: [], span: start_span, name_span: vname_span), tokens: r2.tokens, ctx: r.ctx, err: r2.err } }
-    let minted = mint_parsed_node_identity(ctx: r.ctx, at: FromToken { start: vname_span, to: r2.tokens })
+    let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_extent_from(start: vname_span, to: r2.tokens))
     let v = v1.std.core.make_variant_node(occurrence_identity: minted.identity, name: vname, fields: r.fields, span: start_span, name_span: vname_span)
     VariantResult { variant: v, tokens: r2.tokens, ctx: minted.ctx, err: none }
   EatUnchanged { tokens: __eu } =>
@@ -2754,11 +2635,11 @@ fn parse_variant_fields(tokens: TokenStream, ctx: ParseContext, vname: String, v
       if has_err(err: r.err) { return VariantResult { variant: v1.std.core.make_variant_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: vname, fields: [], span: start_span, name_span: vname_span), tokens: r.tokens, ctx: r.ctx, err: r.err } }
       let r2 = expect(tokens: r.tokens, expected: ExpectRParen)
       if has_err(err: r2.err) { return VariantResult { variant: v1.std.core.make_variant_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: vname, fields: [], span: start_span, name_span: vname_span), tokens: r2.tokens, ctx: r.ctx, err: r2.err } }
-      let minted = mint_parsed_node_identity(ctx: r.ctx, at: FromToken { start: vname_span, to: r2.tokens })
+      let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_extent_from(start: vname_span, to: r2.tokens))
       let v = v1.std.core.make_variant_node(occurrence_identity: minted.identity, name: vname, fields: r.fields, span: start_span, name_span: vname_span)
       VariantResult { variant: v, tokens: r2.tokens, ctx: minted.ctx, err: none }
     EatUnchanged { tokens: __eu2 } =>
-      let minted = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: vname_span })
+      let minted = mint_parsed_node_identity(ctx: ctx, at: Present { value: vname_span })
       let v = v1.std.core.make_variant_node(occurrence_identity: minted.identity, name: vname, fields: [], span: vname_span, name_span: vname_span)
       VariantResult { variant: v, tokens: tokens, ctx: minted.ctx, err: none }
     }
@@ -2800,7 +2681,7 @@ fn parse_type_expr(tokens: TokenStream, ctx: ParseContext) -> TypeResult {
       let tokens = skip_newlines(tokens: r.tokens)
       let r2 = expect(tokens: tokens, expected: ExpectRBrace)
       if has_err(err: r2.err) { return TypeResult { type_expr: leaf_type_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: span), tokens: r2.tokens, ctx: r.ctx, err: r2.err } }
-      let minted = mint_parsed_node_identity(ctx: r.ctx, at: FromToken { start: span, to: r2.tokens })
+      let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_extent_from(start: span, to: r2.tokens))
       let te = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: "", span: span, ident_span: none, children: map(r.fields, f => field_to_child_node(field: f, source_indices: ctx.source_indices)), connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
       TypeResult { type_expr: te, tokens: r2.tokens, ctx: minted.ctx, err: none }
     }
@@ -2851,7 +2732,7 @@ fn parse_callable_type_expr(tokens: TokenStream, ctx: ParseContext, start_span: 
   let ret = parse_type_expr(tokens: r3.tokens, ctx: params_result.ctx)
   if has_err(err: ret.err) { return TypeResult { type_expr: dummy_te, tokens: ret.tokens, ctx: ret.ctx, err: ret.err } }
 
-  let minted = mint_parsed_node_identity(ctx: ret.ctx, at: CompletedLater)
+  let minted = mint_parsed_node_identity(ctx: ret.ctx, at: Absent)
   let te = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: "Callable", span: start_span, ident_span: Present { value: start_span }, children: [], connective: v1.std.core.Arrow, params: params_result.params, inferred: Present { value: v1.std.core.Resolved { node: ret.type_expr } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
   maybe_optional(tokens: ret.tokens, ctx: minted.ctx, te: te, start_span: start_span)
 }
@@ -2859,7 +2740,7 @@ fn parse_callable_type_expr(tokens: TokenStream, ctx: ParseContext, start_span: 
 fn parse_callable_param_types(tokens: TokenStream, ctx: ParseContext, acc: List<v1.std.core.Node>) -> ParamsResult {
   let r = parse_type_expr(tokens: tokens, ctx: ctx)
   if has_err(err: r.err) { return ParamsResult { params: [], tokens: r.tokens, ctx: r.ctx, err: r.err } }
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
   let param = v1.std.core.make_param_node(occurrence_identity: minted.identity, name: "", type_expr: r.type_expr, default_value: none, span: r.type_expr.span, name_span: r.type_expr.span)
   let acc = list_push(acc, param)
 
@@ -2888,14 +2769,14 @@ fn finish_type_expr_from_name(tokens: TokenStream, ctx: ParseContext, type_name:
     if has_err(err: type_args.err) { return TypeResult { type_expr: dummy_te, tokens: type_args.tokens, ctx: type_args.ctx, err: type_args.err } }
     let r3 = expect(tokens: type_args.tokens, expected: ExpectGt)
     if has_err(err: r3.err) { return TypeResult { type_expr: dummy_te, tokens: r3.tokens, ctx: type_args.ctx, err: r3.err } }
-    let minted = mint_parsed_node_identity(ctx: type_args.ctx, at: CompletedLater)
+    let minted = mint_parsed_node_identity(ctx: type_args.ctx, at: Absent)
     let te = v1.std.core.make_syntax_node(
       occurrence_identity: minted.identity, name: type_name, ident_span: Present { value: start_span },
       expr_data: v1.std.core.NoExprData, children: type_args.args, inferred: none, span: start_span,
     )
     maybe_optional(tokens: r3.tokens, ctx: minted.ctx, te: te, start_span: start_span)
   EatUnchanged { tokens: __eu } =>
-    let minted = mint_parsed_node_identity(ctx: ctx, at: CompletedLater)
+    let minted = mint_parsed_node_identity(ctx: ctx, at: Absent)
     let te = leaf_type_node(occurrence_identity: minted.identity, name: type_name, span: start_span)
     maybe_optional(tokens: tokens, ctx: minted.ctx, te: te, start_span: start_span)
   }
@@ -2922,10 +2803,10 @@ fn collect_type_param_names(tokens: TokenStream, ctx: ParseContext, params: List
   if tok_is_ident(tok: token_stream_first(stream: tokens)) {
     let r = expect_ident(tokens: tokens)
     let span = r.span
-    let type_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: span })
+    let type_mint = mint_parsed_node_identity(ctx: ctx, at: Present { value: span })
     let type_expr = leaf_type_node(occurrence_identity: type_mint.identity, name: r.name, span: span)
     let kind_result = parse_optional_type_param_kind(tokens: r.tokens, ctx: type_mint.ctx)
-    let param_mint = mint_parsed_node_identity(ctx: kind_result.ctx, at: ConsumedWindow { from: tokens, to: kind_result.tokens })
+    let param_mint = mint_parsed_node_identity(ctx: kind_result.ctx, at: token_window_extent(from: tokens, to: kind_result.tokens))
     let bare_param = v1.std.core.make_param_node(occurrence_identity: param_mint.identity, name: r.name, type_expr: type_expr, default_value: none, span: span, name_span: span)
     let param = with_type_param_kind_property(param: bare_param, kind: kind_result.kind)
     let next_params = list_push(params, param)
@@ -2950,7 +2831,7 @@ fn parse_optional_type_param_kind(tokens: TokenStream, ctx: ParseContext) -> Typ
   match eat(tokens: tokens, expected: ExpectColon) {
   EatConsumed { token: _, tokens: __ec } =>
     let r = parse_dotted_ident(tokens: __ec, env: ctx.env)
-    let kind_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: r.span })
+    let kind_mint = mint_parsed_node_identity(ctx: ctx, at: Present { value: r.span })
     TypeParamKindResult {
       kind: Present { value: leaf_type_node(occurrence_identity: kind_mint.identity, name: r.name, span: r.span) },
       tokens: r.tokens,
@@ -2995,14 +2876,14 @@ fn collect_type_args(tokens: TokenStream, ctx: ParseContext, args: List<v1.std.c
 fn maybe_optional(tokens: TokenStream, ctx: ParseContext, te: v1.std.core.Node, start_span: std.types.SourceSpan) -> TypeResult {
   match eat(tokens: tokens, expected: ExpectQuestion) {
   EatConsumed { token: _, tokens: __ec } =>
-    let ctx = parse_context_record_node_from(ctx: ctx, node: te, start: start_span, to: __ec)
+    let ctx = parse_context_record_node_extent(ctx: ctx, node: te, extent: token_extent_from(start: start_span, to: __ec))
     let ote = v1.std.core.node_at_source(
       node: te, occurrence_identity: te.occurrence_identity, name: te.name, ident: Absent,
       span: te.span, ident_span: te.ident_span, return_cardinality: v1.std.core.CardOptional,
     )
     TypeResult { type_expr: ote, tokens: __ec, ctx: ctx, err: none }
   EatUnchanged { tokens: __eu } =>
-    TypeResult { type_expr: te, tokens: tokens, ctx: parse_context_record_node_from(ctx: ctx, node: te, start: start_span, to: tokens), err: none }
+    TypeResult { type_expr: te, tokens: tokens, ctx: parse_context_record_node_extent(ctx: ctx, node: te, extent: token_extent_from(start: start_span, to: tokens)), err: none }
   }
 }
 
@@ -3063,14 +2944,14 @@ fn parse_field(tokens: TokenStream, ctx: ParseContext) -> FieldResult {
   EatConsumed { token: _, tokens: __ec } =>
     let r4 = parse_expr(tokens: __ec, ctx: ctx)
     if has_err(err: r4.err) { return FieldResult { field: dummy_field, tokens: r4.tokens, ctx: r4.ctx, err: r4.err } }
-    let minted = mint_parsed_node_identity(ctx: r4.ctx, at: ConsumedWindow { from: entry, to: r4.tokens })
+    let minted = mint_parsed_node_identity(ctx: r4.ctx, at: token_window_extent(from: entry, to: r4.tokens))
     let f = v1.std.core.make_field_node(occurrence_identity: minted.identity,
       name: name, type_expr: te, cardinality: te.return_cardinality,
       default_value: Present { value: r4.expr }, from_key_properties: from_key_properties, span: start_span, name_span: name_span
     )
     FieldResult { field: f, tokens: r4.tokens, ctx: minted.ctx, err: none }
   EatUnchanged { tokens: __eu } =>
-    let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: entry, to: tokens })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: entry, to: tokens))
     let f = v1.std.core.make_field_node(occurrence_identity: minted.identity,
       name: name, type_expr: te, cardinality: te.return_cardinality,
       default_value: none, from_key_properties: from_key_properties, span: start_span, name_span: name_span
@@ -3090,8 +2971,8 @@ fn parse_optional_from_key(tokens: TokenStream, ctx: ParseContext) -> FromKeyRes
         match sh2 {
           Present { value: v1.std.core.ShLitStr } => {
             let key = tok2.value.text
-            let value_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: token_span(tok: tok2) })
-            let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 2) })
+            let value_mint = mint_parsed_node_identity(ctx: ctx, at: Present { value: token_span(tok: tok2) })
+            let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 2)))
             let value = v1.std.core.make_named_expr_node(occurrence_identity: value_mint.identity, name: key, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: key } }, children: [], inferred: none, span: token_span(tok: tok2), name_span: token_span(tok: tok2))
             let property = v1.std.core.make_field_init_node(occurrence_identity: property_mint.identity, name: v1.std.core.field_from_key_property_name, value: value, span: token_span(tok: tok), name_span: token_span(tok: tok))
             FromKeyResult { properties: [property], tokens: token_stream_advance(stream: tokens, n: 2), ctx: property_mint.ctx, err: none }
@@ -3171,7 +3052,7 @@ fn parse_fn_body_from_prefix(prefix: ItemPrefixResult, start_span: std.types.Sou
   let body = body_result.expr
 
   let parent_ctx = body_result.ctx
-  let minted = mint_parsed_node_identity(ctx: parent_ctx, at: FromToken { start: start_span, to: body_result.tokens })
+  let minted = mint_parsed_node_identity(ctx: parent_ctx, at: token_extent_from(start: start_span, to: body_result.tokens))
   let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: name, span: start_span, ident_span: Present { value: name_span }, children: [], params: all_params,
     inferred: inferred, return_cardinality: v1.std.core.Required, uses: prefix.uses,
     body: Present { value: body }, connective: v1.std.core.NoConnective, transport: none,
@@ -3197,7 +3078,7 @@ fn parse_block_body_from_prefix(prefix: ItemPrefixResult, start_span: std.types.
   if has_err(err: r.err) { return item_failure(placeholder: named_dummy, tokens: r.tokens, ctx: r.ctx, err: r.err) }
   let body = r.expr
 
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: FromToken { start: start_span, to: r.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_extent_from(start: start_span, to: r.tokens))
   let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: name, span: start_span, ident_span: Present { value: name_span }, children: [], params: params,
     inferred: inferred, return_cardinality: v1.std.core.Required, uses: uses,
     body: Present { value: body }, connective: v1.std.core.NoConnective, transport: none,
@@ -3207,7 +3088,7 @@ fn parse_block_body_from_prefix(prefix: ItemPrefixResult, start_span: std.types.
 }
 
 fn parse_no_body_from_prefix(prefix: ItemPrefixResult, start_span: std.types.SourceSpan) -> ItemResult {
-  let minted = mint_parsed_node_identity(ctx: prefix.ctx, at: FromToken { start: start_span, to: prefix.tokens })
+  let minted = mint_parsed_node_identity(ctx: prefix.ctx, at: token_extent_from(start: start_span, to: prefix.tokens))
   let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity,
     name: prefix.name, span: start_span, ident_span: Present { value: prefix.name_span }, children: [],
     params: prefix.params, inferred: prefix.inferred, return_cardinality: v1.std.core.Required, uses: prefix.uses,
@@ -3273,12 +3154,12 @@ fn parse_uses_entry(tokens: TokenStream, ctx: ParseContext) -> ResUseResult {
     let r4 = expect(tokens: ar.tokens, expected: ExpectRParen)
     if has_err(err: r4.err) { return ResUseResult { resource_use: dummy, tokens: r4.tokens, ctx: ar.ctx, err: r4.err } }
     let res_node = with(r3.type_expr, { ident: Absent, properties: ar.fields })
-    let configured_ctx = parse_context_extend_node_extent(ctx: ar.ctx, node: res_node, from: r2.tokens, to: r4.tokens)
-    let minted = mint_parsed_node_identity(ctx: configured_ctx, at: ConsumedWindow { from: entry, to: r4.tokens })
+    let configured_ctx = parse_context_record_node_extent(ctx: ar.ctx, node: res_node, extent: token_window_extent(from: r2.tokens, to: r4.tokens))
+    let minted = mint_parsed_node_identity(ctx: configured_ctx, at: token_window_extent(from: entry, to: r4.tokens))
     let ru = v1.std.core.make_resource_use_node(occurrence_identity: minted.identity, name: name, resource: res_node, span: start_span, name_span: r.span)
     ResUseResult { resource_use: ru, tokens: r4.tokens, ctx: minted.ctx, err: none }
   EatUnchanged { tokens: __eu } =>
-    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: ConsumedWindow { from: entry, to: r3.tokens })
+    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: token_window_extent(from: entry, to: r3.tokens))
     let ru = v1.std.core.make_resource_use_node(occurrence_identity: minted.identity, name: name, resource: r3.type_expr, span: start_span, name_span: r.span)
     ResUseResult { resource_use: ru, tokens: r3.tokens, ctx: minted.ctx, err: none }
   }
@@ -3303,7 +3184,7 @@ fn parse_resource_config_acc(tokens: TokenStream, ctx: ParseContext, acc: List<v
   if has_err(err: r2.err) { return ResConfigResult { fields: [], tokens: r2.tokens, ctx: ctx, err: r2.err } }
   let r3 = parse_expr(tokens: r2.tokens, ctx: ctx)
   if has_err(err: r3.err) { return ResConfigResult { fields: [], tokens: r3.tokens, ctx: r3.ctx, err: r3.err } }
-  let minted = mint_parsed_node_identity(ctx: r3.ctx, at: ConsumedWindow { from: entry, to: r3.tokens })
+  let minted = mint_parsed_node_identity(ctx: r3.ctx, at: token_window_extent(from: entry, to: r3.tokens))
   let fi = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: field_name, value: r3.expr, span: zero_span, name_span: r.span)
   let acc = list_push(acc, fi)
   match eat(tokens: r3.tokens, expected: ExpectComma) {
@@ -3354,9 +3235,9 @@ fn parse_service_after_kw(tokens: TokenStream, ctx: ParseContext, start_span: st
   let r2 = expect(tokens: tokens, expected: ExpectRBrace)
   if has_err(err: r2.err) { return item_failure(placeholder: named_dummy, tokens: r2.tokens, ctx: r.ctx, err: r2.err) }
 
-  let ns_value_mint = mint_parsed_node_identity(ctx: r.ctx, at: AtToken { span: r_ns.span })
-  let ns_property_mint = mint_parsed_node_identity(ctx: ns_value_mint.ctx, at: AtToken { span: r_ns.span })
-  let item_mint = mint_parsed_node_identity(ctx: ns_property_mint.ctx, at: FromToken { start: start_span, to: r2.tokens })
+  let ns_value_mint = mint_parsed_node_identity(ctx: r.ctx, at: Present { value: r_ns.span })
+  let ns_property_mint = mint_parsed_node_identity(ctx: ns_value_mint.ctx, at: Present { value: r_ns.span })
+  let item_mint = mint_parsed_node_identity(ctx: ns_property_mint.ctx, at: token_extent_from(start: start_span, to: r2.tokens))
   let ns_prop = v1.std.core.make_field_init_node(occurrence_identity: ns_property_mint.identity, name: "namespace_root", value: v1.std.core.make_expr_node(occurrence_identity: ns_value_mint.identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: namespace_root } }, children: [], inferred: none, span: start_span), span: start_span, name_span: v1.std.core.no_span())
   let svc_props = match r.config {
     Present { value: cfg } => v1.std.core.service_config_properties(endpoint: cfg.endpoint, auth: cfg.auth, auth_input: cfg.auth_input, auth_source: cfg.auth_source, rate_limit: cfg.rate_limit)
@@ -3504,7 +3385,7 @@ fn parse_transport_binding(tokens: TokenStream, ctx: ParseContext) -> TransportR
   if has_err(err: close.err) { return undeclared_transport_result(span: token_span(tok: first), tokens: close.tokens, ctx: body.ctx, err: close.err) }
   TransportResult {
     transport: body.transport, tokens: close.tokens,
-    ctx: parse_context_record_node_window(ctx: body.ctx, node: body.transport, from: tokens, to: close.tokens),
+    ctx: parse_context_record_node_extent(ctx: body.ctx, node: body.transport, extent: token_window_extent(from: tokens, to: close.tokens)),
     err: none,
   }
 }
@@ -3521,7 +3402,7 @@ fn parse_rest_fields(tokens: TokenStream, ctx: ParseContext, base_url: v1.std.co
       Present { value: e } => e
       Absent => v1.std.core.make_expr_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: "" } }, children: [], inferred: none, span: v1.std.core.no_span())
     }
-    let minted = mint_parsed_node_identity(ctx: ctx, at: CompletedLater)
+    let minted = mint_parsed_node_identity(ctx: ctx, at: Absent)
     TransportResult { transport: v1.std.core.rest_transport_node(occurrence_identity: minted.identity, base_url: bu, auth_props: [], headers: headers, method: method, path: path_template, query: query, request_body: request_body, response_format: response_format, span: span), tokens: tokens, ctx: minted.ctx, err: none }
   } else {
     let field_from = tokens
@@ -3554,7 +3435,7 @@ fn parse_rest_fields(tokens: TokenStream, ctx: ParseContext, base_url: v1.std.co
       }
       parse_rest_fields(tokens: tokens, ctx: ctx, base_url: base_url, method: method, path_template: path_template, query: query, request_body: request_body, response_format: response_format, headers: h)
     } else if fname == v1.std.core.transport_auth_basic_key || fname == v1.std.core.transport_tls_key {
-      let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: field_from, to: r3.tokens })
+      let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: field_from, to: r3.tokens))
       let field = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: fname, value: r3.expr, span: v1.std.core.no_span(), name_span: v1.std.core.no_span())
       parse_rest_fields(tokens: tokens, ctx: minted.ctx, base_url: base_url, method: method, path_template: path_template, query: query, request_body: request_body, response_format: response_format, headers: concat(headers, [field]))
     } else {
@@ -3571,7 +3452,7 @@ fn parse_shell_fields(tokens: TokenStream, ctx: ParseContext, argv: List<v1.std.
   let tokens = skip_newlines(tokens: tokens)
   let span = token_span(tok: token_stream_first(stream: tokens))
   if tok_is_rbrace(tok: token_stream_first(stream: tokens)) || tok_is_eof(tok: token_stream_first(stream: tokens)) {
-    let minted = mint_parsed_node_identity(ctx: ctx, at: CompletedLater)
+    let minted = mint_parsed_node_identity(ctx: ctx, at: Absent)
     let file_fields = match stdin_file {
       Absent => []
       Present { value: file } => [v1.std.core.make_field_init_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: v1.std.core.transport_stdin_file_key, value: file, span: v1.std.core.no_span(), name_span: v1.std.core.no_span())]
@@ -3641,7 +3522,7 @@ fn parse_file_fields(tokens: TokenStream, ctx: ParseContext, base_path: v1.std.c
   if tok_is_rbrace(tok: token_stream_first(stream: tokens)) || tok_is_eof(tok: token_stream_first(stream: tokens)) {
     match base_path {
       Present { value: bp } =>
-        let minted = mint_parsed_node_identity(ctx: ctx, at: CompletedLater)
+        let minted = mint_parsed_node_identity(ctx: ctx, at: Absent)
         TransportResult { transport: v1.std.core.file_transport_node(occurrence_identity: minted.identity, base_path: bp, verb: verb, span: span), tokens: tokens, ctx: minted.ctx, err: none }
       Absent =>
         undeclared_transport_result(span: span, tokens: tokens, ctx: ctx, err: Present { value: parse_error(msg: "transport file declares no `path:` field; a file transport must name the path it reads or writes", span: span) })
@@ -3731,7 +3612,7 @@ fn parse_operation_v2_inline(tokens: TokenStream, ctx: ParseContext, name: Strin
   let tokens = skip_newlines(tokens: mock_r.tokens)
   let ctx = mock_r.ctx
 
-  let minted = mint_parsed_node_identity(ctx: ctx, at: FromToken { start: start_span, to: tokens })
+  let minted = mint_parsed_node_identity(ctx: ctx, at: token_extent_from(start: start_span, to: tokens))
   let op = make_operation_node(
     occurrence_identity: minted.identity,
     name: name, ident_span: Present { value: name_span }, inputs: inputs, outputs: outputs,
@@ -3756,7 +3637,7 @@ fn parse_operation_v1_body(tokens: TokenStream, ctx: ParseContext, name: String,
   let r3 = expect(tokens: skip_newlines(tokens: r2.tokens), expected: ExpectRBrace)
   if has_err(err: r3.err) { return operation_failure(start_span: start_span, source_indices: ctx.source_indices, tokens: r3.tokens, ctx: r2.ctx, err: r3.err) }
 
-  let minted = mint_parsed_node_identity(ctx: r2.ctx, at: FromToken { start: start_span, to: r3.tokens })
+  let minted = mint_parsed_node_identity(ctx: r2.ctx, at: token_extent_from(start: start_span, to: r3.tokens))
   let op = make_operation_node(
     occurrence_identity: minted.identity,
     name: name, ident_span: Present { value: name_span }, inputs: r2.inputs, outputs: r2.outputs,
@@ -3813,13 +3694,13 @@ fn parse_op_body_entries(
           if has_err(err: r3.err) { return operation_body_failure(body: assembled, tokens: r3.tokens, ctx: r2.ctx, err: r3.err) }
           parse_op_body_entries(tokens: r3.tokens, ctx: r2.ctx, inputs: inputs, outputs: r2.fields, modifier_props: modifier_props, transport: transport, exit_props: exit_props, response_props: response_props, mock_props: mock_props)
         } else if kw_text == "idempotent" {
-          let minted = mint_parsed_bool_property(ctx: ctx, name: "idempotent", span: span, at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 1) })
+          let minted = mint_parsed_bool_property(ctx: ctx, name: "idempotent", span: span, at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 1)))
           parse_op_body_entries(tokens: token_stream_advance(stream: tokens, n: 1), ctx: minted.ctx, inputs: inputs, outputs: outputs, modifier_props: list_push(modifier_props, minted.property), transport: transport, exit_props: exit_props, response_props: response_props, mock_props: mock_props)
         } else if kw_text == "readonly" {
-          let minted = mint_parsed_bool_property(ctx: ctx, name: "readonly", span: span, at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 1) })
+          let minted = mint_parsed_bool_property(ctx: ctx, name: "readonly", span: span, at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 1)))
           parse_op_body_entries(tokens: token_stream_advance(stream: tokens, n: 1), ctx: minted.ctx, inputs: inputs, outputs: outputs, modifier_props: list_push(modifier_props, minted.property), transport: transport, exit_props: exit_props, response_props: response_props, mock_props: mock_props)
         } else if kw_text == "hermetic" {
-          let minted = mint_parsed_bool_property(ctx: ctx, name: "hermetic", span: span, at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 1) })
+          let minted = mint_parsed_bool_property(ctx: ctx, name: "hermetic", span: span, at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 1)))
           parse_op_body_entries(tokens: token_stream_advance(stream: tokens, n: 1), ctx: minted.ctx, inputs: inputs, outputs: outputs, modifier_props: list_push(modifier_props, minted.property), transport: transport, exit_props: exit_props, response_props: response_props, mock_props: mock_props)
         } else {
           assembled
@@ -3953,7 +3834,7 @@ fn parse_exit_entries_acc(tokens: TokenStream, ctx: ParseContext, acc: List<v1.s
     }
     let code_str = status_expr_to_str(expr: code, source_indices: ctx.source_indices)
     let prop_name = concat("exit_", code_str)
-    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: ConsumedWindow { from: tokens, to: desc_tokens })
+    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: token_window_extent(from: tokens, to: desc_tokens))
     let entry = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: prop_name, value: r3.type_expr, span: r3.type_expr.span, name_span: v1.std.core.no_span())
     let e = eat(tokens: desc_tokens, expected: ExpectComma)
     let tokens = skip_newlines(tokens: match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => desc_tokens })
@@ -3966,8 +3847,8 @@ fn parse_op_requires_clause(tokens: TokenStream, ctx: ParseContext, span: std.ty
   let word = match tok { Present { value: t } => t.text  Absent => "" }
   if word == "none" || word == "opaque" {
     let rest = token_stream_advance(stream: tokens, n: 1)
-    let value_mint = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: tokens, to: rest })
-    let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: FromToken { start: span, to: rest })
+    let value_mint = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: tokens, to: rest))
+    let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: token_extent_from(start: span, to: rest))
     let word_value = v1.std.core.make_expr_node(occurrence_identity: value_mint.identity, expr_data: v1.std.core.ExprLiteral { value: std.syntax.LitStr { value: word } }, children: [], inferred: none, span: span)
     let property = v1.std.core.make_field_init_node(occurrence_identity: property_mint.identity, name: "requires", value: word_value, span: span, name_span: span)
     if tok_is_comma(tok: token_stream_first(stream: rest)) {
@@ -3983,7 +3864,7 @@ fn parse_op_requires_clause(tokens: TokenStream, ctx: ParseContext, span: std.ty
 fn parse_op_requires_members(tokens: TokenStream, ctx: ParseContext, span: std.types.SourceSpan, acc: List<v1.std.core.Node>) -> ModsResult {
   let r = parse_type_expr(tokens: tokens, ctx: ctx)
   if has_err(err: r.err) { return ModsResult { properties: acc, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
   let property = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: "requires", value: r.type_expr, span: span, name_span: span)
   let next = list_push(acc, property)
   if tok_is_comma(tok: token_stream_first(stream: r.tokens)) {
@@ -4000,13 +3881,13 @@ fn parse_operation_modifiers(tokens: TokenStream, ctx: ParseContext) -> ModsResu
 fn parse_operation_modifiers_acc(tokens: TokenStream, ctx: ParseContext, acc: List<v1.std.core.Node>) -> ModsResult {
   let kw = tok_keyword_text(tok: token_stream_first(stream: tokens))
   if kw == "idempotent" {
-    let minted = mint_parsed_bool_property(ctx: ctx, name: "idempotent", span: token_span(tok: token_stream_first(stream: tokens)), at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 1) })
+    let minted = mint_parsed_bool_property(ctx: ctx, name: "idempotent", span: token_span(tok: token_stream_first(stream: tokens)), at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 1)))
     parse_operation_modifiers_acc(tokens: token_stream_advance(stream: tokens, n: 1), ctx: minted.ctx, acc: list_push(acc, minted.property))
   } else if kw == "readonly" {
-    let minted = mint_parsed_bool_property(ctx: ctx, name: "readonly", span: token_span(tok: token_stream_first(stream: tokens)), at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 1) })
+    let minted = mint_parsed_bool_property(ctx: ctx, name: "readonly", span: token_span(tok: token_stream_first(stream: tokens)), at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 1)))
     parse_operation_modifiers_acc(tokens: token_stream_advance(stream: tokens, n: 1), ctx: minted.ctx, acc: list_push(acc, minted.property))
   } else if kw == "hermetic" {
-    let minted = mint_parsed_bool_property(ctx: ctx, name: "hermetic", span: token_span(tok: token_stream_first(stream: tokens)), at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 1) })
+    let minted = mint_parsed_bool_property(ctx: ctx, name: "hermetic", span: token_span(tok: token_stream_first(stream: tokens)), at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 1)))
     parse_operation_modifiers_acc(tokens: token_stream_advance(stream: tokens, n: 1), ctx: minted.ctx, acc: list_push(acc, minted.property))
   } else {
     ModsResult { properties: acc, tokens: tokens, ctx: ctx, err: none }
@@ -4084,7 +3965,7 @@ fn parse_response_entries_acc(tokens: TokenStream, ctx: ParseContext, acc: List<
     let status_str = status_expr_to_str(expr: status, source_indices: ctx.source_indices)
     let type_name = node_to_name_str(n: r3.type_expr, source_indices: ctx.source_indices)
     let prop_name = concat("response_", status_str)
-    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: ConsumedWindow { from: tokens, to: r3.tokens })
+    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: token_window_extent(from: tokens, to: r3.tokens))
     let entry = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: prop_name, value: v1.std.core.make_named_expr_node(occurrence_identity: r3.type_expr.occurrence_identity, name: type_name, expr_data: v1.std.core.ExprVar { binding_kind: none }, children: [], inferred: none, span: r3.type_expr.span, name_span: r3.type_expr.span), span: r3.type_expr.span, name_span: v1.std.core.no_span())
     let e = eat(tokens: r3.tokens, expected: ExpectComma)
     let tokens = skip_newlines(tokens: match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => r3.tokens })
@@ -4146,7 +4027,7 @@ fn parse_mock_response_entries_acc(tokens: TokenStream, ctx: ParseContext, acc: 
     }
     let status_str = status_expr_to_str(expr: status, source_indices: ctx.source_indices)
     let prop_name = concat("mock_", status_str)
-    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: ConsumedWindow { from: tokens, to: desc_tokens })
+    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: token_window_extent(from: tokens, to: desc_tokens))
     let entry = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: prop_name, value: body, span: v1.std.core.no_span(), name_span: v1.std.core.no_span())
     let e = eat(tokens: desc_tokens, expected: ExpectComma)
     let tokens = skip_newlines(tokens: match e { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => desc_tokens })
@@ -4179,7 +4060,7 @@ fn parse_resource_after_kw(tokens: TokenStream, ctx: ParseContext, start_span: s
   let r2 = expect(tokens: skip_newlines(tokens: r.tokens), expected: ExpectRBrace)
   if has_err(err: r2.err) { return item_failure(placeholder: named_dummy, tokens: r2.tokens, ctx: r.ctx, err: r2.err) }
 
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: FromToken { start: start_span, to: r2.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_extent_from(start: start_span, to: r2.tokens))
   let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: name, span: start_span, ident_span: Present { value: name_span },
     children: r.capabilities,
     params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, connective: v1.std.core.NoConnective,
@@ -4231,7 +4112,7 @@ fn parse_resource_entries(tokens: TokenStream, ctx: ParseContext, properties: Li
           if has_err(err: r2.err) { return ResPropResult { properties: properties, capabilities: capabilities, tokens: r2.tokens, ctx: ctx, err: r2.err } }
           let r3 = parse_expr(tokens: r2.tokens, ctx: ctx)
           if has_err(err: r3.err) { return ResPropResult { properties: properties, capabilities: capabilities, tokens: r3.tokens, ctx: r3.ctx, err: r3.err } }
-          let minted = mint_parsed_node_identity(ctx: r3.ctx, at: ConsumedWindow { from: tokens, to: r3.tokens })
+          let minted = mint_parsed_node_identity(ctx: r3.ctx, at: token_window_extent(from: tokens, to: r3.tokens))
           let fi = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: fname, value: r3.expr, span: v1.std.core.no_span(), name_span: r.span)
           parse_resource_entries(tokens: skip_newlines(tokens: r3.tokens), ctx: minted.ctx, properties: list_push(properties, fi), capabilities: capabilities)
         } else {
@@ -4283,7 +4164,7 @@ fn parse_capability(tokens: TokenStream, ctx: ParseContext) -> CapResult {
     if has_err(err: io.err) { return CapResult { capability: dummy_cap, tokens: io.tokens, ctx: io.ctx, err: io.err } }
     let r3 = expect(tokens: skip_newlines(tokens: io.tokens), expected: ExpectRBrace)
     if has_err(err: r3.err) { return CapResult { capability: dummy_cap, tokens: r3.tokens, ctx: io.ctx, err: r3.err } }
-    let minted = mint_parsed_node_identity(ctx: io.ctx, at: FromToken { start: start_span, to: r3.tokens })
+    let minted = mint_parsed_node_identity(ctx: io.ctx, at: token_extent_from(start: start_span, to: r3.tokens))
     let cap = make_capability_node(occurrence_identity: minted.identity, name: name, ident_span: Present { value: name_span }, inputs: io.inputs, outputs: io.outputs, span: start_span, source_indices: ctx.source_indices)
     CapResult { capability: cap, tokens: skip_newlines(tokens: r3.tokens), ctx: minted.ctx, err: none }
   } else if tok_is_lparen(tok: token_stream_first(stream: tokens)) {
@@ -4300,11 +4181,11 @@ fn parse_capability(tokens: TokenStream, ctx: ParseContext) -> CapResult {
       Present { value: v1.std.core.Resolved { node: rt } } => node_inferred_to_outputs(rt: rt, source_indices: ret.ctx.source_indices)
       _ => []
     }
-    let minted = mint_parsed_node_identity(ctx: ret.ctx, at: FromToken { start: start_span, to: ret.tokens })
+    let minted = mint_parsed_node_identity(ctx: ret.ctx, at: token_extent_from(start: start_span, to: ret.tokens))
     let cap = make_capability_node(occurrence_identity: minted.identity, name: name, ident_span: Present { value: name_span }, inputs: inputs, outputs: outputs, span: start_span, source_indices: ctx.source_indices)
     CapResult { capability: cap, tokens: skip_newlines(tokens: ret.tokens), ctx: minted.ctx, err: none }
   } else {
-    let minted = mint_parsed_node_identity(ctx: ctx, at: FromToken { start: start_span, to: tokens })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: token_extent_from(start: start_span, to: tokens))
     let cap = make_capability_node(occurrence_identity: minted.identity, name: name, ident_span: Present { value: name_span }, inputs: [], outputs: [], span: start_span, source_indices: ctx.source_indices)
     CapResult { capability: cap, tokens: skip_newlines(tokens: tokens), ctx: minted.ctx, err: none }
   }
@@ -4366,9 +4247,9 @@ fn parse_alias_after_kw(tokens: TokenStream, ctx: ParseContext, start_span: std.
   if has_err(err: r.err) { return item_failure(placeholder: named_dummy, tokens: r.tokens, ctx: ctx, err: r.err) }
   let target_path = r.name
 
-  let value_mint = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: target_from, to: r.tokens })
-  let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: ConsumedWindow { from: target_from, to: r.tokens })
-  let item_mint = mint_parsed_node_identity(ctx: property_mint.ctx, at: FromToken { start: start_span, to: r.tokens })
+  let value_mint = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: target_from, to: r.tokens))
+  let property_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: token_window_extent(from: target_from, to: r.tokens))
+  let item_mint = mint_parsed_node_identity(ctx: property_mint.ctx, at: token_extent_from(start: start_span, to: r.tokens))
   let target_prop = v1.std.core.make_field_init_node(occurrence_identity: property_mint.identity,
     name: "namespace_alias_target",
     value: v1.std.core.make_expr_node(occurrence_identity: value_mint.identity,
@@ -4425,7 +4306,7 @@ fn parse_data_after_kw(tokens: TokenStream, ctx: ParseContext, start_span: std.t
   }
   if has_err(err: r.err) { return item_failure(placeholder: named_dummy, tokens: r.tokens, ctx: r.ctx, err: r.err) }
 
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: FromToken { start: start_span, to: r.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_extent_from(start: start_span, to: r.tokens))
   let item = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity, name: name, span: start_span, ident_span: Present { value: name_span }, children: [], params: [],
     inferred: none, return_cardinality: v1.std.core.Required, uses: [],
     body: Present { value: r.expr }, connective: v1.std.core.NoConnective, transport: none,
@@ -4498,14 +4379,14 @@ fn parse_param(tokens: TokenStream, ctx: ParseContext) -> ParamResult {
   EatConsumed { token: _, tokens: __ec } =>
     let r4 = parse_expr(tokens: __ec, ctx: ctx)
     if has_err(err: r4.err) { return ParamResult { param: dummy_param, tokens: r4.tokens, ctx: r4.ctx, err: r4.err } }
-    let minted = mint_parsed_node_identity(ctx: r4.ctx, at: ConsumedWindow { from: entry, to: r4.tokens })
+    let minted = mint_parsed_node_identity(ctx: r4.ctx, at: token_window_extent(from: entry, to: r4.tokens))
     let p = v1.std.core.make_param_node(occurrence_identity: minted.identity,
       name: name, type_expr: type_expr,
       default_value: Present { value: r4.expr }, span: start_span, name_span: name_span
     )
     ParamResult { param: p, tokens: r4.tokens, ctx: minted.ctx, err: none }
   EatUnchanged { tokens: __eu } =>
-    let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: entry, to: tokens })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: entry, to: tokens))
     let p = v1.std.core.make_param_node(occurrence_identity: minted.identity,
       name: name, type_expr: type_expr,
       default_value: none, span: start_span, name_span: name_span
@@ -4815,14 +4696,15 @@ fn parse_expr_bp(tokens: TokenStream, ctx: ParseContext, min_bp: Int) -> ExprRes
   let r = parse_prefix(tokens: tokens, ctx: ctx)
   if has_err(err: r.err) { return r }
   let lhs = r.expr
-  parse_expr_loop(tokens: r.tokens, ctx: r.ctx, lhs: lhs, lhs_from: tokens, min_bp: min_bp)
+  parse_expr_loop(tokens: r.tokens, ctx: r.ctx, lhs: lhs, lhs_from: tokens, min_bp: min_bp, before_branch: false)
 }
 
-fn parse_expr_loop(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lhs_from: TokenStream, min_bp: Int) -> ExprResult {
-  if tok_is_eof(tok: token_stream_first(stream: tokens)) {
+fn parse_expr_loop(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lhs_from: TokenStream, min_bp: Int, before_branch: Bool) -> ExprResult {
+  let tok = token_stream_first(stream: tokens)
+  if tok_is_eof(tok: tok) || (before_branch && tok_is_lbrace(tok: tok)) {
     ExprResult { expr: lhs, tokens: tokens, ctx: ctx, err: none }
   } else {
-    let loop_span = token_span(tok: token_stream_first(stream: tokens))
+    let loop_span = token_span(tok: tok)
     if is_ambiguous_prefix_infix_newline_boundary(tokens: tokens) {
       let operator_span = token_span(tok: token_stream_first(stream: skip_newlines(tokens: tokens)))
       let ambiguity_span = v1.std.core.make_file_span(file: lhs.span.file, start: lhs.span.start, end: operator_span.end)
@@ -4837,12 +4719,11 @@ fn parse_expr_loop(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node
       }
     }
     let tokens = skip_continuation_newlines(tokens: tokens, env: ctx.env)
-    let post = try_postfix(tokens: tokens, ctx: ctx, lhs: lhs, lhs_from: lhs_from, min_bp: min_bp)
+    let post = try_postfix(tokens: tokens, ctx: ctx, lhs: lhs, lhs_from: lhs_from, min_bp: min_bp, before_branch: before_branch)
     if has_err(err: post.err) {
-      ExprResult { expr: lhs, tokens: post.tokens, ctx: post.ctx, err: post.err }
-    } else {
-    if post.changed {
-      parse_expr_loop(tokens: post.tokens, ctx: post.ctx, lhs: post.expr, lhs_from: lhs_from, min_bp: min_bp)
+      ExprResult { expr: post.expr, tokens: post.tokens, ctx: post.ctx, err: post.err }
+    } else if post.changed {
+      parse_expr_loop(tokens: post.tokens, ctx: post.ctx, lhs: post.expr, lhs_from: lhs_from, min_bp: min_bp, before_branch: before_branch)
     } else {
       let bp = infix_bp(tokens: tokens, env: ctx.env)
       match bp {
@@ -4856,23 +4737,27 @@ fn parse_expr_loop(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node
                 if is_dot_shape(shape: op_shape) {
                   let r = expect_name(tokens: rest, env: ctx.env)
                   if has_err(err: r.err) { return ExprResult { expr: lhs, tokens: r.tokens, ctx: ctx, err: r.err } }
-                  let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
+                  let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: lhs_from, to: r.tokens))
                   let new_lhs = v1.std.core.make_named_expr_node(occurrence_identity: minted.identity, name: r.name, expr_data: v1.std.core.ExprFieldAccess { summary: none }, children: [lhs], inferred: none, span: loop_span, name_span: r.span)
-                  parse_expr_loop(tokens: r.tokens, ctx: minted.ctx, lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp)
+                  parse_expr_loop(tokens: r.tokens, ctx: minted.ctx, lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp, before_branch: before_branch)
                 } else if is_pipe_arrow_shape(shape: op_shape) {
                   let r = parse_pipe_rhs(tokens: rest, ctx: ctx, receiver: lhs, receiver_from: lhs_from, receiver_to: tokens, span: loop_span)
                   if has_err(err: r.err) { return r }
-                  parse_expr_loop(tokens: r.tokens, ctx: r.ctx, lhs: r.expr, lhs_from: lhs_from, min_bp: min_bp)
+                  parse_expr_loop(tokens: r.tokens, ctx: r.ctx, lhs: r.expr, lhs_from: lhs_from, min_bp: min_bp, before_branch: before_branch)
                 } else {
                   let tokens = skip_newlines(tokens: rest)
-                  let r = parse_expr_bp(tokens: tokens, ctx: ctx, min_bp: bps.right)
+                  let r = if before_branch {
+                    parse_expr_bp_no_brace(tokens: tokens, ctx: ctx, min_bp: bps.right)
+                  } else {
+                    parse_expr_bp(tokens: tokens, ctx: ctx, min_bp: bps.right)
+                  }
                   if has_err(err: r.err) { return r }
                   let binop_opt = find_operator_binop(ops: ctx.env.syntax_spec.operators, symbol: op_tok.text)
                   match binop_opt {
                     Present { value: binop } => {
-                      let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
+                      let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: lhs_from, to: r.tokens))
                       let new_lhs = v1.std.core.make_expr_node(occurrence_identity: minted.identity, expr_data: v1.std.core.ExprBinOp { op: binop, algebra_field: none, operand: none }, children: [lhs, r.expr], inferred: none, span: loop_span)
-                      parse_expr_loop(tokens: r.tokens, ctx: minted.ctx, lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp)
+                      parse_expr_loop(tokens: r.tokens, ctx: minted.ctx, lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp, before_branch: before_branch)
                     }
                     Absent => ExprResult { expr: lhs, tokens: r.tokens, ctx: r.ctx, err: Present { value: parse_error(msg: concat("unknown binary operator: ", op_tok.text), span: loop_span) } }
                   }
@@ -4883,7 +4768,6 @@ fn parse_expr_loop(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node
         }
         Absent => ExprResult { expr: lhs, tokens: tokens, ctx: ctx, err: none }
       }
-    }
     }
   }
 }
@@ -4906,7 +4790,7 @@ fn parse_pipe_callee_rest(tokens: TokenStream, ctx: ParseContext, spine: v1.std.
   if tok_is_dot(tok: token_stream_first(stream: tokens)) {
     let r = expect_name(tokens: token_stream_advance(stream: tokens, n: 1), env: ctx.env)
     if has_err(err: r.err) { return PipeCalleeResult { spine: spine, method: name, method_span: name_span, tokens: r.tokens, ctx: ctx, err: r.err } }
-    let minted = mint_parsed_node_identity(ctx: ctx, at: FromToken { start: path_start, to: tokens })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: token_extent_from(start: path_start, to: tokens))
     let next_spine = match spine {
       Absent => v1.std.core.make_named_expr_node(occurrence_identity: minted.identity, name: name, expr_data: v1.std.core.ExprVar { binding_kind: none }, children: [], inferred: none, span: name_span, name_span: name_span)
       Present { value: base } => v1.std.core.make_named_expr_node(occurrence_identity: minted.identity, name: name, expr_data: v1.std.core.ExprFieldAccess { summary: none }, children: [base], inferred: none, span: name_span, name_span: name_span)
@@ -4931,7 +4815,7 @@ fn parse_pipe_rhs(tokens: TokenStream, ctx: ParseContext, receiver: v1.std.core.
   let leading_result = match callee.spine {
     Absent => ParsedNodesResult { nodes: [receiver], ctx: callee.ctx }
     Present { value: qualifier } => {
-      let wrapper_mint = mint_parsed_node_identity(ctx: callee.ctx, at: ConsumedWindow { from: receiver_from, to: receiver_to })
+      let wrapper_mint = mint_parsed_node_identity(ctx: callee.ctx, at: token_window_extent(from: receiver_from, to: receiver_to))
       ParsedNodesResult { nodes: [qualifier, v1.std.core.make_arg_node(occurrence_identity: wrapper_mint.identity, name: none, value: receiver, span: receiver.span, name_span: receiver.span)], ctx: wrapper_mint.ctx }
     }
   }
@@ -4999,7 +4883,7 @@ fn parse_caret_expr(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
       let r2 = expect(tokens: tokens, expected: ExpectRParen)
       if has_err(err: r2.err) { return expression_failure(tokens: r2.tokens, ctx: r.ctx, err: r2.err) }
       let call_span = v1.std.core.make_file_span(file: span.file, start: span.start, end: r2.token.span.end)
-      let callee_mint = mint_parsed_node_identity(ctx: r.ctx, at: AtToken { span: span })
+      let callee_mint = mint_parsed_node_identity(ctx: r.ctx, at: Present { value: span })
       match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
         Absent => ExprResult {
           expr: parse_recovery_expr(span: span, message: "no std.reflection::discriminant primitive projection row"),
@@ -5009,7 +4893,7 @@ fn parse_caret_expr(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
         Present { value: projection_row } => {
           let caret_callee_path = concat(concat(projection_row.declaration.module_path, "."), projection_row.declaration.decl_name)
           let callee = v1.std.core.make_named_expr_node(occurrence_identity: callee_mint.identity, name: caret_callee_path, expr_data: v1.std.core.ExprVar { binding_kind: none }, children: [], inferred: none, span: call_span, name_span: v1.std.core.kernel_span(name: caret_callee_path))
-          let call_mint = mint_parsed_node_identity(ctx: callee_mint.ctx, at: FromToken { start: span, to: r2.tokens })
+          let call_mint = mint_parsed_node_identity(ctx: callee_mint.ctx, at: token_extent_from(start: span, to: r2.tokens))
           let call = make_call_expr(occurrence_identity: call_mint.identity, lhs: callee, args: [r.expr], span: call_span, source_indices: ctx.source_indices)
           ExprResult { expr: call, tokens: r2.tokens, ctx: call_mint.ctx, err: none }
         }
@@ -5143,7 +5027,7 @@ fn parse_ident_expr(tokens: TokenStream, ctx: ParseContext, name: String) -> Exp
   if tok_is_fat_arrow(tok: token_stream_first(stream: tokens)) {
     let r = parse_lambda_body(tokens: token_stream_advance(stream: tokens, n: 1), ctx: ctx)
     if has_err(err: r.err) { return r }
-    let param_mint = mint_parsed_node_identity(ctx: r.ctx, at: AtToken { span: span })
+    let param_mint = mint_parsed_node_identity(ctx: r.ctx, at: Present { value: span })
     parsed_expr_result(from: entry, tokens: r.tokens, ctx: param_mint.ctx, build: identity => v1.std.core.make_expr_node(occurrence_identity: identity, expr_data: v1.std.core.ExprLambda, children: concat([r.expr], [parsed_name_leaf(occurrence_identity: param_mint.identity, name: name, span: span)]), inferred: none, span: span))
   } else {
     if is_uppercase_start(name: name) && tok_is_lbrace(tok: token_stream_first(stream: tokens)) {
@@ -5174,7 +5058,7 @@ fn parse_is_arm_test(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.No
   if !is_variant_pattern_start(name: name) {
     return postfix_failure(lhs: lhs, tokens: r.tokens, ctx: ctx, err: Present { value: parse_error(msg: concat("`is` must name a constructor (an uppercase arm spelling), got '", name, "'"), span: r.span) })
   }
-  let at = ConsumedWindow { from: lhs_from, to: r.tokens }
+  let at = token_window_extent(from: lhs_from, to: r.tokens)
   let yes_mint = mint_parsed_node_identity(ctx: ctx, at: at)
   let yes_arm_mint = mint_parsed_node_identity(ctx: yes_mint.ctx, at: at)
   let no_mint = mint_parsed_node_identity(ctx: yes_arm_mint.ctx, at: at)
@@ -5211,8 +5095,11 @@ fn unchanged_postfix(lhs: v1.std.core.Node, tokens: TokenStream, ctx: ParseConte
   PostfixResult { expr: lhs, changed: false, tokens: tokens, ctx: ctx, err: none }
 }
 
-fn try_postfix(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lhs_from: TokenStream, min_bp: Int) -> PostfixResult {
+fn try_postfix(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lhs_from: TokenStream, min_bp: Int, before_branch: Bool) -> PostfixResult {
   let tok = token_stream_first(stream: tokens)
+  if before_branch && !tok_is_lparen(tok: tok) && !tok_is_lbracket(tok: tok) {
+    return unchanged_postfix(lhs: lhs, tokens: tokens, ctx: ctx)
+  }
   let sh = match tok { Present { value: t } => Present { value: t.shape }  Absent => none }
   let span = token_span(tok: tok)
   match sh {
@@ -5223,7 +5110,7 @@ fn try_postfix(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lh
       } else {
         let r = parse_call_args(tokens: tokens, ctx: ctx)
         if has_err(err: r.err) { return postfix_failure(lhs: lhs, tokens: r.tokens, ctx: r.ctx, err: r.err) }
-        let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
+        let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: lhs_from, to: r.tokens))
         let call_expr = make_call_expr(occurrence_identity: minted.identity, lhs: lhs, args: r.args, span: span, source_indices: ctx.source_indices)
         PostfixResult { expr: call_expr, changed: true, tokens: r.tokens, ctx: parse_context_record_absorbed(ctx: minted.ctx, absorbed: lhs, into: minted.identity), err: none }
       }
@@ -5235,7 +5122,7 @@ fn try_postfix(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lh
         } else {
           let r = parse_type_expr(tokens: token_stream_advance(stream: tokens, n: 1), ctx: ctx)
           if has_err(err: r.err) { return postfix_failure(lhs: lhs, tokens: r.tokens, ctx: r.ctx, err: r.err) }
-          let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
+          let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: lhs_from, to: r.tokens))
           PostfixResult { expr: v1.std.core.make_expr_node(occurrence_identity: minted.identity, expr_data: v1.std.core.ExprCast, children: [lhs, r.type_expr], inferred: none, span: span), changed: true, tokens: r.tokens, ctx: minted.ctx, err: none }
         }
       } else if tok.value.text == "is" {
@@ -5253,11 +5140,14 @@ fn try_postfix(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lh
       if !declared_postfix_gate_admits(ops: ctx.env.syntax_spec.postfix_operators, symbol: "[", min_bp: min_bp) {
         unchanged_postfix(lhs: lhs, tokens: tokens, ctx: ctx)
       } else {
-        if is_constraint_bracket(tokens: tokens) {
+        if !before_branch && is_constraint_bracket(tokens: tokens) {
           unchanged_postfix(lhs: lhs, tokens: tokens, ctx: ctx)
         } else {
           let r = parse_index_or_slice(tokens: tokens, ctx: ctx, base: lhs, base_from: lhs_from, span: span)
-          if has_err(err: r.err) { return postfix_failure(lhs: lhs, tokens: r.tokens, ctx: r.ctx, err: r.err) }
+          if has_err(err: r.err) {
+            let recovery = if before_branch { r.expr } else { lhs }
+            return postfix_failure(lhs: recovery, tokens: r.tokens, ctx: r.ctx, err: r.err)
+          }
           PostfixResult { expr: r.expr, changed: true, tokens: r.tokens, ctx: r.ctx, err: none }
         }
       }
@@ -5343,7 +5233,7 @@ fn parse_constraint_list(tokens: TokenStream, ctx: ParseContext, acc: List<v1.st
   let kw_name = tok.value.text
   let r = parse_expr(tokens: token_stream_advance(stream: tokens, n: 1), ctx: ctx)
   if has_err(err: r.err) { return ConstraintsResult { constraints: [], tokens: r.tokens, ctx: r.ctx, err: r.err } }
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
   let fi = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: kw_name, value: r.expr, span: v1.std.core.no_span(), name_span: v1.std.core.no_span())
   let acc = list_push(acc, fi)
   match eat(tokens: r.tokens, expected: ExpectComma) {
@@ -5445,26 +5335,26 @@ fn parse_single_arg(tokens: TokenStream, ctx: ParseContext) -> ArgResult {
     if has_err(err: name_r.err) {
       let r = parse_expr(tokens: tokens, ctx: ctx)
       if has_err(err: r.err) { return ArgResult { arg: dummy_arg, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-      let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+      let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
       let arg = v1.std.core.make_arg_node(occurrence_identity: minted.identity, name: none, value: r.expr, span: span, name_span: span)
       ArgResult { arg: arg, tokens: r.tokens, ctx: minted.ctx, err: none }
     } else if tok_is_colon(tok: token_stream_first(stream: name_r.tokens)) {
       let r = parse_expr(tokens: token_stream_advance(stream: name_r.tokens, n: 1), ctx: ctx)
       if has_err(err: r.err) { return ArgResult { arg: dummy_arg, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-      let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+      let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
       let arg = v1.std.core.make_arg_node(occurrence_identity: minted.identity, name: Present { value: name_r.name }, value: r.expr, span: span, name_span: name_r.span)
       ArgResult { arg: arg, tokens: r.tokens, ctx: minted.ctx, err: none }
     } else {
       let r = parse_expr(tokens: tokens, ctx: ctx)
       if has_err(err: r.err) { return ArgResult { arg: dummy_arg, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-      let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+      let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
       let arg = v1.std.core.make_arg_node(occurrence_identity: minted.identity, name: none, value: r.expr, span: span, name_span: span)
       ArgResult { arg: arg, tokens: r.tokens, ctx: minted.ctx, err: none }
     }
   } else {
     let r = parse_expr(tokens: tokens, ctx: ctx)
     if has_err(err: r.err) { return ArgResult { arg: dummy_arg, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-    let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+    let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
     let arg = v1.std.core.make_arg_node(occurrence_identity: minted.identity, name: none, value: r.expr, span: span, name_span: span)
     ArgResult { arg: arg, tokens: r.tokens, ctx: minted.ctx, err: none }
   }
@@ -5508,7 +5398,7 @@ fn parse_expr_bp_no_brace(tokens: TokenStream, ctx: ParseContext, min_bp: Int) -
     if leading_ident_brace { return parse_ident_before_branch_brace(tokens: tokens, ctx: ctx, min_bp: min_bp) }
     return r
   }
-  let parsed = parse_expr_loop_no_brace(tokens: r.tokens, ctx: r.ctx, lhs: r.expr, lhs_from: tokens, min_bp: min_bp)
+  let parsed = parse_expr_loop(tokens: r.tokens, ctx: r.ctx, lhs: r.expr, lhs_from: tokens, min_bp: min_bp, before_branch: true)
   let stopped_at_infix = match infix_bp(tokens: parsed.tokens, env: ctx.env) { Present { value: _ } => true  Absent => false }
   if leading_ident_brace && !has_err(err: parsed.err) && !tok_is_lbrace(tok: token_stream_first(stream: parsed.tokens)) && !stopped_at_infix {
     parse_ident_before_branch_brace(tokens: tokens, ctx: ctx, min_bp: min_bp)
@@ -5520,92 +5410,16 @@ fn parse_expr_bp_no_brace(tokens: TokenStream, ctx: ParseContext, min_bp: Int) -
 fn parse_ident_before_branch_brace(tokens: TokenStream, ctx: ParseContext, min_bp: Int) -> ExprResult {
   let tok = token_stream_first(stream: tokens)
   let span = token_span(tok: tok)
-  let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: tokens, to: token_stream_advance(stream: tokens, n: 1) })
+  let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: tokens, to: token_stream_advance(stream: tokens, n: 1)))
   let lhs = v1.std.core.make_named_expr_node(occurrence_identity: minted.identity, name: tok.value.text, expr_data: v1.std.core.ExprVar { binding_kind: none }, children: [], inferred: none, span: span, name_span: span)
-  parse_expr_loop_no_brace(
+  parse_expr_loop(
     tokens: token_stream_advance(stream: tokens, n: 1),
     ctx: minted.ctx,
     lhs: lhs,
     lhs_from: tokens,
-    min_bp: min_bp
+    min_bp: min_bp,
+    before_branch: true
   )
-}
-
-fn parse_expr_loop_no_brace(tokens: TokenStream, ctx: ParseContext, lhs: v1.std.core.Node, lhs_from: TokenStream, min_bp: Int) -> ExprResult {
-  let tok = token_stream_first(stream: tokens)
-  if tok_is_eof(tok: tok) || tok_is_lbrace(tok: tok) {
-    ExprResult { expr: lhs, tokens: tokens, ctx: ctx, err: none }
-  } else {
-    let loop_span = token_span(tok: tok)
-    if is_ambiguous_prefix_infix_newline_boundary(tokens: tokens) {
-      let operator_span = token_span(tok: token_stream_first(stream: skip_newlines(tokens: tokens)))
-      let ambiguity_span = v1.std.core.make_file_span(file: lhs.span.file, start: lhs.span.start, end: operator_span.end)
-      return ExprResult {
-        expr: lhs,
-        tokens: tokens,
-        ctx: ctx,
-        err: parse_error(
-          msg: "ambiguous newline before prefix/infix operator '-': move the infix operator before the newline or parenthesize the unary expression",
-          span: ambiguity_span
-        )
-      }
-    }
-    let tokens = skip_continuation_newlines(tokens: tokens, env: ctx.env)
-
-    if tok_is_lparen(tok: token_stream_first(stream: tokens)) && declared_postfix_gate_admits(ops: ctx.env.syntax_spec.postfix_operators, symbol: "(", min_bp: min_bp) {
-      let r = parse_call_args(tokens: tokens, ctx: ctx)
-      if has_err(err: r.err) { return ExprResult { expr: lhs, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-      let span = token_span(tok: token_stream_first(stream: tokens))
-      let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
-      let new_lhs = make_call_expr(occurrence_identity: minted.identity, lhs: lhs, args: r.args, span: span, source_indices: ctx.source_indices)
-      parse_expr_loop_no_brace(tokens: r.tokens, ctx: parse_context_record_absorbed(ctx: minted.ctx, absorbed: lhs, into: minted.identity), lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp)
-    } else if tok_is_lbracket(tok: token_stream_first(stream: tokens)) && declared_postfix_gate_admits(ops: ctx.env.syntax_spec.postfix_operators, symbol: "[", min_bp: min_bp) {
-      let span = token_span(tok: token_stream_first(stream: tokens))
-      let r = parse_index_or_slice(tokens: tokens, ctx: ctx, base: lhs, base_from: lhs_from, span: span)
-      if has_err(err: r.err) { return r }
-      parse_expr_loop_no_brace(tokens: r.tokens, ctx: r.ctx, lhs: r.expr, lhs_from: lhs_from, min_bp: min_bp)
-    } else {
-      let bp = infix_bp(tokens: tokens, env: ctx.env)
-      match bp {
-        Present { value: bps } => {
-          if bps.left < min_bp {
-            ExprResult { expr: lhs, tokens: tokens, ctx: ctx, err: none }
-          } else {
-            match advance(tokens: tokens) {
-              AdvanceOk { token: op_tok, tokens: rest } =>
-                let op_shape = op_tok.shape
-                if is_dot_shape(shape: op_shape) {
-                  let r = expect_name(tokens: rest, env: ctx.env)
-                  if has_err(err: r.err) { return ExprResult { expr: lhs, tokens: r.tokens, ctx: ctx, err: r.err } }
-                  let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
-                  let new_lhs = v1.std.core.make_named_expr_node(occurrence_identity: minted.identity, name: r.name, expr_data: v1.std.core.ExprFieldAccess { summary: none }, children: [lhs], inferred: none, span: loop_span, name_span: r.span)
-                  parse_expr_loop_no_brace(tokens: r.tokens, ctx: minted.ctx, lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp)
-                } else if is_pipe_arrow_shape(shape: op_shape) {
-                  let r = parse_pipe_rhs(tokens: rest, ctx: ctx, receiver: lhs, receiver_from: lhs_from, receiver_to: tokens, span: loop_span)
-                  if has_err(err: r.err) { return r }
-                  parse_expr_loop_no_brace(tokens: r.tokens, ctx: r.ctx, lhs: r.expr, lhs_from: lhs_from, min_bp: min_bp)
-                } else {
-                  let tokens = skip_newlines(tokens: rest)
-                  let r = parse_expr_bp_no_brace(tokens: tokens, ctx: ctx, min_bp: bps.right)
-                  if has_err(err: r.err) { return r }
-                  let binop_opt = find_operator_binop(ops: ctx.env.syntax_spec.operators, symbol: op_tok.text)
-                  match binop_opt {
-                    Present { value: binop } => {
-                      let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
-                      let new_lhs = v1.std.core.make_expr_node(occurrence_identity: minted.identity, expr_data: v1.std.core.ExprBinOp { op: binop, algebra_field: none, operand: none }, children: [lhs, r.expr], inferred: none, span: loop_span)
-                      parse_expr_loop_no_brace(tokens: r.tokens, ctx: minted.ctx, lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp)
-                    }
-                    Absent => ExprResult { expr: lhs, tokens: r.tokens, ctx: r.ctx, err: Present { value: parse_error(msg: concat("unknown binary operator: ", op_tok.text), span: loop_span) } }
-                  }
-                }
-              AdvanceEof => ExprResult { expr: lhs, tokens: tokens, ctx: ctx, err: none }
-            }
-          }
-        }
-        Absent => ExprResult { expr: lhs, tokens: tokens, ctx: ctx, err: none }
-      }
-    }
-  }
 }
 
 fn parse_match_arms(tokens: TokenStream, ctx: ParseContext) -> ArmsResult {
@@ -5652,7 +5466,7 @@ fn parse_match_arm(tokens: TokenStream, ctx: ParseContext) -> ArmResult {
   }
   if has_err(err: r.err) { return ArmResult { arm: dummy_arm, tokens: r.tokens, ctx: r.ctx, err: r.err } }
 
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: entry, to: r.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: entry, to: r.tokens))
   let arm = v1.std.core.make_arm_node(occurrence_identity: minted.identity, pattern: pat, guard: guard, body: r.expr, span: arm_span)
   ArmResult { arm: arm, tokens: r.tokens, ctx: minted.ctx, err: none }
 }
@@ -5737,7 +5551,7 @@ fn parse_pattern(tokens: TokenStream, ctx: ParseContext) -> PatternResult {
       } else if is_variant_pattern_start(name: n) {
         parse_variant_pattern(tokens: r.tokens, ctx: ctx, name: n)
       } else {
-        let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+        let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: tokens, to: r.tokens))
         PatternResult {
           pattern: v1.std.core.Bind {
             declaration: v1.std.core.make_pattern_binder_declaration_node(occurrence_identity: minted.identity, name: n, span: r.span)
@@ -5758,7 +5572,7 @@ fn parse_pattern(tokens: TokenStream, ctx: ParseContext) -> PatternResult {
         Absent => {
           if keyword_may_bind_as_pattern_name(text: kw_text, env: ctx.env) {
             let rest = token_stream_advance(stream: tokens, n: 1)
-            let minted = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: tokens, to: rest })
+            let minted = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: tokens, to: rest))
             PatternResult {
               pattern: v1.std.core.Bind {
                 declaration: v1.std.core.make_pattern_binder_declaration_node(occurrence_identity: minted.identity, name: kw_text, span: span)
@@ -5804,7 +5618,7 @@ fn parse_variant_pattern(tokens: TokenStream, ctx: ParseContext, name: String) -
     if has_err(err: r.err) { return PatternResult { pattern: v1.std.core.Wildcard, tokens: r.tokens, ctx: r.ctx, err: r.err } }
     let r2 = expect(tokens: r.tokens, expected: ExpectRParen)
     if has_err(err: r2.err) { return PatternResult { pattern: v1.std.core.Wildcard, tokens: r2.tokens, ctx: r.ctx, err: r2.err } }
-    let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: token_stream_advance(stream: tokens, n: 1), to: r.tokens })
+    let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: token_stream_advance(stream: tokens, n: 1), to: r.tokens))
     let fb = v1.std.core.make_field_binding_node(occurrence_identity: minted.identity, field_name: "0", binding: r.pattern, span: span, name_span: v1.std.core.kernel_span(name: "0"))
     PatternResult { pattern: v1.std.core.VariantPattern { name: name, parent_enum: none, field_bindings: [fb], parent_identity: std.target_representation.VariantParentBeforeInference }, tokens: r2.tokens, ctx: minted.ctx, err: none }
   } else {
@@ -5853,7 +5667,7 @@ fn parse_variant_bindings_brace_acc(tokens: TokenStream, ctx: ParseContext, acc:
       if has_err(err: r2.err) { return BindingsResult { field_bindings: [], tokens: r2.tokens, ctx: r2.ctx, err: r2.err } }
       let e2 = eat(tokens: r2.tokens, expected: ExpectComma)
       let tokens = skip_newlines(tokens: match e2 { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => r2.tokens })
-      let minted = mint_parsed_node_identity(ctx: r2.ctx, at: ConsumedWindow { from: binding_from, to: r2.tokens })
+      let minted = mint_parsed_node_identity(ctx: r2.ctx, at: token_window_extent(from: binding_from, to: r2.tokens))
       let fb = v1.std.core.make_field_binding_node(occurrence_identity: minted.identity, field_name: field_name, binding: r2.pattern, span: bind_span, name_span: field_name_span)
       parse_variant_bindings_brace_acc(tokens: tokens, ctx: minted.ctx, acc: list_push(acc, fb))
     EatUnchanged { tokens: __eu } => {
@@ -5862,8 +5676,8 @@ fn parse_variant_bindings_brace_acc(tokens: TokenStream, ctx: ParseContext, acc:
       }
       let e2 = eat(tokens: tokens, expected: ExpectComma)
       let tokens = skip_newlines(tokens: match e2 { EatConsumed { token: _, tokens: __ec } => __ec  EatUnchanged { tokens: _ } => tokens })
-      let declaration_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: field_name_span })
-      let field_mint = mint_parsed_node_identity(ctx: declaration_mint.ctx, at: AtToken { span: field_name_span })
+      let declaration_mint = mint_parsed_node_identity(ctx: ctx, at: Present { value: field_name_span })
+      let field_mint = mint_parsed_node_identity(ctx: declaration_mint.ctx, at: Present { value: field_name_span })
       let fb = v1.std.core.make_field_binding_node(occurrence_identity: field_mint.identity,
         field_name: field_name,
         binding: v1.std.core.Bind {
@@ -5940,7 +5754,7 @@ fn parse_let(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
     if has_err(err: r2.err) { return expression_failure(tokens: r2.tokens, ctx: tr.ctx, err: r2.err) }
     let r3 = parse_required_expression_after_separator(tokens: r2.tokens, ctx: tr.ctx)
     if has_err(err: r3.err) { return r3 }
-    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: ConsumedWindow { from: tokens, to: r3.tokens })
+    let minted = mint_parsed_node_identity(ctx: r3.ctx, at: token_window_extent(from: tokens, to: r3.tokens))
     let node = v1.std.core.Node { ident: Absent, occurrence_identity: minted.identity,
       name: name, span: span, ident_span: Present { value: name_span }, children: [r3.expr],
       connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required,
@@ -5990,7 +5804,7 @@ fn parse_for(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
   if has_err(err: r.err) { return r }
   let body = r.expr
 
-  let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+  let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
   let for_expr = v1.std.core.make_named_expr_node(occurrence_identity: minted.identity, name: var_name, expr_data: v1.std.core.ExprForEach, children: [collection, body], inferred: none, span: span, name_span: var_name_span)
   ExprResult { expr: for_expr, tokens: r.tokens, ctx: minted.ctx, err: none }
 }
@@ -6085,13 +5899,13 @@ fn parse_field_init(tokens: TokenStream, ctx: ParseContext) -> FieldInitResult {
     if tok_is_colon(tok: token_stream_first(stream: name_r.tokens)) {
       let r = parse_expr(tokens: token_stream_advance(stream: name_r.tokens, n: 1), ctx: ctx)
       if has_err(err: r.err) { return FieldInitResult { field: dummy_fi, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-      let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+      let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
       let fi = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: n, value: r.expr, span: span, name_span: name_r.span)
       FieldInitResult { field: fi, tokens: r.tokens, ctx: minted.ctx, err: none }
     } else {
-      let value_mint = mint_parsed_node_identity(ctx: ctx, at: ConsumedWindow { from: tokens, to: name_r.tokens })
+      let value_mint = mint_parsed_node_identity(ctx: ctx, at: token_window_extent(from: tokens, to: name_r.tokens))
       let value = v1.std.core.make_named_expr_node(occurrence_identity: value_mint.identity, name: n, expr_data: v1.std.core.ExprVar { binding_kind: none }, children: [], inferred: none, span: span, name_span: name_r.span)
-      let field_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: ConsumedWindow { from: tokens, to: name_r.tokens })
+      let field_mint = mint_parsed_node_identity(ctx: value_mint.ctx, at: token_window_extent(from: tokens, to: name_r.tokens))
       let fi = v1.std.core.make_field_init_node(occurrence_identity: field_mint.identity, name: n, value: value, span: span, name_span: name_r.span)
       FieldInitResult { field: fi, tokens: name_r.tokens, ctx: field_mint.ctx, err: none }
     }
@@ -6102,13 +5916,13 @@ fn parse_field_init(tokens: TokenStream, ctx: ParseContext) -> FieldInitResult {
     }
     let r = parse_expr(tokens: token_stream_advance(stream: tokens, n: 2), ctx: ctx)
     if has_err(err: r.err) { return FieldInitResult { field: dummy_fi, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-    let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+    let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
     let fi = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: str_name, value: r.expr, span: span, name_span: v1.std.core.no_span())
     FieldInitResult { field: fi, tokens: r.tokens, ctx: minted.ctx, err: none }
   } else {
     let r = parse_expr(tokens: tokens, ctx: ctx)
     if has_err(err: r.err) { return FieldInitResult { field: dummy_fi, tokens: r.tokens, ctx: r.ctx, err: r.err } }
-    let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: tokens, to: r.tokens })
+    let minted = mint_parsed_node_identity(ctx: r.ctx, at: token_window_extent(from: tokens, to: r.tokens))
     let fi = v1.std.core.make_field_init_node(occurrence_identity: minted.identity, name: "_", value: r.expr, span: span, name_span: v1.std.core.no_span())
     FieldInitResult { field: fi, tokens: r.tokens, ctx: minted.ctx, err: none }
   }
@@ -6204,10 +6018,10 @@ fn collect_fn_lambda_params(tokens: TokenStream, ctx: ParseContext, acc: List<Pa
     } else {
       let tokens = skip_newlines(tokens: name_r.tokens)
       if tok_is_comma(tok: token_stream_first(stream: tokens)) {
-        let minted = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: name_r.span })
+        let minted = mint_parsed_node_identity(ctx: ctx, at: Present { value: name_r.span })
         collect_fn_lambda_params(tokens: token_stream_advance(stream: tokens, n: 1), ctx: minted.ctx, acc: list_push(acc, ParserParam { occurrence_identity: minted.identity, name: name_r.name, span: name_r.span }))
       } else {
-        let minted = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: name_r.span })
+        let minted = mint_parsed_node_identity(ctx: ctx, at: Present { value: name_r.span })
         IdentCollectResult { success: true, params: list_push(acc, ParserParam { occurrence_identity: minted.identity, name: name_r.name, span: name_r.span }), tokens: tokens, ctx: minted.ctx, err: none }
       }
     }
@@ -6235,7 +6049,7 @@ fn try_lambda_params(tokens: TokenStream, ctx: ParseContext) -> LambdaCheckResul
 fn collect_lambda_idents(tokens: TokenStream, ctx: ParseContext, acc: List<ParserParam>) -> IdentCollectResult {
   if tok_is_ident(tok: token_stream_first(stream: tokens)) {
     let tok = token_stream_first(stream: tokens)
-    let minted = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: tok.value.span })
+    let minted = mint_parsed_node_identity(ctx: ctx, at: Present { value: tok.value.span })
     let param = ParserParam { occurrence_identity: minted.identity, name: tok.value.text, span: tok.value.span }
     let new_acc = list_push(acc, param)
     match eat(tokens: token_stream_advance(stream: tokens, n: 1), expected: ExpectComma) {
@@ -6268,7 +6082,7 @@ fn parse_string_interp(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
     Present { value: v1.std.core.ShStrBegin } => {
       let prefix = tok.value.text
       let parts_init = if string_length(s: prefix) > 0 {
-        [ParsedStringPart { part: v1.std.core.Text { value: prefix }, at: AtToken { span: span } }]
+        [ParsedStringPart { part: v1.std.core.Text { value: prefix }, at: Present { value: span } }]
       } else {
         []
       }
@@ -6288,7 +6102,7 @@ fn parse_interp_parts(from: TokenStream, tokens: TokenStream, ctx: ParseContext,
   if has_err(err: r.err) {
     return ExprResult { expr: r.expr, tokens: r.tokens, ctx: r.ctx, err: Present { value: parse_error(msg: interp_body_error_message(err: r.err), span: span) } }
   }
-  let new_parts = list_push(parts, ParsedStringPart { part: v1.std.core.Interpolation { expr: r.expr }, at: ConsumedWindow { from: tokens, to: r.tokens } })
+  let new_parts = list_push(parts, ParsedStringPart { part: v1.std.core.Interpolation { expr: r.expr }, at: token_window_extent(from: tokens, to: r.tokens) })
   let tokens = r.tokens
   let ctx = r.ctx
 
@@ -6298,7 +6112,7 @@ fn parse_interp_parts(from: TokenStream, tokens: TokenStream, ctx: ParseContext,
     Present { value: v1.std.core.ShStrMid } => {
       let mid = interp_tok.value.text
       let mid_parts = if string_length(s: mid) > 0 {
-        list_push(new_parts, ParsedStringPart { part: v1.std.core.Text { value: mid }, at: AtToken { span: interp_tok.value.span } })
+        list_push(new_parts, ParsedStringPart { part: v1.std.core.Text { value: mid }, at: Present { value: interp_tok.value.span } })
       } else {
         new_parts
       }
@@ -6307,7 +6121,7 @@ fn parse_interp_parts(from: TokenStream, tokens: TokenStream, ctx: ParseContext,
     Present { value: v1.std.core.ShStrEnd } => {
       let suffix = interp_tok.value.text
       let final_parts = if string_length(s: suffix) > 0 {
-        list_push(new_parts, ParsedStringPart { part: v1.std.core.Text { value: suffix }, at: AtToken { span: interp_tok.value.span } })
+        list_push(new_parts, ParsedStringPart { part: v1.std.core.Text { value: suffix }, at: Present { value: interp_tok.value.span } })
       } else {
         new_parts
       }

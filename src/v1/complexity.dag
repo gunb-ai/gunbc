@@ -1047,151 +1047,91 @@ fn classify_parser_scc_recursion_pattern(members: List<String>, func_index: Map<
   }
 }
 
+type CallPathTarget
+  = CountSelfCalls { name: String }
+  | CountMemberCalls { members: Map<String, Bool> }
+
 fn max_path_self_calls(body: v1.std.core.Node, func_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  max_path_self_calls_with_cont(body: body, func_name: func_name, continue_calls: 0, si: si)
-}
-
-fn max_path_self_calls_with_cont(body: v1.std.core.Node, func_name: String, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  match body.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let f = v1.std.core.expr_call_func_at(texpr: body, source_indices: si)
-      let own = if f == func_name { 1 } else { 0 }
-      let arg_calls = body.children |> fold(init: 0, f: (acc, child) =>
-        let val = v1.std.core.arg_value(n: child)
-        match val.expr_data {
-          v1.std.core.ExprLambda => acc + max_path_self_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), func_name: func_name, continue_calls: 0, si: si)
-          _ => acc + max_path_self_calls_with_cont(body: val, func_name: func_name, continue_calls: 0, si: si)
-        }
-      )
-      own + arg_calls + continue_calls
-
-    v1.std.core.ExprMatch =>
-      let scrut_calls = max_path_self_calls_with_cont(body: v1.std.core.match_scrutinee(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let max_arm = v1.std.core.match_arm_nodes(texpr: body) |> fold(init: continue_calls, f: (acc, arm_node) =>
-        let arm_calls = max_path_self_calls_with_cont(body: v1.std.core.arm_body(n: arm_node), func_name: func_name, continue_calls: continue_calls, si: si)
-        if arm_calls > acc { arm_calls } else { acc }
-      )
-      scrut_calls + max_arm
-
-    v1.std.core.ExprIf =>
-      let cond_calls = max_path_self_calls_with_cont(body: v1.std.core.if_condition(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let then_calls = max_path_self_calls_with_cont(body: v1.std.core.if_then_branch(texpr: body), func_name: func_name, continue_calls: continue_calls, si: si)
-      let else_calls = match v1.std.core.if_else_branch(texpr: body) {
-        Present { value: eb } => max_path_self_calls_with_cont(body: eb, func_name: func_name, continue_calls: continue_calls, si: si)
-        Absent => continue_calls
-      }
-      let branch_max = if then_calls > else_calls { then_calls } else { else_calls }
-      cond_calls + branch_max
-
-    v1.std.core.ExprForEach =>
-
-      max_path_self_calls_with_cont(body: v1.std.core.foreach_collection(texpr: body), func_name: func_name, continue_calls: 0, si: si) + continue_calls
-
-    v1.std.core.ExprLet =>
-      let val_calls = max_path_self_calls_with_cont(body: v1.std.core.let_value(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let body_calls = match v1.std.core.let_body(texpr: body) {
-        Present { value: b } => max_path_self_calls_with_cont(body: b, func_name: func_name, continue_calls: continue_calls, si: si)
-        Absent => continue_calls
-      }
-      val_calls + body_calls
-
-    v1.std.core.ExprBlock =>
-      body.children |> reverse |> fold(init: continue_calls, f: (acc, stmt) =>
-        max_path_self_calls_with_cont(body: stmt, func_name: func_name, continue_calls: acc, si: si)
-      )
-
-    v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      let recv_calls = max_path_self_calls_with_cont(body: v1.std.core.method_receiver(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let arg_calls = v1.std.core.method_arg_nodes(texpr: body) |> fold(init: 0, f: (acc, arg_node) =>
-        let val = v1.std.core.arg_value(n: arg_node)
-        match val.expr_data {
-          v1.std.core.ExprLambda => acc + max_path_self_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), func_name: func_name, continue_calls: 0, si: si)
-          _ => acc + max_path_self_calls_with_cont(body: val, func_name: func_name, continue_calls: 0, si: si)
-        }
-      )
-      recv_calls + arg_calls + continue_calls
-
-    v1.std.core.ExprReturn =>
-      max_path_self_calls_with_cont(body: v1.std.core.return_value(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-
-    _ =>
-      body.children |> fold(init: 0, f: (acc, child) =>
-        acc + max_path_self_calls_with_cont(body: child, func_name: func_name, continue_calls: 0, si: si)
-      ) + continue_calls
-  }
-}
-
-fn max_path_self_calls_block(stmts: List<v1.std.core.Node>, func_name: String, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  stmts |> reverse |> fold(init: continue_calls, f: (acc, stmt) =>
-    max_path_self_calls_with_cont(body: stmt, func_name: func_name, continue_calls: acc, si: si)
-  )
+  max_path_calls_with_cont(body: body, target: CountSelfCalls { name: func_name }, continue_calls: 0, si: si)
 }
 
 fn max_path_target_calls(body: v1.std.core.Node, target_set: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  max_path_target_calls_with_cont(body: body, target_set: target_set, continue_calls: 0, si: si)
+  max_path_calls_with_cont(body: body, target: CountMemberCalls { members: target_set }, continue_calls: 0, si: si)
 }
 
-fn max_path_target_calls_with_cont(body: v1.std.core.Node, target_set: Map<String, Bool>, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
+fn max_path_calls_with_cont(body: v1.std.core.Node, target: CallPathTarget, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
   match body.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
       let f = v1.std.core.expr_call_func_at(texpr: body, source_indices: si)
-      let own = if set_has(m: target_set, key: f) { 1 } else { 0 }
+      let counted = match target {
+        CountSelfCalls { name: name } => f == name
+        CountMemberCalls { members: members } => set_has(m: members, key: f)
+      }
+      let own = if counted { 1 } else { 0 }
       let arg_calls = body.children |> fold(init: 0, f: (acc, child) =>
-        acc + max_path_target_calls_with_cont(body: v1.std.core.arg_value(n: child), target_set: target_set, continue_calls: 0, si: si)
+        let val = v1.std.core.arg_value(n: child)
+        let arg = match target {
+          CountSelfCalls { name: _ } => match val.expr_data {
+            v1.std.core.ExprLambda => v1.std.core.lambda_body(texpr: val)
+            _ => val
+          }
+          CountMemberCalls { members: _ } => val
+        }
+        acc + max_path_calls_with_cont(body: arg, target: target, continue_calls: 0, si: si)
       )
       own + arg_calls + continue_calls
 
     v1.std.core.ExprMatch =>
-      let scrut_calls = max_path_target_calls_with_cont(body: v1.std.core.match_scrutinee(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      let scrut_calls = max_path_calls_with_cont(body: v1.std.core.match_scrutinee(texpr: body), target: target, continue_calls: 0, si: si)
       let max_arm = v1.std.core.match_arm_nodes(texpr: body) |> fold(init: continue_calls, f: (acc, arm_node) =>
-        let arm_calls = max_path_target_calls_with_cont(body: v1.std.core.arm_body(n: arm_node), target_set: target_set, continue_calls: continue_calls, si: si)
+        let arm_calls = max_path_calls_with_cont(body: v1.std.core.arm_body(n: arm_node), target: target, continue_calls: continue_calls, si: si)
         if arm_calls > acc { arm_calls } else { acc }
       )
       scrut_calls + max_arm
 
     v1.std.core.ExprIf =>
-      let cond_calls = max_path_target_calls_with_cont(body: v1.std.core.if_condition(texpr: body), target_set: target_set, continue_calls: 0, si: si)
-      let then_calls = max_path_target_calls_with_cont(body: v1.std.core.if_then_branch(texpr: body), target_set: target_set, continue_calls: continue_calls, si: si)
+      let cond_calls = max_path_calls_with_cont(body: v1.std.core.if_condition(texpr: body), target: target, continue_calls: 0, si: si)
+      let then_calls = max_path_calls_with_cont(body: v1.std.core.if_then_branch(texpr: body), target: target, continue_calls: continue_calls, si: si)
       let else_calls = match v1.std.core.if_else_branch(texpr: body) {
-        Present { value: eb } => max_path_target_calls_with_cont(body: eb, target_set: target_set, continue_calls: continue_calls, si: si)
+        Present { value: eb } => max_path_calls_with_cont(body: eb, target: target, continue_calls: continue_calls, si: si)
         Absent => continue_calls
       }
       let branch_max = if then_calls > else_calls { then_calls } else { else_calls }
       cond_calls + branch_max
 
     v1.std.core.ExprForEach =>
-      max_path_target_calls_with_cont(body: v1.std.core.foreach_collection(texpr: body), target_set: target_set, continue_calls: 0, si: si) + continue_calls
+      max_path_calls_with_cont(body: v1.std.core.foreach_collection(texpr: body), target: target, continue_calls: 0, si: si) + continue_calls
 
     v1.std.core.ExprLet =>
-      let val_calls = max_path_target_calls_with_cont(body: v1.std.core.let_value(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      let val_calls = max_path_calls_with_cont(body: v1.std.core.let_value(texpr: body), target: target, continue_calls: 0, si: si)
       let body_calls = match v1.std.core.let_body(texpr: body) {
-        Present { value: b } => max_path_target_calls_with_cont(body: b, target_set: target_set, continue_calls: continue_calls, si: si)
+        Present { value: b } => max_path_calls_with_cont(body: b, target: target, continue_calls: continue_calls, si: si)
         Absent => continue_calls
       }
       val_calls + body_calls
 
     v1.std.core.ExprBlock =>
       body.children |> reverse |> fold(init: continue_calls, f: (acc, stmt) =>
-        max_path_target_calls_with_cont(body: stmt, target_set: target_set, continue_calls: acc, si: si)
+        max_path_calls_with_cont(body: stmt, target: target, continue_calls: acc, si: si)
       )
 
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      let recv_calls = max_path_target_calls_with_cont(body: v1.std.core.method_receiver(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      let recv_calls = max_path_calls_with_cont(body: v1.std.core.method_receiver(texpr: body), target: target, continue_calls: 0, si: si)
       let arg_calls = v1.std.core.method_arg_nodes(texpr: body) |> fold(init: 0, f: (acc, arg_node) =>
         let val = v1.std.core.arg_value(n: arg_node)
         match val.expr_data {
-          v1.std.core.ExprLambda => acc + max_path_target_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), target_set: target_set, continue_calls: 0, si: si)
-          _ => acc + max_path_target_calls_with_cont(body: val, target_set: target_set, continue_calls: 0, si: si)
+          v1.std.core.ExprLambda => acc + max_path_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), target: target, continue_calls: 0, si: si)
+          _ => acc + max_path_calls_with_cont(body: val, target: target, continue_calls: 0, si: si)
         }
       )
       recv_calls + arg_calls + continue_calls
 
     v1.std.core.ExprReturn =>
-      max_path_target_calls_with_cont(body: v1.std.core.return_value(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      max_path_calls_with_cont(body: v1.std.core.return_value(texpr: body), target: target, continue_calls: 0, si: si)
 
     _ =>
       body.children |> fold(init: continue_calls, f: (acc, child) =>
-        acc + max_path_target_calls_with_cont(body: child, target_set: target_set, continue_calls: 0, si: si)
+        acc + max_path_calls_with_cont(body: child, target: target, continue_calls: 0, si: si)
       )
   }
 }
