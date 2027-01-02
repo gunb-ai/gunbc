@@ -17724,19 +17724,8 @@ fn write_file_owner_only(path: &str, content: &[u8]) -> std::io::Result<()> {
 /// The temporary is removed on every path. Its removal failure is deliberately NOT propagated: it
 /// leaves a stray sibling and does not affect what the target is, and reporting it as a write
 /// failure would say the repository was not created when it was.
-// THE CREATE-NEW REALIZATION IS NOT WRITTEN HERE ANY MORE, AND THAT IS THE POINT.
-//
-// This function used to be a hand-written twin of the Rust source string
-// v1.compiler.emit_rust emitted into every compiled program. One fact, two authorities: review
-// 5089156132 on gunbc#10069 repaired the defect in THIS one while the emitted spelling still
-// opened the target directly, so a failed emitted write left a partial repository the model
-// reported as never created. The two were brought back into agreement by hand, and #10069's own
-// annotation admitted that nothing but review held them there.
-//
-// The implementation now has ONE home, extdeps.filesystem.rust_realization, and both consumers
-// receive its exact bytes: the emitted crate through its lib.rs root, the seed through the
-// committed generated artifact this call resolves to. The regeneration and fixed-point gates
-// refuse drift on that artifact, so the agreement is machine-held rather than review-held.
+// The seed reexports the file transport from v1_rt. Both paths share its staging
+// registry and sequence counter, including when a stage crosses the API boundary.
 use crate::gunbc_file_transport_generated::gunbc_file_link_create_new as link_file_create_new;
 use crate::gunbc_file_transport_generated::gunbc_file_write_create_new as write_file_create_new;
 
@@ -17750,96 +17739,25 @@ use crate::gunbc_file_transport_generated::gunbc_file_write_create_new as write_
 mod write_file_create_new_tests {
     use crate::cli_run::in_fresh_process;
 
-    // ---------------------------------------------------------------------------------------
-    // PROJECTION INTEGRITY, EXECUTED RATHER THAN ASSERTED.
-    //
-    // This module's whole claim is that ONE authority
-    // (extdeps.filesystem.rust_realization rust_file_write_create_new_fn_def) reaches two committed
-    // consumers verbatim. A one-time manual comparison is a receipt about the tree that existed when
-    // someone ran it; it is not enforcement, and external review required this to execute. A future
-    // rustfmt release or a generator edit could reopen the difference without touching the authority
-    // at all, and nothing would say so.
-    //
-    // THIS IS NOT THE FORBIDDEN EQUALITY WITNESS. That pattern pins two independently authored
-    // implementations to each other and calls the agreement a guarantee. There is one implementation
-    // here; this checks that its two PROJECTIONS carry it unchanged, which is necessary precisely
-    // because one of those paths passes through an external canonicalizer this repo does not own.
-    //
-    // The fourth assertion is the load-bearing one: `cargo fmt --all --check` is a declared rung
-    // drop as a merge gate, so nothing else in CI would notice the seed artifact drifting out of
-    // rustfmt's fixed point.
-    fn repo_root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("stage0 crate sits three levels under the repo root")
-            .to_path_buf()
-    }
-
-    // THE BLOCK, NOT THE FUNCTION. Extraction starts at the generated CONSTANT, not at `pub fn`.
-    // Starting at the function would leave a real blind spot the moment the limit became a named
-    // authority: seed renders 1024, v1_rt renders a stale 512, the function bytes match, BOTH
-    // projections compile, this control stays green, and the two behave differently. "It would not
-    // compile without the constant" proves presence, never agreement.
-    const CANONICAL_BLOCK_MARKER: &str = "pub const GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT";
-
-    fn extract_create_new_definition(source: &str, what: &str) -> String {
-        let start = source
-            .find(CANONICAL_BLOCK_MARKER)
-            .unwrap_or_else(|| panic!("{what} does not carry the create-new canonical block"));
-        let rest = &source[start..];
-        let end = rest
-            .find("\n}\n")
-            .unwrap_or_else(|| panic!("{what}'s definition is not brace-terminated"));
-        rest[..end + 3].to_string()
-    }
-
     #[test]
-    fn both_projections_carry_the_one_authority_verbatim() {
-        let root = repo_root();
-        let seed_path = root.join("src/v1/stage0/src/gunbc_file_transport_generated.rs");
-        let runtime_path = root.join("src/v1/stage0/src/v1_rt.rs");
-
-        let seed_src = std::fs::read_to_string(&seed_path).expect("seed projection");
-        let runtime_src = std::fs::read_to_string(&runtime_path).expect("runtime projection");
-
-        let seed = extract_create_new_definition(&seed_src, "the generated seed module");
-        let runtime = extract_create_new_definition(&runtime_src, "emitted v1_rt");
-
-        // (2) exactly once in the runtime projection -- a second copy would be a second authority,
-        // checked for the constant AND the function, since either alone could be duplicated.
-        for marker in [CANONICAL_BLOCK_MARKER, "pub fn gunbc_file_write_create_new"] {
-            assert_eq!(
-                runtime_src.matches(marker).count(),
-                1,
-                "v1_rt must carry {marker} exactly once",
-            );
+    fn the_seed_imports_the_runtime_transport_once() {
+        let seed = include_str!("gunbc_file_transport_generated.rs");
+        let runtime = include_str!("v1_rt.rs");
+        for marker in [
+            "pub const GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT",
+            "pub fn gunbc_file_write_create_new",
+        ] {
+            assert_eq!(runtime.matches(marker).count(), 1);
+            assert!(!seed.contains(marker));
         }
-        // The block really must carry the limit, or the extraction range proves nothing about it.
-        assert!(
-            seed.starts_with(CANONICAL_BLOCK_MARKER),
-            "the compared range must begin at the generated limit, not at the function",
-        );
-        // (3) the two extracted byte ranges are identical
-        assert_eq!(
-            seed, runtime,
-            "the seed artifact and emitted v1_rt must carry byte-identical definitions",
-        );
-
-        // (4) the seed artifact is already at rustfmt's fixed point
-        let fmt = std::process::Command::new("rustfmt")
-            .args(["--edition", "2021", "--emit", "stdout", "--quiet"])
-            .arg(&seed_path)
-            .output()
-            .expect("rustfmt must be available: this check refuses rather than skipping");
-        assert!(fmt.status.success(), "rustfmt failed on the seed artifact");
-        let formatted = String::from_utf8(fmt.stdout).expect("rustfmt output is utf-8");
-        assert_eq!(
-            extract_create_new_definition(&formatted, "rustfmt output"),
-            seed,
-            "the seed artifact must already be at rustfmt's fixed point, or the two projections \
-             will drift the next time a formatter runs over one of them",
-        );
+        let module = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/gunbc_file_transport_generated.rs");
+        let status = std::process::Command::new("rustfmt")
+            .args(["--edition", "2021", "--check"])
+            .arg(module)
+            .status()
+            .expect("check the generated file transport with rustfmt");
+        assert!(status.success());
     }
 
     // A prior process can leave a stale first candidate. Its bytes must survive

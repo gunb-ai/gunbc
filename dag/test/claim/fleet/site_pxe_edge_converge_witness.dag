@@ -1303,6 +1303,7 @@ fn disk_report(host: product.host_identity.HostIdentity, serial: String, model: 
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: Present { value: serial as std.types.NonEmptyStr },
     reported_model: Present { value: model as std.types.NonEmptyStr },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: test.fixture.installer_udev_answer.composed_namespace_serial(model: model, sn: serial) }, id_serial_short: std.optional.Present { value: serial }, id_model: std.optional.Present { value: model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -1326,6 +1327,17 @@ fn host_021171_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstal
     disk_admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
     architecture: extdeps.toolchain.types.Aarch64,
   }
+}
+
+fn host_021171_match_serial_text() -> String =
+  test.fixture.installer_udev_answer.composed_namespace_serial(model: witness_host_021171_disk_model, sn: witness_host_021171_disk_serial)
+
+fn host_021171_request_with_view(read_at: std.types.EpochMs) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+  request_with_disk(
+    client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client,
+    disk: disk_report(host: gunbc.fleet.fleet_host_identity.operator_host_021171, serial: witness_host_021171_disk_serial, model: witness_host_021171_disk_model, read_at: read_at),
+    admission_window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+  )
 }
 
 fn srv14_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
@@ -1385,7 +1397,7 @@ fn has_key_at(document: extdeps.languages.yaml.types.YamlValue, path: std.types.
 }
 
 test fn an_admitted_request_binds_its_client_and_architecture() -> Bool {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request(), decided_at: witness_decision_at) {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request_with_view(witness_host_021171_disk_read_at), decided_at: witness_decision_at) {
     gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
       binding.architecture == extdeps.toolchain.types.Aarch64
         && production_request_binds_once(client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client, bindings: [binding])
@@ -1402,11 +1414,11 @@ test fn an_unparseable_request_client_closes_the_gate() -> Bool {
 }
 
 test fn the_pinned_seed_renders_the_match_block_for_the_hosts_own_disk() -> Bool {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_rendering(request: host_021171_request(), decided_at: witness_decision_at) {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_seed_rendering(request: host_021171_request_with_view(witness_host_021171_disk_read_at), decided_at: witness_decision_at) {
     gunbc.fleet.site_pxe_edge_converge.SeedTargetDiskWithheld { host: _, cause: _ } => false
     gunbc.fleet.site_pxe_edge_converge.SeedRendered { user_data: user_data } =>
       scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "name"]) == "direct"
-        && scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "serial"]) == witness_host_021171_disk_serial
+        && scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "serial"]) == host_021171_match_serial_text()
         && scalar_at(document: user_data, path: ["autoinstall", "storage", "layout", "match", "model"]) == witness_host_021171_disk_model
         && !has_key_at(document: user_data, path: ["autoinstall", "storage", "layout", "ssd"])
         && !has_key_at(document: user_data, path: ["autoinstall", "storage", "layout", "size"])
@@ -1416,9 +1428,9 @@ test fn the_pinned_seed_renders_the_match_block_for_the_hosts_own_disk() -> Bool
 }
 
 test fn the_seed_served_to_a_bound_client_names_the_disk_serial() -> Bool {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request(), decided_at: witness_decision_at) {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request_with_view(witness_host_021171_disk_read_at), decided_at: witness_decision_at) {
     gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
-      string_contains(s: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: witness_host_021171_disk_serial)
+      string_contains(s: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: host_021171_match_serial_text())
         && string_contains(s: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: "match:")
     _ => false
   }
@@ -1495,7 +1507,7 @@ test fn a_disk_nobody_read_is_withheld_with_a_typed_cause() -> Bool {
 }
 
 test fn a_withheld_disk_withholds_only_its_own_host() -> Bool {
-  let admissions = map(append(gunbc.host.network_install.network_install_requests_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171), [srv14_request()]), r => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: r, decided_at: witness_decision_at))
+  let admissions = map([host_021171_request_with_view(witness_host_021171_disk_read_at), srv14_request()], r => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: r, decided_at: witness_decision_at))
   let bindings = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_bindings(admissions: admissions)
   length(bindings) == 1
     && length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_withheld(admissions: admissions)) == 1
@@ -1531,13 +1543,13 @@ test fn a_stale_disk_reading_refuses_the_install_and_a_fresh_one_binds() -> Bool
 
 test fn the_fleet_row_goes_stale_at_the_instant_it_is_decided_and_not_one_it_carries() -> Bool {
   let deadline = witness_host_021171_disk_read_at + gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request(), decided_at: deadline) {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request_with_view(witness_host_021171_disk_read_at), decided_at: deadline) {
     gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: binding } =>
       string_contains(s: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: binding.seed) as String, pattern: witness_host_021171_disk_serial)
     gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: _ } => false
     gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => false
   }
-    && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request(), decided_at: deadline + 1) {
+    && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request_with_view(witness_host_021171_disk_read_at), decided_at: deadline + 1) {
       gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } =>
         withheld_names_host(client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client, standing: standing)
           && match get(xs: refusals_of(st: standing), index: 0) {
@@ -1554,6 +1566,28 @@ test fn the_fleet_row_goes_stale_at_the_instant_it_is_decided_and_not_one_it_car
       gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: _ } => false
       gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => false
     }
+}
+
+test fn the_committed_fleet_row_without_the_installers_view_refuses_naming_the_read() -> Bool {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: host_021171_request(), decided_at: witness_decision_at) {
+    gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } =>
+      withheld_names_host(client: gunbc.fleet.site_pxe_edge_converge.host_021171_install_client, standing: standing)
+        && match get(xs: refusals_of(st: standing), index: 0) {
+          Absent => false
+          Present { value: refusal } => match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_refusal_target_disk_cause(refusal: refusal) {
+            Absent => false
+            Present { value: cause } => match cause {
+              gunbc.provisioning.install_target_disk.InstallerReadingNotTaken { host: h, device: d, read_to_do: r } =>
+                h == gunbc.fleet.fleet_host_identity.operator_host_021171
+                  && (d as String) == "nvme0n1"
+                  && string_contains(s: r as String, pattern: "udevadm info --query=property --name=/dev/nvme0n1")
+              _ => false
+            }
+          }
+        }
+    gunbc.fleet.site_pxe_edge_converge.RequestBound { binding: _ } => false
+    gunbc.fleet.site_pxe_edge_converge.RequestClientUnparseable { error: _ } => false
+  }
 }
 
 test fn the_http_unit_binds_only_srv4s_onboarding_address() -> Bool {
