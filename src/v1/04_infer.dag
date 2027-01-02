@@ -4518,40 +4518,7 @@ fn nominal_coproduct_applied_argument_conflict(
       declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope) == false {
     false
   } else {
-    let declared_args = applied_type_arguments_of_side(n: declared, scope: scope)
-    let produced_args = applied_type_arguments_of_side(n: produced, scope: scope)
-    if (declared_args |> count) == 0 || (declared_args |> count) != (produced_args |> count) {
-      false
-    } else {
-      coproduct_applied_type_arguments_conflict_scan(
-        declared_args: declared_args, produced_args: produced_args, scope: scope)
-    }
-  }
-}
-
-fn coproduct_applied_type_arguments_conflict_scan(
-  declared_args: List<v1.std.core.Node>,
-  produced_args: List<v1.std.core.Node>,
-  scope: v1.compiler.infer_queries.InferScope
-) -> Bool {
-  match declared_args |> first {
-    Present { value: d } =>
-      match produced_args |> first {
-        Present { value: p } =>
-          let produced_name = v1.std.core.authored_name_at(
-            source_indices: scope.type_env.source_indices, node: v1.compiler.infer_types.child_type_node(ch: p))
-          if produced_name != "Unit"
-            && applied_type_argument_conflicts(declared_arg: d, produced_arg: p, scope: scope) {
-            true
-          } else {
-            coproduct_applied_type_arguments_conflict_scan(
-              declared_args: declared_args |> skip(1),
-              produced_args: produced_args |> skip(1),
-              scope: scope)
-          }
-        Absent => false
-      }
-    Absent => false
+    applied_type_arguments_conflict(declared: declared, produced: produced, scope: scope)
   }
 }
 
@@ -4855,14 +4822,24 @@ fn applied_type_argument_conflicts(
     Present { value: marker_conflict } => marker_conflict
     Absent =>
       if declared_arg.return_cardinality == v1.std.core.CardOptional || produced_arg.return_cardinality == v1.std.core.CardOptional
-        || applied_type_argument_is_nested_application(n: declared_arg, scope: scope)
-        || applied_type_argument_is_nested_application(n: produced_arg, scope: scope)
         || v1.compiler.infer_types.type_node_is_callable(n: declared_arg) || v1.compiler.infer_types.type_node_is_callable(n: produced_arg) {
         false
+      } else if applied_type_argument_is_nested_application(n: declared_arg, scope: scope)
+          || applied_type_argument_is_nested_application(n: produced_arg, scope: scope) {
+        let declared_name = v1.std.core.authored_name_at(source_indices: source_indices, node: declared_arg)
+        let produced_name = v1.std.core.authored_name_at(source_indices: source_indices, node: produced_arg)
+        (declared_arg.children |> count) > 0
+          && (declared_arg.children |> count) == (produced_arg.children |> count)
+          && applied_type_argument_identity_known(name: declared_name, scope: scope)
+          && applied_type_argument_identity_known(name: produced_name, scope: scope)
+          && nominal_product_heads_agree(declared: declared_arg, produced: produced_arg, declared_name: declared_name, produced_name: produced_name, scope: scope)
+          && applied_type_arguments_conflict_scan(declared_args: declared_arg.children, produced_args: produced_arg.children, scope: scope)
       } else {
         let d_name = v1.std.core.authored_name_at(source_indices: source_indices, node: d)
         let p_name = v1.std.core.authored_name_at(source_indices: source_indices, node: p)
-        if applied_type_argument_identity_known(name: d_name, scope: scope) == false
+        if (p_name == "Unit" && is_solver_unit_placeholder(source_node: p))
+          || (d_name == "Unit" && is_solver_unit_placeholder(source_node: d))
+          || applied_type_argument_identity_known(name: d_name, scope: scope) == false
           || applied_type_argument_identity_known(name: p_name, scope: scope) == false {
           false
         } else {
@@ -6822,7 +6799,7 @@ fn cast_source_declaration(inner: v1.std.core.Node, scope: v1.compiler.infer_que
   }
 }
 
-fn cast_source_is_solver_unit_placeholder(source_node: v1.std.core.Node) -> Bool {
+fn is_solver_unit_placeholder(source_node: v1.std.core.Node) -> Bool {
   match source_node.occurrence_identity {
     std.occurrence_identity.OccurrenceSynthetic => source_node.ident_span == v1.std.core.unit_type.ident_span
     _ => false
@@ -6897,7 +6874,7 @@ fn value_type_is_declared_nominal(t: v1.std.core.Node, scope: v1.compiler.infer_
   (v1.compiler.type_head_exposure.type_head_exposure_is_product(exposure: expected_type_head_exposure(formal: t, scope: scope))
     || v1.compiler.type_head_exposure.type_head_exposure_is_coproduct(exposure: expected_type_head_exposure(formal: t, scope: scope)))
     && match v1.compiler.infer_env.type_reference_declaration_ref(n: t, source_indices: scope.type_env.source_indices, env: scope.type_env) {
-      Absent => !cast_source_is_solver_unit_placeholder(source_node: t)
+      Absent => !is_solver_unit_placeholder(source_node: t)
       Present { value: d } =>
         !(gunbc.structural_realization_bindings.kernel_grounding_rows |> any(r => std.decl_ref.declaration_ref_eq(a: r.carrier, b: d)))
           && !std.decl_ref.declaration_ref_eq(a: d, b: std.decl_ref.decl_ref(module_path: "std.types", decl_name: "Unit"))
@@ -6946,10 +6923,13 @@ fn resolve_method_result(
 fn algebra_method_argument_diags(method_name: String, template: std.algebra.AlgebraFieldTemplate?, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, result_type: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope, span: std.types.SourceSpan) -> List<v1.std.core.ErrorNode> {
   match template {
     Present { value: t } =>
-      if t.name == "map_insert" {
+      let receiver_type = v1.compiler.infer_types.resolved_type(n: receiver)
+      if t.name == "map" && receiver_type.return_cardinality == v1.std.core.CardOptional {
+        let shape = v1.compiler.infer_types.node_type_shape(n: receiver_type, source_indices: scope.type_env.source_indices)
+        [v1.std.core.make_error_node(diagnostic: v1.std.core.MethodNotFound { method: method_name, receiver_type: concat(shape, "?"), span: span }, module_name: scope.module_name)]
+      } else if t.name == "map_insert" {
         map_insert_argument_diags(method: method_name, receiver: receiver, args: args, scope: scope, span: span)
       } else {
-        let receiver_type = v1.compiler.infer_types.resolved_type(n: receiver)
         let self_is_host_text = v1.compiler.infer_types.template_return_is_receiver_self(template: t)
           && match v1.compiler.infer_env.text_representation_by_identity(n: result_type, env: scope.type_env) { std.coercion.HostText => true  _ => false }
         let formal_diags = t.param_types |> skip(1) |> enumerate |> flat_map(pr => {

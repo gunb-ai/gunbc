@@ -1,16 +1,5 @@
 //! Typed Codex app-server --stdio session driver (#8166 RejectAndFinishNow).
 
-// CLIPPY ROSTER -- 13 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 13
-)]
-
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -378,7 +367,14 @@ fn build_turn_start_line(
     serde_json::to_string(&line).map_err(|e| format!("serialize turn/start: {e}"))
 }
 
-pub fn run_cli_main() -> i32 {
+fn run_cli(
+    mut args: impl Iterator<Item = String>,
+) -> Result<CodexStdioSessionResult, (i32, String)> {
+    let parse_id = |name: &str, value: Option<String>| {
+        let raw = value.ok_or_else(|| (2, format!("missing value for {name}")))?;
+        raw.parse::<i64>()
+            .map_err(|e| (2, format!("invalid {name} {raw:?}: {e}")))
+    };
     let mut executable = None;
     let mut codex_home = None;
     let mut cwd = None;
@@ -389,141 +385,55 @@ pub fn run_cli_main() -> i32 {
     let mut thread_start_id: i64 = 4;
     let mut turn_start_id: i64 = 5;
 
-    let args: Vec<String> = std::env::args().collect();
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--executable" => {
-                i += 1;
-                executable = args.get(i).cloned();
-            }
-            "--codex-home" => {
-                i += 1;
-                codex_home = args.get(i).cloned();
-            }
-            "--cwd" => {
-                i += 1;
-                cwd = args.get(i).cloned();
-            }
-            "--preamble-file" => {
-                i += 1;
-                preamble_file = args.get(i).cloned();
-            }
-            "--user-input" => {
-                i += 1;
-                user_input = args.get(i).cloned();
-            }
-            "--client-command-id" => {
-                i += 1;
-                client_command_id = args.get(i).cloned();
-            }
-            "--client-command-id-path" => {
-                i += 1;
-                client_command_id_path = args.get(i).cloned();
-            }
-            "--thread-start-id" => {
-                i += 1;
-                match args.get(i) {
-                    None => {
-                        eprintln!(
-                            "codex_app_server_stdio_session: missing value for --thread-start-id"
-                        );
-                        return 2;
-                    }
-                    Some(s) => match s.parse::<i64>() {
-                        Ok(id) => thread_start_id = id,
-                        Err(e) => {
-                            eprintln!(
-                                "codex_app_server_stdio_session: invalid --thread-start-id {:?}: {e}",
-                                s
-                            );
-                            return 2;
-                        }
-                    },
-                }
-            }
-            "--turn-start-id" => {
-                i += 1;
-                match args.get(i) {
-                    None => {
-                        eprintln!(
-                            "codex_app_server_stdio_session: missing value for --turn-start-id"
-                        );
-                        return 2;
-                    }
-                    Some(s) => match s.parse::<i64>() {
-                        Ok(id) => turn_start_id = id,
-                        Err(e) => {
-                            eprintln!(
-                                "codex_app_server_stdio_session: invalid --turn-start-id {:?}: {e}",
-                                s
-                            );
-                            return 2;
-                        }
-                    },
-                }
-            }
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--executable" => executable = args.next(),
+            "--codex-home" => codex_home = args.next(),
+            "--cwd" => cwd = args.next(),
+            "--preamble-file" => preamble_file = args.next(),
+            "--user-input" => user_input = args.next(),
+            "--client-command-id" => client_command_id = args.next(),
+            "--client-command-id-path" => client_command_id_path = args.next(),
+            "--thread-start-id" => thread_start_id = parse_id(&flag, args.next())?,
+            "--turn-start-id" => turn_start_id = parse_id(&flag, args.next())?,
             _ => {}
         }
-        i += 1;
     }
 
-    if executable.is_none() {
-        eprintln!("codex_app_server_stdio_session: missing --executable");
-        return 2;
-    }
-    if codex_home.is_none() {
-        eprintln!("codex_app_server_stdio_session: missing --codex-home");
-        return 2;
-    }
-    if cwd.is_none() {
-        eprintln!("codex_app_server_stdio_session: missing --cwd");
-        return 2;
-    }
-    if preamble_file.is_none() {
-        eprintln!("codex_app_server_stdio_session: missing --preamble-file");
-        return 2;
-    }
-    if user_input.is_none() {
-        eprintln!("codex_app_server_stdio_session: missing --user-input");
-        return 2;
-    }
-    if client_command_id.is_none() {
-        eprintln!("codex_app_server_stdio_session: missing --client-command-id");
-        return 2;
-    }
-    if client_command_id_path.is_none() {
-        eprintln!("codex_app_server_stdio_session: missing --client-command-id-path");
-        return 2;
-    }
+    let required =
+        |name: &str, value: Option<String>| value.ok_or_else(|| (2, format!("missing {name}")));
+    let executable = required("--executable", executable)?;
+    let codex_home = required("--codex-home", codex_home)?;
+    let cwd = required("--cwd", cwd)?;
+    let preamble_file = required("--preamble-file", preamble_file)?;
+    let user_input = required("--user-input", user_input)?;
+    let client_command_id = required("--client-command-id", client_command_id)?;
+    let client_command_id_path = required("--client-command-id-path", client_command_id_path)?;
 
-    let preamble_content = match std::fs::read_to_string(preamble_file.as_ref().unwrap()) {
-        Ok(content) => content,
-        Err(e) => {
-            eprintln!("codex_app_server_stdio_session: read preamble file: {e}");
-            return 1;
-        }
-    };
-
-    let preamble_lines: Vec<String> = preamble_content
+    let preamble_lines: Vec<String> = std::fs::read_to_string(preamble_file)
+        .map_err(|e| (1, format!("read preamble file: {e}")))?
         .lines()
-        .filter(|l| !l.is_empty())
-        .map(|l| l.to_string())
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
         .collect();
 
-    let req = CodexStdioSessionRequest {
-        executable: Path::new(executable.as_ref().unwrap()),
-        codex_home: Path::new(codex_home.as_ref().unwrap()),
-        cwd: Path::new(cwd.as_ref().unwrap()),
+    run_codex_app_server_stdio_session(CodexStdioSessionRequest {
+        executable: Path::new(&executable),
+        codex_home: Path::new(&codex_home),
+        cwd: Path::new(&cwd),
         preamble_lines: &preamble_lines,
-        user_input: user_input.as_ref().unwrap(),
-        client_command_id: client_command_id.as_ref().unwrap(),
-        client_command_id_path: Path::new(client_command_id_path.as_ref().unwrap()),
+        user_input: &user_input,
+        client_command_id: &client_command_id,
+        client_command_id_path: Path::new(&client_command_id_path),
         thread_start_rpc_id: thread_start_id,
         turn_start_wire_id: turn_start_id,
-    };
+    })
+    .map_err(|why| (1, why))
+}
 
-    match run_codex_app_server_stdio_session(req) {
+#[allow(clippy::disallowed_macros)]
+pub fn run_cli_main() -> i32 {
+    match run_cli(std::env::args().skip(1)) {
         Ok(result) => {
             if !result.stdout.is_empty() {
                 print!("{}", result.stdout);
@@ -533,9 +443,9 @@ pub fn run_cli_main() -> i32 {
             }
             result.exit_code
         }
-        Err(why) => {
+        Err((code, why)) => {
             eprintln!("codex_app_server_stdio_session: {why}");
-            1
+            code
         }
     }
 }
@@ -543,6 +453,23 @@ pub fn run_cli_main() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_checks_ids_immediately_then_required_flags_in_order() {
+        let error = |args: &[&str]| run_cli(args.iter().map(|s| s.to_string())).err();
+        assert_eq!(
+            error(&["--thread-start-id"]),
+            Some((2, "missing value for --thread-start-id".to_owned()))
+        );
+        assert_eq!(
+            error(&["--ignore", "--executable", "cmd", "--turn-start-id", "-1"]),
+            Some((2, "missing --codex-home".to_owned()))
+        );
+        assert_eq!(
+            error(&["--executable", "cmd", "--executable"]),
+            Some((2, "missing --executable".to_owned()))
+        );
+    }
 
     #[test]
     fn build_turn_start_line_escapes_json_in_user_input() {

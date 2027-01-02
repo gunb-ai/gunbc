@@ -1,0 +1,13 @@
+module gunbc.codex_stdio_session_seed_growth
+
+
+data session_cli: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.codex_app_server_stdio_session", decl_name: "run_cli", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.codex_app_server_stdio_session.tests", decl_name: "cli_checks_ids_immediately_then_required_flags_in_order", field: std.decl_ref.WholeDeclaration },
+  ],
+  reason: "The standalone stdio executable reads process arguments and the preamble file before it can start a session. One parser reports errors to the executable and lets the test check the same failures without spawning the server.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Delete the parser and its refusal test when the executable receives a typed session request directly or the standalone executable goes away.",
+  current_boundary: "run_cli checks ID values as it reads them, requires the seven session inputs in order and hands the request to run_codex_app_server_stdio_session. run_cli_main writes the outcome and returns the exit code."
+}
