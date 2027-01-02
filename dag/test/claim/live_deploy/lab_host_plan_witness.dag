@@ -133,10 +133,11 @@ test fn a_non_srv1_host_with_sysctl_one_does_not_get_a_ready_sandbox_from_srv1s_
 }
 
 test fn unobserved_apparmor_with_known_os_refuses_sandbox_rather_than_defaulting() -> Bool {
+  let the_blank_kernel = gunbc.host.host_software_surface.blank_kernel()
   let surface = gunbc.host.host_software_surface.software_surface(
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     os: gunbc.host.host_software_surface.srv1_software_surface().os_release.value,
-    kernel: gunbc.host.host_software_surface.blank_kernel(),
+    kernel: the_blank_kernel,
     apparmor: gunbc.host.host_software_surface.srv1_software_surface().apparmor_userns.value,
     programs: gunbc.host.host_software_surface.srv1_software_surface().programs.value,
     sudo_policy: gunbc.host.host_software_surface.srv1_software_surface().sudo_policy.value,
@@ -146,7 +147,7 @@ test fn unobserved_apparmor_with_known_os_refuses_sandbox_rather_than_defaulting
   let cleared = gunbc.host.host_software_surface.software_surface(
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     os: surface.os_release.value,
-    kernel: gunbc.host.host_software_surface.blank_kernel(),
+    kernel: the_blank_kernel,
     apparmor: gunbc.host.host_software_surface.HostSysctlFact {
       name: extdeps.linux.apparmor_userns.apparmor_restrict_unprivileged_userns_sysctl_name,
       value: none,
