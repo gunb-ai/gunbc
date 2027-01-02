@@ -2825,14 +2825,14 @@ fn belt_unit_run_refused(node_id: String) -> gunbc.roadmap.roadmap_workflow_prog
 
 test fn an_empty_node_id_refuses_its_run_before_the_slot_list_is_read() -> Bool {
   match test.claim.roadmap.roadmap_belt_actuate_witness.belt_unit_run_refused(node_id: "") {
-    gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } => string_contains(s: detail, pattern: "empty")
+    gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } => std.algebra.string_contains(s: detail, pattern: "empty")
     _ => false
   }
 }
 
 test fn an_overlong_node_id_refuses_its_run_before_the_slot_list_is_read() -> Bool {
-  match test.claim.roadmap.roadmap_belt_actuate_witness.belt_unit_run_refused(node_id: unit_name_overlong_node()) {
-    gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } => string_contains(s: detail, pattern: "255")
+  match test.claim.roadmap.roadmap_belt_actuate_witness.belt_unit_run_refused(node_id: test.claim.roadmap.roadmap_belt_actuate_witness.unit_name_overlong_node()) {
+    gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } => std.algebra.string_contains(s: detail, pattern: "255")
     _ => false
   }
 }
@@ -3280,4 +3280,41 @@ test fn a_seen_live_slot_outranks_a_slot_whose_liveness_was_unreadable() -> Bool
   (match live_and_unreadable { std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true _ => false })
     && (match only_unreadable { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: _ } => true _ => false })
     && (match none_seen { std.durable_exclusive_hold.HolderObservedDead { evidence: _ } => true _ => false })
+}
+
+test fn a_refused_start_record_read_says_unreadable_with_its_cause() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "EIO: input/output error" },
+  ) {
+    gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail } => detail == "EIO: input/output error"
+    _ => false
+  }
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "EIO: input/output error" },
+    )
+}
+
+test fn a_missing_start_record_file_says_there_is_none() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "open /log/worker-spawn-failure: No such file or directory" },
+  ) {
+    gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence } => evidence == ""
+    _ => false
+  }
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "open /log/worker-spawn-failure: No such file or directory" },
+    )
+}
+
+test fn a_written_start_record_read_still_parses_to_the_record_it_names() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{\"worker_slot\":1,\"evidence\":\"container create: the runtime refused the unit\"}" },
+  ) {
+    gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal, evidence } =>
+      ordinal == 1 && evidence == "container create: the runtime refused the unit"
+    _ => false
+  }
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{\"worker_slot\":1,\"evidence\":\"container create: the runtime refused the unit\"}" },
+    )
 }

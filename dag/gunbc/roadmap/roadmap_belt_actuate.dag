@@ -2867,6 +2867,25 @@ type BeltDeadAttemptPane
   | BeltDeadAttemptPaneAbsent
   | BeltDeadAttemptPaneUnobserved { reason: String }
 
+fn belt_spawn_failure_record_of_read(read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord {
+  match read {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => gunbc.roadmap.roadmap_workflow_progress.spawn_failure_record_read(content: c)
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
+      if std.algebra.string_contains(s: error, pattern: "No such file") {
+        gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" }
+      } else {
+        gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: error }
+      }
+  }
+}
+
+fn belt_spawn_failure_evidence_present_of_read(read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> Bool {
+  match read {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => !std.algebra.string_contains(s: error, pattern: "No such file")
+  }
+}
+
 fn belt_reap_session_for_instance(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   session_name: String,
@@ -6018,14 +6037,8 @@ fn belt_attempt_verification_evidence(
               extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => c
               extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => ""
             },
-            spawn_failure_present: match spawn_failure {
-              extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: _ } => true
-              extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => false
-            },
-            spawn_failure_record: match spawn_failure {
-              extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => gunbc.roadmap.roadmap_workflow_progress.spawn_failure_record_read(content: c)
-              extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" }
-            },
+            spawn_failure_present: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(read: spawn_failure),
+            spawn_failure_record: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(read: spawn_failure),
             provider_events_readable: reads.provider_events_readable,
             provider_events: reads.provider_events,
             provider_events_error: reads.provider_events_error,
@@ -6192,14 +6205,8 @@ fn belt_workflow_attempt_evidence_for_key(
       extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => c
       extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => ""
     },
-    spawn_failure_present: match spawn_failure {
-      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: _ } => true
-      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => false
-    },
-    spawn_failure_record: match spawn_failure {
-      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => gunbc.roadmap.roadmap_workflow_progress.spawn_failure_record_read(content: c)
-      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" }
-    },
+    spawn_failure_present: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(read: spawn_failure),
+    spawn_failure_record: gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(read: spawn_failure),
     provider_events_readable: verification.provider_events_readable,
     provider_events: verification.provider_events,
     provider_events_error: verification.provider_events_error,

@@ -556,9 +556,10 @@ type ProviderRunBoundaryFacts {
   boundary_lines: Int
   newest_named_unit: Int?
   stream_refused: Bool
+  events_read: Int
 }
 
-fn provider_run_resumes_own_run(state: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, event: ProviderEvent) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState {
+fn provider_run_resumes_own_run(state: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, event: gunbc.roadmap.roadmap_provider_events.ProviderEvent) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState {
   match gunbc.roadmap.roadmap_provider_events.provider_run_boundary_unit_named(raw: event.raw) {
     std.optional.Present { value: _ } => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "resumed" }
     std.optional.Absent => state
@@ -587,7 +588,7 @@ fn provider_execution_fold_event(
   }
 }
 
-fn provider_run_boundary_event_line(kind: ProviderEventKind) -> Bool {
+fn provider_run_boundary_event_line(kind: gunbc.roadmap.roadmap_provider_events.ProviderEventKind) -> Bool {
   match kind {
     gunbc.roadmap.roadmap_provider_events.RunResumed => true
     gunbc.roadmap.roadmap_provider_events.RunRedelivered => true
@@ -607,7 +608,7 @@ fn provider_run_boundary_unit_named(raw: String) -> Int? {
   }
 }
 
-fn provider_run_boundary_facts(parsed: ProviderEventParse) -> gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts {
+fn provider_run_boundary_facts(parsed: gunbc.roadmap.roadmap_provider_events.ProviderEventParse) -> gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts {
   let events = match parsed {
     gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events } => events
     gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal, line_number: _, raw: _, reason: _ } => events_before_refusal
@@ -615,17 +616,15 @@ fn provider_run_boundary_facts(parsed: ProviderEventParse) -> gunbc.roadmap.road
   let boundary_events = filter(events, e => gunbc.roadmap.roadmap_provider_events.provider_run_boundary_event_line(kind: e.kind))
   gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts {
     boundary_lines: count(boundary_events),
-    newest_named_unit: match parsed {
-      gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => std.optional.Absent
-      gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } => match boundary_events.last() {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: newest } => gunbc.roadmap.roadmap_provider_events.provider_run_boundary_unit_named(raw: newest.raw)
-      }
+    newest_named_unit: match boundary_events.last() {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: newest } => gunbc.roadmap.roadmap_provider_events.provider_run_boundary_unit_named(raw: newest.raw)
     },
     stream_refused: match parsed {
       gunbc.roadmap.roadmap_provider_events.ProviderEventStreamRefused { events_before_refusal: _, line_number: _, raw: _, reason: _ } => true
       gunbc.roadmap.roadmap_provider_events.ProviderEventsParsed { events: _ } => false
     },
+    events_read: count(events),
   }
 }
 

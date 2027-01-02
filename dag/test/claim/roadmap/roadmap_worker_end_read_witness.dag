@@ -511,10 +511,10 @@ test fn the_spawn_named_slot_is_the_slot_the_conclusion_is_read_from() -> Bool {
       std.optional.Absent => false
       std.optional.Present { value: n } => if n == 1 {
         let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
-          lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line(), test.claim.roadmap.roadmap_worker_end_read_witness.failed_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_named(unit: n), test.claim.roadmap.roadmap_worker_end_read_witness.failed_line()],
-          run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 3)),
+          lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line(), test.claim.roadmap.roadmap_worker_end_read_witness.failed_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_named(unit: n), test.claim.roadmap.roadmap_worker_end_read_witness.completed_line()],
+          run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.exited_process(code: 0)),
         )
-        gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "failed"
+        gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "completed"
           && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
       } else {
         false
@@ -558,10 +558,25 @@ test fn a_run_with_an_older_conclusion_and_an_exit_that_conflicts_fails_by_its_o
 }
 
 
-test fn a_failed_first_start_with_no_slot_recorded_ends_the_attempt_as_failed() -> Bool {
+test fn a_recorded_start_failure_of_a_run_the_log_has_reached_is_over() -> Bool {
     let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
       lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line()],
-      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 0, process: test.claim.roadmap.roadmap_worker_end_read_witness.not_read_process()),
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 0, process: test.claim.roadmap.roadmap_worker_end_read_witness.absent_process()),
+      spawn_failure_present: true,
+      spawn_failure_record: test.claim.roadmap.roadmap_worker_end_read_witness.record_slot(ordinal: 0),
+    )
+    gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) != "failed"
+      && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+      && match progress.process {
+        gunbc.worker_lifecycle.WorkerProcessAbsent => true
+        _ => false
+      }
+}
+
+test fn a_failed_first_start_with_no_slot_recorded_ends_the_attempt_as_failed() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 0, process: test.claim.roadmap.roadmap_worker_end_read_witness.absent_process()),
       spawn_failure_present: true,
       spawn_failure_record: test.claim.roadmap.roadmap_worker_end_read_witness.record_slot(ordinal: 0),
     )
@@ -572,6 +587,32 @@ test fn a_failed_first_start_with_no_slot_recorded_ends_the_attempt_as_failed() 
       _ => false
     }
       && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+}
+
+test fn a_failed_first_start_with_the_unit_not_seen_refuses_without_ending() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 0, process: test.claim.roadmap.roadmap_worker_end_read_witness.not_read_process()),
+      spawn_failure_present: true,
+      spawn_failure_record: test.claim.roadmap.roadmap_worker_end_read_witness.record_slot(ordinal: 0),
+    )
+    match progress.provider {
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: a, detail: _ } =>
+        a == "dispatch start record unreadable"
+      _ => false
+    }
+      && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+}
+
+test fn a_recorded_failure_of_a_run_the_breaking_log_named_before_it_breaks_is_over() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [test.claim.roadmap.roadmap_worker_end_read_witness.resumed_named(unit: 2), test.claim.roadmap.roadmap_worker_end_read_witness.malformed_line()],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process()),
+      spawn_failure_present: true,
+      spawn_failure_record: test.claim.roadmap.roadmap_worker_end_read_witness.record_slot(ordinal: 2),
+    )
+    gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) != "failed"
+      && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 test fn a_start_failure_under_the_slot_number_still_running_keeps_the_attempt_running() -> Bool {
@@ -605,6 +646,91 @@ test fn a_start_failure_without_a_slot_number_ends_the_attempt_as_failed() -> Bo
     )
     gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "failed"
       && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+}
+
+test fn a_start_failure_of_a_later_run_the_log_has_written_goes_on_with_the_log() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_named(unit: 2)],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process()),
+      spawn_failure_present: true,
+      spawn_failure_record: test.claim.roadmap.roadmap_worker_end_read_witness.record_slot(ordinal: 2),
+    )
+    gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) != "failed"
+      && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+      && match progress.process {
+        gunbc.worker_lifecycle.WorkerProcessUnobserved { reason } =>
+          reason == gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason
+        gunbc.worker_lifecycle.WorkerProcessAbsent => false
+        gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => false
+        gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } => false
+        gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } => false
+      }
+}
+
+test fn an_unseen_process_of_the_named_slot_reads_the_start_record_unreadable() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line()],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.not_read_process()),
+      spawn_failure_present: true,
+      spawn_failure_record: test.claim.roadmap.roadmap_worker_end_read_witness.record_slot(ordinal: 1),
+    )
+    match progress.provider {
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: a, detail: d } =>
+        a == "dispatch start record unreadable"
+          && std.algebra.string_contains(s: d, pattern: "not seen does not prove")
+      _ => false
+    }
+      && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+}
+
+test fn a_start_failure_of_the_newest_slot_with_the_unit_absent_fails_the_attempt() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line()],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.absent_process()),
+      spawn_failure_present: true,
+      spawn_failure_record: test.claim.roadmap.roadmap_worker_end_read_witness.record_slot(ordinal: 1),
+    )
+    match progress.provider {
+      gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: a, detail: d } =>
+        a == "dispatch staging failed"
+          && d == "unit start refused before the worker could run"
+      _ => false
+    }
+      && gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+}
+
+test fn a_refused_stream_with_a_later_named_run_sends_the_older_process_away() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line(), test.claim.roadmap.roadmap_worker_end_read_witness.failed_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_named(unit: 2), test.claim.roadmap.roadmap_worker_end_read_witness.malformed_line()],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process()),
+    )
+    !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
+      && match progress.process {
+        gunbc.worker_lifecycle.WorkerProcessUnobserved { reason } =>
+          reason == gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason
+        gunbc.worker_lifecycle.WorkerProcessAbsent => false
+        gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => false
+        gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } => false
+        gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } => false
+      }
+}
+
+test fn a_refused_stream_with_an_equal_named_run_judges_nothing_beyond_todays_refusal() -> Bool {
+    let progress = test.claim.roadmap.roadmap_worker_end_read_witness.progress_of(
+      lines: [test.claim.roadmap.roadmap_worker_end_read_witness.started_line(), test.claim.roadmap.roadmap_worker_end_read_witness.failed_line(), test.claim.roadmap.roadmap_worker_end_read_witness.resumed_named(unit: 1), test.claim.roadmap.roadmap_worker_end_read_witness.malformed_line()],
+      run: test.claim.roadmap.roadmap_worker_end_read_witness.numbered(ordinal: 1, process: test.claim.roadmap.roadmap_worker_end_read_witness.running_process()),
+    )
+    gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "events_refused"
+      && match progress.provider {
+        gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: a, detail: _ } =>
+          a != gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_activity
+        _ => false
+      }
+      && match progress.process {
+        gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => true
+        _ => false
+      }
+      && !gunbc.roadmap.roadmap_belt_obligation.belt_worker_ended(provider: progress.provider, run_gone_session_ended: false)
 }
 
 test fn an_unreadable_start_record_refuses_conclusion_and_keeps_the_attempt_running() -> Bool {
@@ -1093,7 +1219,7 @@ test fn a_completed_log_newer_than_the_slot_list_is_refused_until_the_next_readi
     gunbc.roadmap.roadmap_provider_events.provider_execution_state_label(state: progress.provider) == "events_refused"
       && match progress.provider {
         gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail: d } =>
-          string_contains(s: d, pattern: gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason)
+          std.algebra.string_contains(s: d, pattern: gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason)
         _ => false
       }
       && match progress.process {
