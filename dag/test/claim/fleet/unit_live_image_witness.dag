@@ -638,6 +638,7 @@ fn not_built_observation(unit: gunbc.fleet.unit_live_image.UnitLiveImageUnit) ->
 fn image_built() -> gunbc.fleet.unit_live_image.UnitLiveImageBuild {
   gunbc.fleet.unit_live_image.UnitLiveImageBuild {
     unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
+    asked_build_key: "abc" as std.types.NonEmptyStr,
     publication: john_publication_at(path: unit_standing_path, size: unit_size_at(count: 2000000000, path: unit_standing_path)),
     receipt: std.optional.Absent,
   }
@@ -1905,9 +1906,11 @@ test fn the_first_run_that_builds_says_what_it_saw_and_what_it_did() -> Bool {
             k as String,
             " has been built yet; the staging folder on the edge has ",
             to_string(std.measure.byte_size_count(b: free)),
-            " bytes free. host-ba61f9: the image was not published on the export host: ",
+            " bytes free. host-ba61f9: image with build key ",
+            k as String,
+            ": the image was not published on the export host: ",
             why,
-            " and no receipt was issued for it, so nothing is admitted. The image is not published on the export host with a size measured at its own path, so nothing was copied to the edge.",
+            ", and no receipt was issued for it, so nothing is admitted. The image is not published on the export host with a size measured at its own path, so nothing was copied to the edge.",
           ],
           "",
         )
@@ -1933,9 +1936,11 @@ test fn the_run_that_lost_its_recorded_file_says_the_record_stands_and_what_it_d
             k as String,
             " stands and names the image sha256-",
             d.hex as String,
-            ", but no such file is where the record points. host-ba61f9: the image was not published on the export host: ",
+            ", but no such file is where the record points. host-ba61f9: image with build key ",
+            k as String,
+            ": the image was not published on the export host: ",
             why,
-            " and no receipt was issued for it, so nothing is admitted. The image is not published on the export host with a size measured at its own path, so nothing was copied to the edge.",
+            ", and no receipt was issued for it, so nothing is admitted. The image is not published on the export host with a size measured at its own path, so nothing was copied to the edge.",
           ],
           "",
         )
@@ -1972,9 +1977,9 @@ test fn the_run_that_copies_a_standing_image_says_the_image_already_stood() -> B
               bu.output_digest.hex as String,
               ", measured at ",
               to_string(std.measure.byte_size_count(b: ms.size)),
-              " bytes. host-ba61f9: the image already stood on the export host with build key ",
+              " bytes. host-ba61f9: image with build key ",
               r.build_key as String,
-              ", image sha256-",
+              ": the image already stood on the export host, image sha256-",
               r.digest.hex as String,
               ", measured at ",
               to_string(std.measure.byte_size_count(b: r.size)),

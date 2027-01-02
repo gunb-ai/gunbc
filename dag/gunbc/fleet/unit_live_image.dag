@@ -385,6 +385,7 @@ type UnitLiveImageBuildRefusal
 
 type UnitLiveImageBuild {
   unit: UnitLiveImageUnit
+  asked_build_key: std.types.NonEmptyStr
   publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication
   receipt: gunbc.host.host_image_manifest.HostImageBuildReceipt?
 }
@@ -398,6 +399,7 @@ fn unit_live_image_build(unit: UnitLiveImageUnit, input: extdeps.provisioning.ub
   )
   UnitLiveImageBuild {
     unit: unit,
+    asked_build_key: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input),
     publication: publication,
     receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: publication),
   }
@@ -410,7 +412,7 @@ fn unit_live_image_publication_sentence(publication: gunbc.provisioning.seeded_i
     gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: _, path: _, size: _ } =>
       "the image already stood on the export host"
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } =>
-      "the image was built on the export host and its derivation record was not written, so nothing is admitted"
+      "the image was built on the export host but its derivation record was not written"
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: r, work: _ } =>
       join(["the image was not published on the export host: ", r], "")
   }
@@ -418,15 +420,15 @@ fn unit_live_image_publication_sentence(publication: gunbc.provisioning.seeded_i
 
 fn unit_live_image_build_text(answer: UnitLiveImageBuild) -> String {
   match answer {
-    UnitLiveImageBuild { unit: u, publication: pub, receipt: rec } =>
+    UnitLiveImageBuild { unit: u, asked_build_key: k, publication: pub, receipt: rec } =>
       match rec {
         std.optional.Present { value: r } =>
           join([
             u.machine as String,
+            ": image with build key ",
+            k as String,
             ": ",
             unit_live_image_publication_sentence(publication: pub),
-            " with build key ",
-            r.build_key as String,
             ", ",
             unit_live_image_digest_sentence(digest: extdeps.crypto.hash.sha256_digest(hex: r.digest.hex)),
             ", measured at ",
@@ -436,9 +438,11 @@ fn unit_live_image_build_text(answer: UnitLiveImageBuild) -> String {
         std.optional.Absent =>
           join([
             u.machine as String,
+            ": image with build key ",
+            k as String,
             ": ",
             unit_live_image_publication_sentence(publication: pub),
-            " and no receipt was issued for it, so nothing is admitted.",
+            ", and no receipt was issued for it, so nothing is admitted.",
           ], "")
       }
   }
