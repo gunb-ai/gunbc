@@ -1,3 +1,5 @@
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -104,7 +106,7 @@ fn watch_and_stamp_build_slice(manifest_dir: &Path) {
 // THE CENSUS OF RECURSIVE VALUE WALKERS, KEYED ON A PARSE. `main` REFUSES THE BUILD when it finds one,
 // so every lane that compiles v1-compiler -- the required lint step among them -- enforces it on every
 // merge. It lives here rather than in src/ because every file under src/ is a rostered stage0 surface
-// (v2.compiler.self_host.stage0_crate_layout), and a census needs no new seed module.
+// (gunbc.stage0.stage0_crate_layout), and a census needs no new seed module.
 //
 // A function that takes the interpreter's `Value` and calls itself recurses once per level of a
 // value, and a value's depth is bounded by the heap, not by any call limit
@@ -119,9 +121,45 @@ fn watch_and_stamp_build_slice(manifest_dir: &Path) {
 // alias is not seen; the Value trait impls (PartialEq, Display, Debug) are guarded by hand and Drop
 // is iterative.
 
+// The census judges one file at a time, independently of its path and other files.
+// Reuse only successful judgments, scoped to the exact executable (including syn).
+// This is disposable Cargo output. Missing or damaged state costs a full census.
+// Always discover and read every source again, and always stamp the build slice.
+fn census_cache_path() -> Option<std::path::PathBuf> {
+    let checker = std::fs::read(std::env::current_exe().ok()?).ok()?;
+    Some(
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR")?)
+            .join(format!("walker-census-{:x}", Sha256::digest(checker))),
+    )
+}
+
+fn read_census(path: &Path) -> Option<HashSet<[u8; 32]>> {
+    let bytes = std::fs::read(path).ok()?;
+    let (checksum, body) = bytes.split_at_checked(32)?;
+    if body.len() % 32 != 0 || Sha256::digest(body)[..] != *checksum {
+        return None;
+    }
+    Some(
+        body.chunks_exact(32)
+            .map(|chunk| chunk.try_into().unwrap())
+            .collect(),
+    )
+}
+
+fn save_census(path: &Path, mut passed: Vec<[u8; 32]>) {
+    passed.sort_unstable();
+    let body = passed.as_flattened();
+    let mut bytes = Sha256::digest(body).to_vec();
+    bytes.extend_from_slice(body);
+    let _ = std::fs::write(path, bytes);
+}
+
 /// `path::fn` for every recursive Value walker under `root` whose self-call is not wrapped by the
 /// guard, plus every source file that does not parse.
 fn unguarded_recursive_value_walkers(root: &Path) -> Vec<String> {
+    let cache = census_cache_path();
+    let previous = cache.as_deref().and_then(read_census).unwrap_or_default();
+    let mut passed = Vec::new();
     let mut findings = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -141,7 +179,13 @@ fn unguarded_recursive_value_walkers(root: &Path) -> Vec<String> {
                         continue;
                     }
                 };
+                let key: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+                if previous.contains(&key) {
+                    passed.push(key);
+                    continue;
+                }
                 match judge_source(text) {
+                    Ok(unguarded) if unguarded.is_empty() => passed.push(key),
                     Ok(unguarded) => findings.extend(
                         unguarded
                             .into_iter()
@@ -151,6 +195,9 @@ fn unguarded_recursive_value_walkers(root: &Path) -> Vec<String> {
                 }
             }
         }
+    }
+    if let Some(path) = cache {
+        save_census(&path, passed);
     }
     findings.sort();
     findings

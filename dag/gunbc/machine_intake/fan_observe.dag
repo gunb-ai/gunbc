@@ -164,11 +164,12 @@ fn fan_observe_with(host: FanObserveHost, password_file: std.types.NonEmptyStr, 
   fan_observe_under_unit_hold(
     hold_acquire: fn(run_id) { gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: host.host, run_id: run_id, tree: gunbc.host_state_root.host_state_tree()) },
     observe: fn() {
+      let cipher_suite = extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: host.observation)
       let run_verbose = gunbc.machine_intake.bmc_fan_observation.observe_verbose_repository(
         bmc_host: host.observation.endpoint.host,
         username: host.account,
         password_file: password_file,
-        cipher_suite: extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: host.observation),
+        cipher_suite: cipher_suite,
       )
       FanHeldObservation {
         series: gunbc.machine_intake.bmc_fan_observation.observe_fan_policy(
@@ -177,7 +178,7 @@ fn fan_observe_with(host: FanObserveHost, password_file: std.types.NonEmptyStr, 
           password_file: password_file,
           rounds: policy.rounds,
           interval: policy.interval,
-          cipher_suite: extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: host.observation),
+          cipher_suite: cipher_suite,
         ),
         run_verbose: run_verbose,
       }
@@ -298,6 +299,7 @@ fn fan_observe_under_unit_hold<R>(
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.fan_observe", decl_name: "fan_observe_with"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.fan_observe", decl_name: "fan_observe_boot_phase_with"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_ui_status_asset_observation", decl_name: "mtcollins1_ui_status_asset_observation_wet"),
   ]
 {
   match fan_unit_hold_owner() {
@@ -379,8 +381,10 @@ fn fan_hold_release_step_text(series: gunbc.machine_intake.bmc_fan_observation.F
 
 data fan_unit_hold_refusal_line: String = "FanObserveRefused cause=unit hold: "
 
+data fan_unit_hold_exit_refusal_prefix: String = "fan observation: unit hold: "
+
 fn fan_write_unit_hold_refusal(policy: FanObservePolicy, cause: std.types.NonEmptyStr) -> std.process.ProcessExit {
-  let refusal_cause = concat("fan observation: unit hold: ", cause as String)
+  let refusal_cause = concat(fan_unit_hold_exit_refusal_prefix, cause as String)
   match fan_write_named_receipt(path: policy.receipt_path, content: concat(fan_unit_hold_refusal_line, cause as String), cause: refusal_cause) {
     std.process.ExitSuccess => std.process.exit_failure(reason: refusal_cause)
     other => other

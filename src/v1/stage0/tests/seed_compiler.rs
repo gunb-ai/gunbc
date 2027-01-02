@@ -57,6 +57,9 @@ fn diagnostics(files: &[(&str, &str)]) -> Vec<Rc<core::CompilerDiagnostic>> {
         .collect()
 }
 
+// Keep the 1,500-function input outside the seed roots and exercise it here.
+const NON_ASCII_PERF: &str = "fixtures/non_ascii_perf.dag";
+
 #[test]
 fn parse_syntax() {
     use core::{InferredNode, TokenShape::*};
@@ -147,8 +150,12 @@ fn parse_syntax() {
         assert_eq!(&source[span.start as usize..span.end as usize], expected);
     }
 
-    // Also require the original seed and Gist closure inputs to exist individually.
+    // Cover the standalone fixtures as well as the seed and Gist closure inputs.
     for file in [
+        NON_ASCII_PERF,
+        "fixtures/whole_tree_wiring_enum/common.dag",
+        "fixtures/whole_tree_wiring_enum/mod_a.dag",
+        "fixtures/whole_tree_wiring_enum/mod_b.dag",
         "dag/std/stack.dag",
         "src/v1/00_core.dag",
         "src/v1/01_tokenize.dag",
@@ -287,8 +294,7 @@ fn source_chars() {
             "{file}"
         );
         reset_host_text_chars_conversions();
-        let checked =
-            v1_compiler::module_path_index::parsed_dag_file::parse_dag_content_checked(text, file);
+        let checked = v1_compiler::module_path_index::parse_dag_content_checked(text, file);
         assert_eq!(take_host_text_chars_conversions(), 1, "{file}");
         assert_eq!(checked.is_ok(), valid, "{file}");
     }
@@ -297,13 +303,14 @@ fn source_chars() {
 #[cfg(feature = "text_lookup_work_counter")]
 #[test]
 fn lookup_work() {
-    use v1_compiler::v1_compiler_tokenize::{source_code_point, source_len, SourceRef};
+    use v1_compiler::v1_compiler_tokenize::{
+        scan_token, source_code_point, source_len, SourceRef, TokPos,
+    };
     use v1_compiler::v1_rt::{reset_text_lookup_chars_walked, take_text_lookup_chars_walked};
     let text = std::fs::read_to_string(workspace_root().join("src/v1/02_parse.dag")).unwrap();
     let source = Rc::new(SourceRef {
         file: "lookup.dag".into(),
         source_chars: Rc::new(text.chars().map(|c| c as i64).collect()),
-        text,
     });
     for pos in [0, source_len(source.clone()) - 1] {
         reset_text_lookup_chars_walked();
@@ -311,6 +318,28 @@ fn lookup_work() {
             source_code_point(source.clone(), pos);
         }
         assert_eq!(take_text_lookup_chars_walked(), 1000);
+    }
+    // A punctuation lookup reads one lookahead and one indexed scalar, even
+    // after a long non-ASCII prefix. Include an unknown scalar on the same path.
+    let env = v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment();
+    for pad in [1, 4096] {
+        for ch in [';', '(', '§'] {
+            let text = format!("{}{ch} ", "界".repeat(pad));
+            let input = Rc::new(SourceRef {
+                file: "lookup.dag".into(),
+                source_chars: Rc::new(text.chars().map(|c| c as i64).collect()),
+            });
+            let pos = Rc::new(TokPos {
+                pos: pad as i64,
+                interp_depth: Rc::new(im::Vector::new()),
+            });
+            reset_text_lookup_chars_walked();
+            let result = scan_token(input, pos, ch as i64, env.clone());
+            assert_eq!(take_text_lookup_chars_walked(), 2);
+            assert_eq!(result.token.text, ch.to_string());
+            assert_eq!(result.token.span.start, pad as i64);
+            assert_eq!(result.token.span.end, pad as i64 + 1);
+        }
     }
     let check = |text: String, starts: Vec<i64>, repeats: u64| {
         assert!(!text.is_ascii());
@@ -328,9 +357,7 @@ fn lookup_work() {
             assert_eq!(take_text_lookup_chars_walked(), repeats * 4);
         }
     };
-    let text =
-        std::fs::read_to_string(workspace_root().join("src/v1/tests/fixtures/non_ascii_perf.dag"))
-            .unwrap();
+    let text = std::fs::read_to_string(workspace_root().join(NON_ASCII_PERF)).unwrap();
     let tail = text.chars().count() as i64 - 4;
     check(text, vec![0, tail], 200);
     for pad in [32, 320] {
@@ -359,7 +386,7 @@ fn parser_timing() {
         let _tokens = tokenize(text.into(), "test.dag".into(), env.clone());
         start.elapsed().as_secs_f64()
     };
-    let unicode = read("src/v1/tests/fixtures/non_ascii_perf.dag");
+    let unicode = read(NON_ASCII_PERF);
     assert!(!unicode.is_ascii());
     let ascii = unicode
         .chars()
@@ -561,6 +588,7 @@ fn rest_effects() {
 
 #[test]
 fn auth_guard() {
+    use v1_compiler::cli_run::CliInterpreterContext;
     use v1_compiler::v1_compiler_compile::compile_to_resolved;
     use v1_compiler::v1_interpreter::{
         evaluate_entry, ExecutionMode, InterpContext, InterpError::*,
@@ -711,22 +739,16 @@ fn probe_Mock() -> String {
 #[test]
 fn recorded_fixture() {
     use std::fs;
+    use v1_compiler::cli_run::CliInterpreterContext;
     use v1_compiler::recorded_fixture::{
         FixtureError, RecordedFixture, RecordedFixtureStore, FIXTURE_FRESHNESS_SECS,
     };
     use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use v1_compiler::v1_interpreter::{evaluate_entry, ExecutionMode::*, InterpContext, Value};
-    let dir = std::env::temp_dir().join(format!(
-        "gunbc-replay-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&dir).unwrap();
+    let dir = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
     let input = dir.join("subject");
-    let store = Rc::new(RecordedFixtureStore::open(dir.join("fixtures")));
+    let root = dir.join("fixtures");
+    let store = Rc::new(RecordedFixtureStore::open(&root));
     let source = SourceFile {
         path: "fixture.dag".into(),
         content: r#"module fixture
@@ -757,14 +779,7 @@ fn predicate() -> Bool {
     let value = evaluate_entry(&ctx, "predicate", &[]).unwrap();
     let empty = serde_json::json!([]);
     store
-        .record(
-            "fixture.Predicate",
-            "0123456789abcdef",
-            &empty,
-            &value,
-            &ctx,
-            100,
-        )
+        .record("fixture.Predicate", "0123456789abcdef", &empty, &value, 100)
         .unwrap();
     let saved = store
         .lookup("fixture.Predicate", "0123456789abcdef", &empty, 100)
@@ -803,7 +818,7 @@ fn predicate() -> Bool {
     fs::remove_file(input).unwrap();
     assert_eq!(replay().unwrap(), recorded);
 
-    let file = fs::read_dir(store.root().join("fixture__Reader__Read"))
+    let file = fs::read_dir(root.join("fixture__Reader__Read"))
         .unwrap()
         .next()
         .unwrap()
@@ -827,18 +842,19 @@ fn predicate() -> Bool {
         lookup(&serde_json::json!([]), 0),
         Err(FixtureError::InputMismatch { .. })
     ));
+    for field in ["operation", "input_hash"] {
+        let mut broken = serde_json::to_value(&row).unwrap();
+        broken[field] = serde_json::json!("wrong");
+        fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
+        assert!(
+            matches!(lookup(&row.inputs, 0), Err(FixtureError::Stale { .. })),
+            "{field}"
+        );
+    }
     let mut broken = row.clone();
-    broken.input_hash.push('1');
-    fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
-    assert!(matches!(
-        lookup(&row.inputs, 0),
-        Err(FixtureError::Stale { .. })
-    ));
-    broken = row.clone();
     broken.response = serde_json::json!({"tag":"corrupt"});
     fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
     assert!(replay().is_err());
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -928,7 +944,7 @@ fn import_resolution() {
     use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
         ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous, ReferenceDerivedCandidateRow,
     };
-    use v1_compiler::v1_compiler_emit_rust::{
+    use v1_compiler::v1_compiler_rust_render::{
         reference_derived_name_occurrence as occurrence,
         reference_derived_occurrence_index as index, reference_derived_row_diagnostics,
     };
@@ -1589,4 +1605,40 @@ fn nominal_types() {
             assert!(errors.is_empty(), "{errors:?}");
         }
     }
+}
+
+// #7943, review 49798. A nested match in the emitted Rust once lost the
+// lexical case. Exercise the compiled function at all three depths.
+#[test]
+fn structural_exposure_by_containment() {
+    use v1_compiler::std_occurrence_binding_candidates::{
+        declaration_exposure_from_containment,
+        DeclarationExposure::{LexicalExposure, ModuleExposure, RootExposure},
+        DeclarationExposureGrounding::NamespaceStructuralRootExposure,
+    };
+    use v1_compiler::std_occurrence_identity::{OccurrenceContainmentPath, OccurrenceId};
+
+    let id = |value| OccurrenceId { value };
+    let path = |ancestors: &[i64], terminal| {
+        Rc::new(OccurrenceContainmentPath {
+            ancestors: Rc::new(ancestors.iter().copied().map(id).collect()),
+            terminal: id(terminal),
+        })
+    };
+    let module = "witness.module";
+    let actual = [path(&[], 1), path(&[10], 11), path(&[20, 21], 22)].map(|input| {
+        declaration_exposure_from_containment(
+            module.into(),
+            input,
+            NamespaceStructuralRootExposure,
+            None,
+        )
+    });
+    let direct = ModuleExposure {
+        module: module.into(),
+    };
+    let nested = LexicalExposure {
+        exposing_scope: path(&[20], 21),
+    };
+    assert_eq!(actual, [RootExposure, direct, nested].map(Rc::new));
 }

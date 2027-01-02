@@ -36,8 +36,8 @@ fn is_shape_refusal(launch: gunbc.serving.serving_replica_profile.ReplicaEngineL
 
 fn reason_is(r: gunbc.serving.serving_capacity_anchor.ServingShapeRefusalReason, want: gunbc.serving.serving_capacity_anchor.ServingShapeRefusalReason) -> Bool {
   match r {
-    gunbc.serving.serving_capacity_anchor.ShapeLeastRateBelowPolicyAtConcurrency => match want { gunbc.serving.serving_capacity_anchor.ShapeLeastRateBelowPolicyAtConcurrency => true _ => false }
-    _ => match want { gunbc.serving.serving_capacity_anchor.ShapeLeastRateBelowPolicyAtConcurrency => false _ => true }
+    gunbc.serving.serving_capacity_anchor.ShapeReplyOutlastsRequest => match want { gunbc.serving.serving_capacity_anchor.ShapeReplyOutlastsRequest => true _ => false }
+    _ => match want { gunbc.serving.serving_capacity_anchor.ShapeReplyOutlastsRequest => false _ => true }
   }
 }
 
@@ -58,7 +58,7 @@ fn flag_value(words: std.types.List<String>, flag: String) -> String {
   last.found
 }
 
-fn srv3_fixture_group() -> std.types.NonEmptyStr { gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv3_strata_names, bus: gunbc.serving.serving_layout.srv3_card_0.bus) }
+fn srv3_fixture_group() -> std.types.NonEmptyStr { test.claim.serving.card_fixtures.group(p: test.claim.serving.card_fixtures.srv3, card: 0) }
 
 data fx_srv3_snapshot_cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost = gunbc.serving.serving_host_memory.ConversationSnapshotCost {
   fixed: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 1240)),
@@ -95,7 +95,7 @@ fn fx_strata_profile_binding_kv_pool() -> gunbc.serving.serving_replica_profile.
 }
 
 fn srv3_layout_granting(conversations: std.nat.Nat) -> gunbc.serving.serving_layout.ServingLayoutResult {
-  match gunbc.serving.serving_layout.srv3_layout {
+  match test.claim.serving.card_fixtures.srv3.layout {
     gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: u, evidence: e } =>
       gunbc.serving.serving_layout.ServingLayoutConfigured {
         replicas: map(rs, c => if (c.group as String) == (srv3_fixture_group() as String) {
@@ -104,15 +104,15 @@ fn srv3_layout_granting(conversations: std.nat.Nat) -> gunbc.serving.serving_lay
         unallocated_ram: u,
         evidence: e,
       }
-    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => gunbc.serving.serving_layout.srv3_layout
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => test.claim.serving.card_fixtures.srv3.layout
   }
 }
 
 fn srv3_layout_without_the_group() -> gunbc.serving.serving_layout.ServingLayoutResult {
-  match gunbc.serving.serving_layout.srv3_layout {
+  match test.claim.serving.card_fixtures.srv3.layout {
     gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: u, evidence: e } =>
       gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: filter(rs, c => (c.group as String) != (srv3_fixture_group() as String)), unallocated_ram: u, evidence: e }
-    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => gunbc.serving.serving_layout.srv3_layout
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => test.claim.serving.card_fixtures.srv3.layout
   }
 }
 
@@ -139,7 +139,7 @@ test fn engine_slots_and_shape_turns_are_one_number() -> Bool {
 }
 
 test fn unread_parameters_refuse_the_launch_rather_than_inventing_argv() -> Bool {
-  match gunbc.serving.serving_replica_profile.replica_engine_launch(p: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0), layout: srv3_layout_granting(2), group: srv3_fixture_group()) {
+  match gunbc.serving.serving_replica_profile.replica_engine_launch(p: test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv4, card: 0), layout: srv3_layout_granting(2), group: srv3_fixture_group()) {
     gunbc.serving.serving_replica_profile.EngineLaunchRefused { deployment: d, reason: gunbc.serving.serving_replica_profile.LaunchParametersUnread { obligation: o } } =>
       d == "srv4-strata-0" && (o as String) != ""
     gunbc.serving.serving_replica_profile.EngineLaunchRefused { deployment: _, reason: _ } => false
@@ -160,8 +160,8 @@ fn srv3_variant_read_at(concurrency: std.nat.Nat, aggregate: std.nat.Nat) -> gun
       flags: std.optional.Present { value: gunbc.serving.strata_ada_pair_cell.srv3_strata_launch_parameters },
       flags_standing: std.optional.Present { value: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" } },
     },
-    gpu: map(gunbc.serving.serving_layout.srv3_grant.devices, d => gunbc.serving.serving_replica_profile.card_of(d: d, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)),
-    parallelism: gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: gunbc.serving.serving_layout.srv3_grant.devices.length() },
+    gpu: map(test.claim.serving.card_fixtures.srv3.grant.devices, d => gunbc.serving.serving_replica_profile.card_of(d: d, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)),
+    parallelism: gunbc.serving.serving_replica_profile.ReplicaAcrossDevices { devices: test.claim.serving.card_fixtures.srv3.grant.devices.length() },
     context_window: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
     figures: gunbc.serving.serving_replica_profile.FiguresOnRow {
       context: std.measure.token_count(count: 100000),
@@ -184,8 +184,8 @@ fn srv3_variant_read_at(concurrency: std.nat.Nat, aggregate: std.nat.Nat) -> gun
 
 test fn the_2026_11_24_four_way_state_refuses_the_engine_launch() -> Bool {
   is_shape_refusal(
-    launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: srv3_variant_read_at(concurrency: 4, aggregate: 26), layout: srv3_layout_granting(4), group: srv3_fixture_group()),
-    want: gunbc.serving.serving_capacity_anchor.ShapeLeastRateBelowPolicyAtConcurrency,
+    launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: srv3_variant_read_at(concurrency: 4, aggregate: 14), layout: srv3_layout_granting(4), group: srv3_fixture_group()),
+    want: gunbc.serving.serving_capacity_anchor.ShapeReplyOutlastsRequest,
   )
 }
 
@@ -195,7 +195,7 @@ test fn the_two_way_operating_point_derives_two_slots() -> Bool {
 
 test fn a_reduced_grant_caps_the_router_and_the_engine_at_one() -> Bool {
   let layout = srv3_layout_granting(1)
-  match first(gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
+  match first(gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv3)) {
     std.optional.Present { value: n } =>
       (match gunbc.serving.router_dev_policy.router_dev_replica_shape(n: n, layout: layout) {
         gunbc.serving.serving_capacity_anchor.ServingShapeEstimated { deployment: _, turns: t, held: _, bound: _, cold_reread: _, standings: _ } => t == 1
@@ -212,7 +212,7 @@ test fn a_reduced_grant_caps_the_router_and_the_engine_at_one() -> Bool {
 
 test fn a_refused_grant_refuses_both_the_router_row_and_the_engine_launch() -> Bool {
   let layout = srv3_layout_without_the_group()
-  match first(gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
+  match first(gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv3)) {
     std.optional.Present { value: n } =>
       (match gunbc.serving.router_dev_policy.router_dev_replica_shape(n: n, layout: layout) {
         gunbc.serving.serving_capacity_anchor.ServingShapeRefused { deployment: _, reason: gunbc.serving.serving_capacity_anchor.ShapeGrantRefused { detail: _ } } => true
@@ -229,7 +229,7 @@ test fn a_refused_grant_refuses_both_the_router_row_and_the_engine_launch() -> B
 test fn a_binding_gpu_kv_pool_floors_both_ends_to_the_pool() -> Bool {
   let layout = srv3_layout_granting(2)
   let n = gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
-    group: srv3_fixture_group() as String, name: "srv3-strata", model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps,
+    group: srv3_fixture_group() as String, name: "srv3-strata", turn: std.optional.Absent, takes_traffic: true, variant: gunbc.serving.serving_deployment.served_variant(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada), model: test.claim.serving.card_fixtures.srv3.setup.serves.name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps,
     port: 18443, tls_name: std.optional.Absent,
     anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: fx_strata_profile_binding_kv_pool() }, retiring: [],
   }
@@ -242,9 +242,9 @@ test fn a_binding_gpu_kv_pool_floors_both_ends_to_the_pool() -> Bool {
 }
 
 test fn the_controls_join_on_the_group_the_router_row_names() -> Bool {
-  match first(gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
+  match first(gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv3)) {
     std.optional.Present { value: n } => (n.group as String) == (srv3_fixture_group() as String) && n.name == (gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)
-      && match n.anchor { gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } => (p.id as String) == (gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0).id as String) }
+      && match n.anchor { gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } => (p.id as String) == (test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv3, card: 0).id as String) }
     std.optional.Absent => false
   }
 }
@@ -260,32 +260,32 @@ fn is_n_way_stream(o: gunbc.serving.serving_replica_profile.ConcurrencyObservati
   }
 }
 
-fn every_stream_below(o: std.types.List<gunbc.serving.serving_replica_profile.ConcurrencyObservation>, rate: std.nat.Nat) -> Bool {
+fn every_stream_below(o: std.types.List<gunbc.serving.serving_replica_profile.ConcurrencyObservation>, n: std.nat.Nat) -> Bool {
   fold(o, init: true, f: (acc, x) => acc && match x.scope {
-    gunbc.serving.serving_replica_profile.PerStream => std.measure.tokens_per_second_count(r: x.tokens_per_second) < rate
+    gunbc.serving.serving_replica_profile.PerStream => !ends_in_time(rate: x.tokens_per_second, n: n)
     gunbc.serving.serving_replica_profile.PerMachine => true
   })
 }
 
-fn every_stream_at_or_above(o: std.types.List<gunbc.serving.serving_replica_profile.ConcurrencyObservation>, rate: std.nat.Nat) -> Bool {
+fn every_stream_at_or_above(o: std.types.List<gunbc.serving.serving_replica_profile.ConcurrencyObservation>, n: std.nat.Nat) -> Bool {
   fold(o, init: true, f: (acc, x) => acc && match x.scope {
-    gunbc.serving.serving_replica_profile.PerStream => std.measure.tokens_per_second_count(r: x.tokens_per_second) >= rate
+    gunbc.serving.serving_replica_profile.PerStream => ends_in_time(rate: x.tokens_per_second, n: n)
     gunbc.serving.serving_replica_profile.PerMachine => true
   })
 }
 
-fn floor_rate() -> std.nat.Nat {
-  std.measure.tokens_per_second_count(r: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.min_stream_rate)
+fn ends_in_time(rate: std.measure.TokensPerSecond, n: std.nat.Nat) -> Bool {
+  gunbc.serving.reply_limit.finishes(requests: n, reading: std.measure.microsecond(count: 100000 * 1000000 / 838), slowest: std.measure.milli_tokens_per_second(count: std.measure.tokens_per_second_count(r: rate) * 1000), limit: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.reply)
 }
 
-test fn four_way_streams_measured_below_the_policy_floor() -> Bool {
+test fn four_way_streams_would_be_cut_off() -> Bool {
   let four = filter(gunbc.serving.serving_replica_profile.strata_concurrency_price_observations, o => is_n_way_stream(o: o, n: 4))
-  count(four) > 0 && every_stream_below(o: four, rate: floor_rate())
+  count(four) > 0 && every_stream_below(o: four, n: 4)
 }
 
-test fn two_way_streams_measured_at_or_above_the_policy_floor() -> Bool {
+test fn two_way_streams_end_in_time() -> Bool {
   let two = filter(gunbc.serving.serving_replica_profile.strata_concurrency_price_observations, o => is_n_way_stream(o: o, n: 2))
-  count(two) > 0 && every_stream_at_or_above(o: two, rate: floor_rate())
+  count(two) > 0 && every_stream_at_or_above(o: two, n: 2)
 }
 
 fn machine_aggregate(deployment: String, concurrency: std.nat.Nat) -> std.optional.Optional<std.nat.Nat> {

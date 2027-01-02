@@ -11,11 +11,7 @@ use self::PartitionR4ValidityCause::*;
 use self::PartitionR4ValidityVerdict::*;
 use self::ResolvePartitionOutcome::*;
 use self::ResolvePartitionRefusalCause::*;
-use self::Stage0PartitionCrateKind::*;
 pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
-pub use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionOwnerRow;
-pub use crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind;
-use crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind::*;
 use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 pub use crate::std_graph::{CallGraph, CallGraphAdjacencyViews};
@@ -110,7 +106,7 @@ impl PartitionR4ValidityVerdict {
 
 pub fn list_unique_sorted_ids(items: Rc<Vec<NonEmptyStr>>) -> Rc<Vec<NonEmptyStr>> {
     Rc::new({
-        let mut __keyed: Vec<_> = items
+        let mut __keyed: std::vec::Vec<_> = items
             .iter()
             .cloned()
             .map(|__e: NonEmptyStr| {
@@ -144,7 +140,7 @@ pub struct PartitionPolicy {
 }
 
 pub fn crate_partition_declared_core_target() -> i64 {
-    7
+    18
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -195,47 +191,10 @@ pub enum ResolvePartitionOutcome {
     },
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(tag = "_variant")]
-pub enum Stage0PartitionCrateKind {
-    Stage0FoundationCrate,
-    Stage0LayeredCoreCrate,
-    Stage0EmitCoreCrate,
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Stage0PartitionCrateRow {
+pub struct UnitCrateRow {
     pub unit_id: CompilationUnitId,
-    pub package_name: String,
-    pub crate_dir: String,
-    pub kind: Stage0PartitionCrateKind,
-    pub modules: Rc<Vec<String>>,
-    pub reexport_packages: Rc<Vec<String>>,
-    pub carries_non_empty_wrappers: bool,
-}
-
-pub fn stage0_partition_crate_row_to_owner_input(
-    row: Rc<Stage0PartitionCrateRow>,
-) -> Rc<Stage0PartitionOwnerRow> {
-    Rc::new(
-        crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionOwnerRow {
-            package_name: row.package_name.clone(),
-            kind: match row.kind.clone() {
-                crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => {
-                    Stage0PartitionKind::PartitionModuleBearingFoundation
-                }
-                crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => {
-                    Stage0PartitionKind::PartitionModuleBearingLayeredCore
-                }
-                crate::gunbc_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => {
-                    Stage0PartitionKind::PartitionEmitCore
-                }
-            },
-            modules: row.modules.clone(),
-        },
-    )
+    pub row: Rc<crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow>,
 }
 
 pub fn stage0_module_id(basename: String) -> NonEmptyStr {
@@ -257,7 +216,7 @@ pub struct EmittedEdgeMergeFold {
 }
 
 pub fn module_dag_edge_key(from: String, to: String) -> String {
-    v1_rt::concat(from.clone(), v1_rt::concat(" -> ".to_string(), to.clone()))
+    [(from).as_str(), ([" -> ", (to).as_str()].concat()).as_str()].concat()
 }
 
 pub fn string_member(set: Rc<HashMap<String, bool>>, key: String) -> bool {
@@ -551,7 +510,7 @@ pub struct PolicyPartitionFill {
 }
 
 pub fn policy_partition_unit_id(unit_index: i64) -> NonEmptyStr {
-    v1_rt::concat("policy-unit-".to_string(), (unit_index).to_string())
+    ["policy-unit-", ((unit_index).to_string()).as_str()].concat()
 }
 
 pub fn policy_partition_assignment_over(
@@ -972,17 +931,14 @@ pub fn unit_dep_closure(
     }
 }
 
-pub fn unit_package_name(
-    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
-    unit_id: NonEmptyStr,
-) -> Option<String> {
+pub fn unit_package_name(rows: Rc<Vec<Rc<UnitCrateRow>>>, unit_id: NonEmptyStr) -> Option<String> {
     rows.iter().cloned().fold(
         std::option::Option::None,
-        |acc: Option<String>, row: Rc<Stage0PartitionCrateRow>| match acc.clone() {
+        |acc: Option<String>, row: Rc<UnitCrateRow>| match acc.clone() {
             Some(_) => acc.clone(),
             std::option::Option::None => {
                 if (row.unit_id.clone() == unit_id.clone()) {
-                    crate::std_optional::optional_present(row.package_name.clone())
+                    crate::std_optional::optional_present(row.row.package_name.clone())
                 } else {
                     std::option::Option::None
                 }
@@ -1000,8 +956,8 @@ pub enum DerivedDepPackages {
 
 pub fn derived_dep_packages(
     edges: Rc<Vec<Rc<UnitDepEdge>>>,
-    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
-    row: Rc<Stage0PartitionCrateRow>,
+    rows: Rc<Vec<Rc<UnitCrateRow>>>,
+    row: Rc<UnitCrateRow>,
 ) -> Rc<DerivedDepPackages> {
     unit_dep_closure(
         edges.clone(),
@@ -1037,10 +993,3 @@ pub fn derived_dep_packages(
         },
     )
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Stage0FoundationCrate;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Stage0LayeredCoreCrate;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Stage0EmitCoreCrate;

@@ -348,20 +348,16 @@ pub fn decimal_nonzero_double(m: Rc<DecimalNonZeroMagnitude>) -> Rc<DecimalNonZe
                 lead: lead,
                 ..
             } => {
-                let __rb_0_0 = lead.clone();
-                let __rb_1_0 = doubled_tail.clone();
-                let mut __rb_h = m;
+                let (__rb_next, mut __rb_h) = (
+                    DecimalNonZeroMagnitude {
+                        lead: lead.clone(),
+                        tail: doubled_tail.clone(),
+                    },
+                    m,
+                );
                 match Rc::get_mut(&mut __rb_h) {
-                    Some(__rb_r) => {
-                        __rb_r.lead = __rb_0_0;
-                        __rb_r.tail = __rb_1_0;
-                    }
-                    None => {
-                        __rb_h = Rc::new(DecimalNonZeroMagnitude {
-                            lead: __rb_0_0,
-                            tail: __rb_1_0,
-                        });
-                    }
+                    Some(__rb_p) => *__rb_p = __rb_next,
+                    None => __rb_h = Rc::new(__rb_next),
                 }
                 __rb_h
             }
@@ -369,24 +365,20 @@ pub fn decimal_nonzero_double(m: Rc<DecimalNonZeroMagnitude>) -> Rc<DecimalNonZe
                 pushed: pushed,
                 ..
             } => {
-                let __rb_0_0 = NonZeroDecimalDigit::NonZeroD1;
-                let __rb_1_0 = Rc::new({
-                    let mut __cons_v = (*doubled_tail.clone()).clone();
-                    __cons_v.insert(0, pushed.clone());
-                    __cons_v
-                });
-                let mut __rb_h = m;
+                let (__rb_next, mut __rb_h) = (
+                    DecimalNonZeroMagnitude {
+                        lead: NonZeroDecimalDigit::NonZeroD1,
+                        tail: Rc::new({
+                            let mut __cons_v = (*doubled_tail.clone()).clone();
+                            __cons_v.insert(0, pushed.clone());
+                            __cons_v
+                        }),
+                    },
+                    m,
+                );
                 match Rc::get_mut(&mut __rb_h) {
-                    Some(__rb_r) => {
-                        __rb_r.lead = __rb_0_0;
-                        __rb_r.tail = __rb_1_0;
-                    }
-                    None => {
-                        __rb_h = Rc::new(DecimalNonZeroMagnitude {
-                            lead: __rb_0_0,
-                            tail: __rb_1_0,
-                        });
-                    }
+                    Some(__rb_p) => *__rb_p = __rb_next,
+                    None => __rb_h = Rc::new(__rb_next),
                 }
                 __rb_h
             }
@@ -1395,7 +1387,7 @@ pub fn integer_bound_decimal_spelling(bound: Rc<IntegerIntervalBound>) -> Option
             .join(&"".to_string());
             Some(match sign.clone() {
                 crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
-                    v1_rt::concat("-".to_string(), magnitude.clone())
+                    ["-", (magnitude).as_str()].concat()
                 }
                 crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
                     magnitude.clone()

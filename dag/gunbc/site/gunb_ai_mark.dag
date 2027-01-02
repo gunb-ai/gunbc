@@ -101,21 +101,24 @@ fn mark_medium() -> std.markup.MarkupMedium {
 }
 
 fn mark_tree(mark: gunbc.design.brand_mark.BrandMark) -> std.markup.Fragment {
+  let at_two = ws(columns: 2)
+  let at_four = ws(columns: 4)
+  let at_six = ws(columns: 6)
   let body = std.markup.Element { tag: "path", attributes: [
     std.markup.attr(name: "fill", value: gunbc.design.palette.swatch_paint(sw: gunbc.design.gunb_ai_hues.seal_white)),
     std.markup.attr(name: "d", value: gunbc.design.brand_mark.brand_mark_box_path(b: to_file_box(b: mark.shell))),
   ], children: [] }
-  let feature_nodes = concat(concat(concat(concat(concat([ws(columns: 6)], eye_circle(shape: mark.left_eye)), [ws(columns: 6)]), eye_circle(shape: mark.right_eye)), [ws(columns: 6), mouth_rect(b: mark.mouth)]), [ws(columns: 4)])
+  let feature_nodes = concat(concat(concat(concat(concat([at_six], eye_circle(shape: mark.left_eye)), [at_six]), eye_circle(shape: mark.right_eye)), [at_six, mouth_rect(b: mark.mouth)]), [at_four])
   let features = std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "fill", value: gunbc.design.palette.swatch_paint(sw: gunbc.design.gunb_ai_hues.theme_chrome_black))], children: feature_nodes }
   std.markup.Element { tag: "svg", attributes: [
     std.markup.attr(name: "xmlns", value: extdeps.w3c.svg.svg_xmlns),
     std.markup.attr(name: "viewBox", value: join(["0 0 ", to_string(file_frame), " ", to_string(file_frame)], "")),
   ], children: [
-    ws(columns: 2),
+    at_two,
     std.markup.MarkupComment { body: mark_comment_body },
-    ws(columns: 2),
+    at_two,
     std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "transform", value: mark_transform())], children: [
-      ws(columns: 4), body, ws(columns: 4), features, ws(columns: 2),
+      at_four, body, at_four, features, at_two,
     ] },
     std.markup.FragmentText { content: "\n" },
   ] }

@@ -85,40 +85,28 @@ pub fn cargo_bin_scan_line(st: Rc<CargoBinScan>, line: String) -> Rc<CargoBinSca
 
 pub fn cargo_bin_refuse(st: Rc<CargoBinScan>, why: String) -> Rc<CargoBinScan> {
     {
-        let __rb_0_0 = st.in_root.clone();
-        let __rb_1_0 = st.open.clone();
-        let __rb_2_0 = st.path.clone();
-        let __rb_3_0 = st.paths.clone();
-        let __rb_4_0 = Some(
-            Rc::new(vec![
-                "Cargo manifest line ".to_string(),
-                (st.line_no.clone()).to_string(),
-                ": ".to_string(),
-                why.clone(),
-            ])
-            .join(&"".to_string()),
+        let (__rb_next, mut __rb_h) = (
+            CargoBinScan {
+                in_root: st.in_root.clone(),
+                open: st.open.clone(),
+                path: st.path.clone(),
+                paths: st.paths.clone(),
+                refusal: Some(
+                    Rc::new(vec![
+                        "Cargo manifest line ".to_string(),
+                        (st.line_no.clone()).to_string(),
+                        ": ".to_string(),
+                        why.clone(),
+                    ])
+                    .join(&"".to_string()),
+                ),
+                line_no: st.line_no.clone(),
+            },
+            st,
         );
-        let __rb_5_0 = st.line_no.clone();
-        let mut __rb_h = st;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.in_root = __rb_0_0;
-                __rb_r.open = __rb_1_0;
-                __rb_r.path = __rb_2_0;
-                __rb_r.paths = __rb_3_0;
-                __rb_r.refusal = __rb_4_0;
-                __rb_r.line_no = __rb_5_0;
-            }
-            None => {
-                __rb_h = Rc::new(CargoBinScan {
-                    in_root: __rb_0_0,
-                    open: __rb_1_0,
-                    path: __rb_2_0,
-                    paths: __rb_3_0,
-                    refusal: __rb_4_0,
-                    line_no: __rb_5_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -179,32 +167,20 @@ pub fn cargo_bin_open(st: Rc<CargoBinScan>) -> Rc<CargoBinScan> {
 
 pub fn cargo_bin_leave(st: Rc<CargoBinScan>) -> Rc<CargoBinScan> {
     {
-        let __rb_0_0 = false;
-        let __rb_1_0 = false;
-        let __rb_2_0 = std::option::Option::None;
-        let __rb_3_0 = st.paths.clone();
-        let __rb_4_0 = st.refusal.clone();
-        let __rb_5_0 = st.line_no.clone();
-        let mut __rb_h = st;
+        let (__rb_next, mut __rb_h) = (
+            CargoBinScan {
+                in_root: false,
+                open: false,
+                path: std::option::Option::None,
+                paths: st.paths.clone(),
+                refusal: st.refusal.clone(),
+                line_no: st.line_no.clone(),
+            },
+            st,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.in_root = __rb_0_0;
-                __rb_r.open = __rb_1_0;
-                __rb_r.path = __rb_2_0;
-                __rb_r.paths = __rb_3_0;
-                __rb_r.refusal = __rb_4_0;
-                __rb_r.line_no = __rb_5_0;
-            }
-            None => {
-                __rb_h = Rc::new(CargoBinScan {
-                    in_root: __rb_0_0,
-                    open: __rb_1_0,
-                    path: __rb_2_0,
-                    paths: __rb_3_0,
-                    refusal: __rb_4_0,
-                    line_no: __rb_5_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -224,7 +200,7 @@ pub fn cargo_bin_close(st: Rc<CargoBinScan>) -> Rc<CargoBinScan> {
                     in_root: false,
                     open: false,
                     path: std::option::Option::None,
-                    paths: v1_rt::concat(st.paths.clone(), Rc::new(vec![p.clone()])),
+                    paths: v1_rt::rc_list_push(st.paths.clone(), p.clone()),
                     refusal: std::option::Option::None,
                     line_no: st.line_no.clone(),
                 }),

@@ -42,10 +42,7 @@ pub fn zero_padded(n: i64, width: i64) -> String {
         if (v1_rt::string_length(&digits) >= width.clone()) {
             digits.clone()
         } else {
-            zero_padded_with(
-                v1_rt::concat("0".to_string(), digits.clone()),
-                width.clone(),
-            )
+            zero_padded_with(["0", (digits).as_str()].concat(), width.clone())
         }
     }
 }
@@ -61,7 +58,7 @@ pub fn zero_padded_with(mut __tco_loop_digits: String, mut __tco_loop_width: i64
                 break digits.clone();
             } else {
                 {
-                    let __tco_0 = v1_rt::concat("0".to_string(), digits);
+                    let __tco_0 = ["0", (digits).as_str()].concat();
                     let __tco_1 = width;
                     __tco_loop_digits = __tco_0;
                     __tco_loop_width = __tco_1;
@@ -73,18 +70,17 @@ pub fn zero_padded_with(mut __tco_loop_digits: String, mut __tco_loop_width: i64
 }
 
 pub fn swept_region_key(r: Rc<SweptRegion>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            zero_padded(r.extent.start.clone(), 12),
-            zero_padded(v1_rt::int_sub(999999999999, r.extent.end.clone()), 12),
-        ),
-        zero_padded(r.depth.clone(), 12),
-    )
+    [
+        (zero_padded(r.extent.start.clone(), 12)).as_str(),
+        (zero_padded(v1_rt::int_sub(999999999999, r.extent.end.clone()), 12)).as_str(),
+        (zero_padded(r.depth.clone(), 12)).as_str(),
+    ]
+    .concat()
 }
 
 pub fn swept_region_order(regions: Rc<Vec<Rc<SweptRegion>>>) -> Rc<Vec<Rc<SweptRegion>>> {
     Rc::new({
-        let mut __keyed: Vec<_> = regions
+        let mut __keyed: std::vec::Vec<_> = regions
             .iter()
             .cloned()
             .map(|__e: Rc<SweptRegion>| {
@@ -140,27 +136,23 @@ pub fn region_sweep_step(acc: Rc<RegionSweepAcc>, region: Rc<SweptRegion>) -> Rc
             std::option::Option::None => Rc::new(AnnotationScope::FileScope),
         };
         {
-            let __rb_0_0 = v1_rt::rc_list_push(open.clone(), region.clone());
-            let __rb_1_0 = v1_rt::rc_list_push(
-                acc.regions.clone(),
-                Rc::new(crate::std_source_annotation::AnnotationRegion {
-                    scope: region.scope.clone(),
-                    extent: region.extent.clone(),
-                    parent: parent.clone(),
-                }),
+            let (__rb_next, mut __rb_h) = (
+                RegionSweepAcc {
+                    open: v1_rt::rc_list_push(open.clone(), region.clone()),
+                    regions: v1_rt::rc_list_push(
+                        acc.regions.clone(),
+                        Rc::new(crate::std_source_annotation::AnnotationRegion {
+                            scope: region.scope.clone(),
+                            extent: region.extent.clone(),
+                            parent: parent.clone(),
+                        }),
+                    ),
+                },
+                acc,
             );
-            let mut __rb_h = acc;
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.open = __rb_0_0;
-                    __rb_r.regions = __rb_1_0;
-                }
-                None => {
-                    __rb_h = Rc::new(RegionSweepAcc {
-                        open: __rb_0_0,
-                        regions: __rb_1_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
@@ -270,7 +262,7 @@ pub fn region_key_index(
             },
         );
         let ordered = Rc::new({
-            let mut __keyed: Vec<_> = regions
+            let mut __keyed: std::vec::Vec<_> = regions
                 .iter()
                 .cloned()
                 .map(|__e: Rc<AnnotationRegion>| {
@@ -301,10 +293,12 @@ pub fn region_key_index(
                     step_of: v1_rt::rc_map_insert(
                         acc.step_of.clone(),
                         region.scope.clone(),
-                        v1_rt::concat(
-                            v1_rt::concat((ordinal.clone()).to_string(), ":".to_string()),
-                            region_label(region.scope.clone(), names.clone()),
-                        ),
+                        [
+                            ((ordinal.clone()).to_string()).as_str(),
+                            ":",
+                            (region_label(region.scope.clone(), names.clone())).as_str(),
+                        ]
+                        .concat(),
                     ),
                 })
             },
@@ -347,20 +341,18 @@ pub fn region_structural_key(
                             std::option::Option::None => "?".to_string(),
                         };
                         match v1_rt::map_get(&index.parent_of.clone(), key.clone()) {
-                            Some(parent) => v1_rt::concat(
-                                v1_rt::concat(
-                                    region_structural_key(
-                                        index.clone(),
-                                        parent.clone(),
-                                        v1_rt::int_sub(depth.clone(), 1),
-                                    ),
-                                    "/".to_string(),
-                                ),
-                                step.clone(),
-                            ),
-                            std::option::Option::None => {
-                                v1_rt::concat("/?".to_string(), step.clone())
-                            }
+                            Some(parent) => [
+                                (region_structural_key(
+                                    index.clone(),
+                                    parent.clone(),
+                                    v1_rt::int_sub(depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                "/",
+                                (step).as_str(),
+                            ]
+                            .concat(),
+                            std::option::Option::None => ["/?", (step).as_str()].concat(),
                         }
                     }
                 }

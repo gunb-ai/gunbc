@@ -1,0 +1,32 @@
+module extdeps.county.delaware_ny
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.townofhancockny.gov/page/planning-board"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.county.delaware_ny",
+      decl_name: "delaware_ny_reading",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data delaware_ny_reading: gunbc.land_use.types.CountyReading = gunbc.land_use.types.CountyReading {
+  county: gunbc.land_use.types.County { name: "Delaware", region_code: "NY" },
+  zoning: gunbc.land_use.types.SomeWithoutZoning { municipalities: ["Hancock", "Colchester"] },
+  zoning_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "a county statement that Hancock and Colchester have no zoning; Hancock has site plan review and subdivision laws" },
+  local_rules: gunbc.land_use.types.LocalRulesUnread { obligation: "each municipality's zoning code, for a data center rule" },
+  local_rules_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the municipal codes" },
+  regional_limits: ["New York City watershed rules"],
+  utilities: [gunbc.land_use.types.UtilityArea { utility: "NYSEG", area: "split not read" }, gunbc.land_use.types.UtilityArea { utility: "Delaware County Electric Cooperative", area: "split not read" }],
+  utility_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the utility's own service area map at the parcel" },
+}

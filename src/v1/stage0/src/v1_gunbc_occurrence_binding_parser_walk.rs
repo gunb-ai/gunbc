@@ -150,7 +150,7 @@ pub fn references_named(
             match index_entry_for_occurrence(transport.clone(), reference.occurrence.clone()) {
                 std::option::Option::None => acc.clone(),
                 Some(entry) => match (entry.projection.authored_name.clone() == name.clone()) {
-                    true => v1_rt::concat(acc.clone(), Rc::new(vec![reference.clone()])),
+                    true => v1_rt::rc_list_push(acc.clone(), reference.clone()),
                     false => acc.clone(),
                 },
             }
@@ -169,7 +169,7 @@ pub fn declarations_named(
             match index_entry_for_occurrence(transport.clone(), declaration.occurrence.clone()) {
                 std::option::Option::None => acc.clone(),
                 Some(entry) => match (entry.projection.authored_name.clone() == name.clone()) {
-                    true => v1_rt::concat(acc.clone(), Rc::new(vec![declaration.clone()])),
+                    true => v1_rt::rc_list_push(acc.clone(), declaration.clone()),
                     false => acc.clone(),
                 },
             }

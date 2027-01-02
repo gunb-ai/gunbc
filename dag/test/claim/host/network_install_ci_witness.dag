@@ -293,6 +293,7 @@ fn with_member_media(member: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinne
       gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: _, source: s, pin: p, digest: d } =>
         gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: media, source: s, pin: p, digest: d }
       gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: b } => gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: b }
+      gunbc.fleet.site_pxe_edge_converge.PackageFileSource { package: p, version: v, digest: d } => gunbc.fleet.site_pxe_edge_converge.PackageFileSource { package: p, version: v, digest: d }
       gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: c, digest: d } => gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: c, digest: d }
     },
   }
@@ -1117,4 +1118,40 @@ test fn w_the_ci_boot_subject_line_is_absent_for_the_bound_controller() -> Bool 
     admission: test.claim.host.network_install_witness.host_021171_unit_admission(),
     capability_row_override: std.optional.Present { value: test.claim.host.network_install_witness.install_capability_row() },
   )) == 0
+}
+
+data edge_fixture_target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget = gunbc.fleet.fleet_known_hosts_anchor.SshTarget {
+  address: extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_name(name: extdeps.dns.domain_name.HostName { name: extdeps.dns.domain_name.DomainName { labels: ["pxe-edge-fixture" as extdeps.dns.domain_name.DnsLabel] }, qualification: extdeps.dns.domain_name.PartiallyQualified }), port: 22),
+  principal: "gunbc-automation" as std.types.NonEmptyStr,
+}
+
+test fn w_two_refused_edge_ssh_subjects_are_reported_apart() -> Bool {
+  let first_cause = "site_pxe_edge_converge: no anchor row names the edge host"
+  let second_cause = "site_pxe_edge_converge: the edge endpoint is not parseable"
+  let first = gunbc.host.network_install_ci.network_install_ci_edge_missing_from(
+    subject: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: first_cause },
+  )
+  let second = gunbc.host.network_install_ci.network_install_ci_edge_missing_from(
+    subject: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectRefused { cause: second_cause },
+  )
+  let admitted = gunbc.host.network_install_ci.network_install_ci_edge_missing_from(
+    subject: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: edge_fixture_target },
+  )
+  std.algebra.length(xs: first) == 1
+    && std.algebra.length(xs: second) == 1
+    && std.algebra.length(xs: admitted) == 0
+    && match std.list.first_where(xs: first, keep: _ => true) {
+      std.optional.Present { value: a } =>
+        std.algebra.string_contains(s: a.cause as String, pattern: "the edge refused its ssh subject")
+          && std.algebra.string_contains(s: a.cause as String, pattern: first_cause)
+          && ! std.algebra.string_contains(s: a.cause as String, pattern: second_cause)
+      std.optional.Absent => false
+    }
+    && match std.list.first_where(xs: second, keep: _ => true) {
+      std.optional.Present { value: b } =>
+        std.algebra.string_contains(s: b.cause as String, pattern: "the edge refused its ssh subject")
+          && std.algebra.string_contains(s: b.cause as String, pattern: second_cause)
+          && ! std.algebra.string_contains(s: b.cause as String, pattern: first_cause)
+      std.optional.Absent => false
+    }
 }

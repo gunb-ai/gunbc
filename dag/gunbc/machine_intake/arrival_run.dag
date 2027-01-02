@@ -71,6 +71,7 @@ type ArrivalLivePriorLife
 type ArrivalRunCaptures {
   census_text: String
   manager_body: String
+  manager_evidence: gunbc.provider_wire_evidence.PrivateEvidenceRef
   channel_access_text: String
   lan_print_text: String
   service_root_body: String
@@ -171,6 +172,7 @@ type ArrivalWetRunRecord
   = ArrivalRunRefused { reason: std.types.NonEmptyStr }
   | ArrivalRunObserved {
       observation: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation,
+      manager_read: gunbc.machine_intake.mtjade1_access_observation.CurrentManagerRead,
       fru_read: gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRead,
       managed_user: extdeps.bmc.ipmi_channel.IpmiUserId,
       published_user: extdeps.bmc.ipmi_channel.IpmiUserId,
@@ -179,33 +181,8 @@ type ArrivalWetRunRecord
       dissolution: std.dissolution.DissolutionCondition,
     }
 
-fn arrival_capture_refusal_text(cause: gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptureRefusal) -> String {
-  match cause {
-    UserAccessRowsUndecodable { detail: detail } => concat("UserAccessRowsUndecodable: ", detail as String)
-    AccountsCollectionUndecodableWhileServed { detail: detail } => concat("AccountsCollectionUndecodableWhileServed: ", detail as String)
-    CensusNamesDisagreeWithCollection { detail: detail } => concat("CensusNamesDisagreeWithCollection: ", detail as String)
-    ServedCensusClaimedWithoutSurface { detail: detail } => concat("ServedCensusClaimedWithoutSurface: ", detail as String)
-    RedfishSurfaceUndecodable { detail: detail } => concat("RedfishSurfaceUndecodable: ", detail as String)
-  }
-}
 
-fn arrival_retirement_refusal_text(cause: gunbc.machine_intake.bmc_secure.SharedStoreRetirementRefusal) -> String {
-  match cause {
-    RetirementAccountIsNotTheManagedAccount { published: published, managed: managed } => concat("RetirementAccountIsNotTheManagedAccount(published=", published as String, ", managed=", managed as String, ")")
-    RetirementSurfaceNotGroundedAsShared { policy: _policy } => "RetirementSurfaceNotGroundedAsShared"
-    RetirementGenerationIsThePublishedPassword => "RetirementGenerationIsThePublishedPassword"
-    RetirementBuildHasNoPolicy { policy: _policy } => "RetirementBuildHasNoPolicy"
-    RetirementServedSurfacesUnknown => "RetirementServedSurfacesUnknown"
-  }
-}
 
-fn arrival_supplied_read_refusal_text(cause: gunbc.machine_intake.bmc_secure.BmcSuppliedReadRefusal) -> String {
-  match cause {
-    ResponseNotCommitted { read: read } => concat("ResponseNotCommitted(", read as String, ")")
-    PublishedRetirementPolicyUngrounded { detail: detail } => concat("PublishedRetirementPolicyUngrounded: ", detail as String)
-    PublishedRetirementDerivationRefused { cause: inner } => concat("PublishedRetirementDerivationRefused: ", arrival_retirement_refusal_text(cause: inner))
-  }
-}
 
 fn arrival_wet_prefix_record(
   unit: product.host_identity.HostIdentity,
@@ -228,6 +205,8 @@ fn arrival_wet_prefix_record(
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_live_arm_carries_the_run_to_the_inhabitance_obligation"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_stopped_live_read_refuses_the_run_and_never_falls_back_to_dry"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "a_failed_live_read_refuses_the_run_closed"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "wet_record_of_manager_answer"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "wet_record_of_lan_print"),
   ]
 {
   match gunbc.machine_intake.arrival_unit_captures.arrival_unit_capture_row(unit) {
@@ -241,120 +220,40 @@ fn arrival_wet_prefix_record(
                 Present { value: pair } => {
                     let endpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: binding.bmc.host }
                     let board = extdeps.board_authority.BoardAuthorityRef { subject: row.platform }
-                match gunbc.machine_intake.bmc_account_state_parsers.arrival_named_census_read(text: captures.census_text, channel: captures.census_channel) {
-                  gunbc.machine_intake.bmc_account_state_parsers.IpmiNamedCensusAuthenticationRefused { detail: detail } =>
-                    ArrivalRunRefused { reason: concat("the census was authenticated-refused (bad credentials): ", detail as String) as std.types.NonEmptyStr }
-                  gunbc.machine_intake.bmc_account_state_parsers.IpmiNamedCensusUnreadable { detail: detail } =>
-                    ArrivalRunRefused { reason: concat("the census response is unreadable: ", detail as String) as std.types.NonEmptyStr }
-                  gunbc.machine_intake.bmc_account_state_parsers.IpmiNamedCensusAccepted { rows: census_rows } => {
-                    let managed_rows = census_rows.filter(r => (r.name as String) == (row.managed_account as String))
-                    if managed_rows.length() != 1 {
-                      return ArrivalRunRefused { reason: "this run's census does not name the accessor's account exactly once, so the managed fact cannot be derived; the door refuses rather than guess a user id" as std.types.NonEmptyStr }
-                    }
-                    let managed_row = match first(managed_rows) {
-                      Present { value: managed_row } => managed_row
-                      Absent => ArrivalRunRefused { reason: "unreachable: the managed census match was checked to be exactly one" as std.types.NonEmptyStr }
-                    }
-                    let manager_read = gunbc.machine_intake.mtjade1_access_observation.current_manager_read_of(
-                      content: captures.manager_body,
-                      expected_sha256: row.manager_capture_sha256,
-                      subject: row.unit as std.types.NonEmptyStr,
-                      resource: row.manager_resource,
-                      endpoint: row.controller_network,
-                      binding: row.capture_binding,
-                      capture_path: row.manager_capture_path,
-                    )
-                    let decoded_manager = match manager_read.identity.decoded {
-                      RecordedManagerDecoded { observation: observed_manager } => Present { value: observed_manager }
-                      RecordedManagerRefused { gap: g } => Absent
-                    }
-                    match decoded_manager {
-                      Absent =>
-                        ArrivalRunRefused { reason: "this run's AccessDiscover refused: the committed Manager capture did not decode, so there is no carrier for the firmware fact and the door refuses rather than row a firmware value" as std.types.NonEmptyStr }
-                      Present { value: observed_manager } => {
-                        let family_standing = gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: observed_manager))
-                        match family_standing {
-                          gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } =>
-                            ArrivalRunRefused { reason: concat("AccessDiscover has no carrier for the firmware fact: ", discriminator as String) as std.types.NonEmptyStr }
-                          gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: family } => {
-                            let firmware = extdeps.bmc.capability.BmcFirmwareReleaseIdentity { family: family, raw_version: observed_manager.firmware_version as std.types.NonEmptyStr, semantic_version: none }
-                            let published_name = gunbc.bmc.bmc_implementation_dispatch.bmc_firmware_factory_account(family: family)
-                            let published_rows = census_rows.filter(r => gunbc.machine_intake.bmc_account_state_parsers.word_equals_any(word: r.name as String, forms: [published_name as String]))
-                            if published_rows.length() != 1 {
-                              return ArrivalRunRefused { reason: "this run's census does not carry the factory account this controller's family names, so the published fact cannot be derived without a probe, and the door refuses rather than probing" as std.types.NonEmptyStr }
-                            }
-                            let published_row = match first(published_rows) {
-                              Present { value: published_row } => published_row
-                              Absent => ArrivalRunRefused { reason: "unreachable: the published census match was checked to be exactly one" as std.types.NonEmptyStr }
-                            }
-                            let account_verdicts = captures.account_bodies.map(body => gunbc.machine_intake.bmc_account_state_parsers.redfish_account_entry_from_body(body: body, managed_name: row.managed_account as String))
-                            let unreadable_accounts = account_verdicts.filter(v => match v { gunbc.machine_intake.bmc_account_state_parsers.AccountEntryUnreadable { detail: _why } => true gunbc.machine_intake.bmc_account_state_parsers.AccountEntryRead { entry: _e } => false })
-                            if unreadable_accounts.length() != 0 {
-                              return ArrivalRunRefused { reason: concat("a served Redfish account body failed to decode, so the census would omit an account; the door refuses rather than reason on a false census: ", to_string(unreadable_accounts.length())) as std.types.NonEmptyStr }
-                            }
-                            let credential_lookup = gunbc.machine_intake.bmc_credential_policy.bmc_credential_policy_for(key: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey { board: board, firmware: firmware })
-                            match credential_lookup {
-                              Absent =>
-                                ArrivalRunRefused { reason: "no credential policy is served for this unit's board and THIS run's observed firmware; the door refuses rather than probe with any credential" as std.types.NonEmptyStr }
-                              Present { value: policy } => {
-                                let managed_reference = gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
-                                  account: row.managed_account,
-                                  role: extdeps.bmc.types.AccountRoleAdministrator,
-                                  secret: accessor,
-                                  credential_epoch: captures.credential_epoch,
-                                }
-                                let goal = gunbc.machine_intake.bmc_secure.BmcSecureGoal {
-                                  managed: managed_reference,
-                                  published_break_glass: managed_reference,
-                                  policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.ProdRisk),
-                                }
-                                let generation_claim: Bool? = match policy.factory_login {
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted { evidence: _evidence } => Present { value: true }
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginForcesPasswordChange { requirement: _requirement, evidence: _evidence } => Present { value: false }
-                                  gunbc.machine_intake.bmc_credential_policy.FactoryLoginNotMeasured => none
-                                }
-                                match generation_claim {
-                                  Absent => ArrivalRunRefused { reason: "the published credential's factory-login behaviour is not measured for this board and firmware, so whether the break-glass generation is the published password cannot be asserted; the door refuses rather than guess it" as std.types.NonEmptyStr }
-                                  Present { value: generation_is_published } => {
-                                    let served_claim: List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>? = match policy.store {
-                                      gunbc.machine_intake.bmc_credential_policy.OnePasswordPerAccount { surfaces: shared_surfaces } => Present { value: shared_surfaces.map(s => s.surface) }
-                                      gunbc.machine_intake.bmc_credential_policy.CredentialStoreNotMeasured => none
-                                    }
-                                    match served_claim {
-                                      Absent => ArrivalRunRefused { reason: "the credential store's shared surfaces are not measured for this board and firmware, so the served credential surfaces the retirement must cover cannot be named; the door refuses rather than claim them" as std.types.NonEmptyStr }
-                                      Present { value: served_surfaces } =>
-                                match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
-                                  subject: captures.observation_subject,
-                                  endpoint: endpoint,
-                                  board: Present { value: board },
-                                  firmware: firmware,
-                                  managed: managed_reference,
-                                  break_glass: managed_reference,
-                                  managed_user: managed_row.user,
-                                  published_user: published_row.user,
-                                  published_account: published_name,
-                                  published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired,
-                                  published_generation_is_password: generation_is_published,
-                                  policy: Present { value: policy.key },
-                                  served_surfaces: served_surfaces,
-                                  captures: (gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
-                                    channel: captures.census_channel,
-                                    channel_members: arrival_lan_members(row: row, channel: captures.census_channel),
-                                    redfish_census: (gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: arrival_account_entries(verdicts: account_verdicts) }),
-                                    census_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-user-list", response: captures.census_text),
-                                    redfish_accounts_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-accounts-collection", response: captures.accounts_collection_body),
-                                    redfish_surface_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-service-root", response: captures.service_root_body),
-                                    account_service_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-account-service", response: captures.account_service_body),
-                                    lan_config_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-lan-print", response: captures.lan_print_text),
-                                  }),
-                                  attempt: captures.attempt,
-                                  read_at_millis: captures.observation_time,
-                                ) {
-                                  CapturesUndecodable { cause: cause } =>
-                                    ArrivalRunRefused { reason: concat("the assembled account state is undecodable: a supplied capture violates the census, surface, or account grammar the live reader admits -- ", arrival_capture_refusal_text(cause: cause)) as std.types.NonEmptyStr }
-                                  LiveReadRefused { cause: cause } =>
-                                    ArrivalRunRefused { reason: concat("the live account-state read refused at the credential-policy admission: no served policy carries this run's observed firmware, and the door refuses rather than probe with the published credential -- ", arrival_supplied_read_refusal_text(cause: cause)) as std.types.NonEmptyStr }
-                                  gunbc.machine_intake.bmc_account_state_live.LiveReadMinted { observation: observation } => {
+                  match gunbc.machine_intake.account_state_derivation.account_state_of(
+                    unit: unit,
+                    endpoint: endpoint,
+                    board: board,
+                    accessor: accessor,
+                    managed_account: row.managed_account,
+                    capture_binding: row.capture_binding,
+                    manager_evidence: captures.manager_evidence,
+                    manager_resource: row.manager_resource,
+                    record: gunbc.machine_intake.account_state_derivation.AccountStateTexts {
+                      census_text: captures.census_text,
+                      manager_body: captures.manager_body,
+                      lan_print_text: captures.lan_print_text,
+                      service_root_body: captures.service_root_body,
+                      account_service_body: captures.account_service_body,
+                      accounts_collection_body: captures.accounts_collection_body,
+                      account_bodies: captures.account_bodies,
+                      observation_time: captures.observation_time,
+                      attempt: captures.attempt,
+                      credential_epoch: captures.credential_epoch,
+                      observation_subject: captures.observation_subject,
+                      census_channel: captures.census_channel,
+                    },
+                  ) {
+                    gunbc.machine_intake.account_state_derivation.AccountStateRefused { reason: reason } =>
+                      ArrivalRunRefused { reason: reason }
+                    gunbc.machine_intake.account_state_derivation.AccountStateDerived {
+                                      observation: observation,
+                                      manager_read: manager_read,
+                                      goal: goal,
+                                      policy: policy,
+                                      managed_user: managed_user,
+                                      published_user: published_user,
+                                    } => {
                                     let fru_row = gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRow {
                                       unit: row.unit,
                                       capture_path: captures.fru_store_path,
@@ -392,9 +291,10 @@ fn arrival_wet_prefix_record(
                                             )
                                             ArrivalRunObserved {
                                               observation: observation,
+                                              manager_read: manager_read,
                                               fru_read: fru_mint,
-                                              managed_user: managed_row.user,
-                                              published_user: published_row.user,
+                                              managed_user: managed_user,
+                                              published_user: published_user,
                                               policy: policy,
                                               verdict: verdict,
                                               dissolution: std.dissolution.unbound_dissolution(description: "PXE 1d-c inhabitance: the live prior-life archive is wired into the door and its refusals are witnessed hermetically; that srv15's own controller answers this shape is proven by the first live arrival run, not by the mocks"),
@@ -408,23 +308,14 @@ fn arrival_wet_prefix_record(
                                       }
                                     }
                                   }
-                                }
-                                    }
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
                   }
           }
       }
     }
   }
 }
+
+
 
 fn arrival_retain_response(root: std.types.FilePath, bytes: String) -> gunbc.provider_wire_evidence.PrivateEvidenceBytesRetention {
   gunbc.provider_wire_evidence.retain_private_evidence_bytes_detailed(root: root, bytes: bytes)
@@ -452,12 +343,12 @@ fn arrival_wet_hpm_check_path(evidence_root: std.types.FilePath, run_wire: std.t
   concat(evidence_root as String, concat("/hpm-check-", run_wire as String)) as std.types.NonEmptyStr
 }
 
-fn arrival_wet_hpm_check_refusal(host: std.types.NonEmptyStr, at: std.types.NonEmptyStr, exit_code: Int, transport_stderr: String, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
-  join(["ARRIVAL WET HPM CHECK REFUSED: hpm check was not read at ", at as String, " against controller ", host as String, " (exit ", to_string(exit_code), "): ", transport_stderr, " -- the table was not retained at ", retained_path as String, "; the run is refused before the census reference commits"], "") as std.types.NonEmptyStr
+fn arrival_wet_hpm_check_refusal(host: std.types.NonEmptyStr, at: std.types.NonEmptyStr, exit_code: Int, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["ARRIVAL WET HPM CHECK REFUSED: hpm check was not read at ", at as String, " against controller ", host as String, " (exit ", to_string(exit_code), ")", " -- the table was not retained at ", retained_path as String, "; the run is refused before the census reference commits"], "") as std.types.NonEmptyStr
 }
 
-fn arrival_wet_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr, write_error: String) -> std.types.NonEmptyStr {
-  join(["ARRIVAL WET HPM RETENTION REFUSED: the controller answered; the hpm table could not be retained at ", retained_path as String, " (", at as String, "): ", write_error, " -- the run is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
+fn arrival_wet_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["ARRIVAL WET HPM RETENTION REFUSED: the controller answered; the hpm table could not be retained at ", retained_path as String, " (", at as String, ")", " -- the run is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
 }
 
 fn arrival_probe_channel(host: std.types.NonEmptyStr, managed_account: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, number: extdeps.bmc.ipmi_channel.IpmiChannelNumber) -> ChannelProbeReading {
@@ -514,33 +405,15 @@ fn arrival_retain_each_response(root: std.types.FilePath, items: List<String>) -
   }
 }
 
-fn arrival_read_back_retained(root: std.types.FilePath, reference: gunbc.provider_wire_evidence.PrivateEvidenceRef) -> String? {
-  let object_path = concat(root as String, "/", reference.content_address_hex as String) as std.types.FilePath
-  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: object_path as String)
-  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: back.content, success: back.success, error: back.error) {
-    FilesystemReadSucceeded { content: text } => Present { value: text }
-    FilesystemReadRefused { error: e } => none
+fn arrival_read_back_retained(root: std.types.FilePath, reference: gunbc.provider_wire_evidence.PrivateEvidenceRef, committed: String) -> String? {
+  match gunbc.provider_wire_evidence.read_back_retained_evidence(root: root, reference: reference, committed: committed) {
+    gunbc.provider_wire_evidence.PrivateEvidenceReadBackOk { bytes: text } => Present { value: text }
+    gunbc.provider_wire_evidence.PrivateEvidenceReadBackUnreadable { detail: _ } => none
+    gunbc.provider_wire_evidence.PrivateEvidenceReadBackSubstituted { detail: _ } => none
   }
 }
 
-fn arrival_account_entries(verdicts: List<gunbc.machine_intake.bmc_account_state_parsers.RedfishAccountEntryVerdict>) -> List<gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry> {
-  match first(verdicts) {
-    Absent => []
-    Present { value: v } =>
-      match v {
-        gunbc.machine_intake.bmc_account_state_parsers.AccountEntryRead { entry: e } => arrival_account_entries(verdicts: verdicts.skip(n: 1)) |> list_push(e)
-        gunbc.machine_intake.bmc_account_state_parsers.AccountEntryUnreadable { detail: why } => arrival_account_entries(verdicts: verdicts.skip(n: 1))
-      }
-  }
-}
 
-fn arrival_lan_members(row: gunbc.machine_intake.arrival_unit_captures.ArrivalUnitCaptureRow, channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber) -> List<extdeps.bmc.ipmi_channel.IpmiChannelCensusMember> {
-  match row.controller_network {
-    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedStatic { address: address, prefix: _prefix, gateway: _gateway, link: _link, basis: _basis } => [extdeps.bmc.ipmi_channel.ipmi_lan_channel_member(channel: channel, medium: extdeps.bmc.ipmi_channel.IpmiMedium8023Lan, address: address)]
-    BmcNetworkObservedDhcpLease { address: address, prefix: _, basis: _ } => [extdeps.bmc.ipmi_channel.ipmi_lan_channel_member(channel: channel, medium: extdeps.bmc.ipmi_channel.IpmiMedium8023Lan, address: address)]
-    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: _d } => []
-  }
-}
 
 type ArrivalEpochReading
   = ArrivalEpochRead { epoch: Int }
@@ -709,11 +582,11 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
     retained_path: hpm_check_path,
   ) {
     gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportOk { table: _, retained_path: _, at: _ } => Present { value: true }
-    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportFailed { exit_code: exit_code, transport_stderr: transport_stderr, at: at } => {
-      return std.process.exit_failure(reason: arrival_wet_hpm_check_refusal(host: host, at: at, exit_code: exit_code, transport_stderr: transport_stderr, retained_path: hpm_check_path))
+    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportFailed { exit_code: exit_code, transport_stderr: _, at: at } => {
+      return std.process.exit_failure(reason: gunbc.machine_intake.arrival_run.arrival_wet_hpm_check_refusal(host: host, at: at, exit_code: exit_code, retained_path: hpm_check_path))
     }
-    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, write_error: write_error, at: at } => {
-      return std.process.exit_failure(reason: arrival_wet_hpm_retention_refusal(at: at, retained_path: retained_path, write_error: write_error))
+    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, at: at } => {
+      return std.process.exit_failure(reason: gunbc.machine_intake.arrival_run.arrival_wet_hpm_retention_refusal(at: at, retained_path: retained_path))
     }
   }
   let root = extdeps.bmc.http.redfish.Http.GetServiceRoot(bmc_host: host)
@@ -780,49 +653,49 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
       return std.process.exit_failure(reason: "ARRIVAL WET FRU STORE REFUSED: the fru print did not commit")
     }
   }
-  let census_text = match arrival_read_back_retained(root: evidence_root, reference: census_ref) {
+  let census_text = match arrival_read_back_retained(root: evidence_root, reference: census_ref, committed: user_list_stdout) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET CENSUS READ BACK FAILED: the committed user-list bytes did not read back")
     }
   }
-  let lan_text = match arrival_read_back_retained(root: evidence_root, reference: lan_ref) {
+  let lan_text = match arrival_read_back_retained(root: evidence_root, reference: lan_ref, committed: lan.stdout) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET LAN READ BACK FAILED: the committed lan-print bytes did not read back")
     }
   }
-  let root_body = match arrival_read_back_retained(root: evidence_root, reference: root_ref) {
+  let root_body = match arrival_read_back_retained(root: evidence_root, reference: root_ref, committed: root.body) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET SERVICE ROOT READ BACK FAILED: the committed service-root bytes did not read back")
     }
   }
-  let account_service_body = match arrival_read_back_retained(root: evidence_root, reference: account_service_ref) {
+  let account_service_body = match arrival_read_back_retained(root: evidence_root, reference: account_service_ref, committed: account_service.body) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET ACCOUNT SERVICE READ BACK FAILED: the committed AccountService bytes did not read back")
     }
   }
-  let accounts_collection_body = match arrival_read_back_retained(root: evidence_root, reference: accounts_ref) {
+  let accounts_collection_body = match arrival_read_back_retained(root: evidence_root, reference: accounts_ref, committed: accounts.body) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET ACCOUNTS READ BACK FAILED: the committed accounts collection did not read back")
     }
   }
-  let manager_body = match arrival_read_back_retained(root: evidence_root, reference: manager_ref) {
+  let manager_body = match arrival_read_back_retained(root: evidence_root, reference: manager_ref, committed: manager.body) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET MANAGER READ BACK FAILED: the committed Manager bytes did not read back")
     }
   }
-  let getaccess_text = match arrival_read_back_retained(root: evidence_root, reference: getaccess_ref) {
+  let getaccess_text = match arrival_read_back_retained(root: evidence_root, reference: getaccess_ref, committed: channel_access_stdout) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET CHANNEL ACCESS READ BACK FAILED: the committed channel-getaccess bytes did not read back")
     }
   }
-  let fru_text = match arrival_read_back_retained(root: evidence_root, reference: fru_ref) {
+  let fru_text = match arrival_read_back_retained(root: evidence_root, reference: fru_ref, committed: fru_stdout) {
     Present { value: b } => b
     Absent => {
       return std.process.exit_failure(reason: "ARRIVAL WET FRU READ BACK FAILED: the committed fru print did not read back")
@@ -910,6 +783,7 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
   let captures = ArrivalRunCaptures {
     census_text: census_text,
     manager_body: manager_body,
+    manager_evidence: manager_ref,
     channel_access_text: getaccess_text,
     lan_print_text: lan_text,
     service_root_body: root_body,
@@ -968,7 +842,7 @@ fn arrival_read_back_each(root: std.types.FilePath, bodies: List<String>) -> Lis
     Present { value: body } =>
       match arrival_retain_response(root: root, bytes: body) {
         gunbc.provider_wire_evidence.PrivateEvidenceBytesRetained { ref: reference } =>
-          match arrival_read_back_retained(root: root, reference: reference) {
+          match arrival_read_back_retained(root: root, reference: reference, committed: body) {
             Present { value: text } =>
               match arrival_read_back_each(root: root, bodies: bodies.skip(n: 1)) {
                 Present { value: rest } => Present { value: rest |> list_push(text) }

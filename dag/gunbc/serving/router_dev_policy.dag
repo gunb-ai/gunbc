@@ -115,6 +115,7 @@ fn router_dev_init_lines(state_dir: String, model_alias: String, policy: gunbc.s
     "ROUTER_KEYS = \{}",
     "for line in (slurp(dir .. '/client_keys') or ''):gmatch('[^\\r\\n]+') do ROUTER_KEYS[line] = true end",
     "ROUTER_UPSTREAMS = cjson.decode(slurp(dir .. '/upstreams.json') or '[]') or \{}",
+    gunbc.serving.reading_cost.rows_without_reading_line,
   ], gunbc.serving.router_turn_rules.carry_totals_lines(), gunbc.serving.router_turn_rules.carry_names_lines(route_root: router_route_key_root()), [
     "do",
     "  local present = \{}",
@@ -725,7 +726,7 @@ fn router_dev_location(rules: std.types.List<gunbc.serving.router_turn_rules.Rou
     extdeps.proxy.openresty.ProxyBufferingDirective { value: extdeps.proxy.openresty.ProxyBufferingOff },
     extdeps.proxy.openresty.ProxyRequestBufferingDirective { value: extdeps.proxy.openresty.ProxyRequestBufferingOff },
     extdeps.proxy.openresty.ProxyNextUpstreamDirective { value: extdeps.proxy.openresty.ProxyNextUpstreamOff },
-    extdeps.proxy.openresty.ProxyReadTimeout { timeout: std.measure.second(count: 3600) },
+    extdeps.proxy.openresty.ProxyReadTimeout { timeout: gunbc.serving.reply_limit.fleet_reply_limit.cut_off_after },
     extdeps.proxy.openresty.ProxySetHeader { header: auth, source: extdeps.proxy.openresty.HeaderPrefixedVariable { prefix: bearer, variable: key } },
     extdeps.proxy.openresty.ProxySetHeader { header: host, source: extdeps.proxy.openresty.HeaderFromVariable { variable: up } },
     extdeps.proxy.openresty.ProxySslServerNameOn,
@@ -820,6 +821,7 @@ type RouterUpstreamScheme
 
 type RouterDevUpstream {
   name: String
+  turn: gunbc.serving.router_card_turns.CardTurn?
   scheme: RouterUpstreamScheme
   host: String
   port: std.types.Port
@@ -899,7 +901,7 @@ fn router_dev_upstream_value(u: RouterDevUpstream) -> extdeps.languages.json.emi
     extdeps.languages.json.emit.json_kv(key: "in_service", value: extdeps.languages.json.emit.json_bool(b: u.in_service)),
     extdeps.languages.json.emit.json_kv(key: "layers", value: extdeps.languages.json.emit.json_array(elements: map(gunbc.serving.served_layers.served_layer_names(variant: u.variant), n => extdeps.languages.json.emit.json_string(s: n)))),
     extdeps.languages.json.emit.json_kv(key: "tier", value: extdeps.languages.json.emit.json_int(n: gunbc.serving.router_placement_preference.placement_tier_number(tier: gunbc.serving.router_placement_preference.placement_tier(variant: u.variant)) as Int)),
-  ]), concat(concat(concat(router_dev_variant_members(variant: u.variant), router_dev_turn_members(card: u.name)), router_dev_preference_members(preference: u.preference)), concat(concat(router_dev_capacity_members(c: u.capacity), router_dev_retention_members(r: u.retention)),
+  ]), concat(concat(concat(router_dev_variant_members(variant: u.variant), router_dev_turn_members(turn: u.turn)), router_dev_preference_members(preference: u.preference)), concat(concat(router_dev_capacity_members(c: u.capacity), router_dev_retention_members(r: u.retention)),
     if count(u.capacity_rests_on) == 0 { no_members() } else { [extdeps.languages.json.emit.json_kv(key: "capacity_rests_on", value: extdeps.languages.json.emit.json_array(elements: map(standings_obligations(ss: u.capacity_rests_on), o => extdeps.languages.json.emit.json_string(s: o))))] }))))
 }
 
@@ -912,8 +914,8 @@ fn router_dev_variant_members(variant: gunbc.serving.served_layers.ServedVariant
   }
 }
 
-fn router_dev_turn_members(card: String) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
-  match gunbc.serving.router_card_turns.router_card_turn(card: card) {
+fn router_dev_turn_members(turn: gunbc.serving.router_card_turns.CardTurn?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+  match turn {
     std.optional.Present { value: t } => [extdeps.languages.json.emit.json_kv(key: "turn", value: gunbc.serving.router_card_turns.card_turn_value(turn: t))]
     std.optional.Absent => no_members()
   }
@@ -983,7 +985,10 @@ fn router_dev_h11_naming(card: std.nat.Nat, port: std.nat.Nat, bus: String, reti
   RouterDevReplicaNaming {
     group: router_dev_h11_group(bus: bus),
     name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: card) as String,
+    turn: std.optional.Absent,
+    takes_traffic: true,
     model: router_dev_iq3_s_model(),
+    variant: gunbc.serving.serving_deployment.served_variant(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700),
     effort_effects: iq3_s_effort_rules(),
     scheme: UpstreamHttp,
     port: port,
@@ -1029,9 +1034,9 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: gunbc.serv
       cause: "the anchor's cold prefill rate is unread, so the cold re-read of a parked conversation cannot be priced: the replica is named and kept out of service until its cold prefill is read at the policy's anchor context" as std.types.NonEmptyStr,
     }
     _ => match router_dev_shaped(shape: shape, row: (cap, retention, rests) => RouterDevUpstream {
-      name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
-      model: n.model, variant: router_dev_naming_variant(n: n), preference: router_dev_naming_preference(n: n), capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
-      retiring_names: n.retiring, in_service: true,
+      name: n.name, turn: n.turn, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
+      model: n.model, variant: std.optional.Present { value: n.variant }, preference: router_dev_naming_preference(n: n), capacity: cap, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+      retiring_names: n.retiring, in_service: n.takes_traffic,
       retention: retention,
       effort_effects: n.effort_effects,
       capacity_rests_on: rests,
@@ -1042,18 +1047,14 @@ fn router_dev_replica_contribution(n: RouterDevReplicaNaming, layout: gunbc.serv
   }
 }
 
-fn router_dev_naming_variant(n: RouterDevReplicaNaming) -> gunbc.serving.served_layers.ServedVariant? {
-  match n.anchor { AnchorStrataProfile { profile: p } => gunbc.serving.served_layers.served_variant(model: p.model) }
-}
-
 fn router_dev_naming_preference(n: RouterDevReplicaNaming) -> gunbc.serving.router_placement_preference.PlacementPreference {
   match n.anchor { AnchorStrataProfile { profile: p } => gunbc.serving.router_placement_preference.placement_preference(profile: p) }
 }
 
 fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: std.types.NonEmptyStr, engine_host: String) -> RouterDevUpstream {
   RouterDevUpstream {
-    name: n.name, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
-    model: n.model, variant: router_dev_naming_variant(n: n), preference: router_dev_naming_preference(n: n), capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+    name: n.name, turn: n.turn, scheme: n.scheme, host: engine_host, port: n.port, tls_name: n.tls_name,
+    model: n.model, variant: std.optional.Present { value: n.variant }, preference: router_dev_naming_preference(n: n), capacity: OwnedCap { turns: 0 }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
     retiring_names: n.retiring, in_service: false,
     retention: NoRetention,
     effort_effects: n.effort_effects,
@@ -1064,7 +1065,10 @@ fn router_dev_out_of_service_row(n: RouterDevReplicaNaming, cause: std.types.Non
 type RouterDevReplicaNaming {
   group: String
   name: String
+  turn: gunbc.serving.router_card_turns.CardTurn?
+  takes_traffic: Bool
   model: String
+  variant: gunbc.serving.served_layers.ServedVariant
   effort_effects: std.types.List<RouterDevEffortRule>
   scheme: RouterUpstreamScheme
   port: std.types.Port
@@ -1082,32 +1086,27 @@ fn router_dev_h11_namings() -> std.types.List<RouterDevReplicaNaming> {
   ]
 }
 
-fn router_dev_card_naming(names: gunbc.serving.strata_names.StrataNames, class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow, profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile, retiring: std.types.List<String>) -> RouterDevReplicaNaming {
+fn router_dev_card_naming(d: gunbc.serving.serving_deployment.ServingDeployment, row: gunbc.serving.serving_layout.ServingCardRow, profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile) -> RouterDevReplicaNaming {
   RouterDevReplicaNaming {
-    group: gunbc.serving.strata_names.strata_card_group(names: names, bus: row.bus) as String,
-    name: gunbc.serving.serving_card_name.serving_card_name(hostname: names.hostname, card: row.card) as String,
-    model: class.launch.served_model_name as String,
-    effort_effects: no_effort_rules(),
+    group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.serving_deployment.machine_names(m: d.machine), bus: row.bus) as String,
+    name: gunbc.serving.serving_deployment.deployment_name(d: d),
+    turn: gunbc.serving.router_card_turns.card_turn(setup: d.setup),
+    takes_traffic: gunbc.serving.serving_deployment.takes_traffic(d: d),
+    model: d.setup.serves.name as String,
+    variant: gunbc.serving.serving_deployment.served_variant(setup: d.setup),
+    effort_effects: weights_effort_rules(weights: d.setup.serves.weights),
     scheme: UpstreamHttp,
-    port: row.port,
+    port: d.port,
     tls_name: std.optional.Absent,
     anchor: AnchorStrataProfile { profile: profile },
-    retiring: concat([profile.id as String], retiring),
+    retiring: gunbc.serving.serving_deployment.earlier_names(d: d),
   }
 }
 
-fn router_dev_srv3_namings() -> std.types.List<RouterDevReplicaNaming> {
-  [
-    router_dev_card_naming(names: gunbc.serving.strata_names.srv3_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv3_card_0, profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0), retiring: [gunbc.serving.strata_names.srv3_strata_names.deployment as String, "h11-c1"]),
-    router_dev_card_naming(names: gunbc.serving.strata_names.srv3_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv3_card_1, profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_1), retiring: []),
-  ]
-}
-
-fn router_dev_srv4_namings() -> std.types.List<RouterDevReplicaNaming> {
-  [
-    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv4_card_0, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_0), retiring: [gunbc.serving.strata_names.srv4_strata_names.deployment as String]),
-    router_dev_card_naming(names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: gunbc.serving.serving_layout.srv4_card_1, profile: gunbc.serving.serving_replica_profile.srv4_qwen4_card_profile(row: gunbc.serving.serving_layout.srv4_card_1), retiring: []),
-  ]
+fn router_dev_plan_namings(plan: gunbc.serving.serving_layout.CardPlan) -> std.types.List<RouterDevReplicaNaming> {
+  let figures = gunbc.serving.serving_replica_profile.benchmarked_figures(setup: plan.setup)
+  flat_map(plan.deployments, d => map(gunbc.serving.serving_layout.card_rows_of(d: d, class: plan.class, facts: plan.facts), r =>
+    router_dev_card_naming(d: d, row: r, profile: gunbc.serving.serving_replica_profile.card_profile(plan: plan, row: r, figures: figures))))
 }
 
 type RouterDevReplicaProjection
@@ -1115,7 +1114,11 @@ type RouterDevReplicaProjection
   | RouterDevReplicaRefused { reason: String }
 
 fn router_dev_replica_projection(host: product.host_identity.HostIdentity, layout: gunbc.serving.serving_layout.ServingLayoutResult, namings: std.types.List<RouterDevReplicaNaming>) -> RouterDevReplicaProjection {
-  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: host) {
+  router_dev_projection_at(address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: host), host: host, layout: layout, namings: namings)
+}
+
+fn router_dev_projection_at(address: std.types.NonEmptyStr?, host: product.host_identity.HostIdentity, layout: gunbc.serving.serving_layout.ServingLayoutResult, namings: std.types.List<RouterDevReplicaNaming>) -> RouterDevReplicaProjection {
+  match address {
     std.optional.Absent => RouterDevReplicaRefused { reason: concat("router upstream refused: the machine ", concat(host as String, " has no tailnet name (it is not in the fleet machine registry, or it carries no canonical hostname), so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a LAN address — register the machine's hostname (gunbc.hostname_allocation) or take it off the router route")) }
     std.optional.Present { value: engine_host } => match layout {
     gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => RouterDevReplicaRefused { reason: concat("the serving layout of ", concat(host as String, " is refused, so no row set can be derived for it")) }
@@ -1151,159 +1154,104 @@ type RouterDevFirstParty
   | RouterDevFirstPartyRefused { reason: String }
 
 type RouterDevHostRoster {
+  address: std.types.NonEmptyStr?
   host: product.host_identity.HostIdentity
   layout: gunbc.serving.serving_layout.ServingLayoutResult
   namings: std.types.List<RouterDevReplicaNaming>
 }
 
-fn router_dev_host_roster() -> std.types.List<RouterDevHostRoster> {
-  [
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: router_dev_srv4_namings() },
-  ]
+fn machine_address(m: gunbc.serving.serving_deployment.ServingMachine) -> std.types.NonEmptyStr {
+  gunbc.fleet.fleet_tailnet.tailnet_host_of_name(name: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: m.allocation))
 }
 
-type RouterDevDeclaredCard {
-  hostname: extdeps.dns.domain_name.DnsLabel
-  card: std.nat.Nat
-  port: std.types.Port
-  weights: gunbc.serving.served_layers.ServedWeights
-  turns: std.nat.Nat
-  conversations: std.nat.Nat
-  in_service: Bool
-  retiring: std.types.List<String>
-  rests_on: std.types.List<std.types.NonEmptyStr>
+fn router_dev_host_roster(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: gunbc.serving.serving_layout.FleetFacts) -> std.types.List<RouterDevHostRoster> {
+  map(gunbc.serving.serving_layout.card_plans_of(roster: roster, facts: facts), p => RouterDevHostRoster { address: std.optional.Present { value: machine_address(m: p.machine) }, host: p.grant.host, layout: p.layout, namings: router_dev_plan_namings(plan: p) })
 }
 
-fn dan_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<String>) -> RouterDevDeclaredCard {
-  RouterDevDeclaredCard {
-    hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_dan),
-    card: card, port: port, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 1, conversations: 4, in_service: true, retiring: retiring,
-    rests_on: ["retain is the engine's --conversation-cache-slots 4; cap is set by hand: read both from the running engine" as std.types.NonEmptyStr],
-  }
+fn by_hand(d: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
+  match d.install { gunbc.serving.serving_deployment.UnitByHand { installed: _ } => true, gunbc.serving.serving_deployment.UnitFromLayout { install: _ } => false }
 }
 
-fn lionel_card(card: std.nat.Nat, port: std.nat.Nat, retiring: std.types.List<String>, in_service: Bool, since: std.types.NonEmptyStr) -> RouterDevDeclaredCard {
-  RouterDevDeclaredCard {
-    hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_lionel),
-    card: card, port: port, weights: gunbc.serving.served_layers.WeightsQ4Lite, turns: 1, conversations: 1, in_service: in_service, retiring: retiring,
-    rests_on: [
-      "Tesla T10, 100 W cap, three cards at once, 5,938-token prompts from a cool card: 36-46 tok/s decode, 392-469 tok/s prompt (2026-12-26T22:51-22:53Z, one 150 s run)" as std.types.NonEmptyStr,
-      "at 84 C a card drops to its low-power state until 75 C and keeps working: ~76 tok/s prompt, ~7 tok/s decode (2026-12-26)" as std.types.NonEmptyStr,
-      since,
-    ],
-  }
-}
-
-data lionel_serves_on_two_cards: std.types.NonEmptyStr = "in service again since 2026-12-30T02:12:44Z, with two case fans at full speed through adapters: read the card's temperature during its first real work" as std.types.NonEmptyStr
-
-data lionel_2_ran_too_hot: std.types.NonEmptyStr = "out of service since 2026-12-27T18:22:39Z, when the machine's temperature guard stopped its engine at 90 C under real work with every fan at full speed: back only after a run under load that stays below that" as std.types.NonEmptyStr
-
-fn router_dev_declared_cards() -> std.types.List<RouterDevDeclaredCard> {
-  [
-    dan_card(card: 0, port: 18082, retiring: ["dan-strata-0", "h11-83"]),
-    dan_card(card: 1, port: 18081, retiring: ["dan-strata-1", "h11-03"]),
-    RouterDevDeclaredCard {
-      hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_ken),
-      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 2, conversations: 6, in_service: true, retiring: ["ken"],
-      rests_on: ["retain is the engine's six conversation-cache slots, trimmed 2026-11-19; cap is set by hand: read both from the running engine" as std.types.NonEmptyStr],
-    },
-    RouterDevDeclaredCard {
-      hostname: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_john),
-      card: 0, port: 18081, weights: gunbc.serving.served_layers.WeightsIq3S, turns: 2, conversations: 6, in_service: true, retiring: ["john"],
-      rests_on: ["cap and retain are set by hand, 2026-11-27: read both from the running engine" as std.types.NonEmptyStr],
-    },
-    lionel_card(card: 0, port: 18083, retiring: ["lionel-t10-0"], in_service: true, since: lionel_serves_on_two_cards),
-    lionel_card(card: 1, port: 18081, retiring: ["lionel-t10-1"], in_service: true, since: lionel_serves_on_two_cards),
-    lionel_card(card: 2, port: 18082, retiring: ["lionel-t10-2"], in_service: false, since: lionel_2_ran_too_hot),
-  ]
-}
-
-fn declared_card_family(weights: gunbc.serving.served_layers.ServedWeights) -> gunbc.serving.served_layers.ServedFamily {
-  match weights {
-    gunbc.serving.served_layers.WeightsNvfp4 => gunbc.serving.served_layers.FlashNextFamily
-    gunbc.serving.served_layers.WeightsIq3S => gunbc.serving.served_layers.FlashNextFamily
-    gunbc.serving.served_layers.WeightsQ4Lite => gunbc.serving.served_layers.Qwen4Family
-  }
-}
-
-fn declared_card_model(weights: gunbc.serving.served_layers.ServedWeights) -> String {
-  match weights {
-    gunbc.serving.served_layers.WeightsNvfp4 => srv1_served_model()
-    gunbc.serving.served_layers.WeightsIq3S => router_dev_iq3_s_model()
-    gunbc.serving.served_layers.WeightsQ4Lite => gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String
-  }
-}
-
-fn declared_card_effort_rules(weights: gunbc.serving.served_layers.ServedWeights) -> std.types.List<RouterDevEffortRule> {
+fn weights_effort_rules(weights: gunbc.serving.served_layers.ServedWeights) -> std.types.List<RouterDevEffortRule> {
   match weights {
     gunbc.serving.served_layers.WeightsNvfp4 => qwen3_effort_rules()
     gunbc.serving.served_layers.WeightsIq3S => iq3_s_effort_rules()
     gunbc.serving.served_layers.WeightsQ4Lite => no_effort_rules()
+    gunbc.serving.served_layers.WeightsQ4LiteBalanced => no_effort_rules()
   }
 }
 
-fn declared_card_row(c: RouterDevDeclaredCard) -> RouterDevUpstream {
-  RouterDevUpstream {
-    name: gunbc.serving.serving_card_name.serving_card_name(hostname: c.hostname as String, card: c.card) as String,
-    scheme: UpstreamHttp, host: gunbc.fleet.fleet_tailnet.tailnet_host_of_name(name: c.hostname) as String, port: c.port, tls_name: std.optional.Absent,
-    model: declared_card_model(weights: c.weights),
-    variant: std.optional.Present { value: gunbc.serving.served_layers.ServedVariant { family: declared_card_family(weights: c.weights), weights: c.weights, kv_cache: std.optional.Absent } },
-    preference: gunbc.serving.router_placement_preference.PreferenceUndecided,
-    capacity: OwnedCap { turns: c.turns }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
-    retiring_names: c.retiring, in_service: c.in_service,
-    retention: RetentionAdmitted { conversations: c.conversations },
-    effort_effects: declared_card_effort_rules(weights: c.weights),
-    capacity_rests_on: map(c.rests_on, o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
+fn setup_preference(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.router_placement_preference.PlacementPreference {
+  match gunbc.serving.serving_replica_profile.benchmarked_figures(setup: setup) {
+    gunbc.serving.serving_replica_profile.FiguresOnRow { context: _, throughput: t, cold_prefill: _, cold_prefill_standing: _ } =>
+      gunbc.serving.router_placement_preference.preference_from(throughput: t, watts: std.optional.Present { value: fold(setup.power_limits, init: 0, f: (sum, w) => sum + w) })
+    _ => gunbc.serving.router_placement_preference.PreferenceUndecided
   }
+}
+
+data room_kept: std.types.NonEmptyStr = "turns is 1, held for a card out of service whose benchmark settles no number" as std.types.NonEmptyStr
+
+fn requests_basis(requests: std.nat.Nat) -> std.types.NonEmptyStr {
+  join(["turns is ", std.nat.nat_to_decimal_string(value: requests), ", calculated from the card benchmark of ", gunbc.serving.request_count.latest.date], "") as std.types.NonEmptyStr
+}
+
+fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployment) -> RouterDevUpstream {
+  let certificate = gunbc.serving.serving_deployment.installed_unit(d: d).certificate
+  let requests = gunbc.serving.serving_deployment.requests_routed(d: d)
+  RouterDevUpstream {
+    name: gunbc.serving.serving_deployment.deployment_name(d: d),
+    turn: gunbc.serving.router_card_turns.card_turn(setup: d.setup),
+    scheme: match certificate { std.optional.Present { value: _ } => UpstreamHttps, std.optional.Absent => UpstreamHttp },
+    host: machine_address(m: d.machine) as String, port: d.port,
+    tls_name: match certificate { std.optional.Present { value: c } => std.optional.Present { value: c.name }, std.optional.Absent => std.optional.Absent },
+    model: d.setup.serves.name as String,
+    variant: std.optional.Present { value: gunbc.serving.serving_deployment.served_variant(setup: d.setup) },
+    preference: setup_preference(setup: d.setup),
+    capacity: OwnedCap { turns: requests }, max_model_len: router_dev_iq3_s_max_model_len(), path_prefix: "",
+    retiring_names: gunbc.serving.serving_deployment.earlier_names(d: d), in_service: gunbc.serving.serving_deployment.takes_traffic(d: d) && requests > 0,
+    retention: RetentionAdmitted { conversations: gunbc.serving.serving_deployment.conversations_kept(d: d) },
+    effort_effects: weights_effort_rules(weights: d.setup.serves.weights),
+    capacity_rests_on: map(concat([if gunbc.serving.request_count.deployed(setup: d.setup) == 0 { room_kept } else { requests_basis(requests: requests) }], gunbc.serving.serving_deployment.stands_for(d: d)), o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
+  }
+}
+
+fn routed_by_hand(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
+  filter(roster, d => by_hand(d: d) && gunbc.serving.serving_deployment.has_router_row(d: d))
+}
+
+fn on_router_host(d: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
+  product.host_identity.host_identity_eq(a: gunbc.serving.serving_deployment.host_of(d: d), b: gunbc.serving.serving_deployment.machine_dc8318.allocation.fleet_slot)
 }
 
 fn router_dev_served_ports() -> std.types.List<std.types.Port> {
-  let ports = concat(router_dev_upstream_ports(roster: router_dev_host_roster()), map(router_dev_declared_cards(), c => c.port))
-  sort_by(std.list.distinct_by_key(ports, p => std.integer.int_to_decimal_string(value: p as Int)), p => p as Int)
-}
-
-fn router_dev_upstream_ports(roster: std.types.List<RouterDevHostRoster>) -> std.types.List<std.types.Port> {
-  let no_ports: std.types.List<std.types.Port> = []
-  let ports = fold(roster, init: no_ports, f: (acc, r) => concat(acc, map(r.namings, n => n.port)))
+  let ports = map(filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d) && !on_router_host(d: d)), d => d.port)
   sort_by(std.list.distinct_by_key(ports, p => std.integer.int_to_decimal_string(value: p as Int)), p => p as Int)
 }
 
 fn router_dev_first_party_for_roster(roster: std.types.List<RouterDevHostRoster>) -> RouterDevFirstParty {
-  match fold(roster, init: RouterDevFirstPartyRows { rows: [] }, f: (acc, r) =>
+  fold(roster, init: RouterDevFirstPartyRows { rows: [] }, f: (acc, r) =>
     match acc {
       RouterDevFirstPartyRefused { reason: rr } => RouterDevFirstPartyRefused { reason: rr }
       RouterDevFirstPartyRows { rows: so_far } =>
-        match router_dev_replica_projection(host: r.host, layout: r.layout, namings: r.namings) {
+        match router_dev_projection_at(address: r.address, host: r.host, layout: r.layout, namings: r.namings) {
           RouterDevReplicaRefused { reason: rr } => RouterDevFirstPartyRefused { reason: rr }
           RouterDevReplicaProjected { rows: hr } => RouterDevFirstPartyRows { rows: concat(so_far, hr) }
         }
-    }) {
-    RouterDevFirstPartyRefused { reason: rr } => RouterDevFirstPartyRefused { reason: rr }
-    RouterDevFirstPartyRows { rows: projected } => match router_dev_first_party_head() {
-      RouterDevFirstPartyRefused { reason: r } => RouterDevFirstPartyRefused { reason: r }
-      RouterDevFirstPartyRows { rows: head } => RouterDevFirstPartyRows { rows: concat(head, projected) }
-    }
-  }
+    })
 }
 
-fn router_dev_first_party_for(srv3: gunbc.serving.serving_layout.ServingLayoutResult, srv4: gunbc.serving.serving_layout.ServingLayoutResult) -> RouterDevFirstParty {
-  router_dev_first_party_for_roster([
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: srv3, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: srv4, namings: router_dev_srv4_namings() },
-  ])
-}
-
-fn router_dev_first_party() -> RouterDevFirstParty {
-  match router_dev_first_party_for_roster(router_dev_host_roster()) {
+fn router_dev_first_party_of(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: gunbc.serving.serving_layout.FleetFacts) -> RouterDevFirstParty {
+  match router_dev_first_party_for_roster(router_dev_host_roster(roster: roster, facts: facts)) {
     RouterDevFirstPartyRefused { reason: r } => RouterDevFirstPartyRefused { reason: r }
-    RouterDevFirstPartyRows { rows: rs } => RouterDevFirstPartyRows { rows: rows_by_starting_turn(rows: concat(rs, map(router_dev_declared_cards(), c => declared_card_row(c: c)))) }
+    RouterDevFirstPartyRows { rows: rs } => RouterDevFirstPartyRows { rows: rows_by_starting_turn(rows: concat(rs, map(routed_by_hand(roster: roster), d => router_dev_deployment_row(d: d)))) }
   }
 }
+
+fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.card_admission.admitted(roster: gunbc.serving.serving_deployment.serving_deployments), facts: gunbc.serving.serving_layout.fleet_facts) }
 
 fn starting_turn_seconds(u: RouterDevUpstream) -> std.types.List<Int> {
-  match gunbc.serving.router_card_turns.router_card_turn(card: u.name) {
-    std.optional.Present { value: t } => [std.measure.second_count(s: gunbc.serving.router_card_turns.reply_seconds(figure: t.reply)) as Int]
+  match u.turn {
+    std.optional.Present { value: t } => [std.measure.second_count(s: t.reply) as Int]
     std.optional.Absent => []
   }
 }
@@ -1313,39 +1261,6 @@ fn rows_by_starting_turn(rows: std.types.List<RouterDevUpstream>) -> std.types.L
     sort_by(filter(rows, u => count(starting_turn_seconds(u: u)) == 1), u => fold(starting_turn_seconds(u: u), init: 0, f: (_, n) => n)),
     filter(rows, u => count(starting_turn_seconds(u: u)) == 0),
   )
-}
-
-fn srv1_served_model() -> String { "Qwen3.8-Flash-Next" }
-
-data srv1_read_retention: std.nat.Nat = 28
-
-fn srv1_retention_rests_on(derived: RouterDevRetention) -> extdeps.external_authority.CitedFigureStanding {
-  extdeps.external_authority.TranscribedUncited { read_obligation: join([
-    "retain is the card's read cache capacity, set by hand 2026-11-25: 97-98% warm at 27-28 live conversations and 70% at 42; the capacity anchor derives ",
-    match derived { RetentionAdmitted { conversations: n } => std.nat.nat_to_decimal_string(value: n) NoRetention => "none" },
-    ", and an instrument that reads the warm rate again is owed",
-  ], "") as std.types.NonEmptyStr }
-}
-
-fn router_dev_head_shaped() -> std.types.List<RouterDevShaped> {
-  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
-    std.optional.Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
-    std.optional.Present { value: engine_host } => [
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: srv1_served_model(), variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm"], in_service: true, retention: RetentionAdmitted { conversations: srv1_read_retention }, effort_effects: qwen3_effort_rules(), capacity_rests_on: concat(rests, [srv1_retention_rests_on(derived: retention)]) }),
-      router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1) as String, scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: srv1_served_model(), variant: gunbc.serving.served_layers.served_variant(model: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.model), preference: gunbc.serving.router_placement_preference.placement_preference(profile: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile), capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: ["srv1-vllm-1"], in_service: true, retention: RetentionAdmitted { conversations: srv1_read_retention }, effort_effects: qwen3_effort_rules(), capacity_rests_on: concat(rests, [srv1_retention_rests_on(derived: retention)]) }),
-    ]
-  }
-}
-
-fn router_dev_first_party_head() -> RouterDevFirstParty {
-  fold(router_dev_head_shaped(), init: RouterDevFirstPartyRows { rows: [] }, f: (acc, s) =>
-    match acc {
-      RouterDevFirstPartyRefused { reason: r } => RouterDevFirstPartyRefused { reason: r }
-      RouterDevFirstPartyRows { rows: rs } => match s {
-        RouterDevShapeRefused { reason: r } => RouterDevFirstPartyRefused { reason: r }
-        RouterDevShapedRow { row: u } => RouterDevFirstPartyRows { rows: concat(rs, [u]) }
-      }
-    })
 }
 
 fn router_dev_first_party_json(fp: RouterDevFirstParty) -> String? {
@@ -1450,16 +1365,16 @@ data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = Router
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
     how_bytes_reach_the_host: "router_dev_config at the router_dev_srv1_site; staged by router_dev_srv1_write_candidate and written in place by router_dev_srv1_write_config." as std.types.NonEmptyStr,
   },
-  comparison: ByteIdenticalToRender,
-  why_it_differs: "It does not differ.",
+  comparison: DeclaredDivergenceFromRender,
+  why_it_differs: "The render prices a read from the benchmark's short and long additions and its cold rate; the live file still divides every read by the cold rate until this render is written to the host.",
 }
 
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/upstreams.json" as std.types.NonEmptyStr,
-  read_on_utc: "2026-12-30T05:29Z" as std.types.NonEmptyStr,
-  read_context: "Read after lionel-0 and lionel-1 went back into service at 02:12Z and ken-0, which a benchmark had taken out, at 05:02Z" as std.types.NonEmptyStr,
+  read_on_utc: "2026-12-31T04:39Z" as std.types.NonEmptyStr,
+  read_context: "Read after each card was given the number of requests its benchmark supports, srv3-1 the last at 04:39Z" as std.types.NonEmptyStr,
   instrument: "sha256sum on srv1; the row fields were read with the keys masked" as std.types.NonEmptyStr,
-  sha256_computed_on_host: "070d38069800836c1ddd113997e0c24a1d29c4942fc48a2a20f1f83d8f7020b1" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "d155911dfe4e72b6b123faa81c5ddfe2d24649f2a513ddbebf63186801f966e9" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
     how_bytes_reach_the_host: "router_dev_first_party through router_dev_first_party_for_roster; its keyless bytes are written by router_dev_srv1_write_first_party_upstreams for the deploy to join keys into." as std.types.NonEmptyStr,
@@ -1467,7 +1382,7 @@ data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = Ro
   comparison: DigestIdentifiesTheFileOnly {
     why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows." as std.types.NonEmptyStr,
   },
-  why_it_differs: "It adds each row's key, and lionel's rows carry an older text about the machine. Every other field is the rendered one.",
+  why_it_differs: "It adds each row's key, lionel's rows carry an older text about the machine, and every row's turn still has a whole-number prefill and no added figures. Every other field is the rendered one.",
 }
 
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
@@ -1512,14 +1427,14 @@ data srv1_router_live_rows: std.types.List<RouterLiveRow> = [
   RouterLiveRow { name: "srv1-1", host: "srv1.tailecbe08.ts.net", port: 18001, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm-1"] },
   RouterLiveRow { name: "dan-1", host: "dan.tailecbe08.ts.net", port: 18081, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-1", "h11-03"] },
   RouterLiveRow { name: "dan-0", host: "dan.tailecbe08.ts.net", port: 18082, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-0", "h11-83"] },
-  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["ken"] },
-  RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 2, retain: 6, in_service: true, retiring: ["john"] },
+  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 1, retain: 6, in_service: true, retiring: ["ken"] },
+  RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 1, retain: 6, in_service: true, retiring: ["john"] },
   RouterLiveRow { name: "srv3-0", host: "srv3.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"] },
   RouterLiveRow { name: "srv3-1", host: "srv3.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-1"] },
   RouterLiveRow { name: "srv4-0", host: "srv4.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-0", "srv4-strata"] },
   RouterLiveRow { name: "srv4-1", host: "srv4.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-1"] },
-  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-0"] },
-  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-1"] },
+  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-0"] },
+  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-1"] },
   RouterLiveRow { name: "lionel-2", host: "lionel.tailecbe08.ts.net", port: 18082, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-2"] },
 ]
 

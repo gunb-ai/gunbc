@@ -3,19 +3,18 @@ module test.claim.stage0_linked_partition_crates_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn row(package: String, dir: String, deps: std.types.List<String>) -> gunbc.crate_partition.Stage0PartitionCrateRow {
-  gunbc.crate_partition.Stage0PartitionCrateRow {
-    unit_id: package as gunbc.crate_partition.CompilationUnitId,
+fn row(package: String, dir: String, deps: std.types.List<String>) -> gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
     package_name: package,
     crate_dir: dir,
-    kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
     modules: [],
     reexport_packages: deps,
     carries_non_empty_wrappers: false,
   }
 }
 
-fn chain_rows() -> std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow> {
+fn chain_rows() -> std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow> {
   [
     row(package: "a", dir: "src/a", deps: []),
     row(package: "b", dir: "src/b", deps: ["a"]),
@@ -28,13 +27,21 @@ fn has(xs: std.types.List<String>, wanted: String) -> Bool {
   any(xs: xs, predicate: fn(x) { x == wanted })
 }
 
+fn watched_dirs(deps: std.types.List<String>, rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> std.types.List<String> {
+  match gunbc.stage0.stage0_executable_assembly_emit.render_linked_partition_crates(deps: deps, rows: rows) {
+    gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRendered { content } =>
+      split(content, "\n") |> filter(line => line != "" && !starts_with(s: line, prefix: "#"))
+    gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRefused { reason: _ } => []
+  }
+}
+
 test fn a_transitive_child_is_in_the_watch_set() -> Bool {
-  let dirs = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_crate_dirs(deps: ["c"], rows: chain_rows())
+  let dirs = watched_dirs(deps: ["c"], rows: chain_rows())
   has(xs: dirs, wanted: "src/c") && has(xs: dirs, wanted: "src/b") && has(xs: dirs, wanted: "src/a")
 }
 
 test fn an_unlinked_rostered_crate_is_not_in_the_watch_set() -> Bool {
-  let dirs = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_crate_dirs(deps: ["c"], rows: chain_rows())
+  let dirs = watched_dirs(deps: ["c"], rows: chain_rows())
   !has(xs: dirs, wanted: "src/unlinked") && std.algebra.length(xs: dirs) == 3
 }
 
@@ -66,7 +73,82 @@ test fn a_rendered_watch_set_is_one_directory_per_line() -> Bool {
 test fn the_live_partition_model_renders_and_reaches_the_foundation_crate() -> Bool {
   match gunbc.stage0.stage0_executable_assembly_emit.expected_stage0_linked_partition_crates_txt() {
     gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRendered { content } =>
-      contains(content, "\nsrc/v1/stage0_v1_infer\n") && contains(content, "\nsrc/v1/stage0_runtime\n")
+      contains(content, "\nsrc/v1/stage0_v1_infer\n")
+        && contains(content, "\nsrc/v1/stage0_v1_analysis\n")
+        && contains(content, "\nsrc/v1/stage0_v1_emit\n")
+        && contains(content, "\nsrc/v1/stage0_v1_emit_support\n")
+        && contains(content, "\nsrc/v1/stage0_v1_semantics\n")
+        && contains(content, "\nsrc/v1/stage0_std_nodes\n")
+        && contains(content, "\nsrc/v1/stage0_v1_execution\n")
+        && contains(content, "\nsrc/v1/stage0_v1_parse\n")
+        && contains(content, "\nsrc/v1/stage0_v1_emit_decls\n")
+        && contains(content, "\nsrc/v1/stage0_v1_rust_render\n")
+        && contains(content, "\nsrc/v1/stage0_v1_host_support\n")
+        && contains(content, "\nsrc/v1/stage0_v1_emit_rust\n")
+        && contains(content, "\nsrc/v1/stage0_runtime\n")
     gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRefused { reason: _ } => false
+  }
+}
+
+test fn rust_rendering_can_compile_alongside_general_emission_and_declarations() -> Bool {
+  let rows = gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows()
+  let render = watched_dirs(deps: ["v1-stage0-v1-rust-render"], rows: rows)
+  let backend = watched_dirs(deps: ["v1-stage0-v1-emit-rust"], rows: rows)
+  has(xs: backend, wanted: "src/v1/stage0_v1_rust_render")
+    && has(xs: render, wanted: "src/v1/stage0_v1_semantics")
+    && !has(xs: render, wanted: "src/v1/stage0_v1_emit")
+    && !has(xs: render, wanted: "src/v1/stage0_v1_emit_decls")
+}
+
+test fn host_support_compiles_independently_of_inference_execution_and_rust_backend() -> Bool {
+  let rows = gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows()
+  let support = watched_dirs(deps: ["v1-stage0-v1-host-support"], rows: rows)
+  has(xs: support, wanted: "src/v1/stage0_v1_host_support")
+    && has(xs: support, wanted: "src/v1/stage0_v1_rust_render")
+    && !has(xs: support, wanted: "src/v1/stage0_v1_infer")
+    && !has(xs: support, wanted: "src/v1/stage0_v1_emit_rust")
+    && !has(xs: support, wanted: "src/v1/stage0_v1_execution")
+}
+
+test fn syntax_nodes_and_language_surfaces_build_in_parallel_before_parse_and_artifact() -> Bool {
+  let rows = gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows()
+  let nodes = watched_dirs(deps: ["v1-stage0-std-nodes"], rows: rows)
+  let languages = watched_dirs(deps: ["v1-stage0-extdeps-languages"], rows: rows)
+  let consumers = ["v1-stage0-v1-parse", "v1-stage0-v1-artifact"]
+  let both = consumers |> all(package =>
+    has(xs: watched_dirs(deps: [package], rows: rows), wanted: "src/v1/stage0_std_nodes")
+      && has(xs: watched_dirs(deps: [package], rows: rows), wanted: "src/v1/stage0_extdeps_languages"))
+  both
+    && has(xs: nodes, wanted: "src/v1/stage0_std_core")
+    && !has(xs: nodes, wanted: "src/v1/stage0_std_surface")
+    && has(xs: languages, wanted: "src/v1/stage0_std_surface")
+    && !has(xs: languages, wanted: "src/v1/stage0_std_nodes")
+}
+
+test fn dependency_depth_is_independent_of_row_order_and_ignores_an_unlinked_cycle() -> Bool {
+  let rows = [
+    row(package: "top", dir: "src/top", deps: ["leaf", "middle"]),
+    row(package: "unused", dir: "src/unused", deps: ["unused"]),
+    row(package: "middle", dir: "src/middle", deps: ["leaf"]),
+    row(package: "leaf", dir: "src/leaf", deps: [])
+  ]
+  match gunbc.stage0.stage0_executable_assembly_emit.render_linked_partition_crates(deps: ["top"], rows: rows) {
+    gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRendered { content } =>
+      contains(content, "leaf -> middle -> top\n")
+        && contains(content, "# depth 3 top\n")
+        && !contains(content, "unused")
+    gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRefused { reason: _ } => false
+  }
+}
+
+test fn a_linked_cycle_refuses_the_watch_set_and_names_the_blocked_packages() -> Bool {
+  let rows = [
+    row(package: "left", dir: "src/left", deps: ["right"]),
+    row(package: "right", dir: "src/right", deps: ["left"])
+  ]
+  match gunbc.stage0.stage0_executable_assembly_emit.render_linked_partition_crates(deps: ["left"], rows: rows) {
+    gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRendered { content: _ } => false
+    gunbc.stage0.stage0_executable_assembly_emit.LinkedPartitionCratesRefused { reason } =>
+      contains(reason, "cycle") && contains(reason, "left") && contains(reason, "right")
   }
 }

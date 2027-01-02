@@ -211,28 +211,23 @@ pub fn type_realization_decision(
     provenance: Rc<TypeDeclarationProvenance>,
 ) -> Rc<TypeRealizationDecision> {
     match (*provenance.clone()).clone() {
-        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => {
-            match Rc::new({
-                let mut __result = Vec::new();
-                for cp in target_checkpoints(target.clone()).iter().cloned() {
-                    if (cp.dag_name.clone() == dag_name.clone()) {
-                        __result.push(cp);
-                    }
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => match {
+            let mut __result = std::option::Option::None;
+            for cp in target_checkpoints(target.clone()).iter().cloned() {
+                if (cp.dag_name.clone() == dag_name.clone()) {
+                    __result = __result.or(std::option::Option::Some(cp));
                 }
-                __result
-            })
-            .first()
-            .cloned()
-            {
-                Some(cp) => Rc::new(TypeRealizationDecision::Realized {
-                    checkpoint: cp.clone(),
-                    ground: RealizationGround::GroundedByUnidentifiedBareRow,
-                }),
-                std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
-                    cause: Rc::new(RealizationRefusalCause::DeclarationIdentityUnavailable),
-                }),
             }
-        }
+            __result
+        } {
+            Some(cp) => Rc::new(TypeRealizationDecision::Realized {
+                checkpoint: cp.clone(),
+                ground: RealizationGround::GroundedByUnidentifiedBareRow,
+            }),
+            std::option::Option::None => Rc::new(TypeRealizationDecision::RealizationRefused {
+                cause: Rc::new(RealizationRefusalCause::DeclarationIdentityUnavailable),
+            }),
+        },
         _ => {
             if ((target.clone() == RenderTarget::Rust)
                 && !rust_checkpoint_row_keeps_bare_row(dag_name.clone()))
@@ -243,18 +238,15 @@ pub fn type_realization_decision(
                     }),
                 })
             } else {
-                match Rc::new({
-                    let mut __result = Vec::new();
+                match {
+                    let mut __result = std::option::Option::None;
                     for cp in target_checkpoints(target.clone()).iter().cloned() {
                         if (cp.dag_name.clone() == dag_name.clone()) {
-                            __result.push(cp);
+                            __result = __result.or(std::option::Option::Some(cp));
                         }
                     }
                     __result
-                })
-                .first()
-                .cloned()
-                {
+                } {
                     Some(cp) => Rc::new(TypeRealizationDecision::Realized {
                         checkpoint: cp.clone(),
                         ground: RealizationGround::GroundedByCheckpointRow,
@@ -323,17 +315,16 @@ pub fn type_reference_realization(
 }
 
 pub fn target_has_checkpoint_row(target: RenderTarget, name: String) -> bool {
-    ((Rc::new({
-        let mut __result = Vec::new();
+    ({
+        let mut __result = 0i64;
         for cp in target_checkpoints(target).iter().cloned() {
             if (cp.dag_name.clone() == name.clone()) {
-                __result.push(cp);
+                let _ = cp;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
-        > 0)
+    } > 0)
 }
 
 pub fn declaration_realization(
@@ -489,17 +480,15 @@ pub fn literal_suffix(decision: Rc<TypeRealizationDecision>) -> Option<String> {
 }
 
 pub fn lookup_inhabitant(target: RenderTarget, algebra: String) -> Option<Rc<InhabitantDecl>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for inh in target_inhabitants(target).iter().cloned() {
             if (inh.algebra.clone() == algebra.clone()) {
-                __result.push(inh);
+                __result = __result.or(std::option::Option::Some(inh));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn coerce_container_template(target: RenderTarget, container_name: String) -> Option<String> {
@@ -572,10 +561,12 @@ pub fn checkpoint_tests(target: RenderTarget) -> Rc<Vec<Rc<CoercionTestEntry>>> 
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {
-                test_name: v1_rt::concat(
-                    v1_rt::concat("coercion_".to_string(), label.clone()),
-                    "_checkpoint_resolves_primitives".to_string(),
-                ),
+                test_name: [
+                    "coercion_",
+                    (label).as_str(),
+                    "_checkpoint_resolves_primitives",
+                ]
+                .concat(),
                 assertions: Rc::new({
                     let mut __result = Vec::new();
                     for cp in cps.iter().cloned() {
@@ -602,20 +593,19 @@ pub fn inhabitant_tests(target: RenderTarget) -> Rc<Vec<Rc<CoercionTestEntry>>> 
         let assertions = Rc::new({
             let mut __result = Vec::new();
             for name in inhabitant_test_names().iter().cloned() {
-                __result.extend(
-                    (*match coerce_container_template(target.clone(), name.clone()) {
-                        Some(tmpl) => {
-                            Rc::new(vec![Rc::new(CoercionAssertion::ContainerAssertion {
-                                target: target.clone(),
-                                container_name: name.clone(),
-                                expected_template: tmpl.clone(),
-                            })])
-                        }
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match coerce_container_template(target.clone(), name.clone()) {
+                    Some(tmpl) => Rc::new(vec![Rc::new(CoercionAssertion::ContainerAssertion {
+                        target: target.clone(),
+                        container_name: name.clone(),
+                        expected_template: tmpl.clone(),
+                    })]),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -623,10 +613,12 @@ pub fn inhabitant_tests(target: RenderTarget) -> Rc<Vec<Rc<CoercionTestEntry>>> 
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {
-                test_name: v1_rt::concat(
-                    v1_rt::concat("coercion_".to_string(), label.clone()),
-                    "_inhabitant_resolves_containers".to_string(),
-                ),
+                test_name: [
+                    "coercion_",
+                    (label).as_str(),
+                    "_inhabitant_resolves_containers",
+                ]
+                .concat(),
                 assertions: assertions.clone(),
             })])
         }
@@ -639,18 +631,19 @@ pub fn copy_tests() -> Rc<Vec<Rc<CoercionTestEntry>>> {
         let copy_assertions = Rc::new({
             let mut __result = Vec::new();
             for cp in cps.iter().cloned() {
-                __result.extend(
-                    (*match cp.is_copy.clone() {
-                        Some(v) => Rc::new(vec![Rc::new(CoercionAssertion::CopyAssertion {
-                            target: RenderTarget::Rust,
-                            dag_name: cp.dag_name.clone(),
-                            expected_copy: v.clone(),
-                        })]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match cp.is_copy.clone() {
+                    Some(v) => Rc::new(vec![Rc::new(CoercionAssertion::CopyAssertion {
+                        target: RenderTarget::Rust,
+                        dag_name: cp.dag_name.clone(),
+                        expected_copy: v.clone(),
+                    })]),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -685,7 +678,7 @@ pub fn unique_inhabitants_for_template_tests(
             } {
                 acc.clone()
             } else {
-                v1_rt::concat(acc.clone(), Rc::new(vec![inh.clone()]))
+                v1_rt::rc_list_push(acc.clone(), inh.clone())
             }
         },
     )
@@ -701,77 +694,76 @@ pub fn template_application_tests() -> Rc<Vec<Rc<CoercionTestEntry>>> {
         let assertions = Rc::new({
             let mut __result = Vec::new();
             for t in targets.iter().cloned() {
-                __result.extend(
-                    (*{
-                        let inhs =
-                            unique_inhabitants_for_template_tests(target_inhabitants(t.clone()));
-                        let int_target = coerce_primitive_type(
-                            type_realization_decision(
-                                t.clone(),
-                                "Int".to_string(),
-                                Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent),
-                            ),
+                for __item in (*{
+                    let inhs = unique_inhabitants_for_template_tests(target_inhabitants(t.clone()));
+                    let int_target = coerce_primitive_type(
+                        type_realization_decision(
+                            t.clone(),
                             "Int".to_string(),
-                        );
-                        let str_target = coerce_primitive_type(
-                            type_realization_decision(
-                                t.clone(),
-                                "String".to_string(),
-                                Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent),
-                            ),
+                            Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent),
+                        ),
+                        "Int".to_string(),
+                    );
+                    let str_target = coerce_primitive_type(
+                        type_realization_decision(
+                            t.clone(),
                             "String".to_string(),
-                        );
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for inh in inhs.iter().cloned() {
-                                __result.extend(
-                                    (*if (inh.arity.clone() == 1) {
-                                        {
-                                            let expected = apply_inhabitant_template1(
-                                                inh.template.clone(),
-                                                int_target.clone(),
-                                            );
-                                            Rc::new(vec![Rc::new(
-                                                CoercionAssertion::TemplateAssertion {
-                                                    template: inh.template.clone(),
-                                                    args: Rc::new(vec![int_target.clone()]),
-                                                    expected: expected.clone(),
-                                                },
-                                            )])
-                                        }
-                                    } else {
-                                        if (inh.arity.clone() == 2) {
-                                            {
-                                                let expected = apply_inhabitant_template2(
-                                                    inh.template.clone(),
+                            Rc::new(TypeDeclarationProvenance::DeclarationIdentityAbsent),
+                        ),
+                        "String".to_string(),
+                    );
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for inh in inhs.iter().cloned() {
+                            for __item in (*if (inh.arity.clone() == 1) {
+                                {
+                                    let expected = apply_inhabitant_template1(
+                                        inh.template.clone(),
+                                        int_target.clone(),
+                                    );
+                                    Rc::new(vec![Rc::new(CoercionAssertion::TemplateAssertion {
+                                        template: inh.template.clone(),
+                                        args: Rc::new(vec![int_target.clone()]),
+                                        expected: expected.clone(),
+                                    })])
+                                }
+                            } else {
+                                if (inh.arity.clone() == 2) {
+                                    {
+                                        let expected = apply_inhabitant_template2(
+                                            inh.template.clone(),
+                                            str_target.clone(),
+                                            int_target.clone(),
+                                        );
+                                        Rc::new(vec![Rc::new(
+                                            CoercionAssertion::TemplateAssertion {
+                                                template: inh.template.clone(),
+                                                args: Rc::new(vec![
                                                     str_target.clone(),
                                                     int_target.clone(),
-                                                );
-                                                Rc::new(vec![Rc::new(
-                                                    CoercionAssertion::TemplateAssertion {
-                                                        template: inh.template.clone(),
-                                                        args: Rc::new(vec![
-                                                            str_target.clone(),
-                                                            int_target.clone(),
-                                                        ]),
-                                                        expected: expected.clone(),
-                                                    },
-                                                )])
-                                            }
-                                        } else {
-                                            Rc::new(vec![])
-                                        }
-                                    })
-                                    .iter()
-                                    .cloned(),
-                                );
+                                                ]),
+                                                expected: expected.clone(),
+                                            },
+                                        )])
+                                    }
+                                } else {
+                                    Rc::new(vec![])
+                                }
+                            })
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
                             }
-                            __result
-                        })
+                        }
+                        __result
                     })
-                    .iter()
-                    .cloned(),
-                );
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });

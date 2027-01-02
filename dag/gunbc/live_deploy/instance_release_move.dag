@@ -1312,14 +1312,18 @@ fn instance_move_enable_legs(row: gunbc.live_deploy.desired.DesiredDeployment, e
     else { [gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: join([u.unit as String, "-enable"], ""), action: gunbc.live_deploy.apply_legs.Enable, unit: u.unit)] })
 }
 
-fn instance_move_unit_enabled(unit: std.types.NonEmptyStr) -> Bool {
+fn instance_move_unit_file_state(unit: std.types.NonEmptyStr) -> extdeps.systemd.systemctl.UnitFileState? {
   match instance_move_local_run(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.UnitFileState])) {
     extdeps.shell.exec.ProcessOutputPresent { text } => match extdeps.systemd.systemctl.systemctl_show_property_value(text: text, key: "UnitFileState") {
-      std.optional.Present { value: raw } => extdeps.systemd.systemctl.parse_unit_file_state(raw: raw) == (std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled })
-      std.optional.Absent => false
+      std.optional.Present { value: raw } => extdeps.systemd.systemctl.parse_unit_file_state(raw: raw)
+      std.optional.Absent => std.optional.Absent
     }
-    _ => false
+    _ => std.optional.Absent
   }
+}
+
+fn instance_move_unit_enabled(unit: std.types.NonEmptyStr) -> Bool {
+  instance_move_unit_file_state(unit: unit) == (std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled })
 }
 
 fn instance_move_broker_step(step: gunbc.live_deploy.spec.DeploymentStep) -> Bool {
@@ -1718,11 +1722,15 @@ fn instance_move_unit_activity_of(unit: String, state: String?) -> MoveUnitActiv
   }
 }
 
-fn instance_move_unit_activity(unit: std.types.NonEmptyStr) -> MoveUnitActivity {
-  instance_move_unit_activity_of(unit: unit as String, state: match instance_move_local_run(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.ActiveState])) {
+fn instance_move_unit_state(unit: std.types.NonEmptyStr) -> String? {
+  match instance_move_local_run(command: extdeps.systemd.systemctl.systemctl_show_properties_command(unit: unit, properties: [extdeps.systemd.ActiveState])) {
     extdeps.shell.exec.ProcessOutputPresent { text } => extdeps.systemd.systemctl.systemctl_show_property_value(text: text, key: "ActiveState")
     _ => std.optional.Absent
-  })
+  }
+}
+
+fn instance_move_unit_activity(unit: std.types.NonEmptyStr) -> MoveUnitActivity {
+  instance_move_unit_activity_of(unit: unit as String, state: instance_move_unit_state(unit: unit))
 }
 
 type MoveActiveTriggers
@@ -1964,6 +1972,40 @@ fn instance_move_unit_answers_as(selection: gunbc.live_deploy.release_pair_deliv
   }
 }
 
+fn unit_state_among(state: String?, states: std.types.List<String>) -> Bool {
+  match state { std.optional.Present { value } => any(states, s => s == value)  std.optional.Absent => false }
+}
+
+fn instance_move_loop_answer_of(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding, state: String?, file: extdeps.systemd.systemctl.UnitFileState?) -> MoveUnitAnswer {
+  let name = gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name as String
+  let enabled = file == (std.optional.Present { value: extdeps.systemd.systemctl.UnitEnabled })
+  let kept_off = file == (std.optional.Present { value: extdeps.systemd.systemctl.UnitDisabled }) || file == (std.optional.Present { value: extdeps.systemd.systemctl.UnitMasked })
+  match standing {
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns =>
+      if !enabled { UnitRefused { text: concat(name, " is declared running, and it is not enabled") } }
+      else if unit_state_among(state: state, states: ["active"]) { UnitAnswers }
+      else if unit_state_among(state: state, states: ["activating", "reloading"]) { UnitPending { text: concat(name, " is still starting") } }
+      else { UnitRefused { text: concat(name, " is declared running, and it does not run") } }
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff =>
+      if !kept_off { UnitRefused { text: concat(name, " is declared off, and it is not disabled") } }
+      else if unit_state_among(state: state, states: ["inactive", "failed"]) { UnitAnswers }
+      else if unit_state_among(state: state, states: ["deactivating"]) { UnitPending { text: concat(name, " is still stopping") } }
+      else { UnitRefused { text: concat(name, " is declared off, and it is not stopped") } }
+  }
+}
+
+fn instance_move_answers(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  release_unit: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer,
+  state: fn(std.types.NonEmptyStr) -> String?,
+  file: fn(std.types.NonEmptyStr) -> extdeps.systemd.systemctl.UnitFileState?,
+) -> std.types.List<MoveUnitAnswer> {
+  let unit = gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name
+  let serving = map(instance_move_release_units(row: row), u => release_unit(u))
+  if !gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: instance_move_spec(row: row)) { serving }
+  else { concat(serving, [instance_move_loop_answer_of(standing: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_standing, state: state(unit), file: file(unit))]) }
+}
+
 type MoveVerification
   = MoveVerified
   | MoveVerifyPending { text: String }
@@ -1984,7 +2026,12 @@ fn instance_move_verification(move: InstanceMove) -> MoveVerification {
   } else if !instance_move_fixed_matches(row: move.row, target: move.target) {
     MoveVerifyRefused { text: "the fixed executable, clean checkout and admitted ref do not match the selected release" }
   } else {
-    instance_move_verification_of(answers: map(instance_move_release_units(row: move.row), u => instance_move_unit_answer(selection: move.target, unit: u)))
+    instance_move_verification_of(answers: instance_move_answers(
+      row: move.row,
+      release_unit: fn(u) { instance_move_unit_answer(selection: move.target, unit: u) },
+      state: fn(u) { instance_move_unit_state(unit: u) },
+      file: fn(u) { instance_move_unit_file_state(unit: u) },
+    ))
   }
 }
 
@@ -3016,15 +3063,22 @@ fn instance_move_settled_legs(move: InstanceMove, action: String, route: MoveRou
   }
 }
 
-fn instance_move_spent(record_dir: std.types.NonEmptyStr, exit: std.process.ProcessExit) -> std.process.ProcessExit {
-  match exit {
-    std.process.ExitSuccess =>
-      if gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) { std.process.ExitSuccess }
-      else { std.process.exit_failure(reason: concat("the move succeeded, but its spent approval record could not be removed: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: record_dir))) }
-    std.process.ExitFailure { code, reason } => {
-      let _retired = if code == 1 { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) } else { false }
-      std.process.ExitFailure { code: code, reason: reason }
-    }
+data instance_move_approval_lost: String = "; the approval record could not be put back, so a repeat needs a new approval"
+
+fn instance_move_spent(record_dir: std.types.NonEmptyStr, run: fn() -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match gunbc.live_deploy.instance_move_approval.instance_move_approval_record_read(record_dir: record_dir) {
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body } =>
+      if !gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) {
+        std.process.exit_failure(reason: concat("the approval record could not be taken away before the approved steps, so the approval might count twice; nothing ran: ", gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: record_dir)))
+      } else { match run() {
+        std.process.ExitSuccess => std.process.ExitSuccess
+        std.process.ExitFailure { code, reason } => {
+          let repeatable = code == 1 || gunbc.live_deploy.instance_move_approval.instance_move_approval_record_replace(record_dir: record_dir, text: body)
+          std.process.ExitFailure { code: code, reason: if repeatable { reason } else { concat(reason, instance_move_approval_lost) } }
+        }
+      } }
+    gunbc.live_deploy.instance_move_approval.NoApprovalRecord => std.process.exit_failure(reason: "the approval record is gone, so the approval may have been used already; nothing ran")
+    gunbc.live_deploy.instance_move_approval.ApprovalRecordUnread { reason } => std.process.exit_failure(reason: concat("the approval record could not be read before the approved steps; nothing ran: ", reason))
   }
 }
 
@@ -3062,10 +3116,10 @@ fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, 
             let _retired = if spent { gunbc.live_deploy.instance_move_approval.instance_move_approval_retire(record_dir: record_dir) } else { false }
             std.process.exit_failure(reason: reason)
           }
-          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(record_dir: record_dir, exit: run(InstanceMove {
+          gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(record_dir: record_dir, run: fn() { run(InstanceMove {
             row: move.row, current: move.current, target: move.target, bootstrap: move.bootstrap, disposition: move.disposition,
             approval: MoveHoldsCapability { capability: capability },
-          }))
+          }) })
         }
       },
     )

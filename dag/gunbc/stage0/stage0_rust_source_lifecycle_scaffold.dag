@@ -255,13 +255,13 @@ data rust_source_discovery_prefix_hints: std.types.List<String> = [
 data stage0_src_repo_prefix: String = "src/v1/stage0/src/"
 
 data hand_maintained_stage0_filenames_authority_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
-  module_path: "v2.compiler.self_host.stage0_crate_layout",
+  module_path: "gunbc.stage0.stage0_crate_layout",
   decl_name: "hand_maintained_stage0_filenames",
   field: std.decl_ref.WholeDeclaration
 }
 
 data stage0_partition_crate_rows_authority_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
-  module_path: "v2.workflow.rust_crate_partition",
+  module_path: "gunbc.stage0.stage0_crate_partition",
   decl_name: "stage0_partition_crate_rows",
   field: std.decl_ref.WholeDeclaration
 }
@@ -310,7 +310,7 @@ fn derived_generated_stage0_repo_paths(
 
 fn derived_hand_maintained_stage0_repo_paths() -> std.types.List<String> {
   std.algebra.list_map(
-    xs: v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames(),
+    xs: gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_filenames(),
     f: fn(filename) { stage0_src_repo_path(filename: filename) }
   )
 }
@@ -406,7 +406,7 @@ fn partition_crate_lib_repo_path(crate_dir: String) -> String {
 
 fn derived_partition_crate_lib_repo_paths() -> std.types.List<String> {
   std.algebra.list_map(
-    xs: v2.workflow.rust_crate_partition.stage0_partition_crate_rows(),
+    xs: gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows(),
     f: fn(row) { partition_crate_lib_repo_path(crate_dir: row.crate_dir) }
   )
 }
@@ -467,11 +467,6 @@ data rust_source_lifecycle_residue_rows: std.types.List<RustSourceLifecycleRow> 
   ),
   residue_row(
     path: "src/v1/stage0/src/module_path_index/index.rs",
-    reason: residue_module_path_index_reason,
-    dissolution: residue_module_path_index_dissolution
-  ),
-  residue_row(
-    path: "src/v1/stage0/src/module_path_index/parsed_dag_file.rs",
     reason: residue_module_path_index_reason,
     dissolution: residue_module_path_index_dissolution
   )
@@ -669,7 +664,7 @@ fn duplicate_exact_paths_zero_holds() -> Bool {
 }
 
 fn partition_crate_paths_complete_holds() -> Bool {
-  std.algebra.length(xs: derived_partition_crate_lib_repo_paths()) == std.algebra.length(xs: v2.workflow.rust_crate_partition.stage0_partition_crate_rows())
+  std.algebra.length(xs: derived_partition_crate_lib_repo_paths()) == std.algebra.length(xs: gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows())
 }
 
 data cssl_seed_linked_closure_assembly_repo_path: String = stage0_src_repo_path(

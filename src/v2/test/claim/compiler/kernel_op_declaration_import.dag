@@ -3,32 +3,6 @@ module v2.test.claim.compiler.kernel_op_declaration_import
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test fn collection_shape_rows_carry_the_kernel_spellings() -> Bool {
-  std.algebra.collection_concat_shape().name == "concat"
-    && std.algebra.collection_count_shape().name == "count"
-    && std.algebra.collection_map_shape().name == "map"
-    && std.algebra.collection_filter_shape().name == "filter"
-    && std.algebra.collection_first_shape().name == "first"
-    && std.algebra.collection_join_shape().name == "join"
-}
-
-test fn concat_has_no_kernel_mint_row() -> Bool {
-  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "concat") {
-    std.literal_elaboration.KernelMintDeclarationAbsent => true
-    std.literal_elaboration.KernelMintDeclarationFound { declaration: _ } => false
-    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
-  }
-}
-
-test fn optional_mint_row_is_unchanged() -> Bool {
-  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "Optional") {
-    std.literal_elaboration.KernelMintDeclarationFound { declaration: d } =>
-      std.decl_ref.declaration_ref_eq(a: d, b: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional"))
-    std.literal_elaboration.KernelMintDeclarationAbsent => false
-    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
-  }
-}
-
 data kodi_concat_red: String = "module p\n\nfn f(a: std.types.List<Int>, b: std.types.List<Int>) -> std.types.List<Int> {\n  concat(a, b)\n}\n"
 
 data kodi_no_algebra_peers_text: String = "module std.types\n\ntype List<T> = | Empty | Cons { head: T, tail: List<T> }\n"
@@ -79,22 +53,4 @@ test fn own_fn_concat_binds_the_local_declaration() -> Bool {
         })
       })
   }
-}
-
-data kodi_seed_algebra: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n"
-
-data kodi_seed_green: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
-
-fn kodi_seed_compiles(source: String) -> Bool {
-  match gunbc.instruments.multi_module_compile_fixture.compile_fixture(fixture: (gunbc.instruments.multi_module_compile_fixture.MultiModuleCompileFixture { sources: [gunbc.instruments.multi_module_compile_fixture.fixture_source("std/algebra.dag", kodi_seed_algebra), gunbc.instruments.multi_module_compile_fixture.fixture_source("p.dag", source)], entry: "p.dag" })) {
-    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
-    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
-    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows: rows)) == 0
-  }
-}
-
-test fn seed_accepts_concat_with_collection_concat_shape_import() -> Bool {
-  kodi_seed_compiles(source: kodi_seed_green)
 }

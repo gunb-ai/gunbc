@@ -1061,7 +1061,9 @@ fn issue_line_cell_content(col: extdeps.google.issue_tracker.IssueResultsColumn,
             gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: "issue-assignee-text"), std.markup.attr(name: "title", value: event_principal_display_detail(d: event_principal_display_with_profile(p: holder, profiles: view.profiles)))], [gunbc.site.markup.txt(workspace_assignee_label(holder: holder, profiles: view.profiles))])
           ]
         }) ]
-    extdeps.google.issue_tracker.IssueColumnStatus => [gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: "issue-status site-status"), std.markup.attr(name: "data-status-tone", value: gunbc.site.status.status_tone(label: gunbc.roadmap.roadmap_presentation.issue_status_label(view: view))), std.markup.attr(name: "title", value: bar.signal)], [gunbc.site.markup.txt(gunbc.roadmap.roadmap_presentation.issue_status_label(view: view))])]
+    extdeps.google.issue_tracker.IssueColumnStatus =>
+      let label = gunbc.roadmap.roadmap_presentation.issue_status_label(view: view)
+      [gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: "issue-status site-status"), std.markup.attr(name: "data-status-tone", value: gunbc.site.status.status_tone(label: label)), std.markup.attr(name: "title", value: bar.signal)], [gunbc.site.markup.txt(label)])]
     extdeps.google.issue_tracker.IssueColumnLastModified => []
   }
 }
@@ -1214,6 +1216,7 @@ fn issue_event_row_node(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelop
     gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: event_principal_marker_class(class_name: "issue-event-author", d: display)), std.markup.attr(name: "title", value: event_principal_display_detail(d: display))], [gunbc.site.markup.txt(event_principal_display_name(d: display))]),
     gunbc.site.markup.el_class("span", "issue-event-text", [ gunbc.site.markup.txt(issue_event_text(env: env, profiles: profiles)) ]),
     gunbc.site.markup.el_class("span", "issue-event-at", [ gunbc.site.markup.txt(e.recorded_at) ]),
+    gunbc.site.markup.el_class("span", "issue-event-id", [ gunbc.site.markup.txt(env.id as String) ]),
   ])
 }
 
@@ -1244,7 +1247,10 @@ fn issue_event_payload(env: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope
       join(["result of attempt ", attempt as String, " for claim ", claim as String, ": ", gunbc.roadmap.roadmap_event_log.attempt_result_outcome_text(o: outcome)], "")
     gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence: _ } =>
       match receipt.red_control {
-        gunbc.roadmap.roadmap_status.OperatorAttested { note } => join(["accepted on the operator's word, not on a test, on ", receipt.accepted_on as String, ": ", note as String], "")
+        gunbc.roadmap.roadmap_status.OperatorAttested { note } => {
+          let session = gunbc.roadmap.session_attestation.session_of_label(label: receipt.accepted_by as String)
+          join([if session == "" { "accepted on the operator's word" } else { join(["accepted on the word of session ", session], "") }, ", not on a test, on ", receipt.accepted_on as String, ": ", note as String], "")
+        }
         _ => join(["accepted the closing check on ", receipt.accepted_on as String], "")
       }
     gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: _, disposition, revoked_by: _, revoked_on, reason } =>
@@ -1853,7 +1859,7 @@ fn issue_detail_node_exists(proj: gunbc.roadmap.roadmap_authority.RoadmapAuthori
 }
 
 fn issue_chain_head_id(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> String {
-  match (filter(envs, e => !any(envs, o => match o.event.parent { Present { value: p } => (p as String) == (e.id as String)  Absent => false }))).first() {
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_heads(envs: envs).first() {
     Present { value: h } => h.id as String
     Absent => ""
   }

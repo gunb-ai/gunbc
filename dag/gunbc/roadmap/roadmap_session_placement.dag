@@ -164,38 +164,6 @@ fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, sta
   }
 }
 
-type WorkerSlotCensus
-  = SlotsCounted { ordinal: Int }
-  | SlotCensusUnreadable
-  | SlotCensusNotAsked
-  | SlotCensusNoModeledState
-  | SlotCensusNoneStarted
-
-fn session_newest_started_worker_slot_over(
-  reading: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalReading,
-  start_of: fn(Int) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding,
-) -> gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus {
-  match reading {
-    gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: _ } => gunbc.roadmap.roadmap_session_placement.SlotCensusUnreadable
-    gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: _ } =>
-      match gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_ordinal_over(reading: reading, start_of: start_of) {
-        std.optional.Present { value: n } => gunbc.roadmap.roadmap_session_placement.SlotsCounted { ordinal: n }
-        std.optional.Absent => gunbc.roadmap.roadmap_session_placement.SlotCensusNoneStarted
-      }
-  }
-}
-
-fn session_newest_started_worker_slot(
-  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
-  node_id: gunbc.planning.piece.MintedIdentity,
-  attempt_key: String,
-) -> gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus {
-  gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_slot_over(
-    reading: gunbc.roadmap.roadmap_session_placement.session_worker_ordinals_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key),
-    start_of: o => gunbc.roadmap.roadmap_session_placement.session_worker_start_standing(observation: gunbc.roadmap.roadmap_session_placement.session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: o)),
-  )
-}
-
 type SessionAttemptName {
   node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String
@@ -1721,19 +1689,6 @@ fn session_snapshot_worker_ordinal(snapshot: SessionSlotSnapshot, host: String, 
     SessionSlotsCaptured { stores, observed } => session_current_worker_ordinal_over(
       reading: session_snapshot_worker_ordinals(observed: observed, node_id: node_id, attempt_key: attempt_key),
       start_of: o => session_worker_start_standing(observation: session_placement_observe_at(
-        stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: o,
-      )),
-    )
-  }
-}
-
-fn session_snapshot_newest_worker_slot(snapshot: SessionSlotSnapshot, host: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.roadmap.roadmap_session_placement.WorkerSlotCensus {
-  match snapshot {
-    gunbc.roadmap.roadmap_session_placement.SessionSlotsRefused { detail: _ } => gunbc.roadmap.roadmap_session_placement.SlotCensusUnreadable
-    gunbc.roadmap.roadmap_session_placement.SessionSlotsAbsent => gunbc.roadmap.roadmap_session_placement.SlotCensusNoneStarted
-    gunbc.roadmap.roadmap_session_placement.SessionSlotsCaptured { stores, observed } => gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_slot_over(
-      reading: gunbc.roadmap.roadmap_session_placement.session_snapshot_worker_ordinals(observed: observed, node_id: node_id, attempt_key: attempt_key),
-      start_of: o => gunbc.roadmap.roadmap_session_placement.session_worker_start_standing(observation: gunbc.roadmap.roadmap_session_placement.session_placement_observe_at(
         stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: o,
       )),
     )

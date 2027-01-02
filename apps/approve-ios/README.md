@@ -4,8 +4,8 @@ SwiftUI (iOS 17+) realizing `gunbc.auth.approval_device_wire` (the byte contract
 `extdeps.apple.{secure_enclave, app_attest, apns}`. `Protocol.swift`, `Wire.swift` and
 `ProtocolVectorTests.swift` are GENERATED: emitted through the Swift grammar rows (`v2.extdeps.languages.swift.rows`) from Swift syntax
 trees (`gunbc.approve_ios_swift_protocol`, `gunbc.approve_ios_swift_wire`,
-`gunbc.approve_ios_swift_protocol_vector_tests`) and drift-gated, so edit the tree, never the file; the rest
-is still hand-authored. Both standings are recorded in `gunbc.approve_ios_app`
+`gunbc.approve_ios_swift_protocol_vector_tests`). No generated file is committed: `gunbc.approve_ios_client_build`
+writes all of them on the Mac before XcodeGen runs, so edit the tree, never the file. The rest is hand-authored. Both standings are recorded in `gunbc.approve_ios_app`
 (`approve_ios_transcribed_swift_frontier`, `approve_ios_retained_swift_rows`). The app invents no wire fact:
 every constant, field order and route is a transcription of the `.dag`, and the two byte builders are
 held to the `.dag` folds by `dag/test/fixture/approval_device_redemption/vectors.json`, which the
@@ -15,8 +15,7 @@ held to the `.dag` folds by `dag/test/fixture/approval_device_redemption/vectors
 
 | file | what it is |
 |---|---|
-| `project.yml` | XcodeGen spec, GENERATED from `gunbc.approve_ios_project` (drift-gated; never hand-edit); no `.xcodeproj` is committed |
-| `Config/Team.xcconfig` | operator-filled: `DEVELOPMENT_TEAM`, `APNS_ENVIRONMENT`, `APP_ATTEST_ENVIRONMENT`. The server host is not here: `project.yml` carries it, projected from `gunbc.auth.approval_broker_endpoint` |
+| `project.yml` | XcodeGen spec, GENERATED from `gunbc.approve_ios_project` (never hand-edit); neither it nor the `.xcodeproj` is committed |
 | `Approve/Protocol.swift` | GENERATED (`gunbc.approve_ios_swift_protocol`). `framed` (the injective `<n>:<field>,` rendering), `enrolment_transcript`, `device_redemption_signing_input`, `device_read_client_data`, the protocol records |
 | `Approve/Wire.swift` | GENERATED (`gunbc.approve_ios_swift_wire`). Mirror of the modeled HTTP wire: emitter, strict readers, routes, headers; `URLSession` over the tailnet |
 | `Approve/DeviceKeys.swift` | enclave decision key (`[.privateKeyUsage, .biometryCurrentSet]` at creation), App Attest, and the one keychain item shape |
@@ -34,19 +33,35 @@ held to the `.dag` folds by `dag/test/fixture/approval_device_redemption/vectors
 This repository's containers have no Xcode; nothing here has been compiled. Expect small compile
 fixes on first build.
 
-1. `brew install xcodegen`
-2. Fill `Config/Team.xcconfig` (team id). Keep the team id out of commits.
-3. `cd apps/approve-ios && xcodegen generate && open Approve.xcodeproj`
-4. In Signing & Capabilities confirm Push Notifications and App Attest are on the App ID (the
-   entitlements file declares `aps-environment` and `com.apple.developer.devicecheck.appattest-environment`).
-5. Run `ApproveTests` (⌘U). The vector tests are the only equivalence evidence with the `.dag`
-   folds, and they are executed nowhere else (see `gunbc.approve_ios_app`). Every section the suite reads is emitted by
-   `approval_device_redemption_fixtures` into `vectors.json`; a test whose section is absent fails
-   loudly on its own and never skips.
-6. Run on a PHYSICAL device: App Attest `isSupported` is false in the Simulator and the app refuses
-   enrolment there by design (`app_attest_unavailable_in_simulator_note`).
-7. For a distribution (TestFlight) build set `APNS_ENVIRONMENT = production` and
-   `APP_ATTEST_ENVIRONMENT = production` (`testflight_is_production_note`).
+Build gunbc from the repository root, then ask it to test the app:
+
+```
+RUSTC_WRAPPER= CARGO_TARGET_DIR=$PWD/target cargo build --release --bin gunbc
+target/release/gunbc test //apps/approve-ios:tests
+```
+
+Run both after every `git pull` or branch switch: the target and its programs are compiled into gunbc. Close
+`Approve.xcodeproj` first if it is open and reopen it afterwards, because Xcode can keep showing the old project.
+The second command (`gunbc.approve_ios_client_build` `client_tests_wire`):
+
+1. picks the newest installed iPhone simulator that runs the app's minimum iOS version;
+2. installs XcodeGen with Homebrew if it is missing;
+3. writes every generated file and reads each one back;
+4. stops if it finds a Swift file that this revision neither generates nor keeps by hand, such as one left over
+   from another branch. It names the file and never deletes it;
+5. generates `Approve.xcodeproj`, then builds the app and runs `ApproveTests` with `xcodebuild`.
+
+No signing setting is entered by hand. The team and the App Attest environment come from the server's own verifier,
+`gunbc.auth.approval_app_attest_config` `approval_app_attest_verifier`. The push environment follows how the app is
+signed, `gunbc.approve_ios_project` `approve_provisioning`. A TestFlight build needs `DistributionProvisioning` and a
+verifier that accepts production; the project is refused if only the first is changed.
+
+`ApproveTests` is the only check that the app and the `.dag` folds agree, and it runs nowhere else (see
+`gunbc.approve_ios_app`). Every section it reads is emitted by `approval_device_redemption_fixtures` into
+`vectors.json`; a test whose section is absent fails and never skips.
+
+To put the app on a phone, run the command above, then open `apps/approve-ios/Approve.xcodeproj` and run it on the
+device. App Attest does not work in the Simulator, and the app refuses enrolment there.
 
 ## Flow
 

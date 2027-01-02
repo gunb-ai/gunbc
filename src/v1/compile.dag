@@ -319,7 +319,7 @@ fn compile_bundle_error(message: String) -> v1.std.core.ErrorNode {
   v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: message, span: v1.std.core.no_span() }, module_name: "")
 }
 
-fn emit_artifact(emittable: EmittableGraph, artifact: v1.compiler.artifact.Artifact, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.compiler.emit_core_support.EmitResult {
+fn emit_artifact(emittable: EmittableGraph, artifact: v1.compiler.artifact.Artifact, packages: gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages) -> v1.compiler.emit_core_support.EmitResult {
   let typed = emittable.graph
   let emission_refusals = concat(
     v1.compiler.emit.unmodeled_transport_diagnostics(typed: typed, target: artifact.target),
@@ -328,7 +328,7 @@ fn emit_artifact(emittable: EmittableGraph, artifact: v1.compiler.artifact.Artif
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: emission_refusals, emitted_edges: [], rust_crates: [] }
   }
   match artifact.target {
-    Rust => v1.compiler.emit_rust.emit_rust_selected(typed: typed, declarations: emittable.declarations, selection: artifact.module_selection, partition_rows: partition_rows, output_form: artifact.output_form)
+    Rust => v1.compiler.emit_rust.emit_rust_selected(typed: typed, declarations: emittable.declarations, selection: artifact.module_selection, packages: packages, output_form: artifact.output_form)
     Python => v1.compiler.emit_python.emit_python(typed: typed)
     Go => v1.compiler.emit_go.emit_go(typed: typed)
     v1.compiler.artifact.Dag => emit_dag_artifact(typed: typed)
@@ -1052,10 +1052,10 @@ fn emittable_graph_from_graph(typed: v1.compiler.infer_items.ResolvedGraph) -> E
 }
 
 fn emit_from_artifact_plan(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan) -> v1.compiler.emit_core_support.EmitResult {
-  emit_from_artifact_plan_with_partition_rows(emittable: emittable, artifact_plan: artifact_plan, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
+  emit_from_artifact_plan_with_packages(emittable: emittable, artifact_plan: artifact_plan, packages: gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_tree_packages())
 }
 
-fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> v1.compiler.emit_core_support.EmitResult {
+fn emit_from_artifact_plan_with_packages(emittable: EmittableGraph, artifact_plan: v1.compiler.artifact.ArtifactPlan, packages: gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages) -> v1.compiler.emit_core_support.EmitResult {
   if artifact_plan.artifacts |> count == 0 {
     return v1.compiler.emit_core_support.EmitResult {
       files: [],
@@ -1068,7 +1068,7 @@ fn emit_from_artifact_plan_with_partition_rows(emittable: EmittableGraph, artifa
   if boundary_diags |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: boundary_diags, emitted_edges: [], rust_crates: [] }
   }
-  let results = artifact_plan.artifacts |> map(artifact => emit_artifact(emittable: emittable, artifact: artifact, partition_rows: partition_rows))
+  let results = artifact_plan.artifacts |> map(artifact => emit_artifact(emittable: emittable, artifact: artifact, packages: packages))
   let all_files = results |> flat_map(r => r.files)
   let all_diags = results |> flat_map(r => r.diagnostics)
   v1.compiler.emit_core_support.EmitResult { files: all_files, diagnostics: all_diags, emitted_edges: results |> flat_map(r => r.emitted_edges), rust_crates: results |> flat_map(r => r.rust_crates) }
@@ -1331,12 +1331,12 @@ fn compile_sources(sources: List<SourceFile>, target: v1.compiler.artifact.Rende
   )
 }
 
-fn compile_sources_selected(sources: List<SourceFile>, target: v1.compiler.artifact.RenderTarget, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> PipelineResult {
+fn compile_sources_selected(sources: List<SourceFile>, target: v1.compiler.artifact.RenderTarget, selection: v1.compiler.artifact.RustModuleRenderSelection, packages: gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages) -> PipelineResult {
   emit_resolved_for_target_selected(
     resolved: compile_to_resolved_with_options(sources: sources, options: default_compile_pipeline_options()),
     target: target,
     selection: selection,
-    partition_rows: partition_rows,
+    packages: packages,
     output_form: v1.compiler.artifact.StandaloneAssembly
   )
 }
@@ -1457,14 +1457,14 @@ fn compile_frontend_reusing(frontend: FrontendResult, options: CompilePipelineOp
         } else {
           []
         }
-      let declarations = v1.compiler.infer.build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
-      let ambiguous_leaf_diags = v1.compiler.emit_rust.ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
+      let declarations = v1.compiler.infer_queries.build_emit_declarations(modules: typed.modules, registry: typed.item_registry)
+      let ambiguous_leaf_diags = v1.compiler.rust_render.ambiguous_leaf_value_ref_diagnostics(typed: typed, refs: declarations.value_refs, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
         declarations: declarations,
         graph: typed,
         diagnostics: concat(frontend.diagnostics, norm_diags, all_diags, test_reference_diags, ambiguous_leaf_diags),
-        provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.emit_rust.native_ingress_program_provider_demands(modules: typed.modules))),
+        provider_demands: std.generated_provider.group_provider_demands(demands: concat(pass.provider_demands, v1.compiler.rust_render.native_ingress_program_provider_demands(modules: typed.modules))),
         source_indices: source_indices,
         complexity: complexity,
         ownership: ownership,
@@ -1479,7 +1479,7 @@ fn emit_resolved_for_target(resolved: ResolvedPipelineResult, target: v1.compile
     resolved: resolved,
     target: target,
     selection: v1.compiler.artifact.RenderEveryModule,
-    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
+    packages: gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_tree_packages(),
     output_form: v1.compiler.artifact.StandaloneAssembly
   )
 }
@@ -1489,12 +1489,12 @@ fn emit_resolved_for_target_in_output_form(resolved: ResolvedPipelineResult, tar
     resolved: resolved,
     target: target,
     selection: v1.compiler.artifact.RenderEveryModule,
-    partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
+    packages: gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_tree_packages(),
     output_form: output_form
   )
 }
 
-fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: v1.compiler.artifact.RenderTarget, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, output_form: v1.compiler.artifact.RustEmitOutputForm) -> PipelineResult {
+fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: v1.compiler.artifact.RenderTarget, selection: v1.compiler.artifact.RustModuleRenderSelection, packages: gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages, output_form: v1.compiler.artifact.RustEmitOutputForm) -> PipelineResult {
   match emittable_graph(resolved: resolved) {
     Absent =>
       PipelineResult {
@@ -1517,10 +1517,10 @@ fn emit_resolved_for_target_selected(resolved: ResolvedPipelineResult, target: v
         output_form: output_form
       )
       let _ = trace_mark("compile.emit.begin")
-      let emit_result = emit_from_artifact_plan_with_partition_rows(
+      let emit_result = emit_from_artifact_plan_with_packages(
         emittable: emittable,
         artifact_plan: artifact_plan,
-        partition_rows: partition_rows
+        packages: packages
       )
       let _ = trace_mark("compile.emit.done")
       let emit_files = emit_result.files

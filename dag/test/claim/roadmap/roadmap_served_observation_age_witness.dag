@@ -2,51 +2,19 @@ module test.claim.roadmap.roadmap_served_observation_age_witness
 
 
 
-test fn a_newer_event_makes_the_served_observation_stale() -> Bool {
-  match gunbc.roadmap.roadmap_served_observation.served_observation_freshness(observed_at: "2026-10-10T18:00:00Z", newest_event_at: "2026-10-10T18:00:01Z") {
-    gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at, newest_event_at } => observed_at == "2026-10-10T18:00:00Z" && newest_event_at == "2026-10-10T18:00:01Z"
-    gunbc.roadmap.roadmap_served_observation.ObservationCurrent => false
-    gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
-    gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
-    gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
-  }
-    && match gunbc.roadmap.roadmap_served_observation.served_observation_freshness(observed_at: "2026-10-10T18:00:01Z", newest_event_at: "2026-10-10T18:00:01Z") {
-      gunbc.roadmap.roadmap_served_observation.ObservationCurrent => true
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
-    }
-    && match gunbc.roadmap.roadmap_served_observation.served_observation_freshness(observed_at: "2026-10-10T18:00:00Z", newest_event_at: "") {
-      gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => true
-      gunbc.roadmap.roadmap_served_observation.ObservationCurrent => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
-    }
-    && match gunbc.roadmap.roadmap_served_observation.served_observation_freshness(observed_at: "2026-10-10T18:00:00Z", newest_event_at: "2026-10-10T18:00:01+00:00") {
-      gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => true
-      gunbc.roadmap.roadmap_served_observation.ObservationCurrent => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
-    }
-}
-
-
 test fn the_age_verdict_is_current_up_to_the_horizon_and_stale_past_it() -> Bool {
   let observed_at = "1970-01-01T00:00:00Z"
   let horizon_secs = std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon) as Int
   match gunbc.roadmap.roadmap_served_observation.served_observation_age_verdict(observed_at: observed_at, now_secs: 0) {
     gunbc.roadmap.roadmap_served_observation.ObservationCurrent => true
-    gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
+    gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: _, log_head: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
   }
     && match gunbc.roadmap.roadmap_served_observation.served_observation_age_verdict(observed_at: observed_at, now_secs: horizon_secs) {
       gunbc.roadmap.roadmap_served_observation.ObservationCurrent => true
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
+      gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: _, log_head: _ } => false
       gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
       gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
       gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
@@ -55,7 +23,7 @@ test fn the_age_verdict_is_current_up_to_the_horizon_and_stale_past_it() -> Bool
       gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at, horizon } =>
         observed_at == "1970-01-01T00:00:00Z" && horizon == gunbc.live_deploy.belt_cadence.belt_standings_refresh_staleness_horizon
       gunbc.roadmap.roadmap_served_observation.ObservationCurrent => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
+      gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: _, log_head: _ } => false
       gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
       gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
     }
@@ -66,14 +34,14 @@ test fn the_age_verdict_refuses_future_dated_and_unparseable_observations() -> B
   match gunbc.roadmap.roadmap_served_observation.served_observation_age_verdict(observed_at: "1970-01-01T00:00:00Z", now_secs: -1) {
     gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason } => std.algebra.string_contains(s: reason, pattern: "dated after the present clock")
     gunbc.roadmap.roadmap_served_observation.ObservationCurrent => false
-    gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
+    gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: _, log_head: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
   }
     && match gunbc.roadmap.roadmap_served_observation.served_observation_age_verdict(observed_at: "2026-13-45T99:99:99Z", now_secs: 1000) {
       gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at } => observed_at == "2026-13-45T99:99:99Z"
       gunbc.roadmap.roadmap_served_observation.ObservationCurrent => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
+      gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: _, log_head: _ } => false
       gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
       gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
     }
@@ -93,7 +61,7 @@ test fn a_full_healthy_cycle_stays_current_never_stale_by_age() -> Bool {
   let healthy_age = (std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_standings_refresh_backstop) + std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_tick_run_bound)) as Int
   match gunbc.roadmap.roadmap_served_observation.served_observation_age_verdict(observed_at: "1970-01-01T00:00:00Z", now_secs: healthy_age) {
     gunbc.roadmap.roadmap_served_observation.ObservationCurrent => true
-    gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
+    gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: _, log_head: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
     gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
@@ -101,8 +69,8 @@ test fn a_full_healthy_cycle_stays_current_never_stale_by_age() -> Bool {
 }
 
 
-test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
-  let stale = gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: "2026-10-10T18:00:00Z", newest_event_at: "2026-10-10T18:00:01Z" }
+test fn standing_and_surface_state_the_freshness_they_are_given() -> Bool {
+  let stale = gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: "a1", log_head: "b2" }
   let stale_by_age = gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: "2026-10-10T18:00:00Z", horizon: test.claim.roadmap.roadmap_served_observation_fixtures.belt_horizon_fixture() }
   let unparseable = gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: "2026-10-10T99:99:99Z" }
   let unread = gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: "snapshot: fixture" }
@@ -116,37 +84,14 @@ test fn standing_and_surface_consume_freshness_from_supplied_events() -> Bool {
   let marked_by_age = gunbc.roadmap.roadmap_served_observation.served_observation_apply_freshness(response: body, freshness: stale_by_age)
   let marked_unparseable = gunbc.roadmap.roadmap_served_observation.served_observation_apply_freshness(response: body, freshness: unparseable)
   let unread_r = gunbc.roadmap.roadmap_served_observation.served_observation_apply_freshness(response: body, freshness: unread)
-  gunbc.roadmap.roadmap_served_observation.served_observation_newest_event_at(envelopes: []) == ""
-    && match gunbc.roadmap.roadmap_served_observation.served_observation_freshness_from_events(observed_at: "2026-10-10T18:00:00Z", events: (gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [] })) {
-      gunbc.roadmap.roadmap_served_observation.ObservationCurrent => true
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => false
-    }
-    && match gunbc.roadmap.roadmap_served_observation.served_observation_freshness_from_events(observed_at: "2026-10-10T18:00:00Z", events: (gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "snapshot", reason: "fixture" })) {
-      gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason } => std.algebra.string_contains(s: reason, pattern: "fixture")
-      gunbc.roadmap.roadmap_served_observation.ObservationCurrent => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: _, newest_event_at: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationStaleByAge { observed_at: _, horizon: _ } => false
-      gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: _ } => false
-    }
-    && match gunbc.roadmap.roadmap_served_observation.served_events_after_snapshot_close(read: (gunbc.roadmap.roadmap_event_carrier.CarrierClosed {
-      result: (gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [] }),
-      close: (gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: "/tmp/events" as std.types.FilePath, exit_code: 1, stderr: "busy" }),
-    })) {
-      gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } =>
-        step == "snapshot-close" && std.algebra.string_contains(s: reason, pattern: "busy")
-      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: _ } => false
-    }
-    && std.algebra.string_contains(s: standing_stale, pattern: "\"standing\": \"stale\"")
-    && std.algebra.string_contains(s: standing_stale, pattern: "2026-10-10T18:00:01Z")
+  std.algebra.string_contains(s: standing_stale, pattern: "\"standing\": \"stale\"")
+    && std.algebra.string_contains(s: standing_stale, pattern: "\"made_from\": \"a1\"") && std.algebra.string_contains(s: standing_stale, pattern: "\"log_head\": \"b2\"")
     && gunbc.roadmap.roadmap_served_observation.served_observation_standing_http_status(read: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_read(), freshness: stale) == 200
     && marked.status == 409 && marked.body == test.claim.roadmap.roadmap_served_observation_fixtures.fixture_daily_body
     && std.algebra.string_contains(s: standing_by_age, pattern: "\"standing\": \"stale_by_age\"")
     && std.algebra.string_contains(s: standing_by_age, pattern: "\"stale_by_age_horizon_secs\"")
     && std.algebra.string_contains(s: standing_by_age, pattern: to_string(std.measure.second_count(s: test.claim.roadmap.roadmap_served_observation_fixtures.belt_horizon_fixture())))
-    && !std.algebra.string_contains(s: standing_by_age, pattern: "newest_event_at")
+    && !std.algebra.string_contains(s: standing_by_age, pattern: "log_head")
     && gunbc.roadmap.roadmap_served_observation.served_observation_standing_http_status(read: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_read(), freshness: stale_by_age) == 200
     && marked_by_age.status == 409 && marked_by_age.body == test.claim.roadmap.roadmap_served_observation_fixtures.fixture_daily_body
     && marked_unparseable.status == 409

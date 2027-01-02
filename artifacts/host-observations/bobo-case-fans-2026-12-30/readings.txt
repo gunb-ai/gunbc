@@ -1,0 +1,51 @@
+How much warmer bobo's memory gets when its case fans turn slower. Read on 2026-12-30 from its management controller. All times are UTC, all temperatures in whole degrees C.
+The processor fan turned at 22 % throughout. No load was started for this; the processor was 1 to 5 % busy.
+
+WITH ALL THREE CASE FANS TURNING. Modules A1, B1, E1, F1:
+  case fans at 100 %, last reading at 22:14: 67 65 66 63
+  case fans at  46 %, last reading at 22:41, before a burst of work: 74 73 73 70. Highest reading in 33 minutes: 75.
+  WHERE THEY SETTLE, from a curve with one time constant through each recording. The one at 46 % stops at 22:42, because the processor then worked at 8 % for three minutes:
+    at 100 %: 65.7 63.9 64.4 61.8
+    at  46 %: 75.0 73.9 74.3 70.8
+    difference:  9.3 10.0  9.8  9.0
+  THE FIGURE: 10 C, the largest of the four.
+
+THE SAME 46 % WITH MORE WORK, 2026-12-30, 23:13 to 23:29: the processor worked at about 7 %. The warmest module read 78, then 81 at 23:28:43, and full speed was put back. So 46 % is enough for bobo only while it has little to do.
+
+FANS THAT FOLLOW THE PARTS, 2026-12-31, from 00:26. The program of gunbc.fleet.fleet_fan_reach: 46 % until the warmest module is at 75, then up one step per degree, full at 80.
+  00:26 to 00:55, processor at 5 % on average: the warmest module went from 64 to 75, the case fans stayed at 46 % (about 1500 rpm).
+  00:55 to 01:11, processor at 9 % on average and 23 % at most: the warmest module stayed at 75 to 76, the case fans at 46 to 67 % (1500 to 2140 rpm). They changed between two steps every few minutes.
+  01:11 to 01:56, processor at 4 % on average: the warmest module stayed at 74 to 77, the case fans at 46 to 67 %.
+  Highest readings in these 90 minutes: 77 for the memory, 81 for the processor.
+  WHAT THIS RUN DOES NOT SHOW. The busiest ten minutes were at 10.1 % of the processor. The upper three memory steps (78 to 80) and the steps for the processor and the regulators were never reached. The program of that night did not read TEMP_VR and TEMP_X550, and a lost temperature left the fans at 46 %.
+
+UNDER MORE WORK, the same program, 04:12 to 04:27 on 2026-12-31 (upper-steps-2026-12-31.txt). The warmest module rose from 75 to 79 and the case fans with it, step by step, from 1507 to 2717 rpm; both then stayed there. The processor reached 85. Its work was not recorded in these minutes; from 04:28 to 04:31 it was 12 to 20 % busy.
+
+A LOST TEMPERATURE, 04:29 to 04:31 on 2026-12-31 (a-lost-temperature-2026-12-31.txt), with the program that counts one as a reason for full speed. Drive of the four outputs in percent.
+  TEMP_DIMM_C1, the sensor of an empty slot, was added to the memory inputs. It gives no number and calls itself available, as a sensor does that fails on a running machine. The case fans went from 77 to 100 within 4 seconds, the processor fan did not change. With the program back they returned to 66.
+  TEMP_M2_1, the sensor of a drive that is not there, was added instead. It gives no number and calls itself not available, as the sensors of a machine that is off do. Nothing changed.
+
+HOW FAST A PART WARMS. The largest rise between two readings about 18 s apart, over all files here: processor 3, a memory module 1, a regulator 1. None of them is from full work.
+
+WITH ONE CASE FAN STUCK, earlier the same day. FAN4 gave 1821 to 1972 rpm at full until 21:03, while FAN2 and FAN3 gave about 2990. It gave 1388 as the slower program started, then 0, also after the fans were back at full.
+  case fans at  46 %, 21:17 to 21:19: warmest module 80 to 81, still rising after 15 minutes. The old program was put back at 21:19.
+  case fans at 100 %, 21:26 to 21:32: warmest module 78; at 21:46 it was 76.
+  About 22:00 the operator opened the machine, suspected a stuck fan and tied up the cables. FAN4 has given about 2870 rpm at full since, and the warmest module settled 10 lower.
+  So a case fan that turns a third slower than its neighbours at the same drive is worth a look before its fans are slowed.
+
+ON 2026-12-17, copied from the notes of the session that did it; no raw file is kept. A build was running, load average 5.6. Modules A1, B1, E1, F1:
+  case fans at  46 %: 77 77 75 73
+  case fans at 100 % for five minutes: 75 73 73 70, so 2 to 4 less
+  Five minutes are too short: the recordings above need 5 to 6 minutes for two thirds of the change at full speed and 11 to 14 at 46 %.
+
+WHY SHORT GAPS APPEAR IN THE FAN SPEEDS. inputs-read-for-55-seconds.txt: six inputs without a fan returned the speeds of FAN1, FAN2 and FAN3 again and again. The controller holds the result for one fan at a time, and its driver lets two reads run at once, so one gets the other's result or none.
+  Linux added the missing lock in February 2024 (commit 1168491e7f53, "hwmon: (aspeed-pwm-tacho) mutex for tach reading"). bobo's firmware 3.22.00, built 2026-02-17, runs Linux 6.1.51 from 2023 and shows the fault.
+  That this also makes the one-second gaps in ../../bmc/fan-speed-dropouts-2026-12-30 is likely and not proven: this test read the inputs beside the firmware's own reader. It does not explain a fan that stays silent.
+
+FILES
+  three-fans-at-100.txt, three-fans-at-46.txt: one line every 15 to 18 s. The fans were slowed at 22:15:34.
+  one-fan-stuck-at-46.txt, one-fan-stuck-at-100.txt: the same for the earlier test. The first three lines of the first file are from before the change.
+  The four files with "work" in the name: load average over one and five minutes, and the busy share of all 80 cores in thousandths since the line before.
+  three-fans-at-46-until-81.txt: goes on where three-fans-at-46.txt stops, with a gap from 22:49 to 23:13.
+  fans-follow-the-parts-2026-12-31.txt: the 90 minutes of 2026-12-31. The file with "work" in its name gives the work of the same time.
+  upper-steps-2026-12-31.txt, a-lost-temperature-2026-12-31.txt: as said above.

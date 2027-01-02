@@ -10,7 +10,7 @@
 //     the file and line that read it;
 //   * a module stored off the path its header declares REFUSES, naming both paths;
 //   * a run reads NO source file outside its declared import closure, witnessed by the read-set
-//     receipt `gunbc.design_ruling::seed_read_set_receipt_is_admitted` admits as a seed fact;
+//     receipt `gunbc.design_ruling.seed_read_set_receipt_is_admitted` admits as a seed fact;
 //   * POSITIVE CONTROLS, one per route the retirement leaves: an import-closed claim still selects
 //     and HOLDS, so none of the refusals above is a refusal that fires on everything; and a bare
 //     TYPE declared by an ANCESTOR module still binds, the ancestor having been located by the
@@ -24,147 +24,65 @@
 // names), and a census read there is the acquisition's declared behaviour, not the debt this file
 // retires. Each package is created for the test and removed when it drops.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
-
-static FIXTURE: AtomicUsize = AtomicUsize::new(0);
-static READ_SET_LOCK: Mutex<()> = Mutex::new(());
+mod claim;
+use claim::{create_package, held_count, run_members};
+use std::{cell::Cell, fs, io::Write, path::PathBuf};
+use v1_compiler::cli_run::ClaimMemberOutcome;
 
 struct GovernedPackage {
     dir: PathBuf,
     module: String,
-    /// Files this fixture owns OUTSIDE its package directory (an ancestor declarer sits at the
-    /// layout path its NAME demands, which is a sibling of the directory). Dropped with the package.
-    extra: std::cell::RefCell<Vec<PathBuf>>,
+    ancestor: Cell<bool>,
 }
 
 impl GovernedPackage {
     fn create(stem: &str) -> Self {
-        let parent = workspace_root().join("dag/test/claim");
-        for _ in 0..64 {
-            let name = format!(
-                "{stem}_{}_{}",
-                std::process::id(),
-                FIXTURE.fetch_add(1, Ordering::Relaxed)
-            );
-            let dir = parent.join(&name);
-            match std::fs::create_dir(&dir) {
-                Ok(()) => {
-                    return GovernedPackage {
-                        dir,
-                        module: format!("test.claim.{name}"),
-                        extra: std::cell::RefCell::new(Vec::new()),
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => panic!("fixture package {}: {e}", dir.display()),
-            }
+        let (dir, module) = create_package("claim", stem);
+        Self {
+            dir,
+            module,
+            ancestor: Cell::new(false),
         }
-        panic!(
-            "no unclaimed fixture package name under {}",
-            parent.display()
-        );
     }
 
-    /// `dag/test/claim/<name>` -- the workspace-relative path the read-set receipt spells.
     fn rel_suffix(&self) -> String {
-        self.dir
-            .strip_prefix(workspace_root())
-            .unwrap_or(self.dir.as_path())
-            .to_string_lossy()
-            .replace('\\', "/")
-    }
-
-    /// The package directory's own name, unique per test run.
-    fn stem(&self) -> String {
-        self.dir
-            .file_name()
-            .expect("a fixture package has a name")
-            .to_string_lossy()
-            .into_owned()
+        format!("dag/{}", self.module.replace('.', "/"))
     }
 
     fn write(&self, file: &str, body: &str) {
-        std::fs::write(self.dir.join(file), body).expect("fixture claim source");
+        fs::write(self.dir.join(file), body).expect("fixture claim source");
     }
 
-    /// Write the package's ANCESTOR module: the file at the layout path the package's own module
-    /// NAME demands (`dag/test/claim/<stem>.dag`, a sibling of the package directory). The claim
-    /// route reaches it only through the layout rule, never through the selection walk, which is
-    /// what makes a run that binds a name declared there a witness to layout demand.
+    /// A package's ancestor sits beside its directory. Own it only after exclusive creation.
     fn write_ancestor(&self, body: &str) {
-        let path = self.dir.with_extension("dag");
-        std::fs::write(&path, body).expect("fixture ancestor source");
-        self.extra.borrow_mut().push(path);
+        let mut file = fs::File::create_new(self.dir.with_extension("dag")).expect("new ancestor");
+        self.ancestor.set(true);
+        file.write_all(body.as_bytes())
+            .expect("fixture ancestor source");
     }
 }
 
 impl Drop for GovernedPackage {
     fn drop(&mut self) {
-        for path in self.extra.borrow().iter() {
-            let _ = std::fs::remove_file(path);
+        if self.ancestor.get() {
+            let _ = fs::remove_file(self.dir.with_extension("dag"));
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
+        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 
-fn workspace_root() -> PathBuf {
-    v1_compiler::cli_run::workspace_root()
-}
-
-// `package` is the fixture's module prefix (its directory), `selected` the one member whose claims
-// the run takes. Selection walks the named package's directory; that walk is discovery, and it is
-// where an off-layout header is caught.
-fn run_members(
-    package: &str,
-    selected: &str,
-) -> Result<Vec<v1_compiler::cli_run::ClaimRouteMember>, String> {
-    std::env::set_current_dir(workspace_root()).expect("enter workspace");
-    let roots = v1_compiler::cli_run::witness_layer_roots();
-    v1_compiler::cli_run::run_claims(
-        &v1_compiler::cli_run::DemandAcquisition::for_claims(&roots)?,
-        &[v1_compiler::cli_run::ClaimSelectionScope {
-            module_segments: package.split('.').map(|s| s.to_string()).collect(),
-            beneath: true,
-        }],
-        &|module| module == selected,
-        &|_, _| true,
-        v1_compiler::v1_interpreter::ExecutionMode::Hermetic,
-        None,
-        None,
-    )
-}
-
-fn run(package: &str, selected: &str) -> Result<usize, String> {
-    run_members(package, selected).map(|members| {
-        members
-            .iter()
-            .filter(|m| {
-                matches!(
-                    m.outcome,
-                    v1_compiler::cli_run::ClaimMemberOutcome::Evaluated(
-                        v1_compiler::cli_run::ClaimOutcome::Pass
-                    )
-                )
-            })
-            .count()
-    })
-}
-
-// THE RED THE CENSUS USED TO ANSWER. The provider is a real module at its own layout path in the
-// same governed root, and the entry calls its function with a bare name no import declares. The
-// only thing that ever resolved this name was the pool-wide provider walk, which read that file
-// because it sat under the same root. With the census gone the name is unbound WHERE IT IS READ,
-// and the refusal locates the reading file rather than the missing provider.
-#[test]
-fn a_bare_reference_only_the_census_could_answer_refuses_and_locates_the_read() {
-    let entry = GovernedPackage::create("zz_census_entry");
-    let provider = GovernedPackage::create("zz_census_provider");
+fn pair(import: bool) -> (GovernedPackage, GovernedPackage) {
+    let entry = GovernedPackage::create("zz_entry");
+    let provider = GovernedPackage::create("zz_provider");
+    let import = if import {
+        format!("import {}.provider {{ zz_provider_fn }}\n", provider.module)
+    } else {
+        String::new()
+    };
     entry.write(
         "entry.dag",
         &format!(
-            "module {}.entry\n\ntest fn zz_claim() -> Bool {{\n  zz_provider_fn() == 7\n}}\n",
+            "module {}.entry\n{import}\ntest fn zz_claim() -> Bool {{\n  zz_provider_fn() == 7\n}}\n",
             entry.module
         ),
     );
@@ -175,36 +93,33 @@ fn a_bare_reference_only_the_census_could_answer_refuses_and_locates_the_read() 
             provider.module
         ),
     );
-    let refusal = match run_members(&entry.module, &format!("{}.entry", entry.module)) {
-        Err(err) => {
-            assert!(
-                err.contains("entry.dag:"),
-                "the refusal must locate the file the name was read in: {err}"
-            );
-            assert!(
-                err.contains("not found in scope"),
-                "the refusal must name the cause as a name nothing binds: {err}"
-            );
-            return;
-        }
+    (entry, provider)
+}
+
+// Walk the named package, then select one member. Discovery must reject an off-layout sibling.
+fn run(package: &GovernedPackage, member: &str) -> Result<usize, String> {
+    let selected = format!("{}.{member}", package.module);
+    run_members(&package.module, true, &|m| m == selected, None, None).map(|v| held_count(&v))
+}
+
+// THE RED THE CENSUS USED TO ANSWER. The provider is a real module at its own layout path in the
+// same governed root, and the entry calls its function with a bare name no import declares. The
+// only thing that ever resolved this name was the pool-wide provider walk, which read that file
+// because it sat under the same root. With the census gone the name is unbound WHERE IT IS READ,
+// and the refusal locates the reading file rather than the missing provider.
+#[test]
+fn a_bare_reference_only_the_census_could_answer_refuses_and_locates_the_read() {
+    let (entry, _provider) = pair(false);
+    let selected = format!("{}.entry", entry.module);
+    let refusal = match run_members(&entry.module, true, &|m| m == selected, None, None) {
+        Err(err) => err,
         Ok(members) => {
-            assert_eq!(
-                members.len(),
-                1,
-                "the selection is one claim: {:?}",
-                members
-                    .iter()
-                    .map(|m| m.function.clone())
-                    .collect::<Vec<_>>()
-            );
+            assert_eq!(members.len(), 1, "{members:?}");
             match &members[0].outcome {
-                v1_compiler::cli_run::ClaimMemberOutcome::Unresolved(refusal) => {
-                    refusal.message().to_string()
+                ClaimMemberOutcome::Unresolved(refusal) => refusal.message().to_string(),
+                other => {
+                    panic!("a bare reference without an import must be unbound, got {other:?}")
                 }
-                other => panic!(
-                    "a bare reference no import declares must refuse as unbound; it reached \
-                     {other:?} — the whole-tree census is answering names the entry never demanded"
-                ),
             }
         }
     };
@@ -223,25 +138,9 @@ fn a_bare_reference_only_the_census_could_answer_refuses_and_locates_the_read() 
 // the route.
 #[test]
 fn the_same_pair_with_a_declared_import_holds_on_the_demand_route() {
-    let entry = GovernedPackage::create("zz_declared_entry");
-    let provider = GovernedPackage::create("zz_declared_provider");
-    entry.write(
-        "entry.dag",
-        &format!(
-            "module {}.entry\nimport {}.provider {{ zz_provider_fn }}\n\ntest fn zz_claim() -> Bool {{\n  zz_provider_fn() == 7\n}}\n",
-            entry.module, provider.module
-        ),
-    );
-    provider.write(
-        "provider.dag",
-        &format!(
-            "module {}.provider\n\nfn zz_provider_fn() -> Int {{ 7 }}\n",
-            provider.module
-        ),
-    );
+    let (entry, _provider) = pair(true);
     assert_eq!(
-        run(&entry.module, &format!("{}.entry", entry.module))
-            .expect("an import-closed claim must not refuse"),
+        run(&entry, "entry").expect("an import-closed claim must not refuse"),
         1
     );
 }
@@ -254,23 +153,8 @@ fn the_same_pair_with_a_declared_import_holds_on_the_demand_route() {
 // assertion and fail this one.
 #[test]
 fn a_claim_run_reads_no_source_file_outside_its_closure() {
-    let entry = GovernedPackage::create("zz_readset_entry");
-    let provider = GovernedPackage::create("zz_readset_provider");
+    let (entry, provider) = pair(true);
     let decoy = GovernedPackage::create("zz_readset_decoy");
-    entry.write(
-        "entry.dag",
-        &format!(
-            "module {}.entry\nimport {}.provider {{ zz_provider_fn }}\n\ntest fn zz_claim() -> Bool {{\n  zz_provider_fn() == 7\n}}\n",
-            entry.module, provider.module
-        ),
-    );
-    provider.write(
-        "provider.dag",
-        &format!(
-            "module {}.provider\n\nfn zz_provider_fn() -> Int {{ 7 }}\n",
-            provider.module
-        ),
-    );
     decoy.write(
         "decoy.dag",
         &format!(
@@ -278,16 +162,11 @@ fn a_claim_run_reads_no_source_file_outside_its_closure() {
             decoy.module
         ),
     );
-    let _serial = READ_SET_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let out: PathBuf = workspace_root().join("target/gunbc_claim_closure_readset_receipt.txt");
-    let _ = std::fs::remove_file(&out);
-    std::env::set_var("GUNBC_READ_SET_OUT", &out);
-    let run = run(&entry.module, &format!("{}.entry", entry.module));
-    std::env::remove_var("GUNBC_READ_SET_OUT");
-    let passed = run.expect("an import-closed claim must not refuse");
-    assert_eq!(passed, 1, "the control claim must have run");
+    let out = entry.dir.join("acquisition.reads");
+    let selected = format!("{}.entry", entry.module);
+    let members = run_members(&entry.module, true, &|m| m == selected, None, Some(&out))
+        .expect("an import-closed claim must not refuse");
+    assert_eq!(held_count(&members), 1, "the control claim must have run");
     let receipt = std::fs::read_to_string(&out).expect("the read-set receipt was written");
     let files: Vec<String> = receipt
         .lines()
@@ -307,7 +186,9 @@ fn a_claim_run_reads_no_source_file_outside_its_closure() {
         "the declared import is a demand: {receipt}"
     );
     assert!(
-        !files.iter().any(|p| p.contains(&decoy.stem())),
+        !files
+            .iter()
+            .any(|p| p.contains(decoy.dir.file_name().unwrap().to_str().unwrap())),
         "a file outside the declared closure was READ: {receipt}"
     );
 }
@@ -331,8 +212,7 @@ fn a_module_stored_off_its_layout_path_refuses_naming_both_paths() {
         "stray.dag",
         "module test.claim.zz_a_different_place_entirely\n",
     );
-    let err = run(&package.module, &format!("{}.member", package.module))
-        .expect_err("a module stored off its layout path must refuse");
+    let err = run(&package, "member").expect_err("a module stored off its layout path must refuse");
     assert!(
         err.contains("cause=ModuleOffLayoutPath"),
         "the refusal must name its cause: {err}"
@@ -346,7 +226,7 @@ fn a_module_stored_off_its_layout_path_refuses_naming_both_paths() {
         "the refusal must name the stored path: {err}"
     );
     assert!(
-        Path::new(&package.dir).join("stray.dag").exists(),
+        package.dir.join("stray.dag").exists(),
         "the specimen is on disk"
     );
 }
@@ -378,8 +258,7 @@ fn a_bare_type_binds_to_the_ancestor_declarer_the_layout_rule_locates() {
             package.module
         ),
     );
-    let selected = format!("{}.member", package.module);
-    let passed = run(&package.module, &selected)
+    let passed = run(&package, "member")
         .unwrap_or_else(|err| panic!("the ancestor declarer must reach the run by layout: {err}"));
     assert_eq!(
         passed, 1,

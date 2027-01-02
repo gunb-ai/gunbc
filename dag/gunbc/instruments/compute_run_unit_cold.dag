@@ -1,10 +1,17 @@
 module gunbc.instruments.compute_run_unit_cold
 
 
-data build_cache_residual_manifest_dir_crates: std.types.List<String> = [
-  "proc_macro2", "v1_compiler", "v1_stage0_extdeps_languages", "v1_stage0_runtime",
-  "v1_stage0_std_core", "v1_stage0_std_surface", "v1_stage0_v1_artifact", "v1_stage0_v1_infer",
-]
+fn build_cache_residual_manifest_dir_crates() -> std.types.List<String> {
+  let packages = concat(
+    [gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_package_name],
+    gunbc.stage0.stage0_partition_package_graph.stage0_partition_module_bearing_package_names()
+  )
+  match gunbc.rust_crate_package_ident.rust_crate_package_idents(package_names: packages) {
+    gunbc.rust_crate_package_ident.PackageIdentSetOk { bindings } =>
+      concat(["proc_macro2"], bindings |> map(binding => binding.ident))
+    gunbc.rust_crate_package_ident.PackageIdentSetRefused { cause: _ } => ["proc_macro2"]
+  }
+}
 
 data build_cache_residual_out_dir_crates: std.types.List<String> = [
   "serde", "serde_core", "serde_json", "im", "toml", "toml_datetime", "toml_edit", "serde_spanned", "ureq",
@@ -829,6 +836,8 @@ fn first_refusal(a: std.optional.Optional<String>, b: std.optional.Optional<Stri
 }
 
 fn compute_run_unit_cold_same_path_exit() -> gunbc.cli_wire.CliWireResponse {
+  let manifest_dir_crates = build_cache_residual_manifest_dir_crates()
+  let all_residual_crates = concat(manifest_dir_crates, build_cache_residual_out_dir_crates)
   match gunbc.host.user_session_runtime.observe_user_session_runtime() {
     gunbc.host.user_session_runtime.UserSessionRuntimeAbsent =>
       no_observation(bytes: "compute-run-unit-cold-same-path: no observation: user session bus absent", reason: "user session bus absent")
@@ -937,9 +946,9 @@ fn compute_run_unit_cold_same_path_exit() -> gunbc.cli_wire.CliWireResponse {
                                         } else
                                         if h_a2 > 0 && arm_rust_misses_are_zero(text: ta2) && arm_rust_misses_are_zero(text: td)
                                           && h_b >= build_cache_residual_reuse_floor && h_c >= build_cache_residual_reuse_floor && h_e >= build_cache_residual_reuse_floor
-                                          && miss_set_within(missed: miss_b, declared: concat(build_cache_residual_manifest_dir_crates, build_cache_residual_out_dir_crates))
-                                          && miss_set_within(missed: miss_c, declared: concat(build_cache_residual_manifest_dir_crates, build_cache_residual_out_dir_crates))
-                                          && miss_set_within(missed: miss_e, declared: build_cache_residual_manifest_dir_crates) {
+                                          && miss_set_within(missed: miss_b, declared: all_residual_crates)
+                                          && miss_set_within(missed: miss_c, declared: all_residual_crates)
+                                          && miss_set_within(missed: miss_e, declared: manifest_dir_crates) {
                                           gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitSuccess }
                                         } else {
                                           arm_failed(bytes: bytes, reason: "cross-identity Rust reuse regressed: want A2 and D with 0 Rust misses, B, C and E each reusing at least the declared floor, B and C missing only the declared residual crates, E missing only the declared manifest-dir crates (gunbc.recurring_failure_mode.build_cache_key_includes_the_absolute_checkout_path)")

@@ -1,0 +1,217 @@
+module gunbc.machine_intake.account_state_derivation
+
+
+type AccountStateTexts {
+  census_text: String
+  manager_body: String
+  lan_print_text: String
+  service_root_body: String
+  account_service_body: String
+  accounts_collection_body: String
+  account_bodies: List<String>
+  observation_time: std.types.EpochMs
+  attempt: std.scoped_authorization.AttemptIdentity
+  credential_epoch: Int
+  observation_subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  census_channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber
+}
+
+
+type AccountStateDerivation
+  = AccountStateDerived { observation: gunbc.machine_intake.bmc_secure.BmcAccountStateObservation, manager_read: gunbc.machine_intake.mtjade1_access_observation.CurrentManagerRead, goal: gunbc.machine_intake.bmc_secure.BmcSecureGoal, policy: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow, managed_user: extdeps.bmc.ipmi_channel.IpmiUserId, published_user: extdeps.bmc.ipmi_channel.IpmiUserId }
+  | AccountStateRefused { reason: std.types.NonEmptyStr }
+
+
+fn account_state_of(
+  unit: product.host_identity.HostIdentity,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  board: extdeps.board_authority.BoardAuthorityRef,
+  accessor: extdeps.cloud.gcp.secret_ref.SecretRef,
+  managed_account: std.types.NonEmptyStr,
+  capture_binding: gunbc.machine_intake.mtjade1_access_observation.ManagerCaptureBinding,
+  manager_evidence: gunbc.provider_wire_evidence.PrivateEvidenceRef,
+  manager_resource: std.types.NonEmptyStr,
+  record: AccountStateTexts,
+) -> AccountStateDerivation
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
+  ]
+{
+  let this_run_network_gap = gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: record.lan_print_text, asked: endpoint)
+  if match this_run_network_gap {
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkObserved { network: _ } => false
+    _ => true
+  } {
+    return AccountStateRefused { reason: gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network_refusal(gap: this_run_network_gap) }
+  }
+  let this_run_network = match this_run_network_gap {
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkObserved { network: network } => network
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldAbsent { label: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "absent field" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldMalformed { label: _, reported: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "malformed field" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldStandingTwice { label: _, count: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "field standing twice" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkNamesAnotherAddress { asked: _, observed: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "another address" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkSourceUnusable { source: _, reported: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "unusable address source" as std.types.NonEmptyStr }
+  }
+                match gunbc.machine_intake.bmc_account_state_parsers.arrival_named_census_read(text: record.census_text, channel: record.census_channel) {
+                  gunbc.machine_intake.bmc_account_state_parsers.IpmiNamedCensusAuthenticationRefused { detail: detail } =>
+                    AccountStateRefused { reason: concat("the census was authenticated-refused (bad credentials): ", detail as String) as std.types.NonEmptyStr }
+                  gunbc.machine_intake.bmc_account_state_parsers.IpmiNamedCensusUnreadable { detail: detail } =>
+                    AccountStateRefused { reason: concat("the census response is unreadable: ", detail as String) as std.types.NonEmptyStr }
+                  gunbc.machine_intake.bmc_account_state_parsers.IpmiNamedCensusAccepted { rows: census_rows } => {
+                    let managed_rows = census_rows.filter(r => (r.name as String) == (managed_account as String))
+                    if managed_rows.length() != 1 {
+                      return AccountStateRefused { reason: "this run's census does not name the accessor's account exactly once, so the managed fact cannot be derived; the door refuses rather than guess a user id" as std.types.NonEmptyStr }
+                    }
+                    let managed_row = match first(managed_rows) {
+                      Present { value: managed_row } => managed_row
+                      Absent => AccountStateRefused { reason: "unreachable: the managed census match was checked to be exactly one" as std.types.NonEmptyStr }
+                    }
+                    let manager_read = gunbc.machine_intake.mtjade1_access_observation.fresh_manager_answer_of(
+                      content: record.manager_body,
+                      subject: unit as std.types.NonEmptyStr,
+                      resource: manager_resource,
+                      endpoint: this_run_network,
+                      binding: capture_binding,
+                      capture_path: gunbc.provider_wire_evidence.private_evidence_object_path(root: manager_evidence.root, hex: manager_evidence.content_address_hex) as std.types.NonEmptyStr,
+                    )
+                    match manager_read.identity.decoded {
+                      RecordedManagerRefused { gap: g } =>
+                        AccountStateRefused { reason: gunbc.machine_intake.mtjade1_access_observation.manager_answer_refusal_reason(gap: g) }
+                      RecordedManagerDecoded { observation: observed_manager } => {
+                        let family_standing = gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: observed_manager))
+                        match family_standing {
+                          gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } =>
+                            AccountStateRefused { reason: concat("AccessDiscover has no carrier for the firmware fact: ", discriminator as String) as std.types.NonEmptyStr }
+                          gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: family } => {
+                            let firmware = extdeps.bmc.capability.BmcFirmwareReleaseIdentity { family: family, raw_version: observed_manager.firmware_version as std.types.NonEmptyStr, semantic_version: none }
+                            let published_name = gunbc.bmc.bmc_implementation_dispatch.bmc_firmware_factory_account(family: family)
+                            let published_rows = census_rows.filter(r => gunbc.machine_intake.bmc_account_state_parsers.word_equals_any(word: r.name as String, forms: [published_name as String]))
+                            if published_rows.length() != 1 {
+                              return AccountStateRefused { reason: "this run's census does not carry the factory account this controller's family names, so the published fact cannot be derived without a probe, and the door refuses rather than probing" as std.types.NonEmptyStr }
+                            }
+                            let published_row = match first(published_rows) {
+                              Present { value: published_row } => published_row
+                              Absent => AccountStateRefused { reason: "unreachable: the published census match was checked to be exactly one" as std.types.NonEmptyStr }
+                            }
+                            let account_verdicts = record.account_bodies.map(body => gunbc.machine_intake.bmc_account_state_parsers.redfish_account_entry_from_body(body: body, managed_name: managed_account as String))
+                            let unreadable_accounts = account_verdicts.filter(v => match v { gunbc.machine_intake.bmc_account_state_parsers.AccountEntryUnreadable { detail: _why } => true gunbc.machine_intake.bmc_account_state_parsers.AccountEntryRead { entry: _e } => false })
+                            if unreadable_accounts.length() != 0 {
+                              return AccountStateRefused { reason: concat("a served Redfish account body failed to decode, so the census would omit an account; the door refuses rather than reason on a false census: ", to_string(unreadable_accounts.length())) as std.types.NonEmptyStr }
+                            }
+                            match gunbc.machine_intake.bmc_secure.bmc_secure_goal_from_credential_policy_row(board: board, firmware: firmware, managed_account: managed_account, accessor: accessor, credential_epoch: record.credential_epoch) {
+                              gunbc.machine_intake.bmc_secure.BmcSecureGoalRefused { cause: cause } =>
+                                AccountStateRefused { reason: account_state_goal_build_refusal(cause: cause) as std.types.NonEmptyStr }
+                              gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } => {
+                                let managed_reference = bundle.goal.managed
+                                let goal = bundle.goal
+                                let policy = bundle.policy
+                                let generation_is_published = bundle.generation_is_published
+                                let served_surfaces = bundle.served_surfaces
+                                match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
+                                  subject: record.observation_subject,
+                                  endpoint: endpoint,
+                                  board: Present { value: board },
+                                  firmware: firmware,
+                                  managed: managed_reference,
+                                  break_glass: managed_reference,
+                                  managed_user: managed_row.user,
+                                  published_user: published_row.user,
+                                  published_account: published_name,
+                                  published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired,
+                                  published_generation_is_password: generation_is_published,
+                                  policy: Present { value: policy.key },
+                                  served_surfaces: served_surfaces,
+                                  captures: (gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
+                                    channel: record.census_channel,
+                                    channel_members: account_state_lan_members(controller_network: this_run_network, channel: record.census_channel),
+                                    redfish_census: (gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: account_state_account_entries(verdicts: account_verdicts) }),
+                                    census_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-user-list", response: record.census_text),
+                                    redfish_accounts_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-accounts-collection", response: record.accounts_collection_body),
+                                    redfish_surface_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-service-root", response: record.service_root_body),
+                                    account_service_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-account-service", response: record.account_service_body),
+                                    lan_config_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-lan-print", response: record.lan_print_text),
+                                  }),
+                                  attempt: record.attempt,
+                                  read_at_millis: record.observation_time,
+                                ) {
+                                  CapturesUndecodable { cause: cause } =>
+                                    AccountStateRefused { reason: concat("the assembled account state is undecodable: a supplied capture violates the census, surface, or account grammar the live reader admits -- ", account_state_capture_refusal_text(cause: cause)) as std.types.NonEmptyStr }
+                                  LiveReadRefused { cause: cause } =>
+                                    AccountStateRefused { reason: concat("the live account-state read refused at the credential-policy admission: no served policy carries this run's observed firmware, and the door refuses rather than probe with the published credential -- ", account_state_supplied_read_refusal_text(cause: cause)) as std.types.NonEmptyStr }
+                                  gunbc.machine_intake.bmc_account_state_live.LiveReadMinted { observation: observation } => AccountStateDerived {
+                                  observation: observation,
+                                  manager_read: manager_read,
+                                  goal: goal,
+                                  policy: policy,
+                                  managed_user: managed_row.user,
+                                  published_user: published_row.user,
+                                }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  }
+}
+
+
+fn account_state_capture_refusal_text(cause: gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptureRefusal) -> String {
+  match cause {
+    UserAccessRowsUndecodable { detail: detail } => concat("UserAccessRowsUndecodable: ", detail as String)
+    AccountsCollectionUndecodableWhileServed { detail: detail } => concat("AccountsCollectionUndecodableWhileServed: ", detail as String)
+    CensusNamesDisagreeWithCollection { detail: detail } => concat("CensusNamesDisagreeWithCollection: ", detail as String)
+    ServedCensusClaimedWithoutSurface { detail: detail } => concat("ServedCensusClaimedWithoutSurface: ", detail as String)
+    RedfishSurfaceUndecodable { detail: detail } => concat("RedfishSurfaceUndecodable: ", detail as String)
+  }
+}
+
+fn account_state_goal_build_refusal(cause: gunbc.machine_intake.bmc_secure.BmcSecureGoalRefusal) -> String {
+  match cause {
+    gunbc.machine_intake.bmc_secure.NoCredentialPolicyRow { board: _board, firmware: _firmware } =>
+      "no credential policy is served for this unit's board and THIS run's observed firmware; the door refuses rather than probe with any credential"
+    gunbc.machine_intake.bmc_secure.FactoryLoginBehaviourNotMeasured { board: _board, firmware: _firmware } =>
+      "the published credential's factory-login behaviour is not measured for this board and firmware, so whether the break-glass generation is the published password cannot be asserted; the door refuses rather than guess it"
+    gunbc.machine_intake.bmc_secure.CredentialStoreNotMeasured { board: _board, firmware: _firmware } =>
+      "the credential store's shared surfaces are not measured for this board and firmware, so the served credential surfaces the retirement must cover cannot be named; the door refuses rather than claim them"
+  }
+}
+
+fn account_state_retirement_refusal_text(cause: gunbc.machine_intake.bmc_secure.SharedStoreRetirementRefusal) -> String {
+  match cause {
+    RetirementAccountIsNotTheManagedAccount { published: published, managed: managed } => concat("RetirementAccountIsNotTheManagedAccount(published=", published as String, ", managed=", managed as String, ")")
+    RetirementSurfaceNotGroundedAsShared { policy: _policy } => "RetirementSurfaceNotGroundedAsShared"
+    RetirementGenerationIsThePublishedPassword => "RetirementGenerationIsThePublishedPassword"
+    RetirementBuildHasNoPolicy { policy: _policy } => "RetirementBuildHasNoPolicy"
+    RetirementServedSurfacesUnknown => "RetirementServedSurfacesUnknown"
+  }
+}
+
+fn account_state_supplied_read_refusal_text(cause: gunbc.machine_intake.bmc_secure.BmcSuppliedReadRefusal) -> String {
+  match cause {
+    ResponseNotCommitted { read: read } => concat("ResponseNotCommitted(", read as String, ")")
+    PublishedRetirementPolicyUngrounded { detail: detail } => concat("PublishedRetirementPolicyUngrounded: ", detail as String)
+    PublishedRetirementDerivationRefused { cause: inner } => concat("PublishedRetirementDerivationRefused: ", account_state_retirement_refusal_text(cause: inner))
+  }
+}
+
+fn account_state_account_entries(verdicts: List<gunbc.machine_intake.bmc_account_state_parsers.RedfishAccountEntryVerdict>) -> List<gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry> {
+  match first(verdicts) {
+    Absent => []
+    Present { value: v } =>
+      match v {
+        gunbc.machine_intake.bmc_account_state_parsers.AccountEntryRead { entry: e } => account_state_account_entries(verdicts: verdicts.skip(n: 1)) |> list_push(e)
+        gunbc.machine_intake.bmc_account_state_parsers.AccountEntryUnreadable { detail: why } => account_state_account_entries(verdicts: verdicts.skip(n: 1))
+      }
+  }
+}
+
+fn account_state_lan_members(controller_network: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork, channel: extdeps.bmc.ipmi_channel.IpmiChannelNumber) -> List<extdeps.bmc.ipmi_channel.IpmiChannelCensusMember> {
+  match controller_network {
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedStatic { address: address, prefix: _prefix, gateway: _gateway, link: _link, basis: _basis } => [extdeps.bmc.ipmi_channel.ipmi_lan_channel_member(channel: channel, medium: extdeps.bmc.ipmi_channel.IpmiMedium8023Lan, address: address)]
+    BmcNetworkObservedDhcpLease { address: address, prefix: _, basis: _ } => [extdeps.bmc.ipmi_channel.ipmi_lan_channel_member(channel: channel, medium: extdeps.bmc.ipmi_channel.IpmiMedium8023Lan, address: address)]
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: _d } => []
+  }
+}

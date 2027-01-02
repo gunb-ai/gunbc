@@ -170,6 +170,7 @@ type ServiceCensusEntry {
 }
 
 type SymbolIndex {
+  qualified_projections: Map<String, v1.std.core.Node>
   entries: Map<String, v1.std.core.Node>
   global_bare: Map<String, GlobalBareLookupState>
   services: Map<String, ServiceCensusEntry>
@@ -191,7 +192,7 @@ type Scope {
 }
 
 fn empty_symbol_index() -> SymbolIndex {
-  SymbolIndex { entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_imports: empty_map() }
+  SymbolIndex { qualified_projections: empty_map(), entries: empty_map(), global_bare: empty_map(), services: empty_map(), transparent_alias_rep: empty_map(), alias_cycles: empty_map(), type_head_exposures: empty_map(), file_modules: empty_map(), module_named_imports: empty_map(), module_imports: empty_map() }
 }
 
 fn empty_type_env() -> TypeEnv {
@@ -325,6 +326,7 @@ fn symbol_index_track_global_bare(
 
 fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: v1.std.core.Node) -> SymbolIndex {
   SymbolIndex {
+    qualified_projections: empty_map(),
     entries: map_insert(index.entries, qualified_name, resolved),
     global_bare: index.global_bare,
     services: index.services,
@@ -339,6 +341,7 @@ fn symbol_index_insert(index: SymbolIndex, qualified_name: String, resolved: v1.
 
 fn symbol_index_insert_decl(index: SymbolIndex, module_path: String, binding: TypeBinding) -> SymbolIndex {
   SymbolIndex {
+    qualified_projections: empty_map(),
     entries: map_insert(index.entries, concat(module_path, ".", binding.name), binding.resolved),
     global_bare: symbol_index_track_global_bare(global_bare: index.global_bare, module_path: module_path, binding: binding),
     services: index.services,
@@ -353,6 +356,7 @@ fn symbol_index_insert_decl(index: SymbolIndex, module_path: String, binding: Ty
 
 fn symbol_index_insert_service(index: SymbolIndex, name: String, module_path: String, item: v1.std.core.Node) -> SymbolIndex {
   SymbolIndex {
+    qualified_projections: empty_map(),
     entries: index.entries,
     global_bare: index.global_bare,
     services: map_insert(index.services, name, ServiceCensusEntry { module_path: module_path, item: item }),
@@ -369,15 +373,13 @@ type TypeEnvCache {
   deps_map: Map<String, List<String>>
   str_bindings: Map<String, TypeBinding>
   cycle_set_str: Map<String, Bool>
-  variant_locals: Map<String, TypeBinding>
 }
 
 fn empty_type_env_cache() -> TypeEnvCache {
   TypeEnvCache {
     deps_map: empty_map(),
     str_bindings: empty_map(),
-    cycle_set_str: empty_map(),
-    variant_locals: empty_map()
+    cycle_set_str: empty_map()
   }
 }
 
@@ -561,40 +563,6 @@ fn union_bool_set_skip_equal(acc: Map<String, Bool>, overlay: Map<String, Bool>)
   }
 }
 
-fn union_variant_locals_into_acc(acc: Map<String, TypeBinding>, overlay: Map<String, TypeBinding>) -> Map<String, TypeBinding> {
-  fold(overlay |> map_keys, init: acc, f: (m, name) =>
-    match map_get(overlay, name) {
-      Absent => m
-      Present { value: incoming } =>
-        match map_get(m, name) {
-          Absent => map_insert(m, name, incoming)
-          Present { value: _existing } => map_insert(m, name, incoming)
-        }
-    }
-  )
-}
-
-fn union_variant_locals_into_overlay(acc: Map<String, TypeBinding>, overlay: Map<String, TypeBinding>) -> Map<String, TypeBinding> {
-  fold(acc |> map_keys, init: overlay, f: (m, name) =>
-    match map_get(acc, name) {
-      Absent => m
-      Present { value: accumulated } =>
-        match map_get(m, name) {
-          Absent => map_insert(m, name, accumulated)
-          Present { value: _incoming } => m
-        }
-    }
-  )
-}
-
-fn union_variant_locals_skip_equal(acc: Map<String, TypeBinding>, overlay: Map<String, TypeBinding>) -> Map<String, TypeBinding> {
-  if (acc |> count) >= (overlay |> count) {
-    union_variant_locals_into_acc(acc: acc, overlay: overlay)
-  } else {
-    union_variant_locals_into_overlay(acc: acc, overlay: overlay)
-  }
-}
-
 fn merge_type_env_cache_guarded(
   base: TypeEnvCache,
   overlay: TypeEnvCache,
@@ -606,8 +574,7 @@ fn merge_type_env_cache_guarded(
     cache: TypeEnvCache {
       deps_map: union_deps_map_skip_equal(acc: base.deps_map, overlay: overlay.deps_map),
       str_bindings: str_union.bindings,
-      cycle_set_str: union_bool_set_skip_equal(acc: base.cycle_set_str, overlay: overlay.cycle_set_str),
-      variant_locals: union_variant_locals_skip_equal(acc: base.variant_locals, overlay: overlay.variant_locals)
+      cycle_set_str: union_bool_set_skip_equal(acc: base.cycle_set_str, overlay: overlay.cycle_set_str)
     },
     conflicts: str_union.conflicts
   }
@@ -617,8 +584,7 @@ fn merge_type_env_cache(base: TypeEnvCache, overlay: TypeEnvCache) -> TypeEnvCac
   TypeEnvCache {
     deps_map: map_merge(base.deps_map, overlay.deps_map),
     str_bindings: map_merge(base.str_bindings, overlay.str_bindings),
-    cycle_set_str: map_merge(base.cycle_set_str, overlay.cycle_set_str),
-    variant_locals: map_merge(base.variant_locals, overlay.variant_locals)
+    cycle_set_str: map_merge(base.cycle_set_str, overlay.cycle_set_str)
   }
 }
 
@@ -797,15 +763,11 @@ fn projection_with_declaring_identity(identity: v1.std.core.Node, structural: v1
   if identity.ident_span == none {
     structural
   } else {
-    v1.std.core.Node {
-      occurrence_identity: structural.occurrence_identity, name: structural.name, ident: structural.ident, span: structural.span, ident_span: identity.ident_span,
-      children: structural.children, connective: structural.connective, params: structural.params,
-      inferred: structural.inferred, return_cardinality: structural.return_cardinality, uses: structural.uses,
-      body: structural.body, transport: structural.transport, properties: structural.properties,
-      type_annotation: structural.type_annotation, is_self_recursive: structural.is_self_recursive,
-      has_non_tail_self_call: structural.has_non_tail_self_call, match_pattern: structural.match_pattern,
-      module_item_kind: structural.module_item_kind, declaration_marker: structural.declaration_marker, declaration: structural.declaration, expr_data: structural.expr_data
-    }
+    v1.std.core.node_at_source(
+      node: structural, occurrence_identity: structural.occurrence_identity, name: structural.name,
+      ident: structural.ident, span: structural.span, ident_span: identity.ident_span,
+      return_cardinality: structural.return_cardinality,
+    )
   }
 }
 
@@ -823,66 +785,62 @@ fn census_refinement_rhs(decl: v1.std.core.Node) -> v1.std.core.Node? {
 }
 
 fn projection_node_with_declaration(n: v1.std.core.Node, declaration: std.decl_ref.DeclarationRef) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: n.children, connective: n.connective, params: n.params,
-    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: Present { value: declaration }, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_declaration_identity(
+    node: n, ident: n.ident, declaration_marker: n.declaration_marker,
+    declaration: Present { value: declaration },
+  )
 }
 
 fn node_with_children_carried(n: v1.std.core.Node, children: List<v1.std.core.Node>) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: children, connective: n.connective, params: n.params,
-    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: n.occurrence_identity, ident: n.ident, children: children,
+    params: n.params, inferred: n.inferred, properties: n.properties,
+  )
 }
 
 fn node_with_inferred_carried(n: v1.std.core.Node, inferred: v1.std.core.InferredNode?) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: n.children, connective: n.connective, params: n.params,
-    inferred: inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: n.occurrence_identity, ident: n.ident, children: n.children,
+    params: n.params, inferred: inferred, properties: n.properties,
+  )
+}
+
+fn has_structural_projection(resolved: v1.std.core.Node) -> Bool {
+  resolved.connective == v1.std.core.Disj || resolved.connective == v1.std.core.Conj
+}
+
+fn qualified_structural_projection(index: SymbolIndex, name: String, resolved: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  qualified_projection_decl_node(n: resolved, module_path: qualified_all_but_last(name: name), census: index, source_indices: source_indices)
+}
+
+fn index_qualified_projections(index: SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> SymbolIndex {
+  let projections = fold(sorted_map_keys(index.entries), init: empty_map(), f: (acc, name) =>
+    match symbol_index_lookup(index: index, qualified_name: name) {
+      Present { value: resolved } =>
+        if has_structural_projection(resolved: resolved) {
+          map_insert(acc, name, qualified_structural_projection(index: index, name: name, resolved: resolved, source_indices: source_indices))
+        } else { acc }
+      Absent => acc
+    })
+  SymbolIndex {
+    qualified_projections: projections,
+    entries: index.entries, global_bare: index.global_bare, services: index.services,
+    transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles,
+    type_head_exposures: index.type_head_exposures, file_modules: index.file_modules,
+    module_named_imports: index.module_named_imports, module_imports: index.module_imports
   }
 }
 
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
-      if resolved.connective == v1.std.core.Disj || resolved.connective == v1.std.core.Conj {
-        Present {
-          value: TypeBinding {
-            name: name,
-            resolved: qualified_projection_decl_node(
-              n: resolved,
-              module_path: qualified_all_but_last(name: name),
-              census: env.symbol_index,
-              source_indices: env.source_indices
-            ),
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
-          }
+      let projected = if has_structural_projection(resolved: resolved) {
+        match map_get(env.symbol_index.qualified_projections, name) {
+          Present { value: node } => node
+          Absent => qualified_structural_projection(index: env.symbol_index, name: name, resolved: resolved, source_indices: env.source_indices)
         }
-      } else {
-        Present {
-          value: TypeBinding {
-            name: name,
-            resolved: resolved,
-            provenance: std.induction.SubValueUnknown, alias_rhs: none
-          }
-        }
-      }
+      } else { resolved }
+      Present { value: TypeBinding { name: name, resolved: projected, provenance: std.induction.SubValueUnknown, alias_rhs: none } }
     Absent => Absent
   }
 }
@@ -1080,27 +1038,17 @@ fn qualify_borrowed_type_names(n: v1.std.core.Node, owner_module_path: String, e
 }
 
 fn node_with_children(n: v1.std.core.Node, children: List<v1.std.core.Node>) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: children, connective: n.connective, params: n.params,
-    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, ident: n.ident,
+    children: children, params: n.params, inferred: n.inferred, properties: n.properties,
+  )
 }
 
 fn node_with_inferred(n: v1.std.core.Node, inferred: v1.std.core.InferredNode?) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: n.children, connective: n.connective, params: n.params,
-    inferred: inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, ident: n.ident,
+    children: n.children, params: n.params, inferred: inferred, properties: n.properties,
+  )
 }
 
 fn qualify_borrowed_inferred(inferred: v1.std.core.InferredNode?, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool) -> v1.std.core.InferredNode? {
@@ -1558,7 +1506,10 @@ fn env_with_type_variable_bindings(env: TypeEnv, tp_names: List<String>) -> Type
   fold(tp_names, init: env, f: (e, tp_name) =>
     let tp_binding = TypeBinding {
       name: tp_name,
-      resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: tp_name, span: v1.std.core.kernel_span(name: tp_name), ident_span: Present { value: v1.std.core.kernel_span(name: tp_name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.TypeVariable { id: tp_name } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: NoExprData },
+      resolved: v1.std.core.make_kernel_node(
+        name: tp_name, span: v1.std.core.kernel_span(name: tp_name), children: [],
+        inferred: Present { value: v1.std.core.TypeVariable { id: tp_name } },
+      ),
       provenance: std.induction.SubValueUnknown, alias_rhs: none
     }
     let shadowed = effective_visible_binding(str_bindings: e.str_bindings, parents: e.parents, name: tp_name)
@@ -2159,16 +2110,11 @@ fn substitute_type_slots_mode(n: v1.std.core.Node, slot_bindings: Map<String, v1
         let substituted_args = child.children |> map(arg =>
           substitute_type_slots_mode(n: arg, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots)
         )
-        v1.std.core.Node {
-          ident: Absent,
-          occurrence_identity: child.occurrence_identity, name: child.name, span: child.span, ident_span: child.ident_span, children: substituted_args,
-          connective: child.connective, params: child.params,
-          inferred: child.inferred, return_cardinality: child.return_cardinality,
-          uses: child.uses, body: child.body, transport: child.transport,
-          properties: child.properties, type_annotation: child.type_annotation,
-          is_self_recursive: child.is_self_recursive,
-          has_non_tail_self_call: child.has_non_tail_self_call, match_pattern: child.match_pattern, module_item_kind: child.module_item_kind, declaration_marker: child.declaration_marker, declaration: child.declaration, expr_data: child.expr_data
-        }
+        v1.std.core.node_with_type_parts(
+          node: child, occurrence_identity: child.occurrence_identity, ident: Absent,
+          children: substituted_args, params: child.params, inferred: child.inferred,
+          properties: child.properties,
+        )
       } else {
         substitute_type_slots_mode(n: child, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots)
       }
@@ -2178,16 +2124,10 @@ fn substitute_type_slots_mode(n: v1.std.core.Node, slot_bindings: Map<String, v1
         Present { value: v1.std.core.Resolved { node: substitute_type_slots_mode(n: rt, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots) } }
       _ => n.inferred
     }
-    v1.std.core.Node {
-      ident: Absent,
-      occurrence_identity: n.occurrence_identity, name: n.name, span: n.span, ident_span: n.ident_span, children: new_children,
-      connective: n.connective, params: n.params,
-      inferred: new_inferred, return_cardinality: n.return_cardinality,
-      uses: n.uses, body: n.body, transport: n.transport,
-      properties: n.properties, type_annotation: n.type_annotation,
-      is_self_recursive: n.is_self_recursive,
-      has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-    }
+    v1.std.core.node_with_type_parts(
+      node: n, occurrence_identity: n.occurrence_identity, ident: Absent, children: new_children,
+      params: n.params, inferred: new_inferred, properties: n.properties,
+    )
   }
 }
 
@@ -2305,7 +2245,10 @@ fn alias_rhs_with_index_identity(rhs: v1.std.core.Node, owner_module: String, en
   match declaration_named_in_module(name: spelled, module_path: owner_module, env: env) {
     Absent => none
     Present { value: d } =>
-      Present { value: v1.std.core.Node { ident: Absent, occurrence_identity: rhs.occurrence_identity, name: rhs.name, span: rhs.span, ident_span: rhs.ident_span, children: rhs.children, connective: rhs.connective, params: rhs.params, inferred: rhs.inferred, return_cardinality: rhs.return_cardinality, uses: rhs.uses, body: rhs.body, transport: rhs.transport, properties: rhs.properties, type_annotation: rhs.type_annotation, is_self_recursive: rhs.is_self_recursive, has_non_tail_self_call: rhs.has_non_tail_self_call, match_pattern: rhs.match_pattern, module_item_kind: rhs.module_item_kind, declaration_marker: rhs.declaration_marker, declaration: Present { value: d }, expr_data: rhs.expr_data } }
+      Present { value: v1.std.core.node_with_declaration_identity(
+        node: rhs, ident: Absent, declaration_marker: rhs.declaration_marker,
+        declaration: Present { value: d },
+      ) }
   }
 }
 

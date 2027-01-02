@@ -73,16 +73,17 @@ data w_recorded_port_22_renders: String = "host=srv1 wire=srv1.tailecbe08.ts.net
 
 type WRecordedHost {
   host: String
+  machine: product.host_identity.HostIdentity
   endpoint: String
 }
 
 data w_recorded_hosts: std.types.List<WRecordedHost> = [
-  WRecordedHost { host: "srv1", endpoint: "srv1.tailecbe08.ts.net" },
-  WRecordedHost { host: "srv2", endpoint: "srv2.tailecbe08.ts.net" },
-  WRecordedHost { host: "srv3", endpoint: "srv3.tailecbe08.ts.net" },
-  WRecordedHost { host: "srv4", endpoint: "srv4.tailecbe08.ts.net" },
-  WRecordedHost { host: "host-183527", endpoint: "178.104.134.135" },
-  WRecordedHost { host: "host-3dde7f", endpoint: "62.238.115.145" },
+  test.claim.fleet.fleet_ssh_target_address_witness.WRecordedHost { host: "srv1", machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, endpoint: "srv1.tailecbe08.ts.net" },
+  test.claim.fleet.fleet_ssh_target_address_witness.WRecordedHost { host: "srv2", machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, endpoint: "srv2.tailecbe08.ts.net" },
+  test.claim.fleet.fleet_ssh_target_address_witness.WRecordedHost { host: "srv3", machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a, endpoint: "srv3.tailecbe08.ts.net" },
+  test.claim.fleet.fleet_ssh_target_address_witness.WRecordedHost { host: "srv4", machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230, endpoint: "srv4.tailecbe08.ts.net" },
+  test.claim.fleet.fleet_ssh_target_address_witness.WRecordedHost { host: "host-183527", machine: gunbc.fleet.fleet_host_identity.operator_host_183527, endpoint: "178.104.134.135" },
+  test.claim.fleet.fleet_ssh_target_address_witness.WRecordedHost { host: "host-3dde7f", machine: gunbc.fleet.fleet_host_identity.operator_host_3dde7f, endpoint: "62.238.115.145" },
 ]
 
 fn w_renders_over(hosts: std.types.List<WRecordedHost>) -> String {
@@ -193,7 +194,7 @@ test fn red_a_perturbed_non_digest_word_is_refused() -> Bool {
 }
 
 test fn every_recorded_host_is_enrolled_at_its_recorded_endpoint() -> Bool {
-  all(w_recorded_hosts, r => any(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, h => (h as String) == r.host) && gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: r.host) == r.endpoint)
+  all(test.claim.fleet.fleet_ssh_target_address_witness.w_recorded_hosts, r => any(gunbc.fleet.fleet_reach_endpoint.fleet_reach_probe_targets, h => h == r.machine) && gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: r.machine as String) == r.endpoint)
 }
 
 fn uses_drawn_name(host: product.host_identity.HostIdentity) -> Bool {

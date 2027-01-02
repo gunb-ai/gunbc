@@ -224,22 +224,14 @@ fn live_retain_and_read_back(root: std.types.FilePath, bytes: String) -> LiveCom
   match gunbc.provider_wire_evidence.retain_private_evidence_bytes_detailed(root: root, bytes: bytes) {
     gunbc.provider_wire_evidence.PrivateEvidenceBytesRetentionRefused { cause } => LiveRetentionRefused { detail: cause }
     gunbc.provider_wire_evidence.PrivateEvidenceBytesRetained { ref: stored, content_digest: _, byte_count: _ } =>
-      live_read_back(root: root, hex: stored.content_address_hex, written: bytes)
-  }
-}
-
-fn live_read_back(root: std.types.FilePath, hex: std.types.NonEmptyStr, written: String) -> LiveCommit {
-  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.provider_wire_evidence.private_evidence_object_path(root: root, hex: hex))
-  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: back.content, success: back.success, error: back.error) {
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => LiveReadBackRefused { detail: e as std.types.NonEmptyStr }
-    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
-      if text == written {
-        LiveCommitted { digest_hex: hex, bytes: text }
-      } else {
-        LiveReadBackRefused { detail: "the retained object read back with bytes other than those committed" }
+      match gunbc.provider_wire_evidence.read_back_retained_evidence(root: root, reference: stored, committed: bytes) {
+        gunbc.provider_wire_evidence.PrivateEvidenceReadBackOk { bytes: text } => LiveCommitted { digest_hex: stored.content_address_hex, bytes: text }
+        gunbc.provider_wire_evidence.PrivateEvidenceReadBackUnreadable { detail: d } => LiveReadBackRefused { detail: d }
+        gunbc.provider_wire_evidence.PrivateEvidenceReadBackSubstituted { detail: d } => LiveReadBackRefused { detail: d }
       }
   }
 }
+
 
 type LiveReadClass
   = LiveReadOk { body: std.types.NonEmptyStr }

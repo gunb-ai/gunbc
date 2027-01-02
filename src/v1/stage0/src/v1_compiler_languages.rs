@@ -270,13 +270,7 @@ pub fn service_receiver_str(spec: Rc<LanguageSpec>, service_name: String) -> Str
         crate::v1_compiler_languages::ServiceMethodStrategy::ExternalReceiver {
             var_name: v,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(v1_rt::concat("(".to_string(), v.clone()), " *".to_string()),
-                service_name.clone(),
-            ),
-            ") ".to_string(),
-        ),
+        } => ["(", (v).as_str(), " *", (service_name).as_str(), ") "].concat(),
     }
 }
 
@@ -306,22 +300,15 @@ pub fn service_methods_inside_class(spec: Rc<LanguageSpec>) -> bool {
 
 pub fn service_return_str(spec: Rc<LanguageSpec>, ret_type: String) -> String {
     match (*spec.service_return.clone()).clone() {
-        crate::v1_compiler_languages::ServiceReturnStrategy::ArrowReturn => {
-            v1_rt::concat(spec.items.return_arrow.clone(), ret_type.clone())
-        }
+        crate::v1_compiler_languages::ServiceReturnStrategy::ArrowReturn => [
+            (spec.items.return_arrow.clone()).as_str(),
+            (ret_type).as_str(),
+        ]
+        .concat(),
         crate::v1_compiler_languages::ServiceReturnStrategy::ErrorTupleReturn {
             error_type: et,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(" (".to_string(), ret_type.clone()),
-                    ", ".to_string(),
-                ),
-                et.clone(),
-            ),
-            ")".to_string(),
-        ),
+        } => [" (", (ret_type).as_str(), ", ", (et).as_str(), ")"].concat(),
     }
 }
 
@@ -1301,35 +1288,31 @@ pub fn binop_symbol(
             __result
         });
         let specific = match algebra_field.clone() {
-            Some(af) => Rc::new({
-                let mut __result = Vec::new();
+            Some(af) => {
+                let mut __result = std::option::Option::None;
                 for spec in op_matching.iter().cloned() {
                     if match spec.algebra_field.clone() {
                         Some(sf) => (sf.clone() == af.clone()),
                         _ => false,
                     } {
-                        __result.push(spec);
+                        __result = __result.or(std::option::Option::Some(spec));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned(),
+            }
             std::option::Option::None => std::option::Option::None,
         };
         let result = match specific.clone() {
             Some(_) => specific.clone(),
-            std::option::Option::None => Rc::new({
-                let mut __result = Vec::new();
+            std::option::Option::None => {
+                let mut __result = std::option::Option::None;
                 for spec in op_matching.iter().cloned() {
                     if (spec.algebra_field.clone() == std::option::Option::None) {
-                        __result.push(spec);
+                        __result = __result.or(std::option::Option::Some(spec));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned(),
+            }
         };
         match result.clone() {
             Some(spec) => Some(spec.symbol.clone()),

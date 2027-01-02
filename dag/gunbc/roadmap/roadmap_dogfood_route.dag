@@ -705,21 +705,25 @@ fn dogfood_start_receipt_decode(payload: String) -> DogfoodStartReceiptDecode {
           StartReceiptInvalid { reason: "established_at is missing" }
         } else {
           let ev_wire = dogfood_decode_field(v: v, key: "service_evidence_wire")
-          let pinned_claim = match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_decode(text: dogfood_decode_field(v: v, key: "request_binding_wire")) {
+          let request_binding_wire = gunbc.roadmap.roadmap_dogfood_route.dogfood_decode_field(v: v, key: "request_binding_wire")
+          let result_claim = gunbc.roadmap.roadmap_dogfood_route.dogfood_decode_field(v: v, key: "result_claim")
+          let pinned_claim = match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_decode(text: request_binding_wire) {
             gunbc.roadmap.roadmap_attempt_request_record.RequestBindingDecoded { binding } => match binding { gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } => claim as String  gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => "" }
             gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUndecodable { reason: _ } => ""
           }
-          if pinned_claim == "" || dogfood_decode_field(v: v, key: "result_claim") != pinned_claim {
+          if pinned_claim == "" || result_claim != pinned_claim {
             StartReceiptInvalid { reason: "the returned result does not answer the pinned request's claim" }
           } else if ev_wire == "" || dogfood_decode_field(v: v, key: "service_evidence_digest") != std.materialization_provider.wire_content_hash_to_hex(hash: std.content_hash.content_hash_of_value(value: ev_wire as std.types.NonEmptyStr)) {
             StartReceiptInvalid { reason: "service_evidence_digest is not the digest of the pinned service evidence" }
           } else {
-          match gunbc.roadmap.roadmap_service_evidence.service_evidence_snapshot_decode_bound(wire: ev_wire, node_id: Present { value: dogfood_decode_field(v: v, key: "node_id") }, attempt_key: Present { value: dogfood_decode_field(v: v, key: "attempt_key") }) {
+          let node_id = gunbc.roadmap.roadmap_dogfood_route.dogfood_decode_field(v: v, key: "node_id")
+          let attempt_key = gunbc.roadmap.roadmap_dogfood_route.dogfood_decode_field(v: v, key: "attempt_key")
+          match gunbc.roadmap.roadmap_service_evidence.service_evidence_snapshot_decode_bound(wire: ev_wire, node_id: Present { value: node_id }, attempt_key: Present { value: attempt_key }) {
             gunbc.roadmap.roadmap_service_evidence.SnapshotInvalid { reason } => StartReceiptInvalid { reason: join(["the pinned service evidence does not decode: ", reason], "") }
             gunbc.roadmap.roadmap_service_evidence.SnapshotDecoded { snapshot } => {
           let r = DogfoodStartReceipt {
-            node_id: dogfood_decode_field(v: v, key: "node_id"),
-            attempt_key: dogfood_decode_field(v: v, key: "attempt_key"),
+            node_id: node_id,
+            attempt_key: attempt_key,
             head_sha: dogfood_decode_field(v: v, key: "head_sha"),
             submission_digest: dogfood_decode_field(v: v, key: "submission_digest"),
             review_subject: dogfood_decode_field(v: v, key: "review_subject"),
@@ -730,13 +734,13 @@ fn dogfood_start_receipt_decode(payload: String) -> DogfoodStartReceiptDecode {
             grant_identity: dogfood_decode_field(v: v, key: "grant_identity"),
             fence_generation: match extdeps.languages.json.parse.json_field_nat(obj: v, key: "fence_generation") { extdeps.languages.json.parse.FieldRead { value: n } => n as Int  extdeps.languages.json.parse.FieldAbsent => 0  extdeps.languages.json.parse.FieldMalformed { cause: _ } => 0 },
             cleanup_outcome: dogfood_decode_field(v: v, key: "cleanup_outcome"),
-            request_claim: match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_decode(text: dogfood_decode_field(v: v, key: "request_binding_wire")) {
+            request_claim: match gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_decode(text: request_binding_wire) {
               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingDecoded { binding } => match binding { gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim } => claim as String  gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous => "" }
               gunbc.roadmap.roadmap_attempt_request_record.RequestBindingUndecodable { reason: _ } => ""
             },
-            request_binding_wire: dogfood_decode_field(v: v, key: "request_binding_wire"),
+            request_binding_wire: request_binding_wire,
             result_event: dogfood_decode_field(v: v, key: "result_event"),
-            result_claim: dogfood_decode_field(v: v, key: "result_claim"),
+            result_claim: result_claim,
             metering_compute: dogfood_decode_field(v: v, key: "metering_compute"),
             service_evidence: snapshot,
             established_at: when as extdeps.time.rfc3339.Rfc3339Timestamp,

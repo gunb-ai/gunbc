@@ -1,0 +1,132 @@
+module test.claim.approve_ios_client_build_wet_witness
+
+
+data stale_text: String = "stale\n"
+
+data current_text: String = "current\n"
+
+data marker_name: String = "xcodegen-called"
+
+fn current_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: current_text }
+}
+
+fn planted_refusal() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: "planted" }
+}
+
+fn input_of(a: gunbc.generated_artifact.GeneratedArtifact, generate: fn() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> gunbc.approve_ios_client_build.ClientInput {
+  gunbc.approve_ios_client_build.ClientInput {
+    artifact: a,
+    production: gunbc.generated_artifact_production.GeneratedArtifactProduction {
+      artifact: a,
+      generate: generate,
+      extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
+      provenance: none,
+    },
+  }
+}
+
+fn inputs_ending_with(generate: fn() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> std.types.List<gunbc.approve_ios_client_build.ClientInput> {
+  [
+    input_of(a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, generate: current_generated),
+    input_of(a: gunbc.generated_artifact.ApproveIosEnrolmentMachineTestsSwiftArtifact, generate: current_generated),
+    input_of(a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact, generate: generate)
+  ]
+}
+
+fn recording_xcodegen(root: String) -> std.process.ProcessExit {
+  if extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, marker_name), content: "called").success {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "the stand-in could not record its call")
+  }
+}
+
+fn xcodegen_call(root: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
+  extdeps.filesystem.filesystem_io.listed_entry_presence(directory: root, name: marker_name)
+}
+
+fn xcodegen_was_called(root: String) -> Bool {
+  match xcodegen_call(root: root) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => true
+    _ => false
+  }
+}
+
+fn xcodegen_was_not_called(root: String) -> Bool {
+  match xcodegen_call(root: root) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => true
+    _ => false
+  }
+}
+
+fn path_in(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> String {
+  gunbc.approve_ios_client_build.client_input_path(root: root, a: a)
+}
+
+fn plant(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> Bool {
+  let path = path_in(root: root, a: a)
+  gunbc.generated_artifact_write.write_generated_artifact(a: a, path: path, content: stale_text) == std.process.ExitSuccess
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content == stale_text
+}
+
+fn holds(root: String, a: gunbc.generated_artifact.GeneratedArtifact, content: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: path_in(root: root, a: a)).content == content
+}
+
+fn built(root: String, generate: fn() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> std.process.ProcessExit {
+  gunbc.approve_ios_client_build.client_project_from(root: root, inputs: inputs_ending_with(generate: generate), xcodegen: recording_xcodegen)
+}
+
+fn refused_with(outcome: std.process.ProcessExit, prefix: String) -> Bool {
+  match outcome {
+    std.process.ExitFailure { code: _, reason: r } => starts_with(s: r, prefix: prefix)
+    std.process.ExitSuccess => false
+  }
+}
+
+fn in_scratch(body: fn(String) -> Bool) -> std.process.ProcessExit {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_approve_ios_client.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { body(concat(scratch.path as String, "/")) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail } => std.process.exit_failure(reason: detail)
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root, torn_down } =>
+      if judged && torn_down { std.process.ExitSuccess } else {
+        std.process.exit_failure(reason: join(["judged=", to_string(judged), " torn_down=", to_string(torn_down), " root=", root as String], ""))
+      }
+  }
+}
+
+test fn stale_inputs_are_replaced_and_then_xcodegen_runs_by_real_execution() -> std.process.ProcessExit {
+  in_scratch(body: fn(root) {
+    plant(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
+      && plant(root: root, a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact)
+      && xcodegen_was_not_called(root: root)
+      && built(root: root, generate: current_generated) == std.process.ExitSuccess
+      && holds(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact, content: current_text)
+      && holds(root: root, a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, content: current_text)
+      && xcodegen_was_called(root: root)
+  })
+}
+
+test fn a_refusal_after_an_earlier_write_never_reaches_xcodegen_by_real_execution() -> std.process.ProcessExit {
+  in_scratch(body: fn(root) {
+    plant(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
+      && refused_with(outcome: built(root: root, generate: planted_refusal), prefix: "ApproveIosInputRefused: ")
+      && holds(root: root, a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, content: current_text)
+      && xcodegen_was_not_called(root: root)
+  })
+}
+
+test fn a_swift_file_left_by_another_revision_is_kept_and_never_reaches_xcodegen_by_real_execution() -> std.process.ProcessExit {
+  in_scratch(body: fn(root) {
+    let former = concat(root, "apps/approve-ios/Approve/Nested/Former.swift")
+    gunbc.generated_artifact_write.write_generated_artifact(a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, path: former, content: stale_text) == std.process.ExitSuccess
+      && refused_with(outcome: built(root: root, generate: current_generated), prefix: "ApproveIosSourceUnaccounted: apps/approve-ios/Approve/Nested/Former.swift")
+      && extdeps.filesystem.filesystem_io.Filesystem.Read(path: former).content == stale_text
+      && xcodegen_was_not_called(root: root)
+  })
+}
+
+test fn every_committed_swift_file_is_accounted_for_by_real_execution() -> std.process.ProcessExit {
+  gunbc.approve_ios_swift_join_live.approve_ios_swift_join_live_report()
+}

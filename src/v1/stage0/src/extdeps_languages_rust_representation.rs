@@ -120,17 +120,15 @@ pub fn rust_representation_realizations() -> Rc<Vec<Rc<RustRepresentationRealiza
 pub fn rust_representation_realization_for(
     representation: RustRepresentation,
 ) -> Option<Rc<RustRepresentationRealization>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for r in rust_representation_realizations().iter().cloned() {
             if rust_representation_eq(r.spelling.representation.clone(), representation.clone()) {
-                __result.push(r);
+                __result = __result.or(std::option::Option::Some(r));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn rust_exact_type_checkpoint(

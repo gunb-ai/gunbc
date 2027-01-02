@@ -71,14 +71,29 @@ fn site_router_auth_key_not_in_custody_line(head: std.types.NonEmptyStr, base: S
   ], "")
 }
 
+fn site_router_waits_for_a_person_line(head: String, base: String, inspection: String, next: String) -> String {
+  join([head, "; at ", base, ": ", inspection, "; WAITING FOR A PERSON AT THE ROUTER: ", next], "")
+}
+
+fn site_router_confirm_now_line(seconds: Int, until: String) -> String {
+  join(["container mode: CONFIRM AT THE ROUTER NOW; cut its power and restore it before ", until, " (", to_string(seconds), " seconds from now); after that time do not cut its power for this"], "")
+}
+
+data site_router_confirm_no_more_line: String = "container mode: THE TIME TO CONFIRM IS OVER; do not cut the router's power for this"
+
+data site_router_confirm_time_unread_line: String = "container mode: the time left to confirm can no longer be read, so the call is withdrawn; do not cut the router's power for this"
+
+fn site_router_other_request_text(said: Int, request: Int) -> String {
+  join(["request ", to_string(said), " was said to be over, but the latest request on record is ", to_string(request), ", so nothing was sent"], "")
+}
+
+fn site_router_earlier_request_text(request: Int) -> String {
+  join([
+    "an earlier request may still be waiting at the device, and a second one would cancel it; what the earlier one changes is not known, so do not confirm it at the device; once it is certainly over run enable_container_mode_with_earlier_request_over_named_site_router with request=",
+    to_string(request),
+  ], "")
+}
+
 fn site_router_container_mode_not_only_line(inspection: String) -> String {
   concat("container mode not requested (it must be the only deviation): ", inspection)
-}
-
-fn site_router_container_mode_confirmed_line(inspection: String) -> String {
-  concat("container mode confirmed; readback: ", inspection)
-}
-
-fn site_router_container_mode_requested_line(requested: String, inspection: String) -> String {
-  join(["container mode requested (", requested, "); readback: ", inspection], "")
 }

@@ -19,7 +19,7 @@ fn roster_entry_violates_pub_mod_join(
 }
 
 fn roster_pub_mod_violations(
-  rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>,
+  rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
   filenames: std.types.List<String>,
   pub_mod_basenames: std.types.List<String>
 ) -> std.types.List<String> {
@@ -35,17 +35,17 @@ fn roster_pub_mod_violations(
 
 test fn w_live_partition_roster_declares_no_undeclared_module() -> Bool {
   roster_pub_mod_violations(
-    rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
-    filenames: gunbc.stage0.stage0_crate_layout_generated.generated_stage0_filenames,
-    pub_mod_basenames: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames
+    rows: gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows(),
+    filenames: gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_filenames(),
+    pub_mod_basenames: gunbc.stage0.stage0_crate_layout.stage0_plain_pub_mod_basenames()
   ) |> count == 0
 }
 
-fn violating_fixture_row() -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
-  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+fn violating_fixture_row() -> gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
     package_name: "fixture-violating-crate",
     crate_dir: "src/v1/fixture_violating_crate",
-    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
     modules: ["std_types", "std_lens_verdict"],
     reexport_packages: [],
     carries_non_empty_wrappers: false
@@ -61,11 +61,11 @@ test fn w_fixture_roster_naming_an_undeclared_module_is_refused() -> Bool {
   (violations |> count == 1) && (violations |> any(v => v == "std_lens_verdict"))
 }
 
-fn clean_fixture_row() -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
-  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+fn clean_fixture_row() -> gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
     package_name: "fixture-clean-crate",
     crate_dir: "src/v1/fixture_clean_crate",
-    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
     modules: ["std_types", "std_node"],
     reexport_packages: [],
     carries_non_empty_wrappers: false
@@ -75,7 +75,7 @@ fn clean_fixture_row() -> gunbc.stage0.stage0_crate_partition_generated.Generate
 test fn w_fixture_roster_of_emitted_modules_is_admitted() -> Bool {
   roster_pub_mod_violations(
     rows: [clean_fixture_row()],
-    filenames: gunbc.stage0.stage0_crate_layout_generated.generated_stage0_filenames,
-    pub_mod_basenames: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames
+    filenames: gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_filenames(),
+    pub_mod_basenames: gunbc.stage0.stage0_crate_layout.stage0_plain_pub_mod_basenames()
   ) |> count == 0
 }

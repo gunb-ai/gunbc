@@ -443,7 +443,7 @@ fn standing_fixture(
   rule_id: Int,
   reviewer_present: Bool,
   main_only: Bool
-) -> RemovalBoundaryStandingObservation {
+) -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation {
   standing_at(
     environment: environment,
     installation_id: installation_id,
@@ -465,7 +465,7 @@ fn standing_at(
   main_only: Bool,
   attempt: std.scoped_authorization.AttemptIdentity,
   observed_at: std.optional.Optional<gunbc.auth.deployment_gate_authorization.ObservedInstant>
-) -> RemovalBoundaryStandingObservation
+) -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -485,8 +485,8 @@ fn standing_at(
     ),
   ]
 {
-  observe_removal_boundary_standing(
-    joined: join_protection_to_ownership(
+  gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+    joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
       protection: protection_for(
         owner: gate_owner,
         repo: identity_repo,
@@ -527,12 +527,12 @@ fn protection_read(
   environment: std.types.NonEmptyStr,
   reviewer_present: Bool,
   main_only: Bool
-) -> GitHubEnvironmentProtectionSettings {
-  GitHubEnvironmentProtectionSettings {
+) -> extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings {
+  extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings {
     name: environment as String,
     deployment_branch_policy: if main_only {
-      SelectedBranchesAndTags {
-        rules: [DeploymentBranchPolicyRule { name: "main", ref_type: PolicyRefBranch }],
+      extdeps.github.deployment_environments.SelectedBranchesAndTags {
+        rules: [extdeps.github.deployment_environments.DeploymentBranchPolicyRule { name: "main", ref_type: PolicyRefBranch }],
       }
     } else {
       AllBranchesAndTags
@@ -541,7 +541,7 @@ fn protection_read(
   }
 }
 
-fn standing_for_trial() -> RemovalBoundaryStandingObservation
+fn standing_for_trial() -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -587,15 +587,15 @@ fn standing_for_trial() -> RemovalBoundaryStandingObservation
   )
 }
 
-fn standing_never_read() -> RemovalBoundaryStandingObservation {
-  StandingRefused {
-    because: JoinWasRefused {
-      because: OwnershipWasNotEstablished { because: gunbc.auth.deployment_gate_authorization.ReadbackCarriedNoRules },
+fn standing_never_read() -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation {
+  gunbc.auth.deployment_gate_authorization.StandingRefused {
+    because: gunbc.auth.deployment_gate_authorization.JoinWasRefused {
+      because: gunbc.auth.deployment_gate_authorization.OwnershipWasNotEstablished { because: gunbc.auth.deployment_gate_authorization.ReadbackCarriedNoRules },
     },
   }
 }
 
-fn ready_act() -> HumanIntervention?
+fn ready_act() -> std.human_intervention.HumanIntervention?
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -679,8 +679,8 @@ test fn historical_evidence_does_not_outlive_the_rule() -> Bool {
          gunbc.auth.deployment_gate_operator_steps.ReviewerRemovalReady { admitted: _ } => false
          gunbc.auth.deployment_gate_operator_steps.ReviewerRemovalBlocked {
            missing: StandingWasNotRead {
-             because: JoinWasRefused {
-               because: OwnershipWasNotEstablished {
+             because: gunbc.auth.deployment_gate_authorization.JoinWasRefused {
+               because: gunbc.auth.deployment_gate_authorization.OwnershipWasNotEstablished {
                  because: NoEnabledRule,
                },
              },
@@ -791,7 +791,7 @@ fn protection_for(
   environment: std.types.NonEmptyStr,
   reviewer_present: Bool,
   main_only: Bool
-) -> EnvironmentProtectionRead
+) -> gunbc.auth.deployment_gate_authorization.EnvironmentProtectionRead
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -847,7 +847,7 @@ fn protection_for(
     ),
 ]
 {
-  observe_environment_protection(
+  gunbc.auth.deployment_gate_authorization.observe_environment_protection(
     owner: owner,
     repo: repo,
     environment_name: environment,
@@ -862,8 +862,8 @@ fn protection_for(
 fn mismatched_protection_read(
   requested: std.types.NonEmptyStr,
   named_in_response: std.types.NonEmptyStr,
-) -> EnvironmentProtectionRead {
-  observe_environment_protection(
+) -> gunbc.auth.deployment_gate_authorization.EnvironmentProtectionRead {
+  gunbc.auth.deployment_gate_authorization.observe_environment_protection(
     owner: gate_owner,
     repo: gate_repo,
     environment_name: requested,
@@ -880,7 +880,7 @@ fn joined_pair(
   reviewer_present: Bool,
   main_only: Bool,
   enabled: Bool
-) -> ProtectionOwnershipJoin
+) -> gunbc.auth.deployment_gate_authorization.ProtectionOwnershipJoin
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -888,7 +888,7 @@ fn joined_pair(
     ),
   ]
 {
-  join_protection_to_ownership(
+  gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
     protection: protection_for(
       owner: gate_owner,
       repo: gate_repo,
@@ -1114,7 +1114,7 @@ test fn a_standing_from_another_attempt_or_an_aged_one_is_not_spendable() -> Boo
         missing: ActStandingIsStale { observed_at: o, now: n, max_age: m },
       } =>
         o == standing_instant && n == standing_instant_stale
-          && std.measure.second_count(s: m) == std.measure.second_count(s: standing_max_age)
+          && std.measure.second_count(s: m) == std.measure.second_count(s: gunbc.auth.deployment_gate_authorization.standing_max_age)
       gunbc.auth.deployment_gate_operator_steps.ReviewerRemovalBlocked { missing: _ } => false
       gunbc.auth.deployment_gate_operator_steps.ReviewerRemovalReady { admitted: _ } => false
     })
@@ -1157,7 +1157,7 @@ test fn a_standing_from_another_attempt_or_an_aged_one_is_not_spendable() -> Boo
 }
 
 test fn the_join_refuses_a_read_from_another_environment_or_another_repository() -> Bool {
-  (match join_protection_to_ownership(
+  (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
          protection: protection_for(
            owner: gate_owner,
            repo: gate_repo,
@@ -1180,7 +1180,7 @@ test fn the_join_refuses_a_read_from_another_environment_or_another_repository()
              && joined_ownership.environment_name == gate_env
          ProtectionJoinRefused { because: _ } => false
        })
-    && (match join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
            protection: protection_for(
              owner: gate_owner,
              repo: gate_repo,
@@ -1206,7 +1206,7 @@ test fn the_join_refuses_a_read_from_another_environment_or_another_repository()
            } => seen == sibling_env && expected == gate_env
            ProtectionJoinRefused { because: _ } => false
          })
-    && (match join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
            protection: protection_for(
              owner: gate_owner,
              repo: gate_repo,
@@ -1232,7 +1232,7 @@ test fn the_join_refuses_a_read_from_another_environment_or_another_repository()
            } => seen == gate_env && expected == sibling_env
            ProtectionJoinRefused { because: _ } => false
          })
-    && (match join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
            protection: protection_for(
              owner: gate_owner,
              repo: other_repo,
@@ -1258,8 +1258,8 @@ test fn the_join_refuses_a_read_from_another_environment_or_another_repository()
            } => seen == other_repo && expected == gate_repo
            ProtectionJoinRefused { because: _ } => false
          })
-    && (match observe_removal_boundary_standing(
-           joined: join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+           joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
              protection: protection_for(
                owner: gate_owner,
                repo: gate_repo,
@@ -1279,11 +1279,11 @@ test fn the_join_refuses_a_read_from_another_environment_or_another_repository()
            observed_at: clock_read(instant: standing_instant),
          ) {
            StandingRead { standing: _ } => false
-           StandingRefused { because: _ } => true
+           gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => true
          })
 }
 
-fn standing_disabled_rule() -> RemovalBoundaryStandingObservation
+fn standing_disabled_rule() -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -1291,7 +1291,7 @@ fn standing_disabled_rule() -> RemovalBoundaryStandingObservation
     ),
   ]
 {
-  observe_removal_boundary_standing(
+  gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
     joined: joined_pair(
       environment: gate_env,
       reviewer_present: true,
@@ -1304,7 +1304,7 @@ fn standing_disabled_rule() -> RemovalBoundaryStandingObservation
   )
 }
 
-fn standing_no_reviewer() -> RemovalBoundaryStandingObservation {
+fn standing_no_reviewer() -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation {
   standing_fixture(
     environment: gate_env,
     installation_id: canonical_installation_id,
@@ -1315,7 +1315,7 @@ fn standing_no_reviewer() -> RemovalBoundaryStandingObservation {
   )
 }
 
-fn standing_no_branch_rule() -> RemovalBoundaryStandingObservation {
+fn standing_no_branch_rule() -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation {
   standing_fixture(
     environment: gate_env,
     installation_id: canonical_installation_id,
@@ -1385,8 +1385,8 @@ test fn the_act_refuses_a_standing_sealed_for_another_account_or_another_reposit
   (match gunbc.auth.deployment_gate_operator_steps.reviewer_removal_act_for(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     admission: admitted_pair(),
-    standing: observe_removal_boundary_standing(
-      joined: join_protection_to_ownership(
+    standing: gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
         protection: protection_for(
           owner: foreign_owner,
           repo: gate_repo,
@@ -1422,8 +1422,8 @@ test fn the_act_refuses_a_standing_sealed_for_another_account_or_another_reposit
     && (match gunbc.auth.deployment_gate_operator_steps.reviewer_removal_act_for(
       boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
       admission: admitted_pair(),
-      standing: observe_removal_boundary_standing(
-        joined: join_protection_to_ownership(
+      standing: gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+        joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
           protection: protection_for(
             owner: gate_owner,
             repo: other_repo,
@@ -1555,7 +1555,7 @@ test fn the_ready_act_claims_no_completion_before_the_human_acts() -> Bool {
 }
 
 test fn completion_is_a_read_after_the_removal_not_the_admission() -> Bool {
-  match observe_reviewer_removal(
+  match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     after: protection_for(
       owner: gate_owner,
@@ -1572,7 +1572,7 @@ test fn completion_is_a_read_after_the_removal_not_the_admission() -> Bool {
         && receipt.boundary.environment_name == gate_env
     ReviewerRemovalCompletionRefused { because: _ } => false
   }
-  && match observe_reviewer_removal(
+  && match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     after: protection_for(
       owner: gate_owner,
@@ -1586,7 +1586,7 @@ test fn completion_is_a_read_after_the_removal_not_the_admission() -> Bool {
     ReviewerRemovalCompletionRefused { because: ReviewerIsStillPresent { environment: e } } => e == gate_env
     _ => false
   }
-  && match observe_reviewer_removal(
+  && match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     after: protection_for(
       owner: gate_owner,
@@ -1601,7 +1601,7 @@ test fn completion_is_a_read_after_the_removal_not_the_admission() -> Bool {
       e == gate_env
     _ => false
   }
-  && match observe_reviewer_removal(
+  && match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: sibling_boundary,
     after: protection_for(
       owner: gate_owner,
@@ -1615,7 +1615,7 @@ test fn completion_is_a_read_after_the_removal_not_the_admission() -> Bool {
     ReviewerRemovalCompletionRecorded { receipt } => receipt.boundary.environment_name == sibling_env
     _ => false
   }
-  && match observe_reviewer_removal(
+  && match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     after: protection_for(
       owner: gate_owner,
@@ -1918,7 +1918,7 @@ test fn the_configured_installation_is_separate_from_the_readback() -> Bool {
     configured.installation_id.value == 1900000001 && configured.app_id.value == 1234567
 }
 
-fn standing_without_a_clock_read_only_this() -> RemovalBoundaryStandingObservation
+fn standing_without_a_clock_read_only_this() -> gunbc.auth.deployment_gate_authorization.RemovalBoundaryStandingObservation
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -1938,7 +1938,7 @@ fn standing_without_a_clock_read_only_this() -> RemovalBoundaryStandingObservati
   )
 }
 
-fn completion_without_a_clock_stamp() -> ReviewerRemovalCompletion
+fn completion_without_a_clock_stamp() -> gunbc.auth.deployment_gate_authorization.ReviewerRemovalCompletion
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
@@ -1946,7 +1946,7 @@ fn completion_without_a_clock_stamp() -> ReviewerRemovalCompletion
     ),
   ]
 {
-  observe_reviewer_removal(
+  gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     after: protection_for(
       owner: gate_owner,
@@ -1977,7 +1977,7 @@ fn act_with_clock(reading: std.optional.Optional<gunbc.auth.deployment_gate_auth
 }
 
 test fn a_protection_read_naming_another_environment_never_becomes_a_standing() -> Bool {
-  (match join_protection_to_ownership(
+  (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
     protection: protection_for(
       owner: gate_owner,
       repo: gate_repo,
@@ -2004,7 +2004,7 @@ test fn a_protection_read_naming_another_environment_never_becomes_a_standing() 
           && because.named_in_response == (sibling_env as String)
       ProtectionReadEstablished { observation: _ } => false
     })
-    && (match join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
       protection: mismatched_protection_read(
         requested: gate_env,
         named_in_response: sibling_env,
@@ -2022,7 +2022,7 @@ test fn a_protection_read_naming_another_environment_never_becomes_a_standing() 
 }
 
 test fn a_same_named_repository_in_another_account_is_a_different_subject() -> Bool {
-  (match join_protection_to_ownership(
+  (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
     protection: protection_for(
       owner: gate_owner,
       repo: gate_repo,
@@ -2040,7 +2040,7 @@ test fn a_same_named_repository_in_another_account_is_a_different_subject() -> B
     ProtectionJoinEstablished { protection: _ } => true
     ProtectionJoinRefused { because: _ } => false
   })
-    && (match join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
       protection: protection_for(
         owner: "someone-else",
         repo: gate_repo,
@@ -2058,7 +2058,7 @@ test fn a_same_named_repository_in_another_account_is_a_different_subject() -> B
       ProtectionJoinRefused { because: _ } => true
       ProtectionJoinEstablished { protection: _ } => false
     })
-    && (match observe_reviewer_removal(
+    && (match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
       boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
       after: protection_for(
         owner: "someone-else",
@@ -2114,7 +2114,7 @@ test fn an_observation_stamped_in_the_future_is_not_fresh() -> Bool {
 }
 
 test fn a_standing_refuses_a_pair_witnessed_in_another_account() -> Bool {
-  (match join_protection_to_ownership(
+  (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
     protection: protection_for(
       owner: foreign_owner,
       repo: gate_repo,
@@ -2133,8 +2133,8 @@ test fn a_standing_refuses_a_pair_witnessed_in_another_account() -> Bool {
     ProtectionJoinEstablished { protection: _, ownership: _ } => true
     ProtectionJoinRefused { because: _ } => false
   })
-    && (match observe_removal_boundary_standing(
-      joined: join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
         protection: protection_for(
           owner: foreign_owner,
           repo: gate_repo,
@@ -2154,18 +2154,18 @@ test fn a_standing_refuses_a_pair_witnessed_in_another_account() -> Bool {
       attempt: standing_attempt(),
       observed_at: clock_read(instant: standing_instant),
     ) {
-      StandingRefused {
+      gunbc.auth.deployment_gate_authorization.StandingRefused {
         because: StandingIsAboutAnotherBoundary {
           because: OwnerDiffers { observed_owner: seen_owner, other_owner: asked_owner },
         },
       } =>
         seen_owner == foreign_owner
           && asked_owner == gate_owner
-      StandingRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
       StandingRead { standing: _ } => false
     })
-    && (match observe_removal_boundary_standing(
-      joined: join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
         protection: protection_for(
           owner: gate_owner,
           repo: gate_repo,
@@ -2187,12 +2187,12 @@ test fn a_standing_refuses_a_pair_witnessed_in_another_account() -> Bool {
     ) {
       StandingRead { standing: s } =>
         s.boundary.environment_name == gate_env
-      StandingRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
     })
 }
 
 test fn a_standing_refuses_a_pair_witnessed_on_another_repository() -> Bool {
-  (match join_protection_to_ownership(
+  (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
     protection: protection_for(
       owner: gate_owner,
       repo: other_repo,
@@ -2211,8 +2211,8 @@ test fn a_standing_refuses_a_pair_witnessed_on_another_repository() -> Bool {
     ProtectionJoinEstablished { protection: _, ownership: _ } => true
     ProtectionJoinRefused { because: _ } => false
   })
-    && (match observe_removal_boundary_standing(
-      joined: join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
         protection: protection_for(
           owner: gate_owner,
           repo: other_repo,
@@ -2232,17 +2232,17 @@ test fn a_standing_refuses_a_pair_witnessed_on_another_repository() -> Bool {
       attempt: standing_attempt(),
       observed_at: clock_read(instant: standing_instant),
     ) {
-      StandingRefused {
+      gunbc.auth.deployment_gate_authorization.StandingRefused {
         because: StandingIsAboutAnotherBoundary {
           because: RepositoryDiffers { observed_repo: seen_repo, other_repo: asked_repo },
         },
       } =>
         seen_repo == other_repo && asked_repo == gate_repo
-      StandingRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
       StandingRead { standing: _ } => false
     })
-    && (match observe_removal_boundary_standing(
-      joined: join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
         protection: protection_for(
           owner: gate_owner,
           repo: gate_repo,
@@ -2263,12 +2263,12 @@ test fn a_standing_refuses_a_pair_witnessed_on_another_repository() -> Bool {
       observed_at: clock_read(instant: standing_instant),
     ) {
       StandingRead { standing: s } => s.boundary.environment_name == gate_env
-      StandingRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
     })
 }
 
 test fn a_completion_read_from_another_repository_never_certifies_our_removal() -> Bool {
-  (match observe_reviewer_removal(
+  (match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     after: protection_for(
       owner: gate_owner,
@@ -2283,7 +2283,7 @@ test fn a_completion_read_from_another_repository_never_certifies_our_removal() 
       r.boundary.environment_name == gate_env && r.reviewer_removed
     ReviewerRemovalCompletionRefused { because: _ } => false
   })
-    && (match observe_reviewer_removal(
+    && (match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
       boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
       after: protection_for(
         owner: gate_owner,
@@ -2306,7 +2306,7 @@ test fn a_completion_read_from_another_repository_never_certifies_our_removal() 
 }
 
 test fn a_standing_refuses_a_pair_witnessed_on_another_environment() -> Bool {
-  (match join_protection_to_ownership(
+  (match gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
     protection: protection_for(
       owner: gate_owner,
       repo: gate_repo,
@@ -2325,8 +2325,8 @@ test fn a_standing_refuses_a_pair_witnessed_on_another_environment() -> Bool {
     ProtectionJoinEstablished { protection: _, ownership: _ } => true
     ProtectionJoinRefused { because: _ } => false
   })
-    && (match observe_removal_boundary_standing(
-      joined: join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
         protection: protection_for(
           owner: gate_owner,
           repo: gate_repo,
@@ -2346,17 +2346,17 @@ test fn a_standing_refuses_a_pair_witnessed_on_another_environment() -> Bool {
       attempt: standing_attempt(),
       observed_at: clock_read(instant: standing_instant),
     ) {
-      StandingRefused {
+      gunbc.auth.deployment_gate_authorization.StandingRefused {
         because: StandingIsAboutAnotherBoundary {
           because: EnvironmentDiffers { observed_environment: seen_env, other_environment: asked_env },
         },
       } =>
         seen_env == sibling_env && asked_env == gate_env
-      StandingRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
       StandingRead { standing: _ } => false
     })
-    && (match observe_removal_boundary_standing(
-      joined: join_protection_to_ownership(
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
         protection: protection_for(
           owner: gate_owner,
           repo: gate_repo,
@@ -2377,7 +2377,7 @@ test fn a_standing_refuses_a_pair_witnessed_on_another_environment() -> Bool {
       observed_at: clock_read(instant: standing_instant),
     ) {
       StandingRead { standing: s } => s.boundary.environment_name == gate_env
-      StandingRefused { because: _ } => false
+      gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
     })
 }
 
@@ -2414,7 +2414,7 @@ test fn a_non_canonical_clock_reading_never_becomes_an_observed_instant() -> Boo
 
 test fn a_read_without_a_clock_stamp_refuses_rather_than_substitutes_a_time() -> Bool {
   match standing_without_a_clock_read_only_this() {
-    StandingRefused { because: StandingClockWasNotRead } => true
+    gunbc.auth.deployment_gate_authorization.StandingRefused { because: StandingClockWasNotRead } => true
     _ => false
   }
   && match standing_fixture(
@@ -2426,13 +2426,13 @@ test fn a_read_without_a_clock_stamp_refuses_rather_than_substitutes_a_time() ->
     main_only: true,
   ) {
     StandingRead { standing: _ } => true
-    StandingRefused { because: _ } => false
+    gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
   }
   && match completion_without_a_clock_stamp() {
     ReviewerRemovalCompletionRefused { because: CompletionClockWasNotRead } => true
     _ => false
   }
-  && match observe_reviewer_removal(
+  && match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     after: protection_for(
       owner: gate_owner,

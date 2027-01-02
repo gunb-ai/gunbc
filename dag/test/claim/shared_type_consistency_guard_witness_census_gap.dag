@@ -1,0 +1,22 @@
+module test.claim.shared_type_consistency_guard_witness_census_gap
+
+test fn w_route_rust_emission_refuses_the_representation_disagreement() -> Bool {
+  match gunbc.instruments.multi_module_compile_fixture.compile_dag_multi_module_fixture(test.claim.shared_type_consistency_guard_witness.route_paths(), test.claim.shared_type_consistency_guard_witness.route_contents(), "fx/route/entry.dag") {
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: d, source_digest: _, compiler_digest: _ } => test.claim.shared_type_consistency_guard_witness_census_gap.rows_are_only_sharing_disagreement(rows: d)
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+fn rows_are_only_sharing_disagreement(rows: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Bool {
+  let blocking = gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows)
+  (blocking |> count) > 0
+    && (gunbc.instruments.multi_module_compile_fixture.fixture_rows_of_class(blocking, "SharedTypeSharingDisagreement") |> count) == (blocking |> count)
+}
+
+
+test fn w_route_resolution_admits_the_subject_rust_refuses() -> Bool {
+  gunbc.instruments.multi_module_compile_fixture.claim_scope_was_accepted(
+    gunbc.instruments.multi_module_compile_fixture.claim_scope_dag_multi_module_fixture(test.claim.shared_type_consistency_guard_witness.route_paths(), test.claim.shared_type_consistency_guard_witness.route_contents(), "fx.route.entry")
+  )
+}

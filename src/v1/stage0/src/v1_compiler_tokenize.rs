@@ -89,7 +89,6 @@ pub struct ScanResult {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceRef {
     pub file: String,
-    pub text: String,
     pub source_chars: Rc<Vec<i64>>,
 }
 
@@ -245,34 +244,32 @@ pub fn is_trivia_shape(shape: TokenShape) -> bool {
 }
 
 pub fn last_code_token_end(tokens: Rc<Vec<Rc<Token>>>) -> Option<i64> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::vec::Vec::new();
         for t in tokens.iter().cloned() {
             if !is_trivia_shape(t.shape.clone()) {
                 __result.push(t);
             }
         }
         __result
-    })
-    .iter()
-    .cloned()
+    }
+    .into_iter()
     .fold(std::option::Option::None, |acc: _, t: Rc<Token>| {
         Some(t.span.end.clone())
     })
 }
 
 pub fn token_stream_has_no_lexemes(tokens: Rc<Vec<Rc<Token>>>) -> bool {
-    ((Rc::new({
-        let mut __result = Vec::new();
+    ({
+        let mut __result = 0i64;
         for t in tokens.iter().cloned() {
             if !is_trivia_shape(t.shape.clone()) {
-                __result.push(t);
+                let _ = t;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
-        == 0)
+    } == 0)
 }
 
 pub fn render_span_location_in_stream(
@@ -299,7 +296,6 @@ pub fn tokenize_artifact(
         let c = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let src = Rc::new(SourceRef {
             file: file.clone(),
-            text: source.clone(),
             source_chars: c.clone(),
         });
         let initial = Rc::new(TokPos {
@@ -882,8 +878,8 @@ pub fn scan_token(
                 });
             }
         }
-        let ch_text = v1_rt::substring(
-            &source.text.clone(),
+        let ch_text = source_substring(
+            source.clone(),
             pos.pos.clone(),
             v1_rt::int_add(pos.pos.clone(), 1),
         );
@@ -1588,24 +1584,18 @@ pub fn escape_decoding(source: Rc<Vec<i64>>, pos: i64, next: i64) -> Option<Unic
 pub fn drop_last(stack: Rc<Vec<i64>>) -> Rc<Vec<i64>> {
     {
         let len = (stack.clone().len() as i64);
-        Rc::new(
-            stack
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(Rc::new(vec![]), |result: Rc<Vec<i64>>, pair: (i64, i64)| {
-            if (pair.0.clone() < v1_rt::int_sub(len.clone(), 1)) {
-                Rc::new(v1_rt::append(result, pair.1.clone()))
-            } else {
-                result
-            }
-        })
+        stack
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(Rc::new(vec![]), |result: Rc<Vec<i64>>, pair: (i64, i64)| {
+                if (pair.0.clone() < v1_rt::int_sub(len.clone(), 1)) {
+                    Rc::new(v1_rt::append(result, pair.1.clone()))
+                } else {
+                    result
+                }
+            })
     }
 }
 
@@ -1620,20 +1610,16 @@ pub fn skip_spaces(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<TokPos> {
     {
         let p = source_skip_ws(source, pos.pos.clone());
         {
-            let __rb_0_0 = p.clone();
-            let __rb_1_0 = pos.interp_depth.clone();
-            let mut __rb_h = pos;
+            let (__rb_next, mut __rb_h) = (
+                TokPos {
+                    pos: p.clone(),
+                    interp_depth: pos.interp_depth.clone(),
+                },
+                pos,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.pos = __rb_0_0;
-                    __rb_r.interp_depth = __rb_1_0;
-                }
-                None => {
-                    __rb_h = Rc::new(TokPos {
-                        pos: __rb_0_0,
-                        interp_depth: __rb_1_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }

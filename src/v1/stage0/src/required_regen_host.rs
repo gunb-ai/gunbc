@@ -1,26 +1,8 @@
-//! Host realization for `v2.workflow.required_regen` — committed seed vs fresh emit.
+//! Produce the formatted emission and rosters consumed by `gunbc.heal_check`.
 
-// CLIPPY ROSTER -- 16 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 3
-    clippy::enum_variant_names,  // 1
-    clippy::only_used_in_recursion,  // 1
-    clippy::redundant_closure,  // 2
-    clippy::too_many_arguments,  // 3
-    clippy::type_complexity,  // 3
-)]
+#![allow(clippy::disallowed_macros)]
 
-use crate::v1_interpreter::bounded_shell_host_drain::{
-    default_shell_stderr_capture_policy, drain_stream, StreamCapturePolicy,
-};
-use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -28,63 +10,19 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 
 use crate::extdeps_linux_cgroup_v2_memory::cgroup_memory_diagnostic_render;
-use std::time::Instant;
 
+use super::emitted_closure_compile_host::{create_private_probe_root, PrivateProbeRoot};
 use super::workspace_root;
 use crate::gunbc_stage0_stage0_emitted_population_manifest::{
     emitted_population_manifest_basename, emitted_population_paths_from_manifest,
 };
 use crate::v1_compiler_artifact::{RenderTarget, RustModuleRenderSelection};
 use crate::v1_compiler_compile::{
-    compile_sources_selected, compile_to_resolved, emittable_graph,
-    stage0_self_compile_refusal_message, SourceFile,
+    compile_sources_selected, stage0_self_compile_refusal_message, PipelineResult, SourceFile,
 };
-use crate::v1_compiler_emit_rust::rust_module_emit_path;
-use crate::v1_rt;
-
-/// What the emitter PRODUCED, before anything has been compared to it.
-///
-/// Exists on its own because one caller must act between the halves: `run_required_regen` writes
-/// the candidate tree here, so a later adjudication refusal leaves the author holding the mirror
-/// it tells them to commit.
-enum GeneratedSurfaceEmit {
-    Emitted {
-        emitted: HashMap<String, String>,
-        emitted_basenames: Vec<String>,
-        /// THE AUTHORITY FOR A MISSING MIRROR, resolved from the partition this run admitted. It
-        /// travels with the emit because that is where the partition is resolved; a reader wanting
-        /// it later would need a resolve of its own, with a staleness of its own.
-        authority: MissingMirrorAuthority,
-    },
-    /// Emit itself produced nothing. Distinct from a comparison that could not be taken: there is
-    /// no candidate to have an opinion about, rather than an opinion that could not be formed.
-    EmitRefused { reason: String },
-}
-
-/// `selection` bounds which modules are RENDERED, and nothing else. The emitted-population
-/// roster below is read from the manifest, which the emitter derives from paths, so it stays
-/// whole under every selection -- see `generated_basenames_from_emit`.
-fn emit_generated_surface(
-    sources: &[(String, String)],
-    selection: &Rc<RustModuleRenderSelection>,
-    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
-) -> Result<GeneratedSurfaceEmit, String> {
-    let (emitted, authority) = compile_stage0(sources, selection, packages)?;
-    if emitted.is_empty() {
-        return Ok(GeneratedSurfaceEmit::EmitRefused {
-            reason: "refusal: emit produced zero files".to_string(),
-        });
-    }
-    let emitted_basenames = generated_basenames_from_emit(&emitted)?;
-    Ok(GeneratedSurfaceEmit::Emitted {
-        emitted,
-        emitted_basenames,
-        authority,
-    })
-}
 
 /// THE SEED'S ONE EMISSION ENTRY for the `.dag` fixed-point check (`gunbc.heal_check`;
-/// gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03). It emits the
+/// gunbc.design_ruling.heal_is_a_fixed_point_check_written_in_dag_2026_12_03). It emits the
 /// whole stage0 population with THIS binary, writes every emitted file under `<output_dir>/src`
 /// in the admitted normal form (the bounded rustfmt fixed point, `write_emitted_tree`), and
 /// writes two rosters beside it: `generated.txt`, the emitted generated basenames as the emitted
@@ -97,25 +35,18 @@ fn emit_generated_surface(
 pub fn run_emit_generated(output_dir: &Path) -> Result<usize, String> {
     claim_fresh_output_dir(output_dir)?;
     let workspace = workspace_root();
-    // NO PERSISTENT NORMALIZATION CACHE on the reference path: its key is the raw source and the
-    // rustfmt version, not every formatter input, so a hit could serve bytes formatted under other
-    // settings. The checker reuses nothing yet.
     let formatter = ResolvedFormatter::admit()?;
     let sources = super::regen_input_sources(&workspace)?;
     let packages = emitted_tree_packages(&workspace)?;
-    let (emitted, emitted_basenames, authority) = match emit_generated_surface(
-        &sources,
-        &Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        &packages,
-    )? {
-        GeneratedSurfaceEmit::EmitRefused { reason } => return Err(reason),
-        GeneratedSurfaceEmit::Emitted {
-            emitted,
-            emitted_basenames,
-            authority,
-        } => (emitted, emitted_basenames, authority),
-    };
-    write_emitted_tree(&formatter, &output_dir.join("src"), &emitted, None)?;
+    let partition = declared_partition_module_names(&packages);
+    let (result, emitted_basenames) = compile_stage0(sources, packages)?;
+    let files = Rc::clone(&result.files);
+    drop(result);
+    let emitted = files
+        .iter()
+        .map(|file| (file.path.as_str(), file.content.as_str()))
+        .collect();
+    write_emitted_tree(&formatter, &output_dir.join("src"), &emitted)?;
     let roster = |name: &str, lines: &[String]| -> Result<(), String> {
         let path = output_dir.join(name);
         let mut body = lines.join("\n");
@@ -123,13 +54,13 @@ pub fn run_emit_generated(output_dir: &Path) -> Result<usize, String> {
         fs::write(&path, body).map_err(|e| format!("write {}: {e}", path.display()))
     };
     roster("generated.txt", &emitted_basenames)?;
-    match authority {
-        MissingMirrorAuthority::DeclaredPartitionModules { names } => {
-            roster("partition.txt", &names)?
-        }
-        MissingMirrorAuthority::DeclaredPartitionUnavailable { reason } => {
-            roster("partition-unavailable.txt", &[reason])?
-        }
+    if partition.is_empty() {
+        roster(
+            "partition-unavailable.txt",
+            &["the partition this run resolved declares no module at all".into()],
+        )?;
+    } else {
+        roster("partition.txt", &partition)?;
     }
     Ok(emitted_basenames.len())
 }
@@ -166,81 +97,27 @@ pub fn run_normalize_rust(input: &Path, output: &Path) -> Result<(), String> {
     fs::write(output, normalized).map_err(|e| format!("write {}: {e}", output.display()))
 }
 
-/// ONE READ OF THE CLOSURE, SUPPLIED BY THE CALLER. This used to call `regen_input_sources`
-/// itself, so every regen read the corpus twice -- authority digest and here -- and the receipt
-/// priced the second walk at a quarter of the first phase (`regen.corpus_reload`, measured
-/// 2026-08-30: 24 s on srv1, 17 s on BuildBuddy). The caller reads once; both consumers share it.
+/// The partition in this checkout governs both emission and edge admission.
+/// The admission and the checker roster read one emitted population manifest.
 fn compile_stage0(
-    sources: &[(String, String)],
-    selection: &Rc<RustModuleRenderSelection>,
-    packages: &Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
-) -> Result<(HashMap<String, String>, MissingMirrorAuthority), String> {
-    // RESOLVED ONCE, AND THE ONLY READER OF THE PARTITION IN THIS ROUND. The same resolved packages
-    // that admit the emission are the authority for which module owns which mirror name; the module
-    // names are read off them here so no later stage resolves the corpus again to ask. An empty
-    // declaration is `DeclaredPartitionUnavailable` -- a partition that declares no module is not an
-    // authority for anything, and there is no fallback to the copy compiled into this binary.
-    let names = declared_partition_module_names(packages);
-    let authority = if names.is_empty() {
-        MissingMirrorAuthority::DeclaredPartitionUnavailable {
-            reason: "the partition this run resolved declares no module at all".to_string(),
-        }
-    } else {
-        MissingMirrorAuthority::DeclaredPartitionModules { names }
-    };
-    let emitted = compile_stage0_admitted(sources, selection, Rc::clone(packages))?;
-    Ok((emitted, authority))
-}
-
-/// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. The caller supplies the
-/// partition rows the population is built under; which of the round's emitted modules the host
-/// executable shell compiles is answered by
-/// `gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names` over the
-/// population the emitter produced and those rows, so no caller hands over a module roster of its
-/// own (gunbc.design_argument::single_authority). The admission itself is not relaxed for anyone.
-fn compile_stage0_admitted(
-    sources: &[(String, String)],
-    selection: &Rc<RustModuleRenderSelection>,
+    sources: Vec<(String, String)>,
     packages: Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>,
-) -> Result<HashMap<String, String>, String> {
-    let source_files: Vec<Rc<SourceFile>> = sources
-        .iter()
-        .map(|(path, content)| {
-            Rc::new(SourceFile {
-                path: path.clone(),
-                content: content.clone(),
-            })
-        })
+) -> Result<(Rc<PipelineResult>, Vec<String>), String> {
+    let source_files = sources
+        .into_iter()
+        .map(|(path, content)| Rc::new(SourceFile { path, content }))
         .collect();
-    // THE POPULATION THIS ROUND IS CONVERGING, from the same read that gates the emitted edges
-    // above. The emitted crate roots and the mirrors of this one emission must agree about which
-    // crate owns a module; the rows compiled into this binary are the predecessor's and are missing,
-    // by construction, any module the change adds to a partition crate.
     let result = compile_sources_selected(
-        Rc::new(source_files.into()),
+        Rc::new(source_files),
         RenderTarget::Rust,
-        selection.clone(),
-        packages.rows.clone(),
+        Rc::new(RustModuleRenderSelection::RenderEveryModule),
+        packages.clone(),
     );
     if let Some(message) =
         stage0_self_compile_refusal_message("v2 self-compile".to_string(), result.clone())
     {
         return Err(message);
     }
-    // EVERY EDGE THE EMITTER WROTE MUST RESOLVE IN THE CRATE ITS MODULE LANDS IN. The emitter
-    // returns its use-line and prelude edges beside the text (`gunbc.rust_emitted_edge`), and
-    // `gunbc.stage0.stage0_emitted_edge_admission` maps both ends through the supplied partition rows
-    // and package graph; a module in neither the rows nor the shell refuses as not covered rather
-    // than passing.
-    // THE POPULATION THE ADMISSION ANSWERS FROM is what the emit DECLARED, not what it rendered:
-    // `emitted_population_paths_from_manifest` over this round's population manifest, the same
-    // authority `generated_basenames_from_emit` reads on the committed side. The rendered keys would
-    // be the same set only while the selection is whole; under `RenderSelectedMirrors` the keys ARE
-    // the selection, and an edge whose module was simply not selected would read as uncovered -- the
-    // population would be scoped by an unrelated choice, which is the widening this round's own
-    // comment on `generated_basenames_from_emit` refuses. Module names are the declared basenames
-    // without the `.rs` the emitter writes, which is how
-    // `gunbc.stage0.stage0_crate_partition_generated` spells the modules a partition row claims.
     let manifest_key = format!("src/{}", emitted_population_manifest_basename());
     let manifest = result
         .files
@@ -253,11 +130,12 @@ fn compile_stage0_admitted(
                  emitted-edge admission must answer from does not exist"
             )
         })?;
-    let emitted_population: Rc<im::Vector<String>> = Rc::new(
-        emitted_population_paths_from_manifest(manifest)
+    let declared = emitted_population_paths_from_manifest(manifest);
+    let emitted_population = Rc::new(
+        declared
             .iter()
             .map(|path| emit_path_basename(path).trim_end_matches(".rs").to_string())
-            .collect::<im::Vector<String>>(),
+            .collect(),
     );
     let admission =
         crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_emitted_edge_admission(
@@ -278,37 +156,31 @@ fn compile_stage0_admitted(
     {
         return Err(message);
     }
-    let mut out = HashMap::new();
-    for file in result.files.iter() {
-        out.insert(file.path.clone(), file.content.clone());
+    if declared.is_empty() {
+        return Err(format!(
+            "refusal: {manifest_key} carries no declared path line -- the emitted population cannot be read"
+        ));
     }
-    Ok(out)
+    let names: BTreeSet<_> = declared
+        .iter()
+        .map(|path| emit_path_basename(path))
+        .filter(|name| name.ends_with(".rs"))
+        .map(str::to_owned)
+        .collect();
+    Ok((result, names.into_iter().collect()))
 }
 
-/// THE PACKAGE GRAPH THE EMITTED TREE WILL BE BUILT UNDER, READ FROM THAT TREE: its partition rows
-/// and the host shell node (`gunbc.stage0.stage0_executable_assembly_generated`) above them.
+/// The package graph the emitted tree will be built under, read from that tree:
+/// `gunbc.stage0.stage0_emitted_edge_admission::stage0_emitted_tree_packages`. The same function is
+/// compiled into this binary, but that copy is the predecessor's, so a change that adds a module or
+/// a row is judged by the rows its own sources declare. An unreadable answer refuses.
 ///
-/// The admission above maps each emitted edge through partition rows. The rows it must use are the
-/// ones this emission's own corpus DECLARES -- `v2.workflow.rust_crate_partition`
-/// `stage0_partition_crate_rows`, folded into the generated shape by
-/// `gunbc.stage0.stage0_crate_partition_emit` `generated_partition_crate_rows_as_declared`, read
-/// from the same source roots `regen_input_sources` walks -- because those are the rows the
-/// candidate mirror is rendered from and the crate layout it will be built under. Two predecessors
-/// were wrong the same way one step apart. The rows COMPILED INTO THIS BINARY are the
-/// predecessor's, and so is the committed `data` of
-/// `gunbc.stage0.stage0_crate_partition_generated`: that carrier is a SNAPSHOT, refreshed by
-/// `gunbc stage0 emit-partition-crates --wet` in the install step of the very run whose
-/// admission has already refused. #12185 moved this reader off the compiled copy and left it on the
-/// snapshot, which is right exactly when the change needs no new row -- and is the whole of DEFECT 4
-/// of gunbc.recurring_failure_mode.adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs
-/// when it does. An unreadable or ill-shaped fold refuses; it never falls back to the carrier, and
-/// never to the compiled rows.
 /// THE CORPUS THE DECLARED PACKAGE GRAPH IS INDEXED OVER: the two roots the `.dag` authority
 /// `gunbc.ci.ci_layer_roots::witness_layer_roots` declares, joined to the round's workspace.
 ///
 /// WHY THIS IS NOT `regen_source_roots()`. The package graph answers "which stage0 crate owns this
 /// emitted module", and the authority for that is the FOLD of the authored partition --
-/// `v2.workflow.rust_crate_partition::stage0_partition_crate_rows`, which lives under `src/v2`. The
+/// `gunbc.stage0.stage0_crate_partition::stage0_partition_crate_rows`. The
 /// seed's regen corpus is `src/v1` plus `dag`, and a test of `regen_source_roots` pins `src/v2` out
 /// of it: the seed must not COMPILE v2 modules, and `src/v1` and `src/v2` collide on twelve last
 /// segments, so pooling them re-binds bare cross-module references (that collision is why
@@ -334,20 +206,17 @@ fn emitted_tree_packages(
 ) -> Result<Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>, String>
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
-    use crate::v1_interpreter::{self, str_value, ExecutionMode};
-    const SHELL_NAME: &str =
-        "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name";
-    const SHELL_DEPS: &str = "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies";
+    use crate::v1_interpreter::{self, ExecutionMode};
     const DECLARED_PACKAGES: &str =
-        "gunbc.stage0.stage0_crate_partition_emit.stage0_emitted_tree_packages_as_declared";
+        "gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_tree_packages";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()
-        .map(|root| Path::new(root).join("gunbc/stage0/stage0_crate_partition_emit.dag"))
+        .map(|root| Path::new(root).join("gunbc/stage0/stage0_emitted_edge_admission.dag"))
         .find(|path| path.is_file())
         .ok_or_else(|| {
             format!(
-                "refusal: gunbc.stage0.stage0_crate_partition_emit is under no corpus source root \
+                "refusal: gunbc.stage0.stage0_emitted_edge_admission is under no corpus source root \
                  {roots:?}, so the emitted tree's package graph cannot be read"
             )
         })?;
@@ -364,201 +233,31 @@ fn emitted_tree_packages(
     // the index" -- which is why the round peaked in a child while the orchestrator alone was
     // charged for the memory.
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.begin");
-    let (graph, indices) = resolve_orchestrator_model(
-        &roots,
-        &entry.to_string_lossy(),
-        &[SHELL_NAME, SHELL_DEPS, DECLARED_PACKAGES],
-    )
-    .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
+    let (graph, indices) =
+        resolve_orchestrator_model(&roots, &entry.to_string_lossy(), &[DECLARED_PACKAGES])
+            .map_err(|e| {
+                format!("refusal: the emitted tree's package graph did not resolve: {e}")
+            })?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.end");
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
     // The wire encoder's tag policy and the mirror's `#[serde(...)]` attributes come from the same
     // emitter, so the row shape and the kind variants are not restated here, and a row or kind this
     // binary's mirror cannot represent refuses as undecodable rather than being guessed.
-    fn decode_with_args<T: serde::de::DeserializeOwned>(
-        ctx: &v1_interpreter::InterpContext,
-        name: &str,
-        args: &[(Option<String>, ModelValue)],
-    ) -> Result<T, String> {
-        let value = v1_interpreter::with_active_context(ctx, || {
-            v1_interpreter::evaluate_entry(ctx, name, args)
-        })
-        .map_err(|e| format!("refusal: {name} did not evaluate: {e}"))?;
-        let wire = super::value_to_wire_json(&value, ctx)
-            .map_err(|e| format!("refusal: {name} did not wire-encode: {e}"))?;
-        serde_json::from_value(wire).map_err(|e| format!("refusal: {name} did not decode: {e}"))
-    }
-    fn decode<T: serde::de::DeserializeOwned>(
-        ctx: &v1_interpreter::InterpContext,
-        name: &str,
-    ) -> Result<T, String> {
-        decode_with_args(ctx, name, &[])
-    }
-    let host_shell_package_name: String = decode(&ctx, SHELL_NAME)?;
-    let host_shell_dependencies: im::Vector<String> = decode(&ctx, SHELL_DEPS)?;
-    report_cgroup_memory_diagnostic("parent.emitted_tree.decode.shell");
-    // THE PACKAGE GRAPH IS THE CHANGE'S OWN, NOT THE CARRIER'S SNAPSHOT.
-    //
-    // This call site used to decode `generated_partition_crate_rows` -- the committed `data` of
-    // `gunbc.stage0.stage0_crate_partition_generated`. #12185 had already moved it off the rows
-    // compiled into this binary, which broke #12171's deadlock for changes that needed no new row,
-    // but the carrier is a SNAPSHOT that `gunbc stage0 emit-partition-crates --wet` refreshes
-    // in the install step of the same run. So the one change class that needs a new row was still
-    // adjudicated against its predecessor: `ppy-16358` refused a generation-0 seed rebuild with
-    // `Stage0EmittedEdgesNotCovered` naming `v1_compiler_rest_cause_text` on five endpoints while
-    // that module's row sat authored in `src/v2/workflow/rust_crate_partition.dag` and
-    // unsnapshotted, and nothing was installed.
-    //
-    // The rows now come from `stage0_emitted_tree_packages_as_declared`, which folds them out of
-    // the authored partition in the module that RENDERS the carrier from that same fold -- so the
-    // reader and the writer cannot disagree, and the carrier is left being what its own note calls
-    // it: a generated rendering. An unreadable or ill-shaped fold refuses here exactly as an
-    // unreadable row set did; there is no fallback to the carrier or to compiled rows. The host
-    // shell identity is still read from its own carrier and passed in as an argument: that carrier
-    // is a different projection (`v2.compiler.self_host.stage0_executable_assembly`), a module
-    //-adding change never moves the shell, and the sibling is named in the ledger row rather than
-    // silently widened to cover it.
-    let declared_dependencies: Vec<String> = host_shell_dependencies.iter().cloned().collect();
-    let packages: Stage0EmittedTreePackages = decode_with_args(
-        &ctx,
-        DECLARED_PACKAGES,
-        &[
-            (
-                Some("host_shell_package_name".to_string()),
-                str_value(&host_shell_package_name),
-            ),
-            (
-                Some("host_shell_dependencies".to_string()),
-                model_string_list(&declared_dependencies),
-            ),
-        ],
-    )?;
+    let value = v1_interpreter::evaluate_entry(&ctx, DECLARED_PACKAGES, &[])
+        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not evaluate: {e}"))?;
+    let wire = super::value_to_wire_json(&value, &ctx)
+        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not wire-encode: {e}"))?;
+    let packages: Stage0EmittedTreePackages = serde_json::from_value(wire)
+        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not decode: {e}"))?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.decode.end");
     Ok(Rc::new(packages))
 }
 
-// ONE AUTHORITY FOR "WHAT THE REGEN COMPARES", read from both sides.
-//
-// `generated_basenames_from_emit` and `committed_generated_basenames` answer the same question
-// about two populations -- the emit and the committed tree -- and each carried its own copy of the
-// membership rule: two readers of one fact, inside the very file whose job is to detect that
-// class. They now share this predicate, so a file cannot be compared on one side and skipped on
-// the other.
-//
-// THE EMITTED-POPULATION MANIFEST NEEDS NO EXCEPTION HERE, BY CONSTRUCTION. `emitted_population.rs`
-// (v1.compiler.emit_rust, `emit_emitted_population_manifest`) is the emitter's declaration of what
-// it produced, emitted as a `.rs` of comment lines precisely so this rule admits it: it enters the
-// compared population, drift comparison, tree digest and candidate verification with nothing
-// added. An earlier revision made it a `.txt` named here as an exception; execution refused it --
-// every compared member is rustfmt-normalized before its digest, so the `.txt` failed to parse as
-// Rust ("expected one of `!` or `::`, found `.`"). Rightly: the compared population is Rust-shaped
-// end to end, and an artifact wanting its gating has to be Rust.
-fn is_compared_generated_basename(basename: &str) -> bool {
-    basename.ends_with(".rs")
-}
-
-/// THE EMITTED ROSTER IS READ FROM THE EMITTER'S DECLARATION, NOT FROM WHAT IT HANDED BACK.
-///
-/// This used to walk the keys of the returned map -- the files this emit RENDERED. That was the
-/// same population under the only emission that existed, and it stops being so the moment an
-/// emission is denominated in a change: under `RenderSelectedMirrors` the keys ARE the selection,
-/// so every unselected mirror would read as `committed_not_emitted` and the population identity
-/// join would be scoped by accident. That join is the one thing `v2.workflow.required_regen`
-/// says may never be scoped, because it reads no bytes and so has nothing to save and everything
-/// to hide.
-///
-/// `emit_emitted_population_manifest` (`v1.compiler.emit_rust`) declares every path the emit
-/// produced, derived from PATHS rather than from rendered content, so it is total under every
-/// selection and identical to the rendered set when there is none. Reading it here is the
-/// structural inverse of that write, taking both literals from the one authority the writer reads
-/// (`gunbc.stage0.stage0_emitted_population_manifest`), and now its fold as well: the split on the
-/// separator and the strip of the line prefix are `emitted_population_paths_from_manifest`, not
-/// hand-written here, so a grammar change moves the writer and both readers together or neither
-/// does; the same inverse is spelled in the model at
-/// `gunbc.stage0.stage0_rust_host_observation` `emitted_population_paths_from_manifest`, over the
-/// committed artifact rather than an in-memory emission, and in `cssl_seed_linked_closure_assembly`
-/// `declared_emitted_paths`, over a file on disk. Neither is reachable from here: the first is not
-/// in the seed closure and the second lives in a separate binary's private module.
-///
-/// A manifest the emit did not produce, or one carrying no declared line, REFUSES. It cannot be
-/// silently replaced by the rendered keys: that fallback is exactly the widening this function
-/// exists to remove, and it would be invisible because the two agree whenever the selection is
-/// whole.
-fn generated_basenames_from_emit(emitted: &HashMap<String, String>) -> Result<Vec<String>, String> {
-    let manifest_key = format!("src/{}", emitted_population_manifest_basename());
-    let manifest = emitted.get(&manifest_key).ok_or_else(|| {
-        format!(
-            "refusal: emit declared no population -- {manifest_key} is absent from the emitted              files, so the roster the population identity join needs does not exist"
-        )
-    })?;
-    let declared = emitted_population_paths_from_manifest(manifest.clone());
-    let mut names: BTreeSet<String> = BTreeSet::new();
-    for path in declared.iter() {
-        // Basename, not the declared path: `committed_generated_basenames` keys on
-        // `file_name()`, and declared paths carry a `src/` prefix. Comparing the two
-        // key spaces made every file mismatch in both directions.
-        if is_compared_generated_basename(emit_path_basename(path)) {
-            names.insert(emit_path_basename(path).to_string());
-        }
-    }
-    if declared.is_empty() {
-        return Err(format!(
-            "refusal: {manifest_key} carries no declared path line -- the emitted population              cannot be read from it"
-        ));
-    }
-    Ok(names.into_iter().collect())
-}
-
-// Emit keys are the target-relative artifact path (e.g. "src/cli_run.rs" for
-// every Rust module — see rust_source_root()); committed-tree comparisons key
-// on the bare basename. This is the single place that bridges the two, so
-// every consumer below compares/looks up on equal footing instead of each
-// re-deriving its own normalization (or, as before, silently comparing
-// "src/x.rs" against "x.rs" as unequal strings for the whole corpus).
 fn emit_path_basename(path: &str) -> &str {
     Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(path)
-}
-
-/// THE AUTHORED DISCRIMINANT THE POPULATION JOIN COULD NOT FORM ON ITS OWN.
-///
-/// Authority: `v2.workflow.required_regen` `MissingMirrorAuthority`, `MissingMirrorAdmission` and
-/// `missing_mirror_admission`, whose note records why the two populations alone cannot decide this:
-/// "an author introduced a module" and "the emitter invented a surface nobody authored" have the
-/// SAME population signature. This is the realization half of that carrier, in the standing
-/// arrangement where the host realizes a modelled decision and the witness fleet checks the
-/// realization.
-///
-/// Two rules the carrier owns and this file does not contradict:
-///   * THE SPELLING IS THE EMITTER'S OWN FILE RULE. The basename a module owns is asked of the
-///     EMITTED MIRROR of `gunbc.rust_emitted_edge::rust_module_emit_filename`
-///     (`src/v1/stage0/src/gunbc_rust_emitted_edge.rs:60`) -- one call, one spelling source. A
-///     second file re-deriving `.` -> `_` would be a second authority over one fact, which is what
-///     made `lib.rs` membership a coin flip before #16310. THIS IS THE SIBLING, NOT THE PURE
-///     PROJECTION, and an earlier revision of this file had it the other way round on the argument
-///     that a seed mirror is never a crate entry file so the `main` to `main_mod` case cannot arise.
-///     That was wrong: a mirror IS the emitted module's own file. The compared population is
-///     denominated by `v1_compiler_emit_rust.rs` `rust_module_emit_path`, documented as THE emitted
-///     path of a module and spelled with this same function, with
-///     `rust_module_render_selection_renders` comparing basenames the same way, so recognizing an
-///     emitted surface by name means asking what the emitter asks. The pure projection would refuse
-///     the file the emitter really writes for a module projecting to `main` and admit one it never
-///     writes. Zero exposure on today's corpus either way, and the model witness is what caught it.
-///   * THE DECLARATION IS THE CHANGE'S OWN PARTITION. The names come from the rows this run resolved
-///     from the workspace (`emitted_tree_packages`), never from the copy compiled into this binary:
-///     the compiled copy belongs to the previous build and CANNOT contain the module the change is
-///     introducing. That is DEFECT 1 of
-///     `gunbc.recurring_failure_mode.adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs`,
-///     read at the last surface that still consulted it.
-///
-/// THERE IS NO FALLBACK ARM. A partition that declares nothing arrives as
-/// `DeclaredPartitionUnavailable`, which admits nothing; falling back to the compiled copy would be
-/// the widening this file refuses everywhere else.
-enum MissingMirrorAuthority {
-    DeclaredPartitionModules { names: Vec<String> },
-    DeclaredPartitionUnavailable { reason: String },
 }
 
 /// EVERY module declared by the partition this run resolved, in row order, deduplicated. Read off
@@ -567,27 +266,17 @@ enum MissingMirrorAuthority {
 fn declared_partition_module_names(
     packages: &crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages,
 ) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for row in packages.rows.iter() {
-        for module in row.modules.iter() {
-            if !names.contains(module) {
-                names.push(module.clone());
-            }
-        }
-    }
-    names
+    let mut seen = BTreeSet::new();
+    packages
+        .rows
+        .iter()
+        .flat_map(|row| row.modules.iter())
+        .filter(|name| seen.insert(name.as_str()))
+        .cloned()
+        .collect()
 }
 
-/// `restrict` is the scoped round's selection: `None` writes the whole emitted population (the
-/// unscoped round, byte for byte what it always wrote), `Some(set)` writes only those basenames.
-///
-/// A SCOPED CANDIDATE TREE IS A PARTIAL TREE, AND THAT IS WHAT IT IS FOR. The unscoped tree is a
-/// usable crate — every emitted surface plus the copied hand-maintained support — and an author
-/// can build it. A scoped tree holds only the mirrors the bound selected, because the one thing
-/// the round does with it is install the drifted ones, and the drifted set is a subset of the
-/// selection by construction (`compare_generated_surfaces` is run over exactly this set). It is
-/// not a crate and is not offered as one.
-fn candidate_relative_emit_path(emitted_path: &str) -> Result<String, String> {
+fn candidate_relative_emit_path(emitted_path: &str) -> Result<&Path, String> {
     let path = Path::new(emitted_path);
     let relative = path.strip_prefix("src").unwrap_or(path);
     if relative.as_os_str().is_empty()
@@ -600,195 +289,45 @@ fn candidate_relative_emit_path(emitted_path: &str) -> Result<String, String> {
             "refusal: emitted artifact path {emitted_path} has no safe candidate-root-relative projection"
         ));
     }
-    Ok(relative.to_string_lossy().into_owned())
+    Ok(relative)
 }
 
 fn write_emitted_tree(
     formatter: &ResolvedFormatter,
     dest_src: &Path,
-    emitted: &HashMap<String, String>,
-    restrict: Option<&BTreeSet<String>>,
+    emitted: &HashMap<&str, &str>,
 ) -> Result<(), String> {
-    if dest_src.exists() {
-        fs::remove_dir_all(dest_src).map_err(|e| format!("remove {}: {e}", dest_src.display()))?;
-    }
-    fs::create_dir_all(dest_src).map_err(|e| format!("create {}: {e}", dest_src.display()))?;
-    let batch: Vec<&str> = emitted
+    // The caller claimed a fresh output directory. Never clear a tree here.
+    fs::create_dir(dest_src).map_err(|e| format!("create {}: {e}", dest_src.display()))?;
+    let batch = emitted
         .iter()
-        .filter(|(path, _)| path.ends_with(".rs"))
-        .filter(|(path, _)| restrict.is_none_or(|s| s.contains(emit_path_basename(path))))
-        .map(|(_, content)| content.as_str())
+        .filter_map(|(path, raw)| path.ends_with(".rs").then_some(*raw))
         .collect();
-    normalize_population(formatter, &normalize_batch_dir(dest_src), &batch)?;
-    for (path, content) in emitted {
-        if let Some(selected) = restrict {
-            if !selected.contains(emit_path_basename(path)) {
-                continue;
-            }
-        }
-        let relative_path = candidate_relative_emit_path(path)?;
-        let out_path = dest_src.join(&relative_path);
+    let normalized = normalize_population(formatter, dest_src, batch)?;
+    for (&path, &content) in emitted {
+        let out_path = dest_src.join(candidate_relative_emit_path(path)?);
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("create emitted parent {}: {e}", parent.display()))?;
         }
-        // Only `.rs` surfaces are the generated-Rust population this comparator reasons
-        // about (see committed_generated_basenames / generated_basenames_from_emit); a
-        // non-Rust emitted artifact (e.g. Cargo.toml from the crate-layout emit) is not
-        // rustfmt-normalizable and is written through verbatim.
-        let normalized = if relative_path.ends_with(".rs") {
-            normalize_generated_source(formatter, content)
-                .map_err(|e| format!("normalize emitted {path}: {e}"))?
+        let bytes = if path.ends_with(".rs") {
+            normalized
+                .get(content)
+                .ok_or_else(|| format!("no normalized Rust output for {path}"))?
+                .as_str()
         } else {
-            content.clone()
+            content
         };
-        fs::write(&out_path, normalized)
-            .map_err(|e| format!("write {}: {e}", out_path.display()))?;
+        fs::write(&out_path, bytes).map_err(|e| format!("write {}: {e}", out_path.display()))?;
     }
     Ok(())
 }
 
-/// Maximum rustfmt passes taken while seeking the formatter's fixed point. Exceeding it is a
-/// typed refusal, never a silent "good enough" -- a widened failure arm here would be exactly the
-/// absorbing fallback gunbc.design_argument::fail_closed forbids, and it would restore the unclosable state below.
+// One pass can still leave a source that cargo fmt will change. Require
+// consecutive passes to agree, even when the first matches the raw input.
 const NORMALIZE_FIXED_POINT_MAX_PASSES: usize = 8;
 
-/// Run rustfmt to a FIXED POINT, not once.
-///
-/// rustfmt is not idempotent. Measured 2026-08-20 on `v1_compiler_infer.rs`: a
-/// `let x = if (long.receiver.chain)` re-splits on a second pass. A single pass therefore puts the
-/// repository's two gates in contradiction on such a file, since they consume different passes:
-///
-///   * `cargo fmt --all --check` (pre-commit, and the fmt gate) demands pass N+1 of whatever is
-///     committed -- it re-formats the file in place;
-///   * `write_emitted_tree` wrote pass 1 of the emitted bytes, and `compare_generated_surfaces`
-///     compares against exactly those bytes.
-///
-/// Satisfying either broke the other, with no exit: install the candidate and fmt rewrites it; run
-/// fmt and regen reports drift. The only state satisfying both is a FIXED POINT of rustfmt, so the
-/// emitted artifact must be one -- then `cargo fmt` is a no-op on it by definition and the byte
-/// comparison is exact.
-///
-/// Construction, not validation (gunbc.design_argument::fail_closed): the disagreement is made unrepresentable by writing the
-/// artifact in the one form both consumers agree on. Iterating here rather than teaching the
-/// comparator to tolerate a second pass is deliberate -- the fmt gate would need the tolerance
-/// too, and a tolerance shared by two gates is a hole in both.
 fn normalize_generated_source(
-    formatter: &ResolvedFormatter,
-    content: &str,
-) -> Result<String, String> {
-    if let Some(hit) = formatter.memo.borrow().get(content) {
-        return Ok(hit.clone());
-    }
-    let normalized = normalize_generated_source_uncached(formatter, content)?;
-    memo_normalized(formatter, content, &normalized);
-    Ok(normalized)
-}
-
-/// Record one normalization AND its fixed point.
-///
-/// `normalized` is returned only once rustfmt maps it to itself (the uncached seek stops on
-/// `next == current`; the batched seek on an unchanged file), so `normalized -> normalized` is an
-/// observed fact, not an assumption. Recording it is what lets the COMMITTED side of a round --
-/// whose bytes are exactly a previous round's normalized output -- cost no spawn: before this,
-/// every committed mirror paid its own two-spawn seek to rediscover a fixed point the emitted
-/// side had just established (measured: 654 spawns for 163 mirrors, `regen-round-cost`, run
-/// 37293307189).
-fn memo_normalized(formatter: &ResolvedFormatter, raw: &str, normalized: &str) {
-    let mut memo = formatter.memo.borrow_mut();
-    memo.insert(raw.to_string(), normalized.to_string());
-    memo.insert(normalized.to_string(), normalized.to_string());
-}
-
-/// NORMALIZE A POPULATION WITH ONE rustfmt SPAWN PER PASS, not two per member.
-///
-/// Every member not already memoized or on the disk cache is written to its own file under one
-/// work directory, and each pass formats all still-moving files in a single invocation. A member
-/// is settled when a pass leaves its bytes unchanged -- the same fixed-point definition
-/// `normalize_generated_source_uncached` uses for one input, so the answer per member is the same
-/// and only the spawn count changes. It fills the memo and the disk cache; the per-member callers
-/// that follow then answer from the memo. A member still moving after
-/// `NORMALIZE_FIXED_POINT_MAX_PASSES` refuses the whole population, as the single seek refuses.
-fn normalize_population(
-    formatter: &ResolvedFormatter,
-    work_dir: &Path,
-    contents: &[&str],
-) -> Result<(), String> {
-    let mut pending: Vec<String> = Vec::new();
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    for content in contents {
-        if !seen.insert(content) || formatter.memo.borrow().contains_key(*content) {
-            continue;
-        }
-        pending.push(content.to_string());
-    }
-    if pending.is_empty() {
-        return Ok(());
-    }
-    if work_dir.exists() {
-        fs::remove_dir_all(work_dir).map_err(|e| format!("remove {}: {e}", work_dir.display()))?;
-    }
-    fs::create_dir_all(work_dir).map_err(|e| format!("create {}: {e}", work_dir.display()))?;
-    let paths: Vec<PathBuf> = (0..pending.len())
-        .map(|i| work_dir.join(format!("m{i}.rs")))
-        .collect();
-    let mut current: Vec<String> = pending.clone();
-    for (path, content) in paths.iter().zip(&current) {
-        fs::write(path, content).map_err(|e| format!("write {}: {e}", path.display()))?;
-    }
-    // `moving[i]`: member i has not yet been observed unchanged by a pass AFTER its first. The
-    // first pass maps raw -> pass 1 and settles nothing, exactly as the single seek's first
-    // attempt does.
-    let mut moving: Vec<usize> = (0..pending.len()).collect();
-    let mut first = true;
-    for _ in 0..NORMALIZE_FIXED_POINT_MAX_PASSES {
-        if moving.is_empty() {
-            break;
-        }
-        RUSTFMT_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        // `skip_children=true`: given a FILE, rustfmt follows its `mod` declarations to sibling
-        // files, which stdin mode never does, so a mirror declaring a module refused the batch
-        // with `failed to resolve mod` (seen on a remote round). Each member is formatted alone,
-        // exactly as the single stdin seek formats it.
-        let output = formatter
-            .command()
-            .arg("--edition")
-            .arg("2021")
-            .arg("--config")
-            .arg("skip_children=true")
-            .args(moving.iter().map(|i| paths[*i].as_os_str()))
-            .output()
-            .map_err(|e| formatter.spawn_refusal(e))?;
-        if !output.status.success() {
-            return Err(String::from_utf8_lossy(&output.stderr).to_string());
-        }
-        let mut still = Vec::new();
-        for i in moving {
-            let next = fs::read_to_string(&paths[i])
-                .map_err(|e| format!("read normalized {}: {e}", paths[i].display()))?;
-            if first || next != current[i] {
-                still.push(i);
-            }
-            current[i] = next;
-        }
-        moving = still;
-        first = false;
-    }
-    if !moving.is_empty() {
-        return Err(format!(
-            "rustfmt did not reach a fixed point in {NORMALIZE_FIXED_POINT_MAX_PASSES} passes \
-             for {} batched member(s)",
-            moving.len()
-        ));
-    }
-    for (raw, normalized) in pending.iter().zip(&current) {
-        memo_normalized(formatter, raw, normalized);
-    }
-    let _ = fs::remove_dir_all(work_dir);
-    Ok(())
-}
-
-fn normalize_generated_source_uncached(
     formatter: &ResolvedFormatter,
     content: &str,
 ) -> Result<String, String> {
@@ -805,73 +344,71 @@ fn normalize_generated_source_uncached(
     ))
 }
 
-/// THE FORMATTER, RESOLVED ONCE AT ADMISSION INSTEAD OF LOOKED UP AT EVERY SPAWN.
-///
-/// Both normalize paths used to spawn a BARE `rustfmt`, resolved from ambient PATH at the moment
-/// of use -- 45-50 minutes into a required run. On 2026-08-24 (run 32693719649, srv2-05) that
-/// failed with `spawn rustfmt: No such file or directory` after the job's own toolchain probe had
-/// printed `/home/ghrunner/.cargo/bin/rustfmt` 48 minutes earlier in the same shell environment.
-/// The cost is WHERE it lands: a PATH question became a fifty-minute-deep failure in a phase
-/// unrelated to PATH.
-///
-/// WHAT THIS FIXES AND WHAT IT DOES NOT. It fixes the formatter ABSENT AT ADMISSION: that refuses
-/// immediately, naming the PATH searched. It does NOT prevent a formatter present at admission and
-/// gone at spawn -- resolving a path is not holding a file open, and nothing here stops a
-/// concurrent process replacing a shim. For that case it makes the failure ATTRIBUTABLE: the spawn
-/// error names the program resolved at admission and states it existed then, turning an ambiguous
-/// ENOENT into evidence that the environment mutated under the run -- the question the workflow's
-/// toolchain probe is collecting baselines for, which no run has yet answered.
-///
-/// AUTHORITY, AND THE RUNG. The refusal is named by the carrier as `v2.workflow.required_regen`
-/// `RequiredRegenRefusal`'s `FormatterUnavailable`, added in the same change, because this host is
-/// a MIRROR of that carrier -- DESIGN.md records `run_required_regen`'s hand-written ordering at
-/// *mitigatable*, with derivation from the carrier as its next-rung trigger -- and a refusal the
-/// host can produce that the carrier cannot name is the divergence that trigger closes. WHAT IS
-/// NOT CLAIMED: this host reports refusals as `String` like every other refusal on this path, so
-/// the correspondence is held by review and this citation, NOT the type system; a typed carrier
-/// for this one refusal would be a second representation of a vocabulary the carrier owns. The
-/// class stays at *mitigatable* and inherits the host's existing next-rung trigger.
-///
-/// NO FALLBACK ARM EXISTS AND NONE MAY BE ADDED: no retry, no tolerated absence, no "skip
-/// normalization and compare raw". The emitted artifact must be a fixed point of the formatter or
-/// the comparison is meaningless (see `normalize_generated_source`), so a run without one must
-/// stop -- at admission rather than at minute fifty.
-#[derive(Debug, Clone)]
-pub struct ResolvedFormatter {
-    program: PathBuf,
-    /// The PATH the program was found on, kept so a later failure can say what was searched
-    /// rather than making the reader reconstruct it from the environment they are not in.
-    searched: String,
-    /// NORMALIZE ONCE PER DISTINCT INPUT. Every regen pass normalized the whole emitted
-    /// population THREE times -- `write_emitted_tree`, `compare_generated_surfaces`,
-    /// `tree_digest_from_map` each called `normalize_generated_source` on the same bytes -- at
-    /// two or more rustfmt spawns each (the fixed-point seek). Measured 2026-08-30 by
-    /// `--regen-round-cost`: mirror_write + adjudicate + digest = 67 s on the BuildBuddy runner,
-    /// 97 s on srv1, for one population. Keyed by the RAW input bytes, so a hit is exact by
-    /// construction; clones share it so the three consumers see one table.
-    memo: Rc<std::cell::RefCell<HashMap<String, String>>>,
+/// One rustfmt process per pass. Identical source bytes share one file for
+/// this emission only. Each result must survive a second pass unchanged.
+fn normalize_population<'a>(
+    formatter: &ResolvedFormatter,
+    dest_src: &Path,
+    distinct: BTreeSet<&'a str>,
+) -> Result<HashMap<&'a str, String>, String> {
+    let mut fixed = HashMap::with_capacity(distinct.len());
+    if distinct.is_empty() {
+        return Ok(fixed);
+    }
+    let scratch = normalize_batch_dir(dest_src)?;
+    let mut pending = Vec::with_capacity(distinct.len());
+    for (i, raw) in distinct.into_iter().enumerate() {
+        let path = scratch.join(format!("m{i}.rs"));
+        fs::write(&path, raw).map_err(|e| format!("write {}: {e}", path.display()))?;
+        pending.push((raw, path, None));
+    }
+    for _ in 0..NORMALIZE_FIXED_POINT_MAX_PASSES {
+        let output = formatter
+            .command()
+            .args(["--edition", "2021", "--config", "skip_children=true"])
+            .args(pending.iter().map(|(_, path, _)| path))
+            .output()
+            .map_err(|e| formatter.spawn_refusal(e))?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+        }
+        let mut moving = Vec::new();
+        for (raw, path, previous) in pending {
+            let next = fs::read_to_string(&path)
+                .map_err(|e| format!("read normalized {}: {e}", path.display()))?;
+            if previous.as_ref() == Some(&next) {
+                fixed.insert(raw, next);
+            } else {
+                moving.push((raw, path, Some(next)));
+            }
+        }
+        if moving.is_empty() {
+            return Ok(fixed);
+        }
+        pending = moving;
+    }
+    Err(format!(
+        "rustfmt did not reach a fixed point in {NORMALIZE_FIXED_POINT_MAX_PASSES} passes for {} batched member(s)",
+        pending.len()
+    ))
 }
 
-/// Every NORMALIZE spawn this process has made -- the `--version` probe is not counted, since
-/// the fixed-point claim is about normalizations. Read by `--regen-round-cost` before and after
-/// the round so the receipt carries the count -- the fixed-point control's claim is that it
-/// is ~0, and a claim about a count is checked against the count.
-static RUSTFMT_SPAWNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Resolve and probe the formatter before compilation. Keep the path for
+/// diagnostics if that executable disappears before the first formatting pass.
+struct ResolvedFormatter {
+    program: PathBuf,
+    searched: String,
+}
 
-/// Where a batched normalization writes its members: beside the workspace's `target/`, never
-/// inside the tree being normalized, so a batch over the committed mirrors cannot touch them.
-fn normalize_batch_dir(anchor: &Path) -> PathBuf {
+// Keep rustfmt in the same configuration tree as the emitted workspace.
+// The private directory guard also cleans up on refusal.
+fn normalize_batch_dir(anchor: &Path) -> Result<PrivateProbeRoot, String> {
     let workspace = anchor
         .ancestors()
         .find(|a| a.join("Cargo.toml").is_file() && a.join("target").is_dir())
         .map(Path::to_path_buf)
         .unwrap_or_else(workspace_root);
-    // Per process: a batch clears its directory before writing, so two rounds in one workspace
-    // sharing a path would delete each other's members mid-format (review 77080).
-    workspace.join(format!(
-        "target/stage0-regen-rustfmt-batch-{}",
-        std::process::id()
-    ))
+    create_private_probe_root(&workspace.join("target"))
 }
 
 impl ResolvedFormatter {
@@ -887,7 +424,6 @@ impl ResolvedFormatter {
             let resolved = ResolvedFormatter {
                 program: candidate,
                 searched: path_var.to_string(),
-                memo: Rc::new(std::cell::RefCell::new(HashMap::new())),
             };
             resolved.probe()?;
             return Ok(resolved);
@@ -970,9 +506,6 @@ impl ResolvedFormatter {
         Command::new(&self.program)
     }
 
-    /// The spawn-failure message, the attributable half described on the type: it says the program
-    /// EXISTED at admission -- the fact a reader cannot recover later, discriminating "never
-    /// installed" from "replaced under the run".
     fn spawn_refusal(&self, cause: std::io::Error) -> String {
         format!(
             concat!(
@@ -992,7 +525,6 @@ fn normalize_generated_source_attempt(
     formatter: &ResolvedFormatter,
     content: &str,
 ) -> Result<String, String> {
-    RUSTFMT_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut child = formatter
         .command()
         .arg("--edition")
@@ -1039,6 +571,7 @@ fn normalize_generated_source_attempt(
 /// `crate::cli_run::demanded_typecheck_equivalence` is the recorded equivalence: a demanded
 /// declaration gets the typed item and signature a full typecheck gives it, and nothing refuses that
 /// the full typecheck would not.
+#[allow(clippy::type_complexity)]
 fn resolve_orchestrator_model(
     source_roots: &[String],
     entry: &str,
@@ -1087,17 +620,6 @@ fn resolve_orchestrator_model(
     resolved
 }
 
-use crate::gunbc_stage0_stage0_partition_package_graph::stage0_next_pass_executable_bin_name;
-
-type ModelValue = crate::v1_interpreter::Value;
-
-fn model_string_list(xs: &[String]) -> ModelValue {
-    use crate::v1_interpreter::str_value;
-    ModelValue::List(Rc::new(
-        xs.iter().map(str_value).collect::<Vec<ModelValue>>().into(),
-    ))
-}
-
 /// THE ONE WAY a boundary outcome is rendered from the partition a change AUTHORS: fold the rows
 /// the change declared (through the host bridge, `emitted_tree_packages`, which asks the model over
 /// the corpus `declared_partition_corpus_roots` projects) and hand them to the renderer that takes
@@ -1105,8 +627,8 @@ fn model_string_list(xs: &[String]) -> ModelValue {
 /// `Cargo.toml` goes through here — the partition-generation move above, and the built seed's own
 /// `--emit-partition-crates` producer in `partition_crate_boundary_host`.
 ///
-/// WHY NOT THE COMPILED-IN ROWS. `stage0_crate_boundary_emit_outcome()` renders from the snapshot
-/// `gunbc.stage0.stage0_crate_partition_generated` that the RUNNING binary was built with, which on
+/// WHY NOT THE COMPILED-IN ROWS. `stage0_crate_boundary_emit_outcome()` renders from the
+/// `gunbc.stage0.stage0_crate_partition` rows that the RUNNING binary was built with, which on
 /// a change that authors a row is the PREDECESSOR's partition: the new module is invisible to it, so
 /// it reports no divergence for the crate root that has to gain that module, the round installs
 /// nothing there, and the stage build then fails with E0432 on `crate::<new_module>`. srv1's
@@ -1120,6 +642,7 @@ pub(crate) fn boundary_outcome_from_declared_partition(
     Ok(
         (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(
             packages.rows.clone(),
+            packages.host_shell_dependencies.clone(),
             crate::v1_compiler_stage0_crates::stage0_foundation_runtime_dependencies(),
         ))
         .clone(),
@@ -1256,35 +779,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_batch_writes_each_path_and_cleans_up_on_success_and_refusal() {
+        let root = super::super::test_directory();
+        let target = root.join("target");
+        fs::create_dir(&target).unwrap();
+        fs::write(root.join("Cargo.toml"), "").unwrap();
+        let formatter = ResolvedFormatter::admit().unwrap();
+        let raw = "fn one()->usize{1}";
+        let files = HashMap::from([
+            ("src/a.rs", raw),
+            ("src/nested/b.rs", raw),
+            ("src/roster.txt", raw),
+            ("src/other.rs", "fn two()->usize{2}"),
+        ]);
+        let out = root.join("out");
+        write_emitted_tree(&formatter, &out, &files).unwrap();
+        for (path, source) in files {
+            let expected = if path.ends_with(".rs") {
+                normalize_generated_source(&formatter, source).unwrap()
+            } else {
+                source.to_owned()
+            };
+            assert_eq!(
+                fs::read_to_string(out.join(candidate_relative_emit_path(path).unwrap())).unwrap(),
+                expected
+            );
+        }
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+        let bad = HashMap::from([("bad.rs", "fn {")]);
+        assert!(write_emitted_tree(&formatter, &out, &bad).is_err());
+        assert_eq!(fs::read_to_string(out.join("roster.txt")).unwrap(), raw);
+        let refused = root.join("refused");
+        assert!(write_emitted_tree(&formatter, &refused, &bad).is_err());
+        assert_eq!(fs::read_dir(refused).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+    }
+
+    #[test]
     fn the_reference_emitter_acquires_imports_and_the_declared_rust_inputs() {
         use super::super::module_index_path_key;
 
-        let root =
-            workspace_root().join(format!("target/emit-generated-seed-{}", std::process::id()));
-        let seed = root.join("src/v1/fixture.dag");
-        let provider = root.join("dag/provider/used.dag");
-        fs::create_dir_all(seed.parent().unwrap()).unwrap();
-        fs::create_dir_all(provider.parent().unwrap()).unwrap();
         let seed_text = r#"module v1.compiler.seed_host_policy
 import provider.used { answer }
 
-data seed_rust_module_inputs: List<String> = ["provider.host"]
+data seed_rust_module_inputs: List<String> = ["provider.host", "v1.tests.claim.direct"]
 data result: Int = answer
 "#;
-        let host = root.join("dag/provider/host.dag");
-        let host_text = "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n";
-        let leaf = root.join("dag/provider/leaf.dag");
-        let leaf_text = "module provider.leaf\ndata base: Int = 42\n";
-        fs::write(&host, host_text).unwrap();
-        fs::write(&leaf, leaf_text).unwrap();
-        let provider_text = "module provider.used\n\ndata answer: Int = 41\n";
-        fs::write(&seed, seed_text).unwrap();
-        fs::write(&provider, provider_text).unwrap();
-        fs::write(
-            root.join("dag/provider/other.dag"),
-            "module provider.other\n\ndata unused: Int = 0\n",
-        )
-        .unwrap();
+        let selected = [
+            ("dag/provider/host.dag", "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n"),
+            ("dag/provider/leaf.dag", "module provider.leaf\ndata base: Int = 42\n"),
+            ("dag/provider/used.dag", "module provider.used\n\ndata answer: Int = 41\n"),
+            ("src/v1/claimant.dag", "module v1.tests.claimant\ndata untouched: Int = 2\n"),
+            ("src/v1/fixture.dag", seed_text),
+            ("src/v1/tests/claim/direct.dag", "module v1.tests.claim.direct\nimport v1.tests.claim.reached { probe }\ndata answer: Int = probe\n"),
+            ("src/v1/tests/claim/reached.dag", "module v1.tests.claim.reached\ndata probe: Int = 1\n"),
+        ];
+        let root = super::super::test_source_tree(&workspace_root(), &selected);
+        super::super::write_test_files(
+            &root,
+            &[
+                (
+                    "dag/provider/other.dag",
+                    "module provider.other\n\ndata unused: Int = 0\n",
+                ),
+                (
+                    "src/v1/other.dag",
+                    "module v1.tests.claim.unused\ndata unused: Int = 3\n",
+                ),
+            ],
+        );
+        let seed = root.join("src/v1/fixture.dag");
 
         let before = super::super::entry_resolve::whole_pool_index_builds_on_this_thread();
         let sources = super::super::regen_input_sources(&root);
@@ -1295,19 +859,20 @@ data result: Int = answer
         )
         .unwrap();
         let missing = super::super::regen_input_sources(&root);
-        fs::write(&seed, seed_text.replace(r#"["provider.host"]"#, "[]")).unwrap();
+        fs::write(
+            &seed,
+            seed_text.replace(r#"["provider.host", "v1.tests.claim.direct"]"#, "[]"),
+        )
+        .unwrap();
         let empty = super::super::regen_input_sources(&root);
-        fs::remove_dir_all(root).unwrap();
         assert!(missing.unwrap_err().contains("provider.missing"));
         assert!(empty.unwrap_err().contains("seed_rust_module_inputs"));
         assert_eq!(
             sources.unwrap(),
-            [
-                (module_index_path_key(&host), host_text.to_owned()),
-                (module_index_path_key(&leaf), leaf_text.to_owned()),
-                (module_index_path_key(&provider), provider_text.to_owned()),
-                (module_index_path_key(&seed), seed_text.to_owned()),
-            ]
+            selected.map(|(relative, text)| (
+                module_index_path_key(&root.join(relative)),
+                text.to_owned()
+            ))
         );
         assert_eq!(builds, 0, "the reference emitter built a whole-pool index");
     }
@@ -1316,7 +881,7 @@ data result: Int = answer
     /// an absent one is created.
     #[test]
     fn an_occupied_output_directory_refuses_and_keeps_its_contents() {
-        let root = std::env::temp_dir().join(format!("gunbc-emit-claim-{}", std::process::id()));
+        let root = super::super::test_directory();
         let occupied = root.join("occupied");
         fs::create_dir_all(&occupied).unwrap();
         let sentinel = occupied.join("sentinel.txt");
@@ -1330,6 +895,5 @@ data result: Int = answer
         let fresh = root.join("fresh").join("emitted");
         claim_fresh_output_dir(&fresh).unwrap();
         assert!(fresh.is_dir());
-        fs::remove_dir_all(root).unwrap();
     }
 }

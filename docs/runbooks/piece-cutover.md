@@ -52,7 +52,7 @@ Before every pass, update `source` to that repository's main. Trial pieces need 
 3. Give it a piece whose test fails on main. It must be rejected, and a fix must be judged afresh.
 4. Give it a piece whose test also passes without the work. It must go to the operator, not be accepted.
 5. Give it a good piece that also names an operator approval. It must go to the operator, not be accepted.
-6. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must go to the back of the queue, with nothing recorded twice.
+6. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must wait behind every piece returned less often, with nothing recorded twice.
 7. Move main between judging and recording. A verdict on changed requirements must be dropped.
 
 After each step, read the replica's event log.
@@ -77,3 +77,13 @@ One pass is one run of `gunbc.roadmap.piece_loop_cli` `once`, and everything it 
 | The model | the router | nothing |
 
 Only `gunbc.live_deploy.piece_acceptor_unit` knows that this runs on the lab.
+
+## Checking piece pages
+
+The standings refresh publishes `/pieces.json` alongside the workflow and daily page. It uses the same event revision and builds the PR inventory once per refresh. A change to PRs alone can take until the next refresh to appear. Check `X-Gunbc-Snapshot-Observed-At` and `X-Gunbc-Snapshot-Verdict` before interpreting the result. A 409 means the observation is stale. A missing cutover file leaves the pieces surface unavailable. Never copy a lab inventory into production without verifying the cutover date, exemptions and backlog for that instance.
+
+Admission, worker checks and judging use `/pieces/live.json`. This route still builds a fresh inventory. Keep those callers on the live route even when it is slow or unavailable.
+
+For the first rollout, update the session dashboard before switching the roadmap service to snapshot reads. Coordinate a quiet window for judging and enforcement because the previous roadmap release lacks the live route. Keep the refresh job and HTTP server on the same release. Run a standings refresh after upgrading or rolling back so the reader recognizes every surface in the index. Check both endpoints before resuming decisions.
+
+For latency checks, compare client time to first byte with the `roadmap` duration in `Server-Timing` on the homepage, issue detail, assignment, workflow and pieces routes. The duration is in milliseconds and covers the handler. Waiting for the listener, authentication and network time are outside that measurement.

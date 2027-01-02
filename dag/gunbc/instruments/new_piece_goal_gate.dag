@@ -6,11 +6,51 @@ data piece_folder: String = "dag/gunbc/planning/piece/"
 type NewPieceVerdict
   = EveryNewPieceLeadsToAResult
   | NewPiecesLeadNowhere { pieces: std.types.List<String> }
+  | NewPiecesNameNoCode { pieces: std.types.List<String> }
+  | NewPiecesStandAlone { pieces: std.types.List<String> }
   | NewPieceFilesUnmatched { paths: std.types.List<String> }
   | NewPiecesUnobserved { reason: String }
 
 fn piece_path(id: gunbc.planning.piece.PieceId) -> String {
   join([gunbc.instruments.new_piece_goal_gate.piece_folder, std.host_text.replace(s: id as String, from: "-", to: "_"), ".dag"], "")
+}
+
+data user_free_namespaces: std.types.List<String> = ["test.", "v2.test.", "gunbc.planning.piece.", "gunbc.planning.result.", "extdeps."]
+
+data test_and_plan_namespaces: std.types.List<String> = ["test.", "v2.test.", "gunbc.planning.piece.", "gunbc.planning.result."]
+
+fn lies_in(module_path: String, namespaces: std.types.List<String>) -> Bool { module_path == "gunbc.planning.plan" || any(namespaces, prefix => starts_with(module_path, prefix)) }
+
+fn made_module(made: gunbc.planning.piece.Produced) -> String {
+  match made {
+    gunbc.planning.piece.Creates { module_path } => module_path as String
+    gunbc.planning.piece.Changes { declaration } => declaration.module_path as String
+  }
+}
+
+fn is_done_by_approval(p: gunbc.planning.piece.Piece) -> Bool {
+  count(p.checks) > 0 && all(p.checks, c => match c {
+    gunbc.planning.piece.Approval { principal: _ } => true
+    gunbc.planning.piece.Tests { route: _, subject: _ } => false
+  })
+}
+
+fn names_no_code(p: gunbc.planning.piece.Piece) -> Bool {
+  count(p.delivers) == 0
+    && !gunbc.instruments.new_piece_goal_gate.is_done_by_approval(p: p)
+    && all(p.produces, made => gunbc.instruments.new_piece_goal_gate.lies_in(module_path: gunbc.instruments.new_piece_goal_gate.made_module(made: made), namespaces: gunbc.instruments.new_piece_goal_gate.test_and_plan_namespaces))
+}
+
+fn stands_alone(p: gunbc.planning.piece.Piece) -> Bool {
+  let creates_code = any(p.produces, made => match made {
+    gunbc.planning.piece.Creates { module_path } => !gunbc.instruments.new_piece_goal_gate.lies_in(module_path: module_path as String, namespaces: gunbc.instruments.new_piece_goal_gate.user_free_namespaces)
+    gunbc.planning.piece.Changes { declaration: _ } => false
+  })
+  let changes_code = any(p.produces, made => match made {
+    gunbc.planning.piece.Creates { module_path: _ } => false
+    gunbc.planning.piece.Changes { declaration } => !gunbc.instruments.new_piece_goal_gate.lies_in(module_path: declaration.module_path as String, namespaces: gunbc.instruments.new_piece_goal_gate.test_and_plan_namespaces)
+  })
+  creates_code && !changes_code
 }
 
 fn new_piece_verdict(plan: gunbc.planning.piece.Plan, added: std.types.List<String>) -> gunbc.instruments.new_piece_goal_gate.NewPieceVerdict {
@@ -19,8 +59,12 @@ fn new_piece_verdict(plan: gunbc.planning.piece.Plan, added: std.types.List<Stri
   let unmatched = filter(files, path => !set_contains(named, path))
   let new_files = fold(files, init: empty_set(), f: (acc, path) => set_insert(acc, path))
   let nowhere = filter(gunbc.planning.result.pieces_leading_nowhere(plan: plan), id => set_contains(new_files, gunbc.instruments.new_piece_goal_gate.piece_path(id: id)))
+  let codeless = filter(plan.pieces, p => set_contains(new_files, gunbc.instruments.new_piece_goal_gate.piece_path(id: p.id)) && gunbc.instruments.new_piece_goal_gate.names_no_code(p: p))
+  let alone = filter(plan.pieces, p => set_contains(new_files, gunbc.instruments.new_piece_goal_gate.piece_path(id: p.id)) && gunbc.instruments.new_piece_goal_gate.stands_alone(p: p))
   if count(unmatched) > 0 { gunbc.instruments.new_piece_goal_gate.NewPieceFilesUnmatched { paths: unmatched } }
   else if count(nowhere) > 0 { gunbc.instruments.new_piece_goal_gate.NewPiecesLeadNowhere { pieces: map(nowhere, id => id as String) } }
+  else if count(codeless) > 0 { gunbc.instruments.new_piece_goal_gate.NewPiecesNameNoCode { pieces: map(codeless, p => p.id as String) } }
+  else if count(alone) > 0 { gunbc.instruments.new_piece_goal_gate.NewPiecesStandAlone { pieces: map(alone, p => p.id as String) } }
   else { gunbc.instruments.new_piece_goal_gate.EveryNewPieceLeadsToAResult }
 }
 
@@ -36,6 +80,8 @@ fn verdict_exit(verdict: gunbc.instruments.new_piece_goal_gate.NewPieceVerdict) 
   match verdict {
     gunbc.instruments.new_piece_goal_gate.EveryNewPieceLeadsToAResult => std.process.ExitSuccess
     gunbc.instruments.new_piece_goal_gate.NewPiecesLeadNowhere { pieces } => std.process.exit_failure(reason: concat("New pieces lead to no result. Add each one to the needs of the piece it blocks. If it blocks nothing, it is not a piece: bundle the change with the work at hand, or record it in gunbc.recurring_failure_mode or gunbc.integration_concern. Refused: ", join(pieces, ", ")))
+    gunbc.instruments.new_piece_goal_gate.NewPiecesNameNoCode { pieces } => std.process.exit_failure(reason: concat("New pieces name no code, only tests or nothing. Add the declarations the work changes and the modules it creates to the piece's produces, so the plan shows what the code will be used by. A piece that delivers a result, or that only an approval completes, needs none. Refused: ", join(pieces, ", ")))
+    gunbc.instruments.new_piece_goal_gate.NewPiecesStandAlone { pieces } => std.process.exit_failure(reason: concat("New pieces create code that nothing existing uses. Add the existing declaration that will use it to the piece's produces as a change, so the code and its first user land together, or put the code in the piece that has that user. A command run by hand changes the table that registers it. Refused: ", join(pieces, ", ")))
     gunbc.instruments.new_piece_goal_gate.NewPieceFilesUnmatched { paths } => std.process.exit_failure(reason: concat("New piece files are not named after a piece in the plan. Name the file after the piece's id: ", join(paths, ", ")))
     gunbc.instruments.new_piece_goal_gate.NewPiecesUnobserved { reason } => std.process.exit_failure(reason: concat("New pieces could not be checked: ", reason))
   }
