@@ -1751,6 +1751,7 @@ test fn an_install_that_never_read_back_under_a_file_still_served_says_both_on_t
                 refusal: "the install did not read back as installed",
                 withdrawal: gunbc.host.network_install.BindingWithdrawalRefused { detail: still_served_detail },
               ),
+              gunbc.host.network_install.network_install_attempt_left_open_text(attempt_id: "attempt-1" as std.types.NonEmptyStr),
               "\n",
             ],
             "",
@@ -1782,6 +1783,7 @@ test fn an_install_read_back_under_a_file_the_edge_still_serves_says_the_file_on
               gunbc.host.network_install.network_install_withdrawal_text(
                 withdrawal: gunbc.host.network_install.BindingWithdrawalRefused { detail: still_served_detail },
               ),
+              gunbc.host.network_install.network_install_attempt_left_open_text(attempt_id: "attempt-1" as std.types.NonEmptyStr),
               "\n",
             ],
             "",
@@ -2524,7 +2526,7 @@ fn left_binding_dispatch_progress(
   }
 }
 
-test fn a_dispatch_refused_for_a_left_binding_never_calls_the_withdrawal_port() -> Bool {
+test fn a_dispatch_refused_for_a_left_binding_withdraws_the_standing_entry() -> Bool {
   match left_binding_dispatch_progress(
     cause: gunbc.host.network_install.EdgeBindingLeftAsItWas {
       host: witness_host,
@@ -2532,11 +2534,21 @@ test fn a_dispatch_refused_for_a_left_binding_never_calls_the_withdrawal_port() 
       reason: "witness: the desired install set is unknown",
     }
   ) {
-    std.optional.Present { value: progress } => progress == "left|0"
+    std.optional.Present { value: progress } => progress == "left|1"
     std.optional.Absent => false
   }
     && match left_binding_dispatch_progress(cause: gunbc.host.network_install.BootCredentialMissing { host: witness_host }) {
       std.optional.Present { value: progress } => progress == "other|1"
+      std.optional.Absent => false
+    }
+    && match left_binding_dispatch_progress(
+      cause: gunbc.host.network_install.EdgeBindingWithheld {
+        host: witness_host,
+        client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
+        reason: "witness: the edge withheld the binding",
+      }
+    ) {
+      std.optional.Present { value: progress } => progress == "other|0"
       std.optional.Absent => false
     }
 }
@@ -4889,52 +4901,52 @@ data refused_cleanup_after_a_removal: gunbc.fleet.site_pxe_edge_converge.SitePxe
   },
 }
 
-fn starts_no_withdrawal(evidence: gunbc.host.network_install.NetworkInstallBindingEvidence, answer: String, cause: String) -> Bool {
+fn refusal_progress_and_cause(evidence: gunbc.host.network_install.NetworkInstallBindingEvidence, answer: String, cause: String) -> Bool {
   withdrawal_progress_after(evidence: evidence) == answer
     && std.algebra.string_contains(s: staging_cause_text(evidence: evidence), pattern: cause)
 }
 
-test fn a_request_the_edge_did_not_admit_starts_no_withdrawal() -> Bool {
-  starts_no_withdrawal(
+test fn a_request_the_edge_did_not_admit_withdraws_only_a_standing_entry() -> Bool {
+  refusal_progress_and_cause(
     evidence: staged_answer(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone, installs: [image_differs_withholding]),
-    answer: "left|0",
+    answer: "left|1",
     cause: "witness: the installer image digest differs",
   )
-    && starts_no_withdrawal(
+    && refusal_progress_and_cause(
       evidence: staged_answer(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone, installs: []),
-      answer: "left|0",
+      answer: "left|1",
       cause: "no install standing for this client",
     )
-    && starts_no_withdrawal(
+    && refusal_progress_and_cause(
       evidence: staged_answer(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "witness: find exit=23" }, installs: [image_differs_withholding]),
       answer: "other|0",
       cause: "witness: the installer image digest differs",
     )
 }
 
-test fn an_admitted_request_that_was_permitted_no_write_starts_no_withdrawal() -> Bool {
+test fn an_admitted_request_permitted_no_write_withdraws_only_a_standing_entry() -> Bool {
   let admitted = [gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: client }]
-  starts_no_withdrawal(
+  refusal_progress_and_cause(
     evidence: staged_answer(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: "witness: find exit=23" }, installs: admitted),
     answer: "other|0",
     cause: "witness: find exit=23",
   )
-    && starts_no_withdrawal(
+    && refusal_progress_and_cause(
       evidence: staged_answer(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: stale_grub_install_link, kind: "symbolic link" }, installs: admitted),
-      answer: "left|0",
+      answer: "left|1",
       cause: stale_grub_install_link,
     )
-    && starts_no_withdrawal(
+    && refusal_progress_and_cause(
       evidence: staged_answer_over(
         standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone,
         gates: [gunbc.fleet.site_pxe_edge_converge.DnsmasqBinaryAbsent { reason: "witness: no dnsmasq binary on the edge" }],
         installs: admitted,
         files: [staged_result(outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: "gate closed" })],
       ),
-      answer: "left|0",
+      answer: "left|1",
       cause: "witness: no dnsmasq binary on the edge",
     )
-    && starts_no_withdrawal(
+    && refusal_progress_and_cause(
       evidence: staged_answer(standing: refused_cleanup_after_a_removal, installs: admitted),
       answer: "other|0",
       cause: concat("the cleanup before it removed ", stale_second_own_cfg),
@@ -4963,8 +4975,8 @@ test fn a_closed_gate_beside_a_refused_folder_names_both() -> Bool {
     installs: [gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: client }],
     files: [staged_result(outcome: gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: "gate closed" })],
   )
-  starts_no_withdrawal(evidence: evidence, answer: "other|0", cause: "witness: rmdir exit=1")
-    && starts_no_withdrawal(evidence: evidence, answer: "other|0", cause: "witness: no dnsmasq binary on the edge")
+  refusal_progress_and_cause(evidence: evidence, answer: "other|0", cause: "witness: rmdir exit=1")
+    && refusal_progress_and_cause(evidence: evidence, answer: "other|0", cause: "witness: no dnsmasq binary on the edge")
 }
 
 test fn a_binding_the_edge_began_to_write_is_withdrawn() -> Bool {
