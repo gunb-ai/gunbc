@@ -15694,116 +15694,41 @@ fn target_value_expr_reject_operand_bool_literal(
   }
 }
 
-fn target_value_expr_operand_node_list(maybe: std.optional.Optional<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
-  match maybe {
-    std.optional.Present { value: node } => std.algebra.list_snoc_item(xs: std.algebra.Empty, item: node)
-    std.optional.Absent => std.algebra.Empty
-  }
-}
-
-fn target_value_expr_authored_edge_target_nodes(children: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Node> {
-  std.algebra.fold_list(
-    xs: children,
-    empty: std.algebra.Empty,
-    cons: fn(acc, edge) {
-      match edge.label {
-        v2.std.node.Authored { name: _ } => std.algebra.list_snoc_item(xs: acc, item: edge.target)
-        v2.std.node.StructuralLabel { label: _ } => acc
-        v2.std.node.Positional => acc
-      }
-    }
-  )
-}
-
-fn target_value_expr_operand_value_position_children(node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
-  match node.kind {
-    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } =>
-      std.algebra.list_append(
-        left: std.algebra.list_append(
-          left: v2.std.compilers.target_model.target_value_expr_operand_node_list(maybe: v2.std.node.branch_slot_target(n: node, slot: v2.std.node.BranchConditionSlot)),
-          right: v2.std.compilers.target_model.target_value_expr_operand_node_list(maybe: v2.std.node.branch_slot_target(n: node, slot: v2.std.node.BranchThenSlot))
-        ),
-        right: v2.std.compilers.target_model.target_value_expr_operand_node_list(maybe: v2.std.node.branch_slot_target(n: node, slot: v2.std.node.BranchElseSlot))
-      )
-    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
-      std.algebra.list_append(
-        left: v2.std.compilers.target_model.target_value_expr_operand_node_list(maybe: v2.std.node.bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot)),
-        right: v2.std.compilers.target_model.target_value_expr_operand_node_list(maybe: v2.std.node.bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot))
-      )
-    v2.std.node.ComputationNode { behavior: v2.std.node.Match } =>
-      std.algebra.list_append(
-        left: v2.std.compilers.target_model.target_value_expr_operand_node_list(maybe: v2.std.node.match_slot_target(n: node, slot: v2.std.node.MatchScrutineeSlot)),
-        right: v2.std.compilers.target_model.target_value_expr_match_arm_body_children(node: node)
-      )
-    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
-      v2.std.compilers.target_model.target_value_expr_transform_operand_children(node: node)
-    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => std.algebra.Empty
-    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => std.algebra.Empty
-    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
-      v2.std.compilers.target_model.target_value_expr_record_operand_children(node: node)
-    v2.std.node.TypeNode { connective: _ } => std.algebra.Empty
-  }
-}
-
-fn target_value_expr_record_operand_children(node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
-  if v2.std.compilers.target_model.target_value_expr_record_construct_gate(node: node) {
-    std.algebra.list_map(xs: v2.std.node_query.construct_field_edges(n: node), f: fn(edge) { edge.target })
-  } else {
-    std.algebra.Empty
-  }
-}
-
-fn target_value_expr_match_arm_body_children(node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
-  std.algebra.fold_list(
-    xs: v2.std.node.match_role_slots(n: node, role: v2.std.node.MatchArmSlot),
-    empty: std.algebra.Empty,
-    cons: fn(acc, slot) {
-      match v2.std.node_query.find_core_child(root: v2.std.node.child_slot_edge(slot: slot).target, marker: v2.std.node.MatchArmBodyEdge) {
-        v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => std.algebra.list_snoc_item(xs: acc, item: body)
-        v2.std.diagnostic.Rejected { diagnostics: _ } => acc
-      }
-    }
-  )
-}
-
-fn target_value_expr_transform_operand_children(node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
-  match v2.std.list_introduction.list_introduction_elements_optional(node: node) {
-    std.optional.Present { value: elements } => elements
-    std.optional.Absent => std.algebra.list_append(
-      left: match std.algebra.list_tail(xs: v2.std.node.positional_child_target_nodes(node: node)) {
-        std.optional.Present { value: arguments } => arguments
-        std.optional.Absent => std.algebra.Empty
-      },
-      right: v2.std.compilers.target_model.target_value_expr_authored_edge_target_nodes(children: node.children)
-    )
-  }
-}
-
 fn target_value_expr_operand_node_truth_value_diagnostic(
   node: v2.std.node.Node,
   source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape
 ) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
-  match v2.std.compilers.target_model.target_value_expr_local_reference_leaf(node: node) {
-    std.optional.Present { value: leaf } =>
-      if leaf == source_bool_form.true_token || leaf == source_bool_form.false_token {
-        std.optional.optional_present(
-          v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_operand_is_a_truth_value, node: node)
-        )
-      } else {
-        std.optional.optional_absent()
-      }
-    std.optional.Absent =>
-      std.algebra.fold_list(
-        xs: v2.std.compilers.target_model.target_value_expr_operand_value_position_children(node: node),
-        empty: std.optional.optional_absent(),
-        cons: fn(acc, child) {
-          match acc {
-            std.optional.Present { value: _ } => acc
-            std.optional.Absent =>
-              v2.std.compilers.target_model.target_value_expr_operand_node_truth_value_diagnostic(node: child, source_bool_form: source_bool_form)
-          }
+  if match node.kind {
+    v2.std.node.ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      id == source_bool_form.true_token || id == source_bool_form.false_token
+    v2.std.node.TypeNode { connective: _ } => false
+  } {
+    std.optional.optional_present(
+      v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_operand_is_a_truth_value, node: node)
+    )
+  } else {
+    std.algebra.fold_list(
+      xs: v2.std.node.node_subtree_nodes(root: node),
+      empty: std.optional.optional_absent(),
+      cons: fn(acc, inner) {
+        match acc {
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
+            match v2.std.compilers.target_model.target_value_expr_local_reference_leaf(node: inner) {
+              std.optional.Present { value: leaf } =>
+                if leaf == source_bool_form.true_token || leaf == source_bool_form.false_token {
+                  std.optional.optional_present(
+                    v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_operand_is_a_truth_value, node: inner)
+                  )
+                } else {
+                  std.optional.optional_absent()
+                }
+              std.optional.Absent => std.optional.optional_absent()
+            }
         }
-      )
+      }
+    )
   }
 }
 
@@ -15838,21 +15763,12 @@ fn target_arrow_scope_positional_operand_value(
                 }
               )
             std.optional.Absent =>
-          v2.std.diagnostic.bind_outcome(
-            o: v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
-              arrow: arrow,
-              node: operand,
-              target: target,
-              source_bool_form: source_bool_form,
-              handle_transform: handle_transform
-            ),
-            f: fn(value) {
-              v2.std.compilers.target_model.target_value_expr_reject_operand_bool_literal(
-                operand: operand,
-                value: value,
-                reason: ^target_value_expr_reason_operand_is_a_truth_value
-              )
-            }
+          v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
+            arrow: arrow,
+            node: operand,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
           )
           }
       }
@@ -17232,21 +17148,12 @@ fn target_value_expr_operand_value_from_node(
         std.optional.Present { value: leaf } =>
           v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: leaf))
         std.optional.Absent =>
-          v2.std.diagnostic.bind_outcome(
-            o: v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
-              arrow: arrow,
-              node: node,
-              target: target,
-              source_bool_form: source_bool_form,
-              handle_transform: handle_transform
-            ),
-            f: fn(value) {
-              v2.std.compilers.target_model.target_value_expr_reject_operand_bool_literal(
-                operand: node,
-                value: value,
-                reason: ^target_value_expr_reason_operand_is_a_truth_value
-              )
-            }
+          v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
+            arrow: arrow,
+            node: node,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
           )
       }
   }

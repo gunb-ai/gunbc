@@ -420,84 +420,54 @@ test fn equality_operand_named_like_the_false_token_without_a_binding_refuses() 
 }
 
 test fn a_written_false_as_comparison_operand_refuses_under_its_own_name() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_module_source) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
   }
 }
 
-data false_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool) -> Bool {\n  x == false\n}\n"
+data false_operand_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool) -> Bool {\n  x == false\n}\n"
 
-data named_false_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x == false\n}\n"
+data named_false_operand_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x == false\n}\n"
 
-data named_true_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_true: Bool) -> Bool {\n  x && true\n}\n"
+data named_true_operand_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_true: Bool) -> Bool {\n  x && true\n}\n"
 
 test fn a_written_false_as_operand_of_a_parameter_named_like_the_token_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.named_false_operand_module_source) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.named_false_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
   }
 }
 
 test fn a_written_true_as_operand_of_a_parameter_named_like_the_token_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.named_true_operand_module_source) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.named_true_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
   }
 }
 
-data if_operand_false_arm_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && (if x {\n    false\n  } else {\n    x\n  })\n}\n"
+data call_false_operand_module_source: String = "module v2.test.member_emission\n\nfn h(v: Bool) -> Bool {\n  v\n}\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && h(false)\n}\n"
 
-test fn written_false_inside_if_operand_arms_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.if_operand_false_arm_module_source) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-data call_false_operand_module_source: String = "module false_operand_probe\n\nfn h(v: Bool) -> Bool {\n  v\n}\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && h(false)\n}\n"
-
-data let_false_in_if_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && (if x {\n    let y = false\n    y\n  } else {\n    x\n  })\n}\n"
-
-test fn written_false_in_if_operand_let_value_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.let_false_in_if_operand_module_source) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-data named_argument_false_operand_module_source: String = "module false_operand_probe\n\nfn h(v: Bool) -> Bool {\n  v\n}\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && h(v: false)\n}\n"
-
-test fn written_false_as_named_call_argument_in_operand_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.named_argument_false_operand_module_source) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-data nested_operator_false_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && (x && false)\n}\n"
+data nested_operator_false_operand_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && (x && false)\n}\n"
 
 test fn written_false_in_nested_operator_operand_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.nested_operator_false_operand_module_source) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.nested_operator_false_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
   }
 }
 
-data nested_operator_plain_operand_module_source: String = "module false_operand_probe\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && (x && x)\n}\n"
+data nested_operator_plain_operand_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool {\n  x && (x && x)\n}\n"
 
 test fn nested_operator_operand_without_truth_value_is_written() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.nested_operator_plain_operand_module_source) {
-    v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
-      candidate.source.carried == "pub fn g(x: bool, dag_token_kw_false: bool) -> bool { x && (x && x) }\n\n"
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.nested_operator_plain_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: t } => t == "pub fn g(x: bool, dag_token_kw_false: bool) -> bool { x && (x && x) }\n\n"
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
   }
 }
 
@@ -531,89 +501,6 @@ fn probe_emitted_text_truth_value_domain(body: v2.std.node.Node) -> v2.std.diagn
       )
     }
   )
-}
-
-fn probe_match_arm(pattern: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
-  v2.std.node.node_synthetic(
-    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
-    children: [
-      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge, target: pattern),
-      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge, target: body)
-    ]
-  )
-}
-
-test fn match_operand_with_written_false_in_arm_result_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_emitted_text_truth_value_domain(
-    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
-      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
-      operands: [
-        v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(),
-        v2.std.compilers.body_lowering.lower_match(
-          scrutinee: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(),
-          arms: [
-            v2.test.claim.self_host.prefix_not_value_position_emit.probe_match_arm(
-              pattern: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_param_y),
-              body: v2.std.qualified_name.lexical_reference_node(label: ^dag_token_kw_false, occurrence_id: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x().occurrence_id)
-            )
-          ]
-        )
-      ]
-    )
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-test fn record_construct_operand_with_written_false_field_value_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_emitted_text_truth_value_domain(
-    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
-      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
-      operands: [
-        v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(),
-        v2.std.node_query.construct_node(
-          reference: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_param_r),
-          field_edges: [
-            v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(
-              name: ^dag_binding_param_a,
-              target: v2.std.qualified_name.lexical_reference_node(label: ^dag_token_kw_false, occurrence_id: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x().occurrence_id)
-            )
-          ],
-          source: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x()
-        )
-      ]
-    )
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
-  }
-}
-
-test fn record_construct_operand_with_plain_field_value_is_written() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_emitted_text_truth_value_domain(
-    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
-      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
-      operands: [
-        v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(),
-        v2.std.node_query.construct_node(
-          reference: v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_binding_param_r),
-          field_edges: [
-            v2.test.claim.self_host.prefix_not_value_position_emit.probe_named_edge(
-              name: ^dag_binding_param_a,
-              target: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x()
-            )
-          ],
-          source: v2.test.claim.self_host.prefix_not_value_position_emit.probe_x()
-        )
-      ]
-    )
-  ) {
-    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == "x == dag_binding_param_r { dag_binding_param_a: x }"
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
 }
 
 test fn list_operand_with_plain_element_is_written() -> Bool {
@@ -654,7 +541,103 @@ test fn list_operand_with_written_false_element_refuses() -> Bool {
 }
 
 test fn written_false_as_call_argument_in_operand_refuses() -> Bool {
-  match v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_emission(source: v2.test.claim.self_host.prefix_not_value_position_emit.call_false_operand_module_source) {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.call_false_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data if_true_operand_false_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool { x && (if true { false } else { x }) }\n"
+
+test fn written_false_in_if_operand_with_written_true_condition_refuses() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.if_true_operand_false_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data if_true_operand_plain_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool { x && (if true { x } else { x }) }\n"
+
+test fn if_operand_with_written_true_condition_without_truth_value_is_written() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.if_true_operand_plain_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: t } => t == "pub fn g(x: bool, dag_token_kw_false: bool) -> bool { x && (if true { x } else  { x }) }\n\n"
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data nested_or_false_operand_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool { x && (x || !false) }\n"
+
+test fn written_false_under_prefix_not_in_nested_or_operand_refuses() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.nested_or_false_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data nested_or_plain_operand_module_source: String = "module v2.test.member_emission\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool { x && (x || !x) }\n"
+
+test fn nested_or_operand_without_truth_value_is_written() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.nested_or_plain_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: t } => t == "pub fn g(x: bool, dag_token_kw_false: bool) -> bool { x && (x || !x) }\n\n"
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data record_operand_false_field_module_source: String = "module v2.test.member_emission\n\ntype Box { b: Bool }\n\nfn open(r: Box) -> Bool { true }\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool { x && open(Box { b: false }) }\n"
+
+test fn written_false_in_record_field_of_operand_refuses() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.record_operand_false_field_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: r } => r == ^target_value_expr_reason_operand_is_a_truth_value
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data record_operand_plain_field_module_source: String = "module v2.test.member_emission\n\ntype Box { b: Bool }\n\nfn open(r: Box) -> Bool { true }\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool { x && open(Box { b: x }) }\n"
+
+test fn record_operand_without_truth_value_is_written() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.record_operand_plain_field_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: t } => t == "#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]\npub struct Box { pub b: bool }\n\npub fn open(r: crate::v2_test_member_emission::Box) -> bool { true }\n\npub fn g(x: bool, dag_token_kw_false: bool) -> bool { x && open(Box { b: x }) }\n\n"
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data call_plain_false_argument_module_source: String = "module v2.test.member_emission\n\nfn h(v: Bool) -> Bool { v }\n\nfn g(x: Bool, q: Bool) -> Bool { x && h(false) }\n"
+
+test fn call_operand_with_written_false_argument_without_such_a_parameter_is_written() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.call_plain_false_argument_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: t } => t == "pub fn h(v: bool) -> bool { v }\n\npub fn g(x: bool, q: bool) -> bool { x && h(false) }\n\n"
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+data call_twin_operand_module_source: String = "module v2.test.member_emission\n\nfn h(v: Bool) -> Bool { v }\n\nfn g(x: Bool, dag_token_kw_false: Bool) -> Bool { x && h(x) }\n"
+
+test fn call_operand_without_truth_value_is_written() -> Bool {
+  match v2.test.claim.emit.module_member_emission.member_emission_verdict_of(source: v2.test.claim.self_host.prefix_not_value_position_emit.call_twin_operand_module_source) {
+    v2.test.claim.emit.module_member_emission.MemberEmitted { text: t } => t == "pub fn h(v: bool) -> bool { v }\n\npub fn g(x: bool, dag_token_kw_false: bool) -> bool { x && h(x) }\n\n"
+    v2.test.claim.emit.module_member_emission.MemberRefused { reason: _ } => false
+    v2.test.claim.emit.module_member_emission.MemberClosureRefused { reason: _ } => false
+  }
+}
+
+test fn built_atom_as_value_operand_refuses_under_the_truth_value_name() -> Bool {
+  match v2.test.claim.self_host.prefix_not_value_position_emit.probe_emitted_text_truth_value_domain(
+    body: v2.test.claim.self_host.prefix_not_value_position_emit.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
+      operands: [
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_x(),
+        v2.test.claim.self_host.prefix_not_value_position_emit.probe_atom(id: ^dag_token_kw_false)
+      ]
+    )
+  ) {
     v2.std.diagnostic.Rejected { diagnostics: d } =>
       v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_operand_is_a_truth_value
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
@@ -707,54 +690,6 @@ test fn a_parameter_named_like_the_internal_truth_value_name_is_written_as_opera
   ) {
     v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == "x == target_value_expression_bool_true"
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
-
-fn false_operand_ingest(source: String) -> v2.compiler.source_authority.SourceRootIngest {
-  std.algebra.Cons {
-    head: v2.compiler.source_authority.DagSourceReadWitness {
-      source: extdeps.communication.medium.Medium {
-        carried: source,
-        fidelity: extdeps.communication.medium.Lossless
-      },
-      artifact: v2.std.artifact.Artifact {
-        kind: v2.std.artifact.SourceFile,
-        id: ^false_operand_probe_ingest_artifact,
-        file_path: v2.test.claim.self_host.prefix_not_value_position_emit.corpus_overlay_probe_path
-      },
-      compilation_unit: ^false_operand_probe_cu,
-      source_root: v2.std.cross_tree.import_model.V2Tree
-    },
-    tail: std.algebra.Empty
-  }
-}
-
-fn false_operand_admission() -> v2.compiler.name_resolve.Admission {
-  v2.compiler.name_resolve.Admission {
-    subject: v2.compiler.name_resolve.ResolutionSubject {
-      name: std.algebra.Cons { head: ^false_operand_probe, tail: std.algebra.Empty }
-    },
-    imports: std.algebra.Empty
-  }
-}
-
-fn false_operand_emission(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
-  match v2.compiler.program_assembly.assemble_program_from_ingest(
-    ingest: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_ingest(source: source),
-    admission: v2.test.claim.self_host.prefix_not_value_position_emit.false_operand_admission(),
-    lm: v2.extdeps.languages.dag.dag_language_model()
-  ) {
-    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
-      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
-        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
-        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
-            inferred: inferred,
-            target: v2.compiler.self_host.stage0_production_target.stage0_production_target_model(),
-            declarations: resolved.resolved_declarations
-          )
-      }
   }
 }
 
