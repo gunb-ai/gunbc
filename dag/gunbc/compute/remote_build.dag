@@ -562,7 +562,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> std.delivery.Readback<R
     HostUnknown { exit_code: _, detail } => std.delivery.ReadbackUnavailable { cause: detail }
     HostLegOverran { deadline: _ } => std.delivery.ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
     gunbc.compute.remote_build.HostCapacityFull { detail, retry: _ } => std.delivery.ReadbackUnavailable { cause: join(["a capacity answer reports the pool, not this identity's standing: ", detail], "") }
-    gunbc.compute.remote_build.HostSetupCheckFails { findings } => std.delivery.ReadbackUnavailable { cause: join(["this round sent no work and learned nothing about this identity: ", gunbc.compute.remote_build_wire.remote_build_setup_findings_text(findings: findings)], "") }
+    gunbc.compute.remote_build.HostSetupCheckFails { findings } => std.delivery.ReadbackUnavailable { cause: join(["this round sent no work and did not establish this identity's outcome: ", gunbc.compute.remote_build_wire.remote_build_setup_findings_text(findings: findings)], "") }
     gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail } => std.delivery.ReadbackUnavailable { cause: join(["an execution-class placement refusal never observed this identity's standing: ", detail], "") }
     gunbc.compute.remote_build.HostRouteDoesNotServe { detail } => std.delivery.ReadbackUnavailable { cause: join(["a route-placement refusal never observed this identity's standing: ", detail], "") }
     gunbc.compute.remote_build.HostNameUnresolved { name: _, detail } => std.delivery.ReadbackUnavailable { cause: join(["the client could not resolve the host's name, so no leg reached it: ", detail], "") }
