@@ -20,7 +20,7 @@ test fn each_pass_starts_from_current_main() -> Bool {
   let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.piece_acceptor_unit.service_file(spec: lab()))
   let source = gunbc.live_deploy.piece_acceptor_unit.source_root(spec: lab())
   let runs = filter(lines, l => starts_with(s: l, prefix: "ExecStart"))
-  let last_three = map(runs.skip(n: count(runs) - 3), l => l)
+  let last_three = filter(map(runs.skip(n: count(runs) - 4), l => l), l => !std.algebra.string_contains(s: l, pattern: "piece_start.dag"))
   match last_three {
     std.algebra.Cons { head: fetch, tail: rest } => fetch == join(["ExecStartPre=/usr/bin/git -C ", source, " fetch --quiet origin +refs/heads/main:refs/remotes/origin/main"], "")
       && match rest {
@@ -29,6 +29,17 @@ test fn each_pass_starts_from_current_main() -> Bool {
         std.algebra.Empty => false
       }
     std.algebra.Empty => false
+  }
+}
+
+test fn the_release_checks_that_it_can_load_the_judge_right_before_it_starts() -> Bool {
+  let spec = lab()
+  let runs = filter(extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.piece_acceptor_unit.service_file(spec: spec)), l => starts_with(s: l, prefix: "ExecStart"))
+  let release = spec.service.repo_root as String
+  match runs.skip(n: count(runs) - 2).first() {
+    Present { value: check } => starts_with(s: check, prefix: join(["ExecStartPre=/usr/bin/env -C ", release, " "], ""))
+      && all([" --entry dag/gunbc/roadmap/piece_start.dag --function ready ", concat(" --arg release=", release), concat(" --arg checkout=", gunbc.live_deploy.piece_acceptor_unit.source_root(spec: spec))], w => std.algebra.string_contains(s: check, pattern: w))
+    Absent => false
   }
 }
 

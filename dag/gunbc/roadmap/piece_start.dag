@@ -1,0 +1,52 @@
+module gunbc.roadmap.piece_start
+
+
+type Start = Loads | DoesNotLoad { why: String } | NotChecked { why: String }
+
+data refused_by_the_compiler: String = "error: resolve failed for "
+
+fn load_words(program: String) -> std.types.List<String> {
+  ["-u", "GUNBC_WORKSPACE_ROOT", program, "run", "--source-root", "dag", "--source-root", "src/v2", "--entry", gunbc.live_deploy.spec.piece_acceptor_entry_file, "--function", gunbc.live_deploy.spec.piece_acceptor_function,
+    "--arg", "source=", "--arg", "state=", "--arg", "cutover=", "--arg", "only_load=yes"]
+}
+
+fn first_cause(lines: std.types.List<String>) -> String {
+  match filter(lines, l => starts_with(s: l, prefix: "cause: ")) |> first {
+    Present { value: line } => substring(s: line, start: string_length(s: "cause: "), end: string_length(s: line))
+    Absent => "the compiler gave no cause"
+  }
+}
+
+fn read(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExec) -> Start {
+  match ran {
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: _ } => gunbc.roadmap.piece_start.Loads
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code, stderr } => {
+      let lines = filter(map(split(s: stderr, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != "")
+      if any(lines, l => starts_with(s: l, prefix: gunbc.roadmap.piece_start.refused_by_the_compiler)) { gunbc.roadmap.piece_start.DoesNotLoad { why: gunbc.roadmap.piece_start.first_cause(lines: lines) } }
+      else { gunbc.roadmap.piece_start.NotChecked { why: join(["exit ", to_string(value: exit_code), ", ", fold(lines, init: "nothing said", f: (_, l) => l)], "") } }
+    }
+  }
+}
+
+fn refusal(start: Start, release: String, main: String) -> String? {
+  match start {
+    gunbc.roadmap.piece_start.Loads => none
+    gunbc.roadmap.piece_start.DoesNotLoad { why } => Present { value: join(["The judge did not start: the compiler of release ", release, " cannot load its code from main ", main, ": ", why], "") }
+    gunbc.roadmap.piece_start.NotChecked { why } => Present { value: join(["The judge did not start: whether the compiler of release ", release, " can load its code from main ", main, " could not be checked: ", why], "") }
+  }
+}
+
+fn commit_of(dir: String) -> String {
+  match gunbc.roadmap.piece_control.git(dir: dir, args: ["rev-parse", "HEAD"]) {
+    gunbc.roadmap.piece_control.Done { text } => text
+    gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => "unknown"
+  }
+}
+
+fn ready(program: String, release: String, checkout: String) -> std.process.ProcessExit {
+  let start = gunbc.roadmap.piece_start.read(ran: gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "/usr/bin/env", workdir: checkout, args: gunbc.roadmap.piece_start.load_words(program: program)))
+  match gunbc.roadmap.piece_start.refusal(start: start, release: gunbc.roadmap.piece_start.commit_of(dir: release), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)) {
+    Present { value: why } => std.process.exit_failure(reason: why)
+    Absent => std.process.ExitSuccess
+  }
+}

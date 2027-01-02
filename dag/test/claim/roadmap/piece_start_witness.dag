@@ -1,0 +1,30 @@
+module test.claim.roadmap.piece_start_witness
+
+
+data unloaded: String = "[resolved-program] miss\nerror: resolve failed for dag/gunbc/roadmap/piece_loop_cli.dag\n  cause: src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope\nsrc/v2/a.dag:5:3: error: effect summary incomplete\n"
+
+fn said(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExec) -> String {
+  match gunbc.roadmap.piece_start.refusal(start: gunbc.roadmap.piece_start.read(ran: ran), release: "aaa", main: "bbb") { Present { value: why } => why  Absent => "starts" }
+}
+
+fn failed(code: Int, text: String) -> gunbc.roadmap.roadmap_event_carrier.CarrierExec { gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: code, stderr: text } }
+
+test fn a_judge_its_compiler_cannot_load_is_refused_in_one_sentence() -> Bool {
+  said(ran: failed(code: 1, text: unloaded)) == "The judge did not start: the compiler of release aaa cannot load its code from main bbb: src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope"
+    && said(ran: gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: "" }) == "starts"
+}
+
+test fn a_check_that_could_not_run_does_not_blame_the_compiler() -> Bool {
+  said(ran: failed(code: 137, text: "loading\nKilled\n")) == "The judge did not start: whether the compiler of release aaa can load its code from main bbb could not be checked: exit 137, Killed"
+    && said(ran: failed(code: 1, text: "")) == "The judge did not start: whether the compiler of release aaa can load its code from main bbb could not be checked: exit 1, nothing said"
+}
+
+test fn the_check_loads_what_the_pass_runs_and_asks_it_to_do_nothing() -> Bool {
+  let words = gunbc.roadmap.piece_start.load_words(program: "/bin/gunbc")
+  let text = join(words, " ")
+  all(["--entry dag/gunbc/roadmap/piece_loop_cli.dag --function once ", "--arg only_load=yes"], w => std.algebra.string_contains(s: text, pattern: w))
+}
+
+test fn a_load_without_a_pass_reads_nothing() -> Bool {
+  gunbc.roadmap.piece_loop_cli.once(source: "", state: "", cutover: "", only_load: "yes") == std.process.ExitSuccess
+}
