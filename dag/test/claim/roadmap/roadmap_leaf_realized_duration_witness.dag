@@ -263,8 +263,10 @@ fn the_carriers_prior_is_never_overwritten_by_a_realized_value() -> Bool {
 }
 
 fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bool {
+  let the_carrier = carrier()
+  let the_wide_carrier = wide_carrier()
   let refused = gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_fold(
-    d: carrier(), e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide_carrier(), findings_count: 1), workers: lanes(1),
+    d: the_carrier, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: the_wide_carrier, findings_count: 1), workers: lanes(1),
     item: item(), lines: completed_lines())
   let names_the_leaf_it_cannot_price = match refused {
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: _ } => false
@@ -290,7 +292,7 @@ fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bo
              pattern: "0 working days")
   }
   let realized_instead = gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_fold(
-    d: carrier(), e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: wide_carrier(), findings_count: 1), workers: lanes(1),
+    d: the_carrier, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: the_wide_carrier, findings_count: 1), workers: lanes(1),
     item: item(), lines: fourth_leaf_realized_lines())
   match realized_instead {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false

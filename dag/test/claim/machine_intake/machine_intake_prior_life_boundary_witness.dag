@@ -177,8 +177,9 @@ test fn w_a_policy_refusal_writes_nothing() -> Bool {
 
 
 test fn w_an_archive_already_held_is_a_noop_and_is_not_written_twice() -> Bool {
-  let first = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none)
-  let second = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: first.store), forced_inference: none)
+  let the_subject = subject_p()
+  let first = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: prior_life_full_dry_world(), forced_inference: none)
+  let second = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_all_surfaces(), store: first.store), forced_inference: none)
   (match first.outcome { gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: r) { gunbc.machine_intake.prior_life_boundary.ArchiveWritten { write: _, within: _ } => true  gunbc.machine_intake.prior_life_boundary.ArchiveAlreadyHeld => false })  _ => false })
     && (match second.outcome { gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveEstablished { receipt: r } => (match gunbc.machine_intake.prior_life_boundary.prior_life_receipt_application(r: r) { gunbc.machine_intake.prior_life_boundary.ArchiveAlreadyHeld => true  gunbc.machine_intake.prior_life_boundary.ArchiveWritten { write: _, within: _ } => false })  _ => false })
     && std.algebra.length(xs: first.store.objects) == 1
@@ -276,10 +277,11 @@ fn digests_differ(a: gunbc.machine_intake.prior_life_boundary.PriorLifeArchiveOu
 }
 
 test fn w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly() -> Bool {
+  let the_subject = subject_p()
   let a = [extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 1, severity: "OK", message: "a\n2|OK|b" }, extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 3, severity: "OK", message: "c" }]
   let b = [extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 1, severity: "OK", message: "a" }, extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: 2, severity: "OK", message: "b\n3|OK|c" }]
-  let first = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: a), store: empty_store), forced_inference: none)
-  let second = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: b), store: first.store), forced_inference: none)
+  let first = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: a), store: empty_store), forced_inference: none)
+  let second = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_log(entries: b), store: first.store), forced_inference: none)
   digests_differ(a: first.outcome, b: second.outcome)
     && written_not_held(o: second.outcome)
     && final_event_log_entry(o: first.outcome) == Present { value: 3 }
@@ -287,12 +289,13 @@ test fn w_two_log_populations_that_a_delimiter_join_conflated_archive_distinctly
 }
 
 test fn w_virtual_media_connected_via_and_media_types_are_archived() -> Bool {
+  let the_subject = subject_p()
   let base = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "bmc" }, media_id: "CD1" }, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
   let via = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: base.locator, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaUri, inserted: false, image: none }
   let types = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: base.locator, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd, extdeps.bmc.redfish_virtual_media.MediaDvd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
-  let on_base = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: base), store: empty_store), forced_inference: none)
-  let on_via = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: via), store: on_base.store), forced_inference: none)
-  let on_types = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: types), store: on_base.store), forced_inference: none)
+  let on_base = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: base), store: empty_store), forced_inference: none)
+  let on_via = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: via), store: on_base.store), forced_inference: none)
+  let on_types = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: types), store: on_base.store), forced_inference: none)
   digests_differ(a: on_base.outcome, b: on_via.outcome)
     && digests_differ(a: on_base.outcome, b: on_types.outcome)
     && written_not_held(o: on_via.outcome)
@@ -300,11 +303,12 @@ test fn w_virtual_media_connected_via_and_media_types_are_archived() -> Bool {
 }
 
 test fn w_two_locators_that_render_one_resource_path_archive_distinctly() -> Bool {
+  let the_subject = subject_p()
   let a = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "a/VirtualMedia/b" }, media_id: "c" }, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
   let b = extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaObservation { locator: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaLocator { parent: extdeps.bmc.redfish_virtual_media.UnderManager { manager_id: "a" }, media_id: "b/VirtualMedia/c" }, media_types: [extdeps.bmc.redfish_virtual_media.MediaCd], connected_via: extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected, inserted: false, image: none }
-  let on_a = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: empty_store), forced_inference: none)
-  let on_b = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: b), store: on_a.store), forced_inference: none)
-  let a_again = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: subject_p(), platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: on_a.store), forced_inference: none)
+  let on_a = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: empty_store), forced_inference: none)
+  let on_b = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: b), store: on_a.store), forced_inference: none)
+  let a_again = gunbc.machine_intake.prior_life_boundary.dry_archive_prior_life(key: key_p(), consumed_identity: identity_p(), subject: the_subject, platform: gunbc.machine_intake.prior_life_boundary.mt_jade_platform_ref, world: dry_world(bmc: world_with_media(member: a), store: on_a.store), forced_inference: none)
   extdeps.bmc.redfish_virtual_media.redfish_virtual_media_resource_path(locator: a.locator) == extdeps.bmc.redfish_virtual_media.redfish_virtual_media_resource_path(locator: b.locator)
     && digests_differ(a: on_a.outcome, b: on_b.outcome)
     && written_not_held(o: on_b.outcome)

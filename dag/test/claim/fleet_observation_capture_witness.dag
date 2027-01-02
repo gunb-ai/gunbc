@@ -873,17 +873,18 @@ test fn w_reach_borrowed_from_another_chunk_cannot_mint_silence() -> Bool {
 }
 
 test fn w_silence_refuses_where_the_stream_advanced_past_the_point() -> Bool {
+  let the_local_commit = t_commit_for(payload: "no-host-bytes-received")
   let stream_moved_on = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
-    local_commit: t_commit_for(payload: "no-host-bytes-received"),
+    local_commit: the_local_commit,
     continuity: t_reach(through: 100),
     downstream: std.durable_transfer.DownstreamNotOffered,
   )
   let stopped_here = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
-    local_commit: t_commit_for(payload: "no-host-bytes-received"),
+    local_commit: the_local_commit,
     continuity: t_reach_of_the_empty_chunk(),
     downstream: std.durable_transfer.DownstreamNotOffered,
   )
