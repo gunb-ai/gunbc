@@ -6,23 +6,23 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data forged_fan_literal_source: String = "module probe_bmc_stack_observation_forged_fan\n\nimport std.types { NonEmptyStr }\nimport extdeps.bmc.access_profile { BmcAccessObservation }\nimport product.host_identity { HostIdentity }\nimport product.fan_policy_standing { FanPolicyAuthority }\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\n\nfn forged_fan_host(o: BmcAccessObservation, h: HostIdentity, a: FanPolicyAuthority) -> FanObserveHost {\n  FanObserveHost { host: h, observation: o, account: \"admin\" as NonEmptyStr, authority: a }\n}\n"
 
-data fan_literal_twin_source: String = "module probe_bmc_stack_observation_forged_fan\n\nimport gunbc.machine_intake.fan_observe { FanObserveHost }\n\nfn forged_fan_host(host: FanObserveHost) -> FanObserveHost {\n  host\n}\n"
+data fan_literal_twin_source: String = "module probe_bmc_stack_observation_forged_fan\n\nfn forged_fan_host(host: gunbc.machine_intake.fan_observe.FanObserveHost) -> gunbc.machine_intake.fan_observe.FanObserveHost {\n  host\n}\n"
 
 data fan_read_forged_source: String = "module probe_bmc_stack_observation_fan_read\n\nimport std.types { NonEmptyStr }\nimport std.process { ProcessExit }\nimport gunbc.machine_intake.fan_observe { FanObserveHost, FanObservePolicy, fan_observe_with }\n\nfn fan_read_from_outside(h: FanObserveHost, p: FanObservePolicy) -> ProcessExit {\n  fan_observe_with(host: h, password_file: \"/tmp/pw\" as NonEmptyStr, policy: p)\n}\n"
 
-data fan_read_twin_source: String = "module probe_bmc_stack_observation_fan_read\n\nimport std.process { ProcessExit }\n\nfn fan_read_from_outside(exit: ProcessExit) -> ProcessExit {\n  exit\n}\n"
+data fan_read_twin_source: String = "module probe_bmc_stack_observation_fan_read\n\nfn fan_read_from_outside(exit: std.process.ProcessExit) -> std.process.ProcessExit {\n  exit\n}\n"
 
 data kvm_observe_forged_source: String = "module probe_bmc_stack_observation_kvm_observe\n\nimport std.types { NonEmptyStr }\nimport std.process { ProcessExit }\nimport gunbc.host.megarac_managed_host { AdmittedMegaRacHost }\nimport gunbc.machine_intake.megarac_kvm_observer_observe { KvmObserverProbePaths, megarac_kvm_observer_observe }\n\nfn kvm_probe_from_outside(h: AdmittedMegaRacHost) -> ProcessExit {\n  megarac_kvm_observer_observe(host: h, password_file: \"/tmp/pw\" as NonEmptyStr, run_id: \"1\" as NonEmptyStr, paths: KvmObserverProbePaths { dir_prefix: \"x-\" })\n}\n"
 
-data kvm_observe_twin_source: String = "module probe_bmc_stack_observation_kvm_observe\n\nimport std.process { ProcessExit }\n\nfn kvm_probe_from_outside(exit: ProcessExit) -> ProcessExit {\n  exit\n}\n"
+data kvm_observe_twin_source: String = "module probe_bmc_stack_observation_kvm_observe\n\nfn kvm_probe_from_outside(exit: std.process.ProcessExit) -> std.process.ProcessExit {\n  exit\n}\n"
 
 data kvm_held_forged_source: String = "module probe_bmc_stack_observation_kvm_held\n\nimport std.types { NonEmptyStr }\nimport gunbc.host.megarac_managed_host { AdmittedMegaRacHost }\nimport gunbc.machine_intake.megarac_kvm_observer_observe { KvmObserverProbePaths, KvmProbeHeldRun, megarac_kvm_observer_observe_held }\n\nfn kvm_held_from_outside(h: AdmittedMegaRacHost) -> KvmProbeHeldRun {\n  megarac_kvm_observer_observe_held(host: h, password_file: \"/tmp/pw\" as NonEmptyStr, run_id: \"1\" as NonEmptyStr, paths: KvmObserverProbePaths { dir_prefix: \"x-\" })\n}\n"
 
-data kvm_held_twin_source: String = "module probe_bmc_stack_observation_kvm_held\n\nimport gunbc.machine_intake.megarac_kvm_observer_observe { KvmProbeHeldRun }\n\nfn kvm_held_from_outside(held: KvmProbeHeldRun) -> KvmProbeHeldRun {\n  held\n}\n"
+data kvm_held_twin_source: String = "module probe_bmc_stack_observation_kvm_held\n\nfn kvm_held_from_outside(held: gunbc.machine_intake.megarac_kvm_observer_observe.KvmProbeHeldRun) -> gunbc.machine_intake.megarac_kvm_observer_observe.KvmProbeHeldRun {\n  held\n}\n"
 
 data kvm_release_forged_source: String = "module probe_bmc_stack_observation_kvm_release\n\nimport std.types { NonEmptyStr }\nimport std.process { ProcessExit }\nimport product.host_identity { HostIdentity }\nimport gunbc.machine_intake.megarac_kvm_observer_observe { KvmObserverProbePaths, megarac_kvm_observer_release }\n\nfn kvm_release_from_outside(h: HostIdentity) -> ProcessExit {\n  megarac_kvm_observer_release(host: h, run_id: \"1\" as NonEmptyStr, paths: KvmObserverProbePaths { dir_prefix: \"x-\" })\n}\n"
 
-data kvm_release_twin_source: String = "module probe_bmc_stack_observation_kvm_release\n\nimport std.process { ProcessExit }\n\nfn kvm_release_from_outside(exit: ProcessExit) -> ProcessExit {\n  exit\n}\n"
+data kvm_release_twin_source: String = "module probe_bmc_stack_observation_kvm_release\n\nfn kvm_release_from_outside(exit: std.process.ProcessExit) -> std.process.ProcessExit {\n  exit\n}\n"
 
 data harness_control_source: String = "module probe_bmc_stack_observation_harness_control\nimport std.types { NonEmptyStr }\nimport gunbc.host.managed_host { managed_host_binding_for }\nimport gunbc.machine_intake.fan_observe { FanObserveAdmission, fan_observe_admission }\nfn admission(host: NonEmptyStr) -> FanObserveAdmission { fan_observe_admission(lookup: managed_host_binding_for(host: host)) }\n"
 
