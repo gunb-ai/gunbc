@@ -12,12 +12,12 @@ type Run {
 }
 
 type UnaidedRest
-  = Drops { after: std.measure.Millisecond, from: std.measure.Milliwatt, to: std.measure.Milliwatt }
+  = Drops { level: String, after: std.measure.Millisecond, from: std.measure.Milliwatt, to: std.measure.Milliwatt }
   | Holds { watched: std.measure.Millisecond, level: String, draws: std.measure.Milliwatt }
   | NeverSeenIdle
   | NeverReadUnaided
 
-type SwitchCost { enters_in: std.measure.Millisecond, leaves_in: std.measure.Millisecond }
+type SwitchCost { enters_in: std.measure.Millisecond, leaves_in: std.measure.Millisecond, user_idles_below: std.measure.Permille }
 
 type Transition { by: String, level: String, draws: std.measure.Milliwatt, cost: SwitchCost? }
 
@@ -33,7 +33,7 @@ type RestPlan
   | PolicyAllowsNoDelay
   | NothingToSave
   | WatchedTooShort { watched: std.measure.Millisecond, needed: std.measure.Millisecond }
-  | Ask { by: String, level: String, quiet: std.measure.Millisecond, looks_every: std.measure.Millisecond, saves: std.measure.Milliwatt }
+  | Ask { by: String, level: String, quiet: std.measure.Millisecond, looks_every: std.measure.Millisecond, user_idles_below: std.measure.Permille, saves: std.measure.Milliwatt }
 
 type Gathered { open: std.types.List<Run>, done: std.types.List<std.types.List<Run>> }
 
@@ -65,7 +65,7 @@ fn stretch_ms(stretch: std.types.List<Run>) -> std.nat.Nat { fold(stretch, init:
 
 fn drop_from(first: Run, passed: std.nat.Nat, next: Run) -> UnaidedRest? {
   if next.level != first.level && mw_of(w: next.draws) < mw_of(w: first.draws) {
-    std.optional.Present { value: Drops { after: std.measure.millisecond(count: passed), from: first.draws, to: next.draws } }
+    std.optional.Present { value: Drops { level: first.level, after: std.measure.millisecond(count: passed), from: first.draws, to: next.draws } }
   } else { std.optional.Absent }
 }
 
@@ -93,12 +93,12 @@ fn behaviour_in(stretch: std.types.List<Run>) -> UnaidedRest {
 
 fn stronger(a: UnaidedRest, b: UnaidedRest) -> UnaidedRest {
   match a {
-    Drops { after: x, from: _, to: _ } => match b {
-      Drops { after: y, from: _, to: _ } => if std.measure.millisecond_count(m: y) > std.measure.millisecond_count(m: x) { b } else { a }
+    Drops { level: _, after: x, from: _, to: _ } => match b {
+      Drops { level: _, after: y, from: _, to: _ } => if std.measure.millisecond_count(m: y) > std.measure.millisecond_count(m: x) { b } else { a }
       _ => a
     }
     Holds { watched: x, level: _, draws: _ } => match b {
-      Drops { after: _, from: _, to: _ } => b
+      Drops { level: _, after: _, from: _, to: _ } => b
       Holds { watched: y, level: _, draws: _ } => if std.measure.millisecond_count(m: y) > std.measure.millisecond_count(m: x) { b } else { a }
       _ => a
     }
@@ -107,9 +107,8 @@ fn stronger(a: UnaidedRest, b: UnaidedRest) -> UnaidedRest {
 }
 
 fn unaided_rest(runs: std.types.List<Run>) -> UnaidedRest {
-  let alone = filter(runs, r => r.controller == "")
-  if alone.length() == 0 { NeverReadUnaided } else {
-    fold(idle_stretches(runs: alone), init: NeverSeenIdle, f: (known, s) => stronger(a: known, b: behaviour_in(stretch: s)))
+  if !any(runs, r => r.controller == "") { NeverReadUnaided } else {
+    fold(filter(idle_stretches(runs: runs), s => any(s, r => r.controller == "")), init: NeverSeenIdle, f: (known, s) => stronger(a: known, b: behaviour_in(stretch: s)))
   }
 }
 
@@ -130,7 +129,7 @@ fn transitions(runs: std.types.List<Run>, cost_of: fn(String) -> SwitchCost?) ->
 
 fn without_transition(unaided: UnaidedRest) -> RestPlan {
   match unaided {
-    Drops { after: a, from: _, to: _ } => DropsUnaided { after: a }
+    Drops { level: _, after: a, from: _, to: _ } => DropsUnaided { after: a }
     Holds { watched: w, level: _, draws: d } => HoldsAndNothingTried { watched: w, draws: d }
     _ => UnaidedUnknown
   }
@@ -149,17 +148,20 @@ fn needed_quiet(policy: RestPolicy, cost: SwitchCost, awake: std.nat.Nat, restin
 
 fn settled_without_asking(unaided: UnaidedRest, quiet: std.nat.Nat) -> RestPlan? {
   match unaided {
-    Drops { after: a, from: _, to: _ } => if std.measure.millisecond_count(m: a) <= quiet { std.optional.Present { value: DropsUnaided { after: a } } } else { std.optional.Absent }
+    Drops { level: _, after: a, from: _, to: _ } => if std.measure.millisecond_count(m: a) <= quiet { std.optional.Present { value: DropsUnaided { after: a } } } else { std.optional.Absent }
     Holds { watched: w, level: _, draws: _ } => if std.measure.millisecond_count(m: w) < quiet { std.optional.Present { value: WatchedTooShort { watched: w, needed: std.measure.millisecond(count: quiet) } } } else { std.optional.Absent }
     _ => std.optional.Present { value: UnaidedUnknown }
   }
 }
 
-fn asking(t: Transition, cost: SwitchCost, policy: RestPolicy, awake: std.measure.Milliwatt, unaided: UnaidedRest) -> RestPlan {
+fn looks_within(left: std.nat.Nat, user_idles_below: std.measure.Permille) -> std.nat.Nat { left * 1000 / (1000 + std.measure.permille_count(p: user_idles_below)) }
+
+fn asking(t: Transition, cost: SwitchCost, parts: std.nat.Nat, policy: RestPolicy, level: String, awake: std.measure.Milliwatt, unaided: UnaidedRest) -> RestPlan {
   let delay = std.measure.millisecond_count(m: policy.wake_delay_at_most)
-  let leaves = std.measure.millisecond_count(m: cost.leaves_in)
-  if mw_of(w: awake) <= mw_of(w: t.draws) { NothingToSave }
-  else if leaves >= delay { SwitchSlowerThanPolicyAllows { leaves_in: cost.leaves_in } }
+  let leaves = parts * std.measure.millisecond_count(m: cost.leaves_in)
+  let looks = looks_within(left: std.nat.nat_saturating_sub(a: delay, b: leaves), user_idles_below: cost.user_idles_below)
+  if t.level == level || mw_of(w: awake) <= mw_of(w: t.draws) { NothingToSave }
+  else if looks == 0 { SwitchSlowerThanPolicyAllows { leaves_in: std.measure.millisecond(count: leaves) } }
   else {
     match needed_quiet(policy: policy, cost: cost, awake: mw_of(w: awake), resting: mw_of(w: t.draws)) {
       std.optional.Absent => PolicyAllowsNoDelay
@@ -168,7 +170,8 @@ fn asking(t: Transition, cost: SwitchCost, policy: RestPolicy, awake: std.measur
         std.optional.Absent => Ask {
           by: t.by, level: t.level,
           quiet: std.measure.millisecond(count: quiet),
-          looks_every: std.measure.millisecond(count: std.nat.nat_saturating_sub(a: delay, b: leaves)),
+          looks_every: std.measure.millisecond(count: looks),
+          user_idles_below: cost.user_idles_below,
           saves: std.measure.milliwatt(count: std.nat.nat_saturating_sub(a: mw_of(w: awake), b: mw_of(w: t.draws))),
         }
       }
@@ -176,7 +179,7 @@ fn asking(t: Transition, cost: SwitchCost, policy: RestPolicy, awake: std.measur
   }
 }
 
-fn with_transition(unaided: UnaidedRest, t: Transition, policy: RestPolicy) -> RestPlan {
+fn with_transition(unaided: UnaidedRest, t: Transition, parts: std.nat.Nat, policy: RestPolicy) -> RestPlan {
   match t.cost {
     std.optional.Absent => match unaided {
       NeverSeenIdle => UnaidedUnknown
@@ -184,18 +187,18 @@ fn with_transition(unaided: UnaidedRest, t: Transition, policy: RestPolicy) -> R
       _ => SwitchCostUnread { by: t.by }
     }
     std.optional.Present { value: cost } => match unaided {
-      Drops { after: _, from: awake, to: _ } => asking(t: t, cost: cost, policy: policy, awake: awake, unaided: unaided)
-      Holds { watched: _, level: _, draws: awake } => asking(t: t, cost: cost, policy: policy, awake: awake, unaided: unaided)
+      Drops { level: l, after: _, from: awake, to: _ } => asking(t: t, cost: cost, parts: parts, policy: policy, level: l, awake: awake, unaided: unaided)
+      Holds { watched: _, level: l, draws: awake } => asking(t: t, cost: cost, parts: parts, policy: policy, level: l, awake: awake, unaided: unaided)
       _ => UnaidedUnknown
     }
   }
 }
 
-fn rest_plan(unaided: UnaidedRest, available: std.types.List<Transition>, policy: RestPolicy) -> RestPlan {
+fn rest_plan(unaided: UnaidedRest, available: std.types.List<Transition>, parts: std.nat.Nat, policy: RestPolicy) -> RestPlan {
   match available.first() {
     std.optional.Absent => without_transition(unaided: unaided)
     std.optional.Present { value: t } =>
       if available.length() > 1 { SeveralTransitions { by: map(available, a => a.by) } }
-      else { with_transition(unaided: unaided, t: t, policy: policy) }
+      else { with_transition(unaided: unaided, t: t, parts: parts, policy: policy) }
   }
 }

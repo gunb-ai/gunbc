@@ -10,4 +10,15 @@ data card_rest_policy: product.part_rest.RestPolicy = product.part_rest.RestPoli
   slower_by_at_most: std.measure.permille(count: 20),
 }
 
-data card_rest_policy_standing: PolicyStanding = Approved { ruling: gunbc.design_ruling.card_rest_may_add_100_ms_a_wake_and_2_percent_2027_01_01.card_rest_may_add_100_ms_a_wake_and_2_percent_2027_01_01.reference }
+type Approval { allows: product.part_rest.RestPolicy, ruling: std.decl_ref.DeclarationRef }
+
+data card_rest_approval: Approval = Approval {
+  allows: product.part_rest.RestPolicy { wake_delay_at_most: std.measure.millisecond(count: 100), slower_by_at_most: std.measure.permille(count: 20) },
+  ruling: gunbc.design_ruling.card_rest_may_add_100_ms_a_wake_and_2_percent_2027_01_01.card_rest_may_add_100_ms_a_wake_and_2_percent_2027_01_01.reference,
+}
+
+fn standing_of(policy: product.part_rest.RestPolicy, approval: Approval) -> PolicyStanding {
+  if policy == approval.allows { Approved { ruling: approval.ruling } } else { Proposed }
+}
+
+data card_rest_policy_standing: PolicyStanding = standing_of(policy: card_rest_policy, approval: card_rest_approval)

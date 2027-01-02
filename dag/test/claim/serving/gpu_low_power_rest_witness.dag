@@ -16,28 +16,60 @@ data helped: std.types.List<product.part_rest.Run> = [run(by: "a helper", lasted
 
 test fn work_ends_a_stretch_and_a_drop_outweighs_a_shorter_hold() -> Bool {
   product.part_rest.unaided_rest(runs: held_high) == product.part_rest.Holds { watched: ms(n: 20000), level: "high", draws: mw(n: 40000) }
-    && product.part_rest.unaided_rest(runs: high_then_low) == product.part_rest.Drops { after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
-    && product.part_rest.unaided_rest(runs: concat(concat(held_high, [run(by: "", lasted: 1000, idle: false, level: "high", draws: 90000)]), high_then_low)) == product.part_rest.Drops { after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
+    && product.part_rest.unaided_rest(runs: high_then_low) == product.part_rest.Drops { level: "high", after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
+    && product.part_rest.unaided_rest(runs: concat(concat(held_high, [run(by: "", lasted: 1000, idle: false, level: "high", draws: 90000)]), high_then_low)) == product.part_rest.Drops { level: "high", after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
     && product.part_rest.unaided_rest(runs: [run(by: "", lasted: 9000, idle: false, level: "high", draws: 40000)]) == product.part_rest.NeverSeenIdle
 }
+
+fn alone_for(lasted: std.nat.Nat) -> product.part_rest.Run { run(by: "", lasted: lasted, idle: true, level: "high", draws: 40000) }
 
 test fn what_a_controller_did_never_counts_as_unaided() -> Bool {
   product.part_rest.unaided_rest(runs: helped) == product.part_rest.NeverReadUnaided
     && product.part_rest.unaided_rest(runs: concat(held_high, helped)) == product.part_rest.unaided_rest(runs: held_high)
+    && product.part_rest.unaided_rest(runs: [alone_for(lasted: 3000), run(by: "a helper", lasted: 1000, idle: false, level: "high", draws: 90000), alone_for(lasted: 3000)]) == product.part_rest.Holds { watched: ms(n: 3000), level: "high", draws: mw(n: 40000) }
 }
 
-fn cost(leaves: std.nat.Nat) -> product.part_rest.SwitchCost? { std.optional.Present { value: product.part_rest.SwitchCost { enters_in: ms(n: 20), leaves_in: ms(n: leaves) } } }
+fn cost_of(leaves: std.nat.Nat, idles: std.nat.Nat) -> product.part_rest.SwitchCost? {
+  std.optional.Present { value: product.part_rest.SwitchCost { enters_in: ms(n: 20), leaves_in: ms(n: leaves), user_idles_below: std.measure.permille(count: idles) } }
+}
+
+fn cost(leaves: std.nat.Nat) -> product.part_rest.SwitchCost? { cost_of(leaves: leaves, idles: 0) }
+
+data allowed: product.part_rest.RestPolicy = product.part_rest.RestPolicy { wake_delay_at_most: ms(n: 100), slower_by_at_most: std.measure.permille(count: 20) }
 
 fn plan(unaided: std.types.List<product.part_rest.Run>, aided: std.types.List<product.part_rest.Run>, leaves: std.nat.Nat, delay: std.nat.Nat, slower: std.nat.Nat) -> product.part_rest.RestPlan {
   product.part_rest.rest_plan(
     unaided: product.part_rest.unaided_rest(runs: unaided),
     available: product.part_rest.transitions(runs: aided, cost_of: fn(_by) { cost(leaves: leaves) }),
+    parts: 1,
     policy: product.part_rest.RestPolicy { wake_delay_at_most: ms(n: delay), slower_by_at_most: std.measure.permille(count: slower) },
   )
 }
 
+fn looks_of(parts: std.nat.Nat, idles: std.nat.Nat) -> std.nat.Nat {
+  match product.part_rest.rest_plan(
+    unaided: product.part_rest.unaided_rest(runs: held_high),
+    available: product.part_rest.transitions(runs: helped, cost_of: fn(_by) { cost_of(leaves: 20, idles: idles) }),
+    parts: parts, policy: allowed,
+  ) {
+    product.part_rest.Ask { by: _, level: _, quiet: _, looks_every: l, user_idles_below: _, saves: _ } => std.measure.millisecond_count(m: l)
+    _ => 0
+  }
+}
+
+test fn more_cards_to_wake_and_a_user_that_is_harder_to_tell_apart_leave_less_time_to_look() -> Bool {
+  looks_of(parts: 1, idles: 0) == 80
+    && looks_of(parts: 3, idles: 0) == 40
+    && looks_of(parts: 1, idles: 250) == 64
+    && looks_of(parts: 5, idles: 0) == 0
+}
+
+test fn another_draw_at_the_same_level_is_no_transition() -> Bool {
+  plan(unaided: held_high, aided: [run(by: "a helper", lasted: 60000, idle: true, level: "high", draws: 39000)], leaves: 20, delay: 100, slower: 20) == product.part_rest.NothingToSave
+}
+
 fn ask(quiet: std.nat.Nat, looks: std.nat.Nat, saves: std.nat.Nat) -> product.part_rest.RestPlan {
-  product.part_rest.Ask { by: "a helper", level: "low", quiet: ms(n: quiet), looks_every: ms(n: looks), saves: mw(n: saves) }
+  product.part_rest.Ask { by: "a helper", level: "low", quiet: ms(n: quiet), looks_every: ms(n: looks), user_idles_below: std.measure.permille(count: 0), saves: mw(n: saves) }
 }
 
 test fn the_policy_moves_the_wait_and_the_measured_cost_moves_only_the_looking() -> Bool {
@@ -65,18 +97,17 @@ test fn what_the_part_does_alone_decides_whether_help_is_wanted() -> Bool {
 }
 
 test fn a_way_nobody_tried_or_timed_or_chose_is_not_assumed() -> Bool {
-  let policy = product.part_rest.RestPolicy { wake_delay_at_most: ms(n: 100), slower_by_at_most: std.measure.permille(count: 20) }
   let held = product.part_rest.unaided_rest(runs: held_high)
   let untimed = product.part_rest.transitions(runs: helped, cost_of: fn(_by) { none })
   let two = product.part_rest.transitions(runs: concat(helped, [run(by: "another", lasted: 5000, idle: true, level: "low", draws: 9000)]), cost_of: fn(_by) { cost(leaves: 20) })
-  product.part_rest.rest_plan(unaided: held, available: [] as std.types.List<product.part_rest.Transition>, policy: policy) == product.part_rest.HoldsAndNothingTried { watched: ms(n: 20000), draws: mw(n: 40000) }
-    && product.part_rest.rest_plan(unaided: held, available: untimed, policy: policy) == product.part_rest.SwitchCostUnread { by: "a helper" }
-    && product.part_rest.rest_plan(unaided: held, available: two, policy: policy) == product.part_rest.SeveralTransitions { by: ["a helper", "another"] }
+  product.part_rest.rest_plan(unaided: held, available: [] as std.types.List<product.part_rest.Transition>, parts: 1, policy: allowed) == product.part_rest.HoldsAndNothingTried { watched: ms(n: 20000), draws: mw(n: 40000) }
+    && product.part_rest.rest_plan(unaided: held, available: untimed, parts: 1, policy: allowed) == product.part_rest.SwitchCostUnread { by: "a helper" }
+    && product.part_rest.rest_plan(unaided: held, available: two, parts: 1, policy: allowed) == product.part_rest.SeveralTransitions { by: ["a helper", "another"] }
 }
 
 fn recorded(machine: String, kind: String, timed_kind: String) -> String {
   let text = join(["a heading", join(["r", machine, "card", kind, "", "60000", "idle", "P0", "44000"], ","), join(["r", machine, "card", kind, "gpu-rest.service", "60000", "idle", "P8", "13000"], ",")], "\n")
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14"], ",")], "\n"))
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14", "34"], ",")], "\n"))
   join(map(gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: text), costs: costs, policy: gunbc.serving.card_rest_policy.card_rest_policy), p => gunbc.fleet.part_rest_converge.plan_text(plan: p.plan)), "; ")
 }
 
@@ -87,46 +118,51 @@ test fn the_names_of_machine_and_model_do_not_decide_but_a_cost_is_not_borrowed_
 
 fn plans_on(machine: String) -> std.types.List<product.part_rest.RestPlan> { map(filter(gunbc.fleet.part_rest_converge.fleet_rests(), p => p.machine == machine && p.kind != "EPYC 7002 package"), p => p.plan) }
 
-fn asked(p: product.part_rest.RestPlan) -> Bool { match p { product.part_rest.Ask { by: _, level: _, quiet: _, looks_every: _, saves: _ } => true  _ => false } }
+fn asked(p: product.part_rest.RestPlan) -> Bool { match p { product.part_rest.Ask { by: _, level: _, quiet: _, looks_every: _, user_idles_below: _, saves: _ } => true  _ => false } }
 fn untried(p: product.part_rest.RestPlan) -> Bool { match p { product.part_rest.HoldsAndNothingTried { watched: _, draws: _ } => true  _ => false } }
 
-test fn the_recording_settles_four_cards_and_leaves_the_rest_open() -> Bool {
-  plans_on(machine: "ken").length() == 3 && !any(plans_on(machine: "ken"), p => !asked(p: p))
+test fn the_recording_asks_one_card_refuses_three_that_wake_in_turn_and_leaves_the_rest_open() -> Bool {
+  plans_on(machine: "ken").length() == 3 && !any(plans_on(machine: "ken"), p => p != product.part_rest.SwitchSlowerThanPolicyAllows { leaves_in: ms(n: 126) })
     && plans_on(machine: "dan").length() == 1 && !any(plans_on(machine: "dan"), p => !asked(p: p))
     && plans_on(machine: "lionel").length() == 2 && !any(plans_on(machine: "lionel"), p => p != product.part_rest.UnaidedUnknown)
     && !any(concat(plans_on(machine: "john"), plans_on(machine: "srv1")), p => !untried(p: p))
 }
 
-data desired: gunbc.fleet.part_rest_converge.DesiredRest = gunbc.fleet.part_rest_converge.DesiredRest { looks_every: ms(n: 86), cards: [gunbc.fleet.part_rest_converge.CardRest { card: "card", level: "low", quiet: ms(n: 5000) }] }
+data desired: gunbc.fleet.part_rest_converge.DesiredRest = gunbc.fleet.part_rest_converge.DesiredRest { looks_every: ms(n: 86), user_idles_below: std.measure.permille(count: 34), cards: [gunbc.fleet.part_rest_converge.CardRest { card: "card", level: "low", quiet: ms(n: 5000) }] }
 
-fn observed(command: String?, runs: std.types.List<product.part_rest.Run>) -> gunbc.fleet.part_rest_converge.ObservedRest { gunbc.fleet.part_rest_converge.ObservedRest { command: command, runs: runs } }
+fn observed(command: String?, runs: std.types.List<product.part_rest.Run>) -> gunbc.fleet.part_rest_converge.ObservedRest { gunbc.fleet.part_rest_converge.ObservedRest { command: command, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, runs: runs } }
 
 fn said(command: String?, runs: std.types.List<product.part_rest.Run>) -> String {
   gunbc.fleet.part_rest_converge.assessment_text(a: gunbc.fleet.part_rest_converge.assess_rest(desired: desired, observed: observed(command: command, runs: runs)))
 }
 
-data wanted_command: String = "/usr/bin/python3 -I /usr/local/sbin/gpu-rest.py 86 card,low,5000"
+data wanted_command: String = "/usr/bin/python3 -I /usr/local/sbin/gpu-rest.py 86 34 card,low,5000"
 
 fn wanted() -> String? { std.optional.Present { value: wanted_command } }
 
 test fn a_running_controller_is_not_enough_and_a_resting_card_is_not_enough() -> Bool {
   let resting = [run(by: "", lasted: 10000, idle: true, level: "low", draws: 10000)]
-  let awake = [run(by: "", lasted: 10000, idle: true, level: "high", draws: 40000)]
+  let second = run(by: "", lasted: 1000, idle: true, level: "high", draws: 40000)
+  let at_work_low = run(by: "", lasted: 1000, idle: false, level: "low", draws: 30000)
+  let awake = [second, second, second, second, second, second, second, second, second]
   let busy = [run(by: "", lasted: 10000, idle: false, level: "high", draws: 90000)]
   said(command: wanted(), runs: resting) == "as desired"
     && said(command: wanted(), runs: awake) == "DIFFERS: card stayed awake without work for longer than its wait"
     && said(command: wanted(), runs: busy) == "NOT SETTLED: card was not idle for longer than its wait"
+    && said(command: wanted(), runs: [run(by: "", lasted: 1000, idle: true, level: "low", draws: 10000), run(by: "", lasted: 1000, idle: false, level: "high", draws: 90000), run(by: "", lasted: 7000, idle: true, level: "high", draws: 40000), run(by: "", lasted: 1000, idle: true, level: "high", draws: 40000)]) == "DIFFERS: card stayed awake without work for longer than its wait"
+    && said(command: wanted(), runs: concat(resting, [at_work_low, at_work_low])) == "DIFFERS: card was kept in its resting state at work"
+    && said(command: wanted(), runs: concat(resting, [at_work_low])) == "as desired"
     && said(command: none, runs: resting) == "DIFFERS: no controller is running"
     && said(command: std.optional.Present { value: "another" }, runs: resting) == "DIFFERS: the controller runs as: another"
 }
 
 fn answered(code: Int, out: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: "" } }
 
-fn converged(standing: gunbc.serving.card_rest_policy.PolicyStanding, command: String, level: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+fn converged(standing: gunbc.serving.card_rest_policy.PolicyStanding, command: String, files: gunbc.fleet.host_boot_script_step.BootFilesStanding, level: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
   let sample = join(["card, ", level, ", 0, 12.50\n"], "")
   gunbc.fleet.part_rest_converge.converge_rest(
     desired: desired, standing: standing,
-    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: desired, run: fn(argv) {
+    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: desired, files: fn() { files }, run: fn(argv) {
       if any(argv, a => a == "nvidia-smi") { answered(code: 124, out: join([sample, sample, sample, sample, sample, sample, sample, sample], "")) }
       else if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: concat(command, "\n")) }
     }) },
@@ -135,9 +171,51 @@ fn converged(standing: gunbc.serving.card_rest_policy.PolicyStanding, command: S
 }
 
 test fn a_proposed_policy_never_reaches_a_machine() -> Bool {
+  let in_place = gunbc.fleet.host_boot_script_step.BootFilesInPlace
   let approved = gunbc.serving.card_rest_policy.Approved { ruling: std.decl_ref.DeclarationRef { module_path: "a.ruling", decl_name: "a_ruling", field: std.decl_ref.WholeDeclaration } }
-  converged(standing: gunbc.serving.card_rest_policy.Proposed, command: "", level: "low").text == "rest: NOT APPLIED, its policy is only proposed; DIFFERS: no controller is running"
-    && converged(standing: approved, command: "", level: "low").text == "rest: REFUSED at apply: reached"
-    && converged(standing: gunbc.serving.card_rest_policy.Proposed, command: wanted_command, level: "low").holds
-    && !converged(standing: approved, command: wanted_command, level: "high").holds
+  converged(standing: gunbc.serving.card_rest_policy.Proposed, command: "", files: in_place, level: "low").text == "rest: NOT APPLIED, its policy is only proposed; DIFFERS: no controller is running"
+    && converged(standing: approved, command: "", files: in_place, level: "low").text == "rest: REFUSED at apply: reached"
+    && converged(standing: gunbc.serving.card_rest_policy.Proposed, command: wanted_command, files: in_place, level: "low").holds
+    && converged(standing: approved, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "the script differs" }, level: "low").text == "rest: REFUSED at apply: reached"
+    && !converged(standing: approved, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: "no answer" }, level: "low").holds
+    && !converged(standing: approved, command: wanted_command, files: in_place, level: "high").holds
+}
+
+test fn an_approval_covers_only_the_figures_it_was_given_for() -> Bool {
+  let given = gunbc.serving.card_rest_policy.card_rest_approval
+  let wider = product.part_rest.RestPolicy { wake_delay_at_most: ms(n: 101), slower_by_at_most: std.measure.permille(count: 20) }
+  gunbc.serving.card_rest_policy.standing_of(policy: given.allows, approval: given) == gunbc.serving.card_rest_policy.Approved { ruling: given.ruling }
+    && gunbc.serving.card_rest_policy.standing_of(policy: wider, approval: given) == gunbc.serving.card_rest_policy.Proposed
+}
+
+fn two_runs(card: String, kind: String, alone_level: String) -> std.types.List<String> {
+  [join(["r", "here", card, kind, "", "60000", "idle", alone_level, "44000"], ","), join(["r", "here", card, kind, "gpu-rest.service", "60000", "idle", "P8", "13000"], ",")]
+}
+
+fn desired_from(recordings: std.types.List<String>, leaves: String) -> gunbc.fleet.part_rest_converge.DesiredRest {
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join(["one model", "gpu-rest.service", "somewhere", "14", leaves, "34"], ",")], "\n"))
+  gunbc.fleet.part_rest_converge.desired_rest(machine: "here", planned: gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: join(concat(["a heading"], recordings), "\n")), costs: costs, policy: allowed))
+}
+
+test fn the_command_follows_from_the_recordings() -> Bool {
+  let one = two_runs(card: "a", kind: "one model", alone_level: "P0")
+  let two = concat(one, two_runs(card: "b", kind: "one model", alone_level: "P0"))
+  let mixed = concat(concat(one, two_runs(card: "c", kind: "another model", alone_level: "P0")), two_runs(card: "d", kind: "one model", alone_level: "P8"))
+  gunbc.fleet.part_rest_converge.rest_command(desired: desired_from(recordings: one, leaves: "42")) == "/usr/local/sbin/gpu-rest.py 56 34 a,P8,5000"
+    && gunbc.fleet.part_rest_converge.rest_command(desired: desired_from(recordings: two, leaves: "42")) == "/usr/local/sbin/gpu-rest.py 15 34 a,P8,5000 b,P8,5000"
+    && gunbc.fleet.part_rest_converge.rest_command(desired: desired_from(recordings: mixed, leaves: "42")) == "/usr/local/sbin/gpu-rest.py 56 34 a,P8,5000"
+    && desired_from(recordings: two, leaves: "50").cards.length() == 0
+}
+
+fn withdrawn(command: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  let nothing = desired_from(recordings: [] as std.types.List<String>, leaves: "42")
+  gunbc.fleet.part_rest_converge.converge_rest(
+    desired: nothing, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
+    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: nothing, files: fn() { gunbc.fleet.host_boot_script_step.BootFilesInPlace }, run: fn(_argv) { if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: command) } }) },
+    apply: fn() { std.optional.Present { value: gunbc.fleet.host_boot_script_step.StepStop { stage: "apply", cause: "reached", may_have_run: false, script_written: false } } },
+  )
+}
+
+test fn a_controller_nobody_wants_is_withdrawn_and_its_absence_is_enough() -> Bool {
+  withdrawn(command: "an older helper").text == "rest: REFUSED at apply: reached" && withdrawn(command: "").holds
 }

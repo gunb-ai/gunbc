@@ -10,35 +10,44 @@ type PlannedRest { machine: String, part: String, kind: String, unaided: product
 
 type CardRest { card: String, level: String, quiet: std.measure.Millisecond }
 
-type DesiredRest { looks_every: std.measure.Millisecond, cards: std.types.List<CardRest> }
+type DesiredRest { looks_every: std.measure.Millisecond, user_idles_below: std.measure.Permille, cards: std.types.List<CardRest> }
 
-type ObservedRest { command: String?, runs: std.types.List<product.part_rest.Run> }
+type ObservedRest { command: String?, files: gunbc.fleet.host_boot_script_step.BootFilesStanding, runs: std.types.List<product.part_rest.Run> }
 
 type RestDeviation
   = ControllerNotRunning
   | ControllerRunsOtherwise { runs: String }
   | CardStaysAwake { card: String }
+  | CardKeptDownAtWork { card: String }
+  | ControllerNotWanted { runs: String }
+  | FilesDiffer { what: String }
 
-type RestUnknown = CardNotIdleLongEnough { card: String }
+type RestUnknown
+  = CardNotIdleLongEnough { card: String }
+  | FilesNotRead { cause: String }
 
-fn planned_rest(p: gunbc.fleet.part_rest_readings.PartRuns, costs: std.types.List<gunbc.fleet.part_rest_readings.ReadCost>, policy: product.part_rest.RestPolicy) -> PlannedRest {
+fn planned_rest(p: gunbc.fleet.part_rest_readings.PartRuns, costs: std.types.List<gunbc.fleet.part_rest_readings.ReadCost>, parts: std.nat.Nat, policy: product.part_rest.RestPolicy) -> PlannedRest {
   let unaided = product.part_rest.unaided_rest(runs: p.runs)
   let available = product.part_rest.transitions(runs: p.runs, cost_of: fn(by) { gunbc.fleet.part_rest_readings.cost_for(costs: costs, kind: p.kind, controller: by) })
-  PlannedRest { machine: p.machine, part: p.part, kind: p.kind, unaided: unaided, available: available, plan: product.part_rest.rest_plan(unaided: unaided, available: available, policy: policy) }
+  PlannedRest { machine: p.machine, part: p.part, kind: p.kind, unaided: unaided, available: available, plan: product.part_rest.rest_plan(unaided: unaided, available: available, parts: parts, policy: policy) }
 }
 
 fn planned_rests(parts: std.types.List<gunbc.fleet.part_rest_readings.PartRuns>, costs: std.types.List<gunbc.fleet.part_rest_readings.ReadCost>, policy: product.part_rest.RestPolicy) -> std.types.List<PlannedRest> {
-  map(parts, p => planned_rest(p: p, costs: costs, policy: policy))
+  let alone = map(parts, p => planned_rest(p: p, costs: costs, parts: 1, policy: policy))
+  map(parts, p => planned_rest(p: p, costs: costs, parts: std.nat.nat_max(a: 1, b: filter(alone, a => a.machine == p.machine && asks(plan: a.plan)).length()), policy: policy))
 }
+
+fn asks(plan: product.part_rest.RestPlan) -> Bool { match plan { product.part_rest.Ask { by: _, level: _, quiet: _, looks_every: _, user_idles_below: _, saves: _ } => true  _ => false } }
 
 fn ms_count(m: std.measure.Millisecond) -> std.nat.Nat { std.measure.millisecond_count(m: m) }
 
 fn desired_rest(machine: String, planned: std.types.List<PlannedRest>) -> DesiredRest {
-  fold(filter(planned, p => p.machine == machine), init: DesiredRest { looks_every: std.measure.millisecond(count: 0), cards: [] as std.types.List<CardRest> }, f: (d, p) => match p.plan {
-    product.part_rest.Ask { by: by, level: level, quiet: quiet, looks_every: looks, saves: _ } =>
+  fold(filter(planned, p => p.machine == machine), init: DesiredRest { looks_every: std.measure.millisecond(count: 0), user_idles_below: std.measure.permille(count: 0), cards: [] as std.types.List<CardRest> }, f: (d, p) => match p.plan {
+    product.part_rest.Ask { by: by, level: level, quiet: quiet, looks_every: looks, user_idles_below: idles, saves: _ } =>
       if by != (rest_unit_name as String) { d } else {
         DesiredRest {
           looks_every: if d.cards.length() == 0 || ms_count(m: looks) < ms_count(m: d.looks_every) { looks } else { d.looks_every },
+          user_idles_below: if d.cards.length() == 0 || std.measure.permille_count(p: idles) < std.measure.permille_count(p: d.user_idles_below) { idles } else { d.user_idles_below },
           cards: concat(d.cards, [CardRest { card: p.part, level: level, quiet: quiet }]),
         }
       }
@@ -49,8 +58,8 @@ fn desired_rest(machine: String, planned: std.types.List<PlannedRest>) -> Desire
 data rest_script: std.types.List<String> = [
   "#!/usr/bin/python3 -I",
   "import ctypes as C,os,signal,socket,sys,time",
-  "TICK=int(sys.argv[1])/1000",
-  "ASKED=\{u:(int(p[1:]),int(q)/1000) for u,p,q in (a.split(\",\") for a in sys.argv[2:])\}",
+  "TICK,QUIET=int(sys.argv[1])/1000,int(sys.argv[2])/1000",
+  "ASKED=\{u:(int(p[1:]),int(q)/1000) for u,p,q in (a.split(\",\") for a in sys.argv[3:])\}",
   "U,V=C.c_uint,C.c_void_p",
   "ver=open(\"/sys/module/nvidia/version\").read().strip()",
   "paths=[\"/usr/lib/x86_64-linux-gnu/libnvidia-api.so.1\",\"/usr/local/lib/gunbc/libnvidia-api.so.\"+ver]",
@@ -80,28 +89,42 @@ data rest_script: std.types.List<String> = [
   "    cards[u]=(d,by_bus[p.bus])",
   "def busy(d):",
   "    x=Use(); return ml.nvmlDeviceGetUtilizationRates(d,C.byref(x))!=0 or x.gpu>0",
+  "class Proc(C.Structure): _fields_=[(\"pid\",U),(\"mem\",C.c_ulonglong),(\"gi\",U),(\"ci\",U)]",
+  "def users(d):",
+  "    n=U(64); a=(Proc*64)(); return None if ml.nvmlDeviceGetComputeRunningProcesses_v3(d,C.byref(n),a) else \{a[i].pid for i in range(n.value)\}",
+  "def spent(pid):",
+  "    try: return time.clock_gettime((~pid<<3)|2)",
+  "    except OSError: return None",
   "def stop(*a): sys.exit(0)",
   "for g in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(g,stop)",
   "def ready():",
   "    at=os.environ.get(\"NOTIFY_SOCKET\")",
   "    if at:",
   "        with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as s: s.connect(\"\\0\"+at[1:] if at[0]==\"@\" else at); s.send(b\"READY=1\")",
-  "resting=\{u:False for u in cards\}; worked=\{u:time.monotonic() for u in cards\}",
+  "resting=\{u:False for u in cards\}; worked=\{u:time.monotonic() for u in cards\}; used=\{u:\{\} for u in cards\}; looked=time.monotonic()",
+  "def put(u,rest):",
+  "    if rest!=resting[u]: ok(force(cards[u][1],ASKED[u][0] if rest else 16,0),\"power state\"); resting[u]=rest",
   "ready()",
   "try:",
   "    while True:",
+  "        now=time.monotonic(); most=QUIET*(now-looked); looked=now",
+  "        for u in cards:",
+  "            seen=\{p:spent(p) for p in used[u]\}",
+  "            if any(s is not None and used[u][p] is not None and s-used[u][p]>most for p,s in seen.items()): worked[u]=now",
+  "            used[u]=seen",
+  "        for u in cards: put(u,resting[u] and worked[u]!=now)",
   "        for u,(d,h) in cards.items():",
-  "            now=time.monotonic()",
-  "            if busy(d): worked[u]=now",
-  "            level,wait=ASKED[u]; want=now-worked[u]>=wait",
-  "            if want!=resting[u]: ok(force(h,level if want else 16,0),\"power state\"); resting[u]=want",
-  "        time.sleep(TICK)",
+  "            has=users(d)",
+  "            if has is None or has-set(used[u]) or busy(d): worked[u]=now",
+  "            used[u]=\{p:used[u][p] if p in used[u] else spent(p) for p in has or ()\}",
+  "            put(u,now-worked[u]>=ASKED[u][1])",
+  "        time.sleep(max(0,now+TICK-time.monotonic()))",
   "finally:",
   "    for u,(d,h) in cards.items(): print(u,\"back to automatic:\",force(h,16,0),flush=True)",
 ]
 
 fn rest_command(desired: DesiredRest) -> String {
-  join(concat([rest_script_path as String, to_string(ms_count(m: desired.looks_every))], map(desired.cards, c => join([c.card, c.level, to_string(ms_count(m: c.quiet))], ","))), " ")
+  join(concat([rest_script_path as String, to_string(ms_count(m: desired.looks_every)), to_string(std.measure.permille_count(p: desired.user_idles_below))], map(desired.cards, c => join([c.card, c.level, to_string(ms_count(m: c.quiet))], ","))), " ")
 }
 
 fn running_command(desired: DesiredRest) -> String { join([rest_interpreter as String, rest_command(desired: desired)], " ") }
@@ -129,29 +152,50 @@ fn rest_files(desired: DesiredRest) -> gunbc.fleet.host_boot_script_step.BootScr
 
 fn controller_deviations(desired: DesiredRest, command: String?) -> std.types.List<RestDeviation> {
   match command {
-    std.optional.Absent => [ControllerNotRunning]
-    std.optional.Present { value: c } => if c == running_command(desired: desired) { [] as std.types.List<RestDeviation> } else { [ControllerRunsOtherwise { runs: c }] }
+    std.optional.Absent => if desired.cards.length() == 0 { [] as std.types.List<RestDeviation> } else { [ControllerNotRunning] }
+    std.optional.Present { value: c } => if desired.cards.length() == 0 { [ControllerNotWanted { runs: c }] } else if c == running_command(desired: desired) { [] as std.types.List<RestDeviation> } else { [ControllerRunsOtherwise { runs: c }] }
   }
 }
 
 type SeenCard { card: String, seen: CardSeen }
 
-type CardSeen = Rested | StayedAwake | TooShort
+type CardSeen = Rested | StayedAwake | KeptDownAtWork | TooShort
+
+type Passing { passed: std.nat.Nat, late: std.types.List<product.part_rest.Run> }
+
+fn runs_after(stretch: std.types.List<product.part_rest.Run>, wait: std.nat.Nat) -> std.types.List<product.part_rest.Run> {
+  let walked = fold(stretch, init: Passing { passed: 0, late: [] as std.types.List<product.part_rest.Run> }, f: (p, r) => Passing {
+    passed: p.passed + ms_count(m: r.lasted),
+    late: if p.passed > wait { concat(p.late, [r]) } else { p.late },
+  })
+  walked.late
+}
+
+type WorkAtRest { before: Bool, twice: Bool }
+
+fn kept_down(runs: std.types.List<product.part_rest.Run>, level: String) -> Bool {
+  let walked = fold(runs, init: WorkAtRest { before: false, twice: false }, f: (w, r) => {
+    let down = !r.idle && r.level == level
+    WorkAtRest { before: down, twice: w.twice || (w.before && down) }
+  })
+  walked.twice
+}
 
 fn card_seen(c: CardRest, looks_every: std.measure.Millisecond, runs: std.types.List<product.part_rest.Run>) -> CardSeen {
   let own = filter(runs, r => r.part == c.card)
-  if any(own, r => r.idle && r.level == c.level) { Rested } else {
-    let longest = fold(product.part_rest.idle_stretches(runs: own), init: 0, f: (m, s) => std.nat.nat_max(a: m, b: product.part_rest.stretch_ms(stretch: s)))
-    if longest > ms_count(m: c.quiet) + ms_count(m: looks_every) + 1000 { StayedAwake } else { TooShort }
-  }
+  let late = flat_map(product.part_rest.idle_stretches(runs: own), s => runs_after(stretch: s, wait: ms_count(m: c.quiet) + ms_count(m: looks_every) + 1000))
+  if kept_down(runs: own, level: c.level) { KeptDownAtWork }
+  else if any(late, r => r.level != c.level) { StayedAwake }
+  else if any(own, r => r.idle && r.level == c.level) { Rested }
+  else { TooShort }
 }
 
 fn assess_rest(desired: DesiredRest, observed: ObservedRest) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
   let seen = map(desired.cards, c => SeenCard { card: c.card, seen: card_seen(c: c, looks_every: desired.looks_every, runs: observed.runs) })
   std.goal_assessment.assess_by_deviations_and_unknowns(
     evidence: running_command(desired: desired),
-    deviations: concat(controller_deviations(desired: desired, command: observed.command), flat_map(seen, s => match s.seen { StayedAwake => [CardStaysAwake { card: s.card }]  _ => [] as std.types.List<RestDeviation> })),
-    unknowns: flat_map(seen, s => match s.seen { TooShort => [CardNotIdleLongEnough { card: s.card }]  _ => [] as std.types.List<RestUnknown> }),
+    deviations: concat(concat(controller_deviations(desired: desired, command: observed.command), match observed.files { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: w } => [FilesDiffer { what: w }]  _ => [] as std.types.List<RestDeviation> }), flat_map(seen, s => match s.seen { StayedAwake => [CardStaysAwake { card: s.card }]  KeptDownAtWork => [CardKeptDownAtWork { card: s.card }]  _ => [] as std.types.List<RestDeviation> })),
+    unknowns: concat(match observed.files { gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: w } => [FilesNotRead { cause: w }]  _ => [] as std.types.List<RestUnknown> }, flat_map(seen, s => match s.seen { TooShort => [CardNotIdleLongEnough { card: s.card }]  _ => [] as std.types.List<RestUnknown> })),
   )
 }
 
@@ -159,12 +203,18 @@ fn deviation_text(d: RestDeviation) -> String {
   match d {
     ControllerNotRunning => "no controller is running"
     ControllerRunsOtherwise { runs: r } => concat("the controller runs as: ", r)
+    CardKeptDownAtWork { card: c } => concat(c, " was kept in its resting state at work")
+    FilesDiffer { what: w } => w
+    ControllerNotWanted { runs: r } => concat("no card here is to be asked, and a controller runs as: ", r)
     CardStaysAwake { card: c } => concat(c, " stayed awake without work for longer than its wait")
   }
 }
 
 fn unknown_text(u: RestUnknown) -> String {
-  match u { CardNotIdleLongEnough { card: c } => concat(c, " was not idle for longer than its wait") }
+  match u {
+    CardNotIdleLongEnough { card: c } => concat(c, " was not idle for longer than its wait")
+    FilesNotRead { cause: c } => concat("its files were not read: ", c)
+  }
 }
 
 fn assessment_text(a: std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String>) -> String {
@@ -176,7 +226,7 @@ fn assessment_text(a: std.goal_assessment.GoalAssessment<String, RestDeviation, 
   }
 }
 
-fn concerns_the_controller(d: RestDeviation) -> Bool { match d { CardStaysAwake { card: _ } => false  _ => true } }
+fn concerns_the_controller(d: RestDeviation) -> Bool { match d { CardStaysAwake { card: _ } => false  CardKeptDownAtWork { card: _ } => false  _ => true } }
 
 fn command_differs(a: std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String>) -> Bool {
   match a {
@@ -187,15 +237,13 @@ fn command_differs(a: std.goal_assessment.GoalAssessment<String, RestDeviation, 
 }
 
 fn converge_rest(desired: DesiredRest, standing: gunbc.serving.card_rest_policy.PolicyStanding, inspect: fn() -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String>, apply: fn() -> gunbc.fleet.host_boot_script_step.StepStop?) -> gunbc.fleet.host_boot_script_step.HostStepReport {
-  if desired.cards.length() == 0 { gunbc.fleet.host_boot_script_step.HostStepReport { holds: true, text: "rest: no card here is to be asked" } } else {
-    let found = inspect()
-    if !command_differs(a: found) { settled(a: found) } else {
-      match standing {
-        gunbc.serving.card_rest_policy.Proposed => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: concat("rest: NOT APPLIED, its policy is only proposed; ", assessment_text(a: found)) }
-        gunbc.serving.card_rest_policy.Approved { ruling: _ } => match apply() {
-          std.optional.Present { value: stop } => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: join(["rest: REFUSED at ", stop.stage, ": ", stop.cause], "") }
-          std.optional.Absent => settled(a: inspect())
-        }
+  let found = inspect()
+  if !command_differs(a: found) { settled(a: found) } else {
+    match standing {
+      gunbc.serving.card_rest_policy.Proposed => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: concat("rest: NOT APPLIED, its policy is only proposed; ", assessment_text(a: found)) }
+      gunbc.serving.card_rest_policy.Approved { ruling: _ } => match apply() {
+        std.optional.Present { value: stop } => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: join(["rest: REFUSED at ", stop.stage, ": ", stop.cause], "") }
+        std.optional.Absent => settled(a: inspect())
       }
     }
   }
@@ -222,22 +270,31 @@ fn samples_needed(desired: DesiredRest) -> std.nat.Nat {
   fold(desired.cards, init: 0, f: (m, c) => std.nat.nat_max(a: m, b: ms_count(m: c.quiet))) / 1000 + 5
 }
 
-fn inspect_rest(desired: DesiredRest, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
+fn inspect_rest(desired: DesiredRest, files: fn() -> gunbc.fleet.host_boot_script_step.BootFilesStanding, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
   match run(["ps", "-o", "args=", "-C", rest_program as String]) {
     gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: command, stderr: _ } =>
-      match run(["timeout", to_string(samples_needed(desired: desired)), "nvidia-smi", "--query-gpu=uuid,pstate,utilization.gpu,power.draw", "--format=csv,noheader,nounits", "-l", "1"]) {
+      if desired.cards.length() == 0 { assess_rest(desired: desired, observed: ObservedRest { command: if x == 0 { std.optional.Present { value: std.algebra.trim(s: command) } } else { std.optional.Absent }, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, runs: [] as std.types.List<product.part_rest.Run> }) } else { match run(["timeout", to_string(samples_needed(desired: desired)), "nvidia-smi", "--query-gpu=uuid,pstate,utilization.gpu,power.draw", "--format=csv,noheader,nounits", "-l", "1"]) {
         gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: samples, stderr: e } => {
           let runs = flat_map(split(samples, separator: "\n"), l => sampled_run(line: l))
           if runs.length() == 0 { std.goal_assessment.GoalAssessmentRefused { cause: concat("no card answered: ", e) } } else {
-            assess_rest(desired: desired, observed: ObservedRest { command: if x == 0 { std.optional.Present { value: std.algebra.trim(s: command) } } else { std.optional.Absent }, runs: runs })
+            assess_rest(desired: desired, observed: ObservedRest { command: if x == 0 { std.optional.Present { value: std.algebra.trim(s: command) } } else { std.optional.Absent }, files: files(), runs: runs })
           }
         }
         gunbc.host_command_binding.LegUnanswered { cause: c } => std.goal_assessment.GoalAssessmentRefused { cause: c }
         gunbc.host_command_binding.LegNotDispatched { reason: r } => std.goal_assessment.GoalAssessmentRefused { cause: r }
-      }
+      } }
     gunbc.host_command_binding.LegUnanswered { cause: c } => std.goal_assessment.GoalAssessmentRefused { cause: c }
     gunbc.host_command_binding.LegNotDispatched { reason: r } => std.goal_assessment.GoalAssessmentRefused { cause: r }
   }
+}
+
+fn rest_standing(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, desired: DesiredRest) -> fn() -> gunbc.fleet.host_boot_script_step.BootFilesStanding {
+  let legs = gunbc.fleet.host_boot_script_step.boot_script_legs(subject: subject, context: context, files: rest_files(desired: desired))
+  legs.standing
+}
+
+fn withdraw_rest(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.fleet.host_boot_script_step.StepStop? {
+  gunbc.fleet.host_boot_script_step.leg_stop(stage: "stop the controller", leg: gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_disable_now_argv(unit: rest_unit_name)))
 }
 
 fn install_rest(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, desired: DesiredRest) -> gunbc.fleet.host_boot_script_step.StepStop? {
@@ -267,7 +324,7 @@ fn plan_text(plan: product.part_rest.RestPlan) -> String {
     product.part_rest.PolicyAllowsNoDelay => "not asked: the policy allows no slowdown"
     product.part_rest.NothingToSave => "not asked: nothing to save"
     product.part_rest.WatchedTooShort { watched: w, needed: n } => join(["WATCHED TOO SHORT: ", ms_text(m: w), " of ", ms_text(m: n)], "")
-    product.part_rest.Ask { by: b, level: l, quiet: q, looks_every: e, saves: s } => join(["ask for ", l, " through ", b, " after ", ms_text(m: q), ", looking every ", ms_text(m: e), ", saves ", mw_text(w: s)], "")
+    product.part_rest.Ask { by: b, level: l, quiet: q, looks_every: e, user_idles_below: u, saves: s } => join(["ask for ", l, " through ", b, " after ", ms_text(m: q), ", looking every ", ms_text(m: e), " for a user above ", to_string(std.measure.permille_count(p: u)), " permille of a core, saves ", mw_text(w: s)], "")
   }
 }
 
@@ -279,8 +336,8 @@ fn rest_report() -> std.process.ProcessExit {
 fn converge_rest_on(desired: DesiredRest, subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.fleet.host_boot_script_step.HostStepReport {
   converge_rest(
     desired: desired, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
-    inspect: fn() { inspect_rest(desired: desired, run: fn(argv) { gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: argv) }) },
-    apply: fn() { install_rest(subject: subject, context: context, desired: desired) },
+    inspect: fn() { inspect_rest(desired: desired, files: rest_standing(subject: subject, context: context, desired: desired), run: fn(argv) { gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: argv) }) },
+    apply: fn() { if desired.cards.length() == 0 { withdraw_rest(subject: subject, context: context) } else { install_rest(subject: subject, context: context, desired: desired) } },
   )
 }
 
