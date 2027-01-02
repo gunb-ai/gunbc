@@ -337,7 +337,7 @@ test fn absent_at_the_deadline_is_not_enumerated_after_refresh() -> Bool {
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: standing, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingLacks, offered: [], remaining: 5) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -686,6 +686,31 @@ test fn an_unaffirmed_look_or_an_unconfirmed_handoff_leaves_the_cause_alone() ->
     && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.outcome_attributing_media_loss(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.ExitSuccess, loss: gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_loss_after_handoff(handoff: (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffAttempted { before: served_look, handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffConfirmed, after: withdrawn_look }), end: (gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEndMediaNotTaken { reason: "x" }))) { std.process.ExitSuccess => true _ => false })
 }
 
+test fn an_unread_read_is_booked_as_unread_and_not_as_a_missing_image() -> Bool {
+  let presence = gunbc.machine_intake.megarac_media_attach.images_listing_presence(
+    reading: gunbc.machine_intake.megarac_media_attach.images_listing_reading_choice(
+      success: false,
+      body: "connection reset by controller",
+      image_name: "gunbc-mtcollins1-census.iso",
+    ),
+  )
+  presence == gunbc.machine_intake.mount_establishment.MediaListingUnread
+  && match gunbc.machine_intake.mount_establishment.remote_media_mount_standing(
+    window: gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow { requested_at: 10000, budget: 5000 },
+    observations: [gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation {
+      observed_at: 13050,
+      listing: presence,
+      raw_response: std.content_hash.content_hash_of_value(value: "connection-reset-by-controller"),
+    }],
+  ) {
+    gunbc.machine_intake.mount_establishment.MountPending { window: _, last_observed_at: last, observations: n } => last == 13050 && n == 1
+    gunbc.machine_intake.mount_establishment.MountRequested { window: _ } => false
+    gunbc.machine_intake.mount_establishment.MountEstablished { established_at: _, establishing_evidence: _ } => false
+    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: _ } => false
+    gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => false
+  }
+}
+
 test fn a_failed_look_is_indeterminate_not_lost() -> Bool {
   let failed = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: 7 }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
   (match gunbc.machine_intake.megarac_media_attach.presentation_still_served(result: failed) { gunbc.machine_intake.megarac_media_attach.PresentationUnobserved { reason: _ } => true _ => false })
@@ -858,7 +883,7 @@ fn a_listing_error_reason_after_the_stop(listing_body: String) -> String {
 fn a_listing_choice_reason_after_the_stop(success: Bool, listing_body: String, with_failed_look_before: Bool) -> String {
   let detach_evidence = test.claim.machine_intake.megarac_media_convergence_witness.detach(success: true, body: "{\"ok\":true}", readback_read: true, readback: test.claim.machine_intake.megarac_media_convergence_witness.cleared_rows)
   let reading = gunbc.machine_intake.megarac_media_attach.images_listing_reading_choice(success: success, body: listing_body, image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census)
-  let prior = if with_failed_look_before { [gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation { observed_at: 13050, listing: gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing, raw_response: std.content_hash.content_hash_of_value(value: "unread-listing-earlier-look") }] } else { [] }
+  let prior = if with_failed_look_before { [gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation { observed_at: 13050, listing: gunbc.machine_intake.mount_establishment.MediaListingUnread, raw_response: std.content_hash.content_hash_of_value(value: "unread-listing-earlier-look") }] } else { [] }
   let step = gunbc.machine_intake.megarac_media_attach.megarac_listing_reading_step(body: listing_body, reading: reading, now: 13100, window: (gunbc.machine_intake.mount_establishment.RemoteMediaMountWindow { requested_at: 13000, budget: 60000 }), observations: prior, remaining: 1)
   let enumeration = match step {
     gunbc.machine_intake.megarac_media_attach.ListedEnumerationDone { result: r } => std.optional.Present { value: r }
@@ -1210,7 +1235,7 @@ test fn the_target_still_absent_after_reenumeration_says_no_listing_offered_it()
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } } =>
       names == [stale_census as String, "memtest.iso"]
         && (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings }) {
-          Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
+          std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
           Absent => false
         })
     _ => false
@@ -1219,11 +1244,6 @@ test fn the_target_still_absent_after_reenumeration_says_no_listing_offered_it()
 
 test fn a_reenumeration_that_does_not_ready_the_target_withholds_the_handoff() -> Bool {
   let not_presented = gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotPresented { image_name: desired_census, cycled: stale_census as String, start: gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: "{}" }, reason: "no look presented it", configurations: "[]" }
-  let closed = gunbc.machine_intake.mount_establishment.mount_standing_as_of(
-    window: refresh_window,
-    observations: [absent_at(at: 50000), absent_at(at: 91000)],
-    boundary: gunbc.machine_intake.mount_establishment.MountEvaluationBoundary { observed_through: 91000, clock_evidence: lacks_bytes },
-  )
   let still_absent = gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: test.claim.machine_intake.megarac_media_convergence_witness.witness_mount_standing(), offered: [test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String], cause: gunbc.machine_intake.megarac_media_attach.ReadListings }
   let gate = fn(o) { gunbc.machine_intake.megarac_boot_media_attach.megarac_boot_media_gate(record: attempted(result: gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: o, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased, baseline: none, secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved })) }
   (match gate(not_presented) { gunbc.machine_intake.megarac_boot_media_attach.MediaGateWithheld { reason: r } => std.algebra.string_contains(s: r as String, pattern: "to re-enumerate the share")  gunbc.machine_intake.megarac_boot_media_attach.MediaGateReady { evidence: _ } => false })
@@ -1252,7 +1272,7 @@ test fn an_unreadable_listing_after_establishment_says_only_that_offering_could_
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: standing, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable, offered: [], remaining: 5) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -1263,7 +1283,7 @@ test fn a_mount_still_only_requested_with_a_listing_read_without_the_image_says_
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: gunbc.machine_intake.mount_establishment.MountRequested { window: test.claim.machine_intake.megarac_media_convergence_witness.refresh_window }, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingLacks, offered: [], remaining: 1) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -1274,7 +1294,7 @@ test fn a_mount_still_only_requested_with_an_unreadable_listing_says_the_offerin
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: gunbc.machine_intake.mount_establishment.MountRequested { window: test.claim.machine_intake.megarac_media_convergence_witness.refresh_window }, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable, offered: [], remaining: 1) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -1286,7 +1306,7 @@ test fn a_still_pending_mount_with_a_listing_read_without_the_image_says_it_was_
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: gunbc.machine_intake.mount_establishment.MountPending { window: test.claim.machine_intake.megarac_media_convergence_witness.refresh_window, last_observed_at: 50000, observations: 1 }, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingLacks, offered: [], remaining: 1) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -1297,7 +1317,7 @@ test fn a_still_pending_mount_with_an_unreadable_listing_says_the_offering_could
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: gunbc.machine_intake.mount_establishment.MountPending { window: test.claim.machine_intake.megarac_media_convergence_witness.refresh_window, last_observed_at: 50000, observations: 1 }, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable, offered: [], remaining: 1) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -1309,7 +1329,7 @@ test fn a_mount_timed_out_with_a_listing_read_without_the_image_says_it_was_neve
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: gunbc.machine_intake.mount_establishment.MountTimedOut { window: test.claim.machine_intake.megarac_media_convergence_witness.refresh_window, basis: gunbc.machine_intake.mount_establishment.TimeoutAtEvaluationBoundary { boundary: 91000, last_observed_at: std.optional.Present { value: 50000 } } }, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingLacks, offered: [], remaining: 1) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.ReadListings }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -1320,7 +1340,7 @@ test fn a_mount_timed_out_with_an_unreadable_listing_says_the_offering_could_not
   match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: gunbc.machine_intake.mount_establishment.MountTimedOut { window: test.claim.machine_intake.megarac_media_convergence_witness.refresh_window, basis: gunbc.machine_intake.mount_establishment.TimeoutAtEvaluationBoundary { boundary: 91000, last_observed_at: std.optional.Present { value: 50000 } } }, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable, offered: [], remaining: 1) {
     gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish } } =>
       match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish }) {
-        Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
         Absent => false
       }
     _ => false
@@ -1328,15 +1348,20 @@ test fn a_mount_timed_out_with_an_unreadable_listing_says_the_offering_could_not
 }
 
 test fn contradictory_mount_evidence_says_only_that_offering_could_not_be_established() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: test.claim.machine_intake.megarac_media_convergence_witness.witness_mount_standing(), offered: [], cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish }) {
-    Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
-    Absent => false
+  let contradictory = gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: gunbc.machine_intake.mount_establishment.EstablishedThenAbsent { established_at: 4000, establishing_evidence: std.content_hash.content_hash_of_value(value: "images-listing-has-image"), contradicted_at: 9000, contradicting_evidence: std.content_hash.content_hash_of_value(value: "images-listing-empty") } }
+  match gunbc.machine_intake.megarac_media_attach.enumeration_decision(standing: contradictory, reading: gunbc.machine_intake.megarac_media_attach.ImagesListingLacks, offered: [test.claim.machine_intake.megarac_media_convergence_witness.stale_census as String, "memtest.iso"], remaining: 5) {
+    gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish } } =>
+      (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: st, offered: names, cause: gunbc.machine_intake.megarac_media_attach.CouldNotEstablish }) {
+        std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "whether 'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was offered within the declared window could not be established; check that the export on srv2 holds exactly that file"
+        std.optional.Absent => false
+      })
+    _ => false
   }
 }
 
 test fn the_read_listings_say_only_that_the_image_was_not_offered_in_any_listing_read() -> Bool {
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: test.claim.machine_intake.megarac_media_convergence_witness.desired_census, detach: test.claim.machine_intake.megarac_media_convergence_witness.cycle_stop(readback: test.claim.machine_intake.megarac_media_convergence_witness.manual_stop_readback_1630z), standing: test.claim.machine_intake.megarac_media_convergence_witness.witness_mount_standing(), offered: [], cause: gunbc.machine_intake.megarac_media_attach.ReadListings }) {
-    Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
+    std.optional.Present { value: r } => r == test.claim.machine_intake.megarac_media_convergence_witness.enumeration_row_prefix() + "'gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-30ca88d43f891399.iso' was not offered in any listing read within the declared window; check that the export on srv2 holds exactly that file"
     Absent => false
   }
 }

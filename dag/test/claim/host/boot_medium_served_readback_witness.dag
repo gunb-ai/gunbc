@@ -57,7 +57,7 @@ test fn an_unreadable_file_is_unreadable_not_diverged() -> Bool {
 test fn a_refused_transport_is_unreadable_not_held() -> Bool {
   match join(measure: gunbc.host_command_binding.host_leg_of_typed_argv(outcome: (gunbc.typed_argv_exec.TypedArgvExecRefused { reason: "witness: transport refused" }))) {
     gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } =>
-      why == "the command was not sent"
+      why == "the command was not sent; its cause is not one of the fixed sentences this report carries"
     _ => false
   }
 }
@@ -273,7 +273,7 @@ test fn a_never_dispatched_leg_says_only_that_it_was_not_sent_and_a_real_answere
   })
   (match census_from(record: record_ok(), measure: not_dispatched) {
     gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } =>
-      why == "the command was not sent"
+      why == "the command was not sent; its cause is not one of the fixed sentences this report carries"
     _ => false
   })
     && (match census_from(record: record_ok(), measure: real_255) {
@@ -453,7 +453,7 @@ fn witness_record_reason(record: gunbc.host_command_binding.HostLeg) -> String {
 
 test fn w_the_record_leg_words_are_fixed_per_shape() -> Bool {
   test.claim.host.boot_medium_served_readback_witness.witness_record_reason(test.claim.host.boot_medium_served_readback_witness.failed(code: 7, stderr: "cat: /srv: Input/output error")) == "the command exited with code 7"
-    && test.claim.host.boot_medium_served_readback_witness.witness_record_reason(test.claim.host.boot_medium_served_readback_witness.refused(reason: "ssh: connect refused")) == "the command was not sent"
+    && test.claim.host.boot_medium_served_readback_witness.witness_record_reason(test.claim.host.boot_medium_served_readback_witness.refused(reason: "ssh: connect refused")) == "the command was not sent; its cause is not one of the fixed sentences this report carries"
     && test.claim.host.boot_medium_served_readback_witness.witness_record_reason(gunbc.host_command_binding.LegUnanswered { cause: "the deadline passed with no answer" }) == "the command got no answer"
 }
 
@@ -467,7 +467,7 @@ test fn w_the_reader_link_leg_words_are_fixed() -> Bool {
       _ => false
     })
     && (match gunbc.host.boot_medium_served_readback.boot_medium_served_reader_join(medium: test.claim.host.boot_medium_served_readback_witness.census, host: test.claim.host.boot_medium_served_readback_witness.srv2, link_path: "/srv/bmc/served.iso" as std.types.NonEmptyStr, measure: gunbc.host_command_binding.LegNotDispatched { reason: "the boot medium reader key is not bound" }) {
-      gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command was not sent"
+      gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command was not sent; its cause is not one of the fixed sentences this report carries"
       _ => false
     })
 }

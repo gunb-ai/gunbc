@@ -19,12 +19,49 @@ fn listed_at(at: std.types.EpochMs) -> gunbc.machine_intake.mount_establishment.
   gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation { observed_at: at, listing: gunbc.machine_intake.mount_establishment.MediaImageListed, raw_response: listed_bytes }
 }
 
+fn unread_at(at: std.types.EpochMs) -> gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation {
+  gunbc.machine_intake.mount_establishment.RemoteMediaListingObservation { observed_at: at, listing: gunbc.machine_intake.mount_establishment.MediaListingUnread, raw_response: test.claim.machine_intake.mount_establishment_witness.absent_bytes }
+}
+
 test fn a_listing_inside_the_window_establishes_the_mount() -> Bool {
   match gunbc.machine_intake.mount_establishment.remote_media_mount_standing(window: window, observations: [absent_at(at: 2000), absent_at(at: 3000), listed_at(at: 4000)]) {
     gunbc.machine_intake.mount_establishment.MountEstablished { established_at: at, establishing_evidence: ev } => at == 4000 && ev == listed_bytes
     gunbc.machine_intake.mount_establishment.MountRequested { window: _ } => false
     gunbc.machine_intake.mount_establishment.MountPending { window: _, last_observed_at: _, observations: _ } => false
     gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: _ } => false
+    gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => false
+  }
+}
+
+test fn an_unread_read_after_an_established_listing_keeps_the_establishment() -> Bool {
+  match gunbc.machine_intake.mount_establishment.remote_media_mount_standing(window: test.claim.machine_intake.mount_establishment_witness.window, observations: [test.claim.machine_intake.mount_establishment_witness.listed_at(at: 4000), test.claim.machine_intake.mount_establishment_witness.unread_at(at: 5000)]) {
+    gunbc.machine_intake.mount_establishment.MountEstablished { established_at: at, establishing_evidence: ev } => at == 4000 && ev == test.claim.machine_intake.mount_establishment_witness.listed_bytes
+    gunbc.machine_intake.mount_establishment.MountRequested { window: _ } => false
+    gunbc.machine_intake.mount_establishment.MountPending { window: _, last_observed_at: _, observations: _ } => false
+    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: _ } => false
+    gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => false
+  }
+}
+
+test fn an_unread_read_before_the_deadline_keeps_the_mount_pending_and_looking() -> Bool {
+  let standing = gunbc.machine_intake.mount_establishment.remote_media_mount_standing(window: test.claim.machine_intake.mount_establishment_witness.window, observations: [test.claim.machine_intake.mount_establishment_witness.unread_at(at: 2000)])
+  match standing {
+    gunbc.machine_intake.mount_establishment.MountPending { window: _, last_observed_at: last, observations: n } =>
+      last == 2000 && n == 1 && (gunbc.machine_intake.mount_establishment.mount_is_established(standing: standing) == false)
+    gunbc.machine_intake.mount_establishment.MountRequested { window: _ } => false
+    gunbc.machine_intake.mount_establishment.MountEstablished { established_at: _, establishing_evidence: _ } => false
+    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: _ } => false
+    gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => false
+  }
+}
+
+test fn an_unread_read_at_the_deadline_times_out_without_an_absent_cause() -> Bool {
+  match gunbc.machine_intake.mount_establishment.remote_media_mount_standing(window: test.claim.machine_intake.mount_establishment_witness.window, observations: [test.claim.machine_intake.mount_establishment_witness.unread_at(at: 6000)]) {
+    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: gunbc.machine_intake.mount_establishment.TimeoutAtEvaluationBoundary { boundary: b, last_observed_at: _ } } => b == 6000
+    gunbc.machine_intake.mount_establishment.MountTimedOut { window: _, basis: gunbc.machine_intake.mount_establishment.TimeoutFromAbsentObservation { observed_at: _, observation_evidence: _ } } => false
+    gunbc.machine_intake.mount_establishment.MountRequested { window: _ } => false
+    gunbc.machine_intake.mount_establishment.MountPending { window: _, last_observed_at: _, observations: _ } => false
+    gunbc.machine_intake.mount_establishment.MountEstablished { established_at: _, establishing_evidence: _ } => false
     gunbc.machine_intake.mount_establishment.MountObservationContradictory { cause: _ } => false
   }
 }

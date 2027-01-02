@@ -528,8 +528,8 @@ fn write_answer_text(a: gunbc.machine_intake.megarac_media_attach.MegaRacWriteAn
 fn attach_route_text(route: gunbc.machine_intake.megarac_media_attach.MegaRacAttachRoute) -> String {
   match route {
     gunbc.machine_intake.megarac_media_attach.RouteAlreadyPresented => "already presented (no listing consulted, no write)"
-    gunbc.machine_intake.megarac_media_attach.RouteAttached { image_list_index: i, start: st } => join(["attached at image-list index ", if i != "" && std.decimal.decimal_digits_only(s: i) { i } else { "not a number" }, "; start-media ", write_answer_text(a: st)], "")
-    gunbc.machine_intake.megarac_media_attach.RouteReplaced { image_list_index: i, detach: d, start: st } => join(["replaced (", detach_evidence_text(detach: d), ") then attached at image-list index ", if i != "" && std.decimal.decimal_digits_only(s: i) { i } else { "not a number" }, "; start-media ", write_answer_text(a: st)], "")
+    gunbc.machine_intake.megarac_media_attach.RouteAttached { image_list_index: i, start: st } => join(["attached at image-list index ", if i != "" && std.decimal.decimal_digits_only(s: i) { i } else { "not a number" }, "; start-media ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: st)], "")
+    gunbc.machine_intake.megarac_media_attach.RouteReplaced { image_list_index: i, detach: d, start: st } => join(["replaced (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d), ") then attached at image-list index ", if i != "" && std.decimal.decimal_digits_only(s: i) { i } else { "not a number" }, "; start-media ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: st)], "")
   }
 }
 
@@ -1884,14 +1884,30 @@ fn not_enumerated_cause_text(cause: gunbc.machine_intake.megarac_media_attach.No
   }
 }
 
+fn media_session_held_sentences(standing: gunbc.machine_intake.megarac_media_attach.SessionRelease) -> std.types.List<String> {
+  match standing {
+    gunbc.machine_intake.megarac_media_attach.SessionReleased => []
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => []
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: _ } => ["the media session on the controller was not confirmed closed; it may still be open"]
+    gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: _ } => ["the media session on the controller was not confirmed closed; it may still be open"]
+  }
+}
+
 fn left_behind_sentences(harness: std.types.List<HarnessFinding>) -> std.types.List<String> {
   flat_map(harness, f => match f {
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEveryReadFailed { failed: _ } => []
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEveryReadFailed { failed: _ } => ["no reading of the controller succeeded; the harness account rests on local readings alone"]
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachNotReady { record: _ } => []
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacMediaAttachSessionHeld { record: _ } => ["the media session on the controller was not confirmed closed; it may still be open"]
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffWithheld { handoff: _ } => []
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffUnconfirmed { handoff: _ } => []
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: _ } => []
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: look } => match gunbc.machine_intake.megarac_media_attach.presentation_still_served(result: look) {
+      gunbc.machine_intake.megarac_media_attach.PresentationStillReady => []
+      gunbc.machine_intake.megarac_media_attach.PresentationReadyButSessionHeld { held: r } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_session_held_sentences(standing: r)
+      gunbc.machine_intake.megarac_media_attach.PresentationReadyButSecretFileLeft => []
+      gunbc.machine_intake.megarac_media_attach.PresentationNoLongerReady { reason: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_session_held_sentences(standing: look.session_release)
+      gunbc.machine_intake.megarac_media_attach.PresentationServingConditionUnsatisfied { cd_error: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_session_held_sentences(standing: look.session_release)
+      gunbc.machine_intake.megarac_media_attach.PresentationUnobserved { reason: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.media_session_held_sentences(standing: look.session_release)
+    }
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCredentialMayRemain => ["the per-attempt Redfish netrc could not be removed; credential material may remain on the runner"]
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacCsrfHeaderFileLeft { sessions: _ } => ["the MegaRAC CSRF header file was left on the runner; the session token may remain on disk"]
   })

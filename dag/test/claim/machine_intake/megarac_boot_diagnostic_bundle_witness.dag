@@ -371,8 +371,15 @@ test fn an_absent_member_is_an_anomaly_only_against_a_recorded_population() -> B
 }
 
 test fn the_findings_reach_the_one_line_refusal() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "mtcollins1 boot: host qualification REFUSED"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["sensor CPU1_CPU_VCORE status ns"], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result(configurations_body: "witness-fixture") }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
-    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 1 note(s) | harness: 1 finding(s) | in the bundle"
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.one_line_with(sensors: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_dark(), handoff: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_confirmed_handoff(after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_held())) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 16 note(s) | harness: 1 finding(s) | in the bundle | the media session on the controller was not confirmed closed; it may still be open"
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_quiet_run_reaches_the_refusal_without_a_harness_finding() -> Bool {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.one_line_with(sensors: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_lit(), handoff: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_confirmed_handoff(after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_ready())) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 14 note(s)"
     std.process.ExitSuccess => false
   }
 }
@@ -683,7 +690,29 @@ test fn the_unavailable_identity_is_rendered_as_such() -> Bool {
 
 test fn an_empty_dram_socket_in_the_console_reaches_the_refusal() -> Bool {
   let capture = "NOTICE:  DRAM FW version 210525\r\nMEMC param:\r\n  mcu_enable_mask = 00000011 [default: 000000ff]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\n"
-  let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: no_receipt_configuration(),
+  let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.expecting_two_sockets(),
+    attempt: gunbc.host.boot_attempt.AttemptRunId { run_id: "35801475989" },
+    outcome: "refused: x",
+    sel_before: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: "t" },
+    sel_after: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: "t" },
+    sdr_cache: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheNotTaken { reason: "t" },
+    sensors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsNotTaken { reason: "t" },
+    smpro: gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "t" },
+    inventory: gunbc.machine_intake.megarac_boot_diagnostic_bundle.inventory_not_taken(reason: "t"),
+    console: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_console_reading(path: "artifacts/mtcollins1-boot-sol.capture", size: std.measure.byte_size(count: 200), capture: gunbc.host.boot_console_observation.CaptureContentsRead { text: capture, digest: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.unread_digest }, reference: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_reference),
+    run: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_run(),
+    screen: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_screen(),
+  }
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "mtcollins1 boot: host qualification REFUSED"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 17 note(s)"
+    std.process.ExitSuccess => false
+  }
+}
+
+
+test fn a_full_dram_roster_adds_no_untrained_note_to_the_refusal() -> Bool {
+  let capture = "NOTICE:  DRAM FW version 210525\r\nMEMC param:\r\n  mcu_enable_mask = 00000011 [default: 000000ff]\r\nDRAM populated DIMMs:\r\n  SK0 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\n  SK1 MC0 S0: RDIMM[ad:80] 16GB 2666 ECC 1R x4 RCD[b3:80] HMA82GR7AFR4N-VK    \r\nCP: 3ff00100\r\n"
+  let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.expecting_two_sockets(),
     attempt: gunbc.host.boot_attempt.AttemptRunId { run_id: "35801475989" },
     outcome: "refused: x",
     sel_before: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: "t" },
@@ -697,7 +726,7 @@ test fn an_empty_dram_socket_in_the_console_reaches_the_refusal() -> Bool {
     screen: no_screen(),
   }
   match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "mtcollins1 boot: host qualification REFUSED"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
-    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: " | power-on account: ") && !contains(r, "the expected topology was not recorded for this attempt") && !contains(r, "the closed DRAM roster lists no DIMM") && !contains(r, "mcu_enable_mask")
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 16 note(s)"
     std.process.ExitSuccess => false
   }
 }
@@ -711,8 +740,15 @@ fn reference_of(text: String) -> gunbc.host.boot_console_observation.CaptureCont
 }
 
 test fn a_dark_socket_rail_is_counted_into_the_refusal() -> Bool {
-  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "mtcollins1 boot: host qualification REFUSED"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: ["sensor CPU1_CPU_VCORE status ns", "sensor CPU1_0V75_PCP status ns"], coverage: []), harness: [], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
-    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 2 note(s)"
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.one_line_with(sensors: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_dark(), handoff: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_quiet_handoff()) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 16 note(s)"
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_socket_rail_with_a_reading_adds_no_note_to_the_refusal() -> Bool {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.one_line_with(sensors: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_lit(), handoff: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_quiet_handoff()) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 14 note(s)"
     std.process.ExitSuccess => false
   }
 }
@@ -769,9 +805,26 @@ test fn a_socket_one_smpro_stage_reaches_the_refusal() -> Bool {
   let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: b.sensors,
     smpro: smpro_probed(outcomes: outcomes), inventory: b.inventory, console: b.console, run: no_run(), screen: no_screen() }
   (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
-    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: " | power-on account: ") && !contains(r, "socket 1 SMpro reports a FAILED stage") && !contains(r, "reported DDR initialization")
+    std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: 16 note(s)"
     std.process.ExitSuccess => false
   }) && contains(gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: row_account(bundle: bundle)), "== smpro boot stage (ipmi master write-read) ==")
+}
+
+test fn a_socket_one_good_smpro_stage_adds_no_failed_note_to_the_refusal() -> Bool {
+  let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_socket1_absent()
+  let outcomes = [
+    gunbc.machine_intake.ampere_smpro_observation.smpro_probe_outcome(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.smpro_raw(socket: 0, register: extdeps.ampere.smpro_register.smpro_manufacturer_id_reg.name, exit_code: 0, stdout: "cd 3a", stderr: "")),
+    gunbc.machine_intake.ampere_smpro_observation.smpro_probe_outcome(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.smpro_raw(socket: 0, register: extdeps.ampere.smpro_register.smpro_bootstage_reg.name, exit_code: 0, stdout: "09 02", stderr: "")),
+    gunbc.machine_intake.ampere_smpro_observation.smpro_probe_outcome(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.smpro_raw(socket: 1, register: extdeps.ampere.smpro_register.smpro_manufacturer_id_reg.name, exit_code: 0, stdout: "cd 3a", stderr: "")),
+    gunbc.machine_intake.ampere_smpro_observation.smpro_probe_outcome(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.smpro_raw(socket: 1, register: extdeps.ampere.smpro_register.smpro_cur_bootstage_reg.name, exit_code: 0, stdout: "00 02", stderr: "")),
+    gunbc.machine_intake.ampere_smpro_observation.smpro_probe_outcome(raw: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.smpro_raw(socket: 1, register: extdeps.ampere.smpro_register.smpro_bootstage_reg.name, exit_code: 0, stdout: "02 01", stderr: "")),
+  ]
+  let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: b.sensors,
+    smpro: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.smpro_probed(outcomes: outcomes), inventory: b.inventory, console: b.console, run: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_run(), screen: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_screen() }
+  (match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten) {
+    std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: 15 note(s)"
+    std.process.ExitSuccess => false
+  })
 }
 
 test fn an_smpro_nak_means_the_bmc_answered() -> Bool {
@@ -1807,6 +1860,10 @@ fn unestablished_outcome(readiness_body: String, general_body: String) -> gunbc.
   }
 }
 
+fn started_presenting_body() -> String {
+  "[{\"media_type\":1,\"image_name\":\"gunbc-mtcollins1-census.iso\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0}]"
+}
+
 fn configurations_listing(session_index: String) -> String {
   join(["[{\"media_type\":1,\"image_name\":\"gunbc-mtcollins1-census.iso\",\"redirection_status\":2,\"media_index\":0,\"session_index\":", session_index, "}]"], "")
 }
@@ -2056,4 +2113,170 @@ test fn the_secret_file_refusals_say_entered_and_cleanup_in_our_words() -> Bool 
     == "our own secret file could not be entered"
     && gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSecretFileResidueRemains)
     == "our own secret file could not be entered, and it or its directory could not be removed, so cleanup is needed"
+}
+
+fn a_presented_result_held() -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+  gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
+      share: gunbc.machine_intake.megarac_media_attach.ShareBound,
+      readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(
+        answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.started_presenting_body(),
+        image_name: "gunbc-mtcollins1-census.iso", firmware: extdeps.bmc.megarac.megarac_firmware_0_32),
+      cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+      general: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "GENERAL-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      configurations: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "CONFIGURATION-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      listing: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "[]", observed_at: std.optional.Present { value: 1790776024465 }),
+      admitted_route: none,
+    },
+    session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: "witness-fixture" },
+    baseline: none,
+    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved,
+  }
+}
+
+fn a_presented_result_ready() -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+  gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
+      share: gunbc.machine_intake.megarac_media_attach.ShareBound,
+      readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(
+        answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.started_presenting_body(),
+        image_name: "gunbc-mtcollins1-census.iso", firmware: extdeps.bmc.megarac.megarac_firmware_0_32),
+      cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+      general: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "GENERAL-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      configurations: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "CONFIGURATION-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      listing: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "[]", observed_at: std.optional.Present { value: 1790776024465 }),
+      admitted_route: none,
+    },
+    session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased,
+    baseline: none,
+    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved,
+  }
+}
+
+fn a_presented_result_secret_left() -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+  gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
+      share: gunbc.machine_intake.megarac_media_attach.ShareBound,
+      readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(
+        answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.started_presenting_body(),
+        image_name: "gunbc-mtcollins1-census.iso", firmware: extdeps.bmc.megarac.megarac_firmware_0_32),
+      cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+      general: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "GENERAL-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      configurations: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "CONFIGURATION-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      listing: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "[]", observed_at: std.optional.Present { value: 1790776024465 }),
+      admitted_route: none,
+    },
+    session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased,
+    baseline: none,
+    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileResidueRemains,
+  }
+}
+
+fn every_read_failed_finding() -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.HarnessFinding {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacEveryReadFailed {
+    failed: std.algebra.non_empty_singleton(item: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcChannelRead {
+      channel: "sel-snapshot" as std.types.NonEmptyStr,
+      standing: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcChannelFailed {
+        cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: "192.168.1.188" as std.types.NonEmptyStr, at: "2026-09-27T16:30:00Z" as std.types.NonEmptyStr, step: "GET /redfish/v1/SessionService/Sessions" as std.types.NonEmptyStr },
+      },
+    }),
+  }
+}
+
+test fn the_left_behind_sentences_name_the_unread_controller() -> Bool {
+  join(gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.every_read_failed_finding()]), "; ") == "no reading of the controller succeeded; the harness account rests on local readings alone"
+}
+
+test fn the_failure_reason_of_an_unwritten_bundle_says_no_reading_of_the_controller_succeeded() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: [], coverage: []), harness: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.every_read_failed_finding()], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) { std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: none | harness: 1 finding(s) | not written | no reading of the controller succeeded; the harness account rests on local readings alone" std.process.ExitSuccess => false }
+}
+
+test fn the_receipt_harness_line_says_no_reading_of_the_controller_succeeded() -> Bool {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.every_read_failed_finding()]) == "harness=1 finding(s); no reading of the controller succeeded; the harness account rests on local readings alone"
+}
+
+test fn the_left_behind_sentences_name_the_session_held_after_the_handoff() -> Bool {
+  join(gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_held() }]), "; ") == "the media session on the controller was not confirmed closed; it may still be open"
+}
+
+test fn the_failure_reason_of_an_unwritten_bundle_says_the_session_may_still_be_open_after_the_handoff() -> Bool {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "q"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootFindings { account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.account_receipt_with(notes: [], coverage: []), harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_held() }], derived: [] }, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed) { std.process.ExitFailure { code: _, reason: r } => r == "q | power-on account: none | harness: 1 finding(s) | not written | the media session on the controller was not confirmed closed; it may still be open" std.process.ExitSuccess => false }
+}
+
+test fn the_receipt_harness_line_says_the_session_may_still_be_open_after_the_handoff() -> Bool {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_held() }]) == "harness=1 finding(s); the media session on the controller was not confirmed closed; it may still be open"
+}
+
+test fn a_secret_file_left_after_the_handoff_is_named_once_in_the_whole_refusal() -> Bool {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.one_line_with(sensors: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_lit(), handoff: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_confirmed_handoff(after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_secret_left())) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 14 note(s) | harness: 1 finding(s) | in the bundle | the MegaRAC CSRF header file was left on the runner; the session token may remain on disk"
+    std.process.ExitSuccess => false
+  }
+}
+
+fn a_not_ready_result(standing: gunbc.machine_intake.megarac_media_attach.SessionRelease) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+  gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
+      share: gunbc.machine_intake.megarac_media_attach.ShareMismatch { observed: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare {
+        server_address: "other-host", source_path: "/mnt/other", share_type: "nfs", mount_cd: "0", remote_media_support: "1" } },
+      readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(
+        answered: true, body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.started_presenting_body(),
+        image_name: "gunbc-mtcollins1-census.iso", firmware: extdeps.bmc.megarac.megarac_firmware_0_32),
+      cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+      general: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "GENERAL-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      configurations: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "CONFIGURATION-ANSWER-ONE", observed_at: std.optional.Present { value: 1790776024465 }),
+      listing: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "[]", observed_at: std.optional.Present { value: 1790776024465 }),
+      admitted_route: none,
+    },
+    session_release: standing,
+    baseline: none,
+    secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved,
+  }
+}
+
+test fn a_not_ready_presentation_with_a_refused_release_names_the_session_in_the_refusal() -> Bool {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.one_line_with(sensors: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_lit(), handoff: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_confirmed_handoff(after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_not_ready_result(standing: gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: "the probe said witness-not-ready MARKER-IN-DETAIL" }))) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 14 note(s) | harness: 1 finding(s) | in the bundle | the media session on the controller was not confirmed closed; it may still be open"
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_not_ready_presentation_with_a_released_session_says_nothing_about_it() -> Bool {
+  match test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.one_line_with(sensors: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_lit(), handoff: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_confirmed_handoff(after: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_not_ready_result(standing: gunbc.machine_intake.megarac_media_attach.SessionReleased))) {
+    std.process.ExitFailure { code: _, reason: r } => r == "mtcollins1 boot: host qualification REFUSED | power-on account: 14 note(s) | harness: 1 finding(s) | in the bundle"
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn the_left_behind_sentences_say_nothing_for_a_still_ready_presentation() -> Bool {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.left_behind_sentences(harness: [gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacPresentationAfterHandoff { look: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_ready() }]) == []
+}
+
+data sensors_socket1_lit_fixture: String = "CPU0_0V75_PCP    | 20h | ok  | 19.0 | 1.06 Volts\nCPU0_CPU_VCORE   | 47h | ok  | 19.40 | 1.03 Volts\nCPU0_CPU_Status  | D9h | ok  |  3.2 | \nCPU1_0V75_PCP    | 2Eh | ok  | 19.0 | 1.06 Volts\nCPU1_CPU_VCORE   | 58h | ok  | 19.51 | 1.03 Volts\nFAN0_0_Speed     | 01h | ok  | 29.0 | 5802 RPM"
+
+fn sensors_socket1_lit() -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorReading {
+  match gunbc.host.megarac_managed_host.megarac_host_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, operation: gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming) {
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: c } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsNotTaken { reason: gunbc.host.megarac_managed_host.megarac_host_refusal_text(cause: c) }
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: h } =>
+      match gunbc.machine_intake.megarac_sensor_observation.megarac_sdr_socket_naming(host: h) {
+        gunbc.machine_intake.megarac_sensor_observation.SdrSocketNamingRefused { reason: why } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsNotTaken { reason: why }
+        gunbc.machine_intake.megarac_sensor_observation.SdrSocketNamingBound { naming: n } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsRead { lines: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.sensors_socket1_lit_fixture), at: "2026-09-23T01:00:10Z", naming: n }
+      }
+  }
+}
+
+fn a_quiet_handoff() -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoff {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffNotReached { reason: "fixture: no handoff" }
+}
+
+fn a_confirmed_handoff(after: gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoff {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffAttempted { before: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.a_presented_result_ready(), handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoffConfirmed, after: after }
+}
+
+fn one_line_with(sensors: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorReading, handoff: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacHandoff) -> std.process.ProcessExit {
+  let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_socket1_absent()
+  let r = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_run()
+  let run = gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacRunRecord { delivery: r.delivery, census_ended: r.census_ended, end_media: r.end_media, handoff_media: handoff, media: r.media, smpro_power_on: r.smpro_power_on, smpro_census: r.smpro_census, override_before: r.override_before, override_after: r.override_after, override: r.override, override_clears: r.override_clears, power_after: r.power_after, timing: r.timing, fan_gate: r.fan_gate }
+  let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: b.configuration, attempt: b.attempt, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: sensors, smpro: b.smpro, inventory: b.inventory, console: b.console, run: run, screen: b.screen }
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.exit_failure(reason: "mtcollins1 boot: host qualification REFUSED"), findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_findings(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten)
 }

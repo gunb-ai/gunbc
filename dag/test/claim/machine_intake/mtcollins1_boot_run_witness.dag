@@ -838,7 +838,20 @@ test fn the_channel_lost_without_a_boot_says_no_verdict_applies() -> Bool {
     client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics { report: gunbc.machine_intake.mtcollins1_boot_run.SolClientReportedNothing, exit: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: "0", at: "1500" } },
     last_verdict: "no boot was issued, so no capture verdict applies",
   }
-  gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: loss) == "mtcollins1 boot: ObservationChannelLost after the media attach and before the boot handoff, so power was never touched. Observed at 2000; last observed held at 1000. the collector has exited (its /proc entry is gone) -- so the capture read after this is final; the collector exited with status 0 at 1500; the client printed no session diagnostic. Last capture verdict: no boot was issued, so no capture verdict applies"
+  gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: loss) == "mtcollins1 boot: ObservationChannelLost after the media attach and before the boot handoff, so the boot handoff was not attempted. Observed at 2000; last observed held at 1000. the collector has exited (its /proc entry is gone) -- so the capture read after this is final; the collector exited with status 0 at 1500; the client printed no session diagnostic. Last capture verdict: no boot was issued, so no capture verdict applies"
+}
+
+
+test fn the_channel_lost_before_the_attach_names_the_stage_and_the_unattempted_handoff() -> Bool {
+  let loss = gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss {
+    stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostBeforeAttach,
+    last_live_at: "1000",
+    observed_gone_at: "2000",
+    collector: gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone },
+    client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics { report: gunbc.machine_intake.mtcollins1_boot_run.SolClientReportedNothing, exit: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: "0", at: "1500" } },
+    last_verdict: "no boot was issued, so no capture verdict applies",
+  }
+  gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: loss) == "mtcollins1 boot: ObservationChannelLost before the media attach, so nothing further was written to the controller and the boot handoff was not attempted. Observed at 2000; last observed held at 1000. the collector has exited (its /proc entry is gone) -- so the capture read after this is final; the collector exited with status 0 at 1500; the client printed no session diagnostic. Last capture verdict: no boot was issued, so no capture verdict applies"
 }
 
 test fn the_watch_channel_lost_carries_only_our_pending_sentence() -> Bool {
