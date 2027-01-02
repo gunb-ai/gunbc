@@ -1,0 +1,49 @@
+How much time a resting card costs when work comes. Read 2027-01-02, 01:07Z to 01:30Z, on dan's T10, and on ken where named.
+
+Method: a program fills 64 MiB of the card's memory again and again for 1.5 or 0.6 s after a pause, and adds up how much longer its steps took than its own steady step (0.94 or 0.89 ms; 15 ms while the card is at P8). Its context stays open during the pause, as a server's does.
+
+milliseconds lost after a pause in which the card came to rest:
+  helper that watches utilization, every 86 ms:          233 250 121 240 115 186
+  control, pause of 2 s, card still at P0:               11 13 11 10 11 11
+  helper that also watches the CPU time of the card's user, every 83 ms, program sleeps while it waits for the card: 123 195 229 207 145 124
+  the same, program spins while it waits:                94 84 57 31 48 96
+  the same, every 57 ms:                                 48 44 53 71 27 32
+  installed by converge_rest_cli, every 56 ms, spins:    53 56 64 46 94
+  installed again after the last change, every 56 ms:     59 25 28 84 30
+
+What shows work first, from a second process that looks every 16 to 25 ms: utilization after 68 to 190 ms, power draw after 61 to 108 ms, the card's interrupts after 5 to 68 ms.
+Strata gives no interrupts when work starts: it spins. Six requests to dan's server: its process used at most 0.034 of a core per look while it waited, and 0.4 or more once a request was there. Utilization showed the same work 0 to 211 ms later.
+  So a user that sleeps while it waits is still only noticed by utilization, and loses up to about 230 ms. Strata is not one.
+
+The call that gives the choice back takes longer with work on the card than without: 16 to 41 ms over twelve calls on dan, against 13 to 14 ms before. The call that asks for P8 took 8 to 15 ms. switch-costs.csv holds the longest, rounded up.
+
+ken at work: one Strata process owns all three cards, and uses one core for as long as any of them works. Cards 0 and 2 stood idle for 10 to 20 s at a time meanwhile. The helper that watched utilization rested them then (cards-at-work-on-ken.csv: 14 W against 44 W). The one that watches the CPU time does not, since it cannot see that work for them is not coming.
+
+ken, all three cards at P8 for 0.15 s and given back, six times each, between pieces of work (milliseconds for all three):
+  asked at the same moment from three threads: 38 31 44 40 32 32, each call ending about 12 ms after the one before
+  asked one after the other:                   35 35 39 87 39 38
+  So the driver takes the cards one at a time. With work on the card one call took up to 42 ms, so three may take 126 ms.
+
+After the card's user became part of the evidence (work-signals.csv), installed on dan at 01:45Z, every 53 ms, pauses of 5.7 to 6.75 s in steps of 0.117 s. The test program ran under the name strata-q4-lite, since any other keeps the card awake:
+  milliseconds lost: 44 40 37 21 54 69 31 21 85 42
+  the same program as python3: the card stayed at P0, 1 and 2 ms lost
+Strata's least CPU while it worked on the six requests: 0.401 of a core between two looks about 16 ms apart, over 565 looks.
+
+The figures in switch-costs.csv and work-signals.csv, read on dan from 02:00Z on. Strata's process clock was read about 1,750 times a second through seven requests:
+  from any moment at work it spent 3.4 ms of CPU within 4.8 ms; 3.4 ms is 34 permille of the 100 ms the policy allows, so more than any look asks for
+  without work it spent at most 0.028 of a core in any 30 ms
+  a look came at most 0.55 ms late over 1,374 looks at 45 ms; its other reads took at most 24.9 ms
+The test program above no longer counts as Strata: the helper compares the sha256 of the program and of its command line.
+
+Strata itself, installed helper looking every 52 ms, 16 requests of 20 tokens, whole request in seconds:
+  card at rest before:  1.599 1.588 1.581 1.579 1.590 1.610 1.599 1.595
+  card at P0 before:    1.568 1.566 1.566 1.565 1.564 1.570 1.571 1.566
+  from the last look at which Strata had no work to the first at which the card was at P0: 61 40 17 16 51 61 42 17 ms
+
+A new program on dan's card, seven times after a rest: NVIDIA's list showed it 262 to 302 ms before the call that opens the card returned, so before it could give the card work. Reading the list took 0.9 ms (median), 14.5 (99 %) and 32.7 at most over 871 reads; switch-costs.csv takes 33 ms for the reads of a look.
+
+Strata's whole request again with the last two versions of the helper, seconds:
+  at rest before:  1.591 1.595 1.614 1.613 1.611 1.610 1.602 | 1.583 1.604 1.609 1.581 1.585 1.608
+  at P0 before:    1.570 1.573 1.572 1.572 1.581 1.577 1.578 | 1.568 1.568 1.570 1.564 1.574 1.576
+
+Checking a program's file and command line and reading its process clock, which comes before the card is given back: at most 0.48 ms over 5,900 times on dan, during requests. switch-costs.csv takes 1 ms.
