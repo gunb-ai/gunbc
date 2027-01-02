@@ -25,6 +25,7 @@ type NetworkInstallAttemptReading
   | AttemptReadingClosed { record: NetworkInstallAttemptRecord }
   | AttemptSlotUnreadable { detail: String }
   | AttemptSlotMalformed { payload: String, asked_unit: std.optional.Optional<std.types.NonEmptyStr>, found_unit: std.optional.Optional<std.types.NonEmptyStr> }
+  | AttemptKindRefused { unit_value: std.types.NonEmptyStr, kind: std.types.NonEmptyStr }
 
 data network_install_attempt_slot_prefix: std.types.NonEmptyStr = "network-install-attempt-"
 
@@ -41,6 +42,12 @@ fn network_install_attempt_unit_is_board(unit: gunbc.machine_intake.subject.Unit
   match unit.kind {
     gunbc.machine_intake.subject.BoardUnitKey => true
     gunbc.machine_intake.subject.ProviderUnitKey { provider: _ } => false
+  }
+
+fn network_install_attempt_unit_kind_text(unit: gunbc.machine_intake.subject.UnitKey) -> std.types.NonEmptyStr =
+  match unit.kind {
+    gunbc.machine_intake.subject.BoardUnitKey => "board"
+    gunbc.machine_intake.subject.ProviderUnitKey { provider: _ } => "provider"
   }
 
 fn network_install_attempt_unit_wire(unit: gunbc.machine_intake.subject.UnitKey) -> String {
@@ -234,10 +241,14 @@ type NetworkInstallRecordedProof sole_constructor {
 }
 
 fn read_attempt(root: std.types.NonEmptyStr, unit: gunbc.machine_intake.subject.UnitKey) -> NetworkInstallAttemptReading {
-  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: network_install_attempt_slot_key(unit: unit)) {
-    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => AttemptSlotAbsent
-    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } => network_install_attempt_reading(payload: std.optional.Present { value: version.value }, unit: unit)
-    std.durable_compare_and_set.CasObservedUnreadable { cause: cause } => AttemptSlotUnreadable { detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
+  if ! network_install_attempt_unit_is_board(unit: unit) {
+    AttemptKindRefused { unit_value: unit.value, kind: network_install_attempt_unit_kind_text(unit: unit) }
+  } else {
+    match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: network_install_attempt_slot_key(unit: unit)) {
+      std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => AttemptSlotAbsent
+      std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } => network_install_attempt_reading(payload: std.optional.Present { value: version.value }, unit: unit)
+      std.durable_compare_and_set.CasObservedUnreadable { cause: cause } => AttemptSlotUnreadable { detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
+    }
   }
 }
 
@@ -386,7 +397,7 @@ fn network_install_attempt_write(root: std.types.NonEmptyStr, key: std.types.Non
                 SlotOpen { record: standing } =>
                   if standing.attempt_id == new.attempt_id {
                     AttemptNotRecorded {
-                      reason: "the record that stands is the one this run wrote; its answer was lost and the attempt was not flushed, so no proof is minted" as std.types.NonEmptyStr,
+                      reason: "an open attempt with this attempt id stands in the slot; the write could not be confirmed and the attempt was not flushed, so no proof is minted" as std.types.NonEmptyStr,
                       standing: SlotOpen { record: standing },
                     }
                   } else {
@@ -484,6 +495,20 @@ fn network_install_attempt_close(root: std.types.NonEmptyStr, unit: gunbc.machin
     std.decl_ref.decl_ref(module_path: "test.claim.host.network_install_attempt_store_witness", decl_name: "a_close_that_fails_while_the_attempt_stands_open_names_the_open_record")
   ]
 {
+  if ! network_install_attempt_unit_is_board(unit: unit) {
+    AttemptCloseRefused {
+      reason: join(
+        [
+          "the attempt journal admits only board units; the close named kind ",
+          network_install_attempt_unit_kind_text(unit: unit),
+          " unit ",
+          unit.value,
+        ],
+        "",
+      ) as std.types.NonEmptyStr,
+      standing: SlotNotRead,
+    }
+  } else {
   let key = network_install_attempt_slot_key(unit: unit)
   match network_install_attempt_open_standing(root: root, key: key, attempt_id: attempt_id, generation: generation, unit: unit) {
     std.optional.Absent => AttemptCloseRefused {
@@ -510,7 +535,25 @@ fn network_install_attempt_close(root: std.types.NonEmptyStr, unit: gunbc.machin
                       } else {
                         AttemptCloseRefused { reason: "another generation stands in the slot; the close did not land" as std.types.NonEmptyStr, standing: SlotClosed { record: standing } }
                       }
-                    standing => AttemptCloseRefused { reason: "another generation stands in the slot; the close did not land" as std.types.NonEmptyStr, standing: standing }
+                    SlotOpen { record: standing } => AttemptCloseRefused {
+                      reason: join(
+                        [
+                          "an open attempt record stands in the slot; the close did not land: attempt ",
+                          standing.attempt_id as String,
+                          " is unresolved",
+                        ],
+                        "",
+                      ) as std.types.NonEmptyStr,
+                      standing: SlotOpen { record: standing },
+                    }
+                    SlotAbsent => AttemptCloseRefused {
+                      reason: "the slot reads absent; the close did not land" as std.types.NonEmptyStr,
+                      standing: SlotAbsent,
+                    }
+                    standing => AttemptCloseRefused {
+                      reason: "the slot could not be read after the close; whether the close landed is not known" as std.types.NonEmptyStr,
+                      standing: standing,
+                    }
                   }
                 std.durable_compare_and_set.CasStoreRefused { cause: cause } => AttemptCloseRefused {
                   reason: std.durable_compare_and_set.cas_store_failure_detail(cause: cause),
@@ -519,6 +562,7 @@ fn network_install_attempt_close(root: std.types.NonEmptyStr, unit: gunbc.machin
               }
           }
       }
+  }
   }
 }
 

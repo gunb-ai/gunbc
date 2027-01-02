@@ -1423,7 +1423,11 @@ fn network_install_ci_edge_arm_missing(view: NetworkInstallCiEdgeView) -> std.ty
   }
 }
 
-fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> gunbc.host.network_install.NetworkInstallRunPorts {
+fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> gunbc.host.network_install.NetworkInstallRunPorts
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_execute")
+  ]
+{
   let store = gunbc.host.network_install_store.network_install_store()
   gunbc.host.network_install.NetworkInstallRunPorts {
     read_journal: query => network_install_ci_read_journal(store: store, query: query),
@@ -1474,6 +1478,7 @@ fn network_install_ci_stage(
   ]
 {
   gunbc.host.network_install_store.network_install_store_binding_stage(
+    store: store,
     target: plan.edge_target,
     context: plan.edge_context,
     decided_at: plan.decided_at,
