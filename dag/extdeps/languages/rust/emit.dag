@@ -728,6 +728,10 @@ fn rust_inline_adapter(yields: RustSequenceYield) -> String {
   }
 }
 
+fn rust_collect_sequence(iter: String) -> String {
+  concat(iter, ".collect::<\{buffer\}<_>>()")
+}
+
 fn rust_transform_spec(method: String, yields: RustSequenceYield, retention: RustSequenceRetention) -> HigherOrderMethodSpec {
   let init = match retention {
     RustKeepSequence => "\{buffer\}::new()"
@@ -746,7 +750,7 @@ fn rust_transform_spec(method: String, yields: RustSequenceYield, retention: Rus
   }
   let iter = concat("\{iter\}", adapter)
   let result = match retention {
-    RustKeepSequence => concat(iter, ".collect::<\{buffer\}<_>>()")
+    RustKeepSequence => rust_collect_sequence(iter: iter)
     RustKeepFirst => concat(iter, ".fold(std::option::Option::None, |acc, item| acc.or(std::option::Option::Some(item)))")
     RustKeepCount => concat("(", iter, ".count() as i64)")
   }

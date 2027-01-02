@@ -9,7 +9,9 @@ use v1_compiler::cli_run::declaration_index::{record_from_module, ModuleDeclarat
 use v1_compiler::cli_run::derived_row_roster::{acquire_dir_files, DERIVED_ROW_ROSTERS};
 use v1_compiler::cli_run::{extract_module_path_public, DAG_PARSE_SWEEP_ROOTS};
 use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
-use v1_compiler::v1_compiler_compile::{parse_revision_declarations_with_environment, SourceFile};
+use v1_compiler::v1_compiler_compile::{
+    parse_revision_declarations_with_environment, source_indices_by_file, SourceFile,
+};
 use v1_compiler::v1_std_core::{
     expr_literal_string_optional, field_init_node_value, module_items, DeclarationMarker, ExprData,
     Node, ParsedModuleItemKind,
@@ -62,13 +64,7 @@ fn observe(path: &str, content: &str) -> Module {
         parsed.diagnostics
     );
     assert_eq!(parsed.modules.len(), 1, "{path}");
-    let indices = Rc::new(
-        parsed
-            .newline_indices
-            .iter()
-            .map(|i| (i.file.clone(), i.clone()))
-            .collect(),
-    );
+    let indices = source_indices_by_file(parsed.newline_indices.clone());
     let module = &parsed.modules[0];
     let record = record_from_module(module, &indices, path, &parsed.occurrence_transport);
     let items = module_items(module.clone());

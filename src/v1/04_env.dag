@@ -822,13 +822,7 @@ fn index_qualified_projections(index: SymbolIndex, source_indices: Map<String, v
         } else { acc }
       Absent => acc
     })
-  SymbolIndex {
-    qualified_projections: projections,
-    entries: index.entries, global_bare: index.global_bare, services: index.services,
-    transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles,
-    type_head_exposures: index.type_head_exposures, file_modules: index.file_modules,
-    module_named_imports: index.module_named_imports, module_imports: index.module_imports
-  }
+  with(index, { qualified_projections: projections })
 }
 
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
@@ -1514,23 +1508,12 @@ fn env_with_type_variable_bindings(env: TypeEnv, tp_names: List<String>) -> Type
     }
     let shadowed = effective_visible_binding(str_bindings: e.str_bindings, parents: e.parents, name: tp_name)
     let updated_index = unit_variant_index_shadow_insert(unit_variant_index: e.unit_variant_index, shadowed: shadowed, binding: tp_binding, source_indices: e.source_indices)
-    TypeEnv { module_path: e.module_path,
+    with(e, {
       bindings: map_insert(e.bindings, v1.std.core.intern(table: e.intern_table, s: tp_name).id, tp_binding),
       str_bindings: map_insert(e.str_bindings, tp_name, tp_binding),
-      ancestry_str_bindings: e.ancestry_str_bindings,
-      parents: e.parents,
-      recursive_types: e.recursive_types,
-      recursive_type_set: e.recursive_type_set,
-      inductive_fields: e.inductive_fields,
-      source_indices: e.source_indices,
-      intern_table: e.intern_table,
       source_visible_names: map_insert(e.source_visible_names, tp_name, true),
-      authored_import_names: e.authored_import_names,
-      symbol_index: e.symbol_index,
-      unit_variant_index: updated_index,
-      unit_variant_index_observed: e.unit_variant_index_observed,
-      equality_by_target: e.equality_by_target
-    }
+      unit_variant_index: updated_index
+    })
   )
 }
 

@@ -1047,19 +1047,6 @@ fn classify_parser_scc_recursion_pattern(members: List<String>, func_index: Map<
   }
 }
 
-fn count_self_calls(body: v1.std.core.Node, func_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  let own = match body.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let f = v1.std.core.expr_call_func_at(texpr: body, source_indices: si)
-      if f == func_name { 1 } else { 0 }
-    _ => 0
-  }
-  let from_children = body.children |> fold(init: 0, f: (acc, child) =>
-    acc + count_self_calls(body: child, func_name: func_name, si: si)
-  )
-  own + from_children
-}
-
 fn max_path_self_calls(body: v1.std.core.Node, func_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
   max_path_self_calls_with_cont(body: body, func_name: func_name, continue_calls: 0, si: si)
 }
@@ -1138,19 +1125,6 @@ fn max_path_self_calls_block(stmts: List<v1.std.core.Node>, func_name: String, c
   stmts |> reverse |> fold(init: continue_calls, f: (acc, stmt) =>
     max_path_self_calls_with_cont(body: stmt, func_name: func_name, continue_calls: acc, si: si)
   )
-}
-
-fn count_target_calls(body: v1.std.core.Node, target_set: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  let own = match body.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let f = v1.std.core.expr_call_func_at(texpr: body, source_indices: si)
-      if set_has(m: target_set, key: f) { 1 } else { 0 }
-    _ => 0
-  }
-  let from_children = body.children |> fold(init: 0, f: (acc, child) =>
-    acc + count_target_calls(body: child, target_set: target_set, si: si)
-  )
-  own + from_children
 }
 
 fn max_path_target_calls(body: v1.std.core.Node, target_set: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
@@ -1271,34 +1245,6 @@ fn scc_calls_have_arithmetic_descent(body: v1.std.core.Node, target_set: Map<Str
   }
 }
 
-fn descending_name_set_without_key(names: Map<String, String>, key: String) -> Map<String, String> {
-  names |> map_keys |> fold(init: empty_map(), f: (acc, name) =>
-    if name == key {
-      acc
-    } else {
-      match map_get(names, name) {
-        Present { value: source } => map_insert(acc, name, source)
-        Absent => acc
-      }
-    }
-  )
-}
-
-fn expr_descending_witness_source(expr: v1.std.core.Node, descending_witness_names: Map<String, String>, si: Map<String, v1.std.core.NewlineIndex>) -> String? {
-  match expr.expr_data {
-    v1.std.core.ExprVar { binding_kind: _ } =>
-      map_get(descending_witness_names, v1.std.core.expr_var_name_at(texpr: expr, source_indices: si))
-    v1.std.core.ExprBinOp { op: op, algebra_field: _ } =>
-      match op {
-        std.syntax.Sub => expr_descending_witness_source(expr: v1.std.core.binop_left(texpr: expr), descending_witness_names: descending_witness_names, si: si)
-        std.syntax.Div => expr_descending_witness_source(expr: v1.std.core.binop_left(texpr: expr), descending_witness_names: descending_witness_names, si: si)
-        _ => none
-      }
-
-    _ => none
-  }
-}
-
 fn condition_param_names(expr: v1.std.core.Node, param_set: Map<String, String>, si: Map<String, v1.std.core.NewlineIndex>) -> Map<String, String> {
   match expr.expr_data {
     v1.std.core.ExprVar { binding_kind: _ } =>
@@ -1371,18 +1317,6 @@ fn is_descending_expr(expr: v1.std.core.Node) -> Bool {
         _ => false
       }
     _ => false
-  }
-}
-
-fn has_arithmetic_descent(body: v1.std.core.Node, func_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match body.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let own_ok = if v1.std.core.expr_call_func_at(texpr: body, source_indices: si) == func_name {
-        body.children |> any(arg_node => is_descending_expr(expr: v1.std.core.arg_value(n: arg_node)))
-      } else { false }
-      if own_ok { true }
-      else { body.children |> any(c => has_arithmetic_descent(body: c, func_name: func_name, si: si)) }
-    _ => body.children |> any(c => has_arithmetic_descent(body: c, func_name: func_name, si: si))
   }
 }
 
@@ -1955,57 +1889,6 @@ fn all_self_calls_descend_inc(body: v1.std.core.Node, func_name: String, param_n
   }
 }
 
-fn unwrap_to_match(body: v1.std.core.Node) -> v1.std.core.Node? {
-  match body.expr_data {
-    v1.std.core.ExprMatch => Present { value: body }
-    v1.std.core.ExprLet =>
-      match v1.std.core.let_body(texpr: body) {
-        Present { value: b } => unwrap_to_match(body: b)
-        Absent => none
-      }
-    v1.std.core.ExprBlock =>
-      match body.children |> last {
-        Present { value: last_stmt } => unwrap_to_match(body: last_stmt)
-        Absent => none
-      }
-    _ => none
-  }
-}
-
-fn matches_on_sub_value_field(body: v1.std.core.Node, param_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match unwrap_to_match(body: body) {
-    Present { value: m } =>
-      let scrut = v1.std.core.match_scrutinee(texpr: m)
-      match scrut.expr_data {
-        v1.std.core.ExprFieldAccess =>
-          let base = v1.std.core.field_access_base(texpr: scrut)
-          let field = v1.std.core.field_access_field_at(texpr: scrut, source_indices: si)
-          v1.std.core.is_sub_value_field(field_name: field)
-          && match base.expr_data {
-            v1.std.core.ExprVar { binding_kind: _ } => v1.std.core.expr_var_name_at(texpr: base, source_indices: si) == param_name
-            _ => false
-          }
-        _ => false
-      }
-    Absent => false
-  }
-}
-
-fn is_container_child_descent(body: v1.std.core.Node, func_name: String, params: List<v1.std.core.Node>, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  params |> any(p =>
-    let pname = v1.std.core.param_node_name_at(n: p, source_indices: si)
-    matches_on_sub_value_field(body: body, param_name: pname, si: si)
-    && all_self_calls_descend(body: body, func_name: func_name, param_name: pname, check_child: true, check_list: false, si: si)
-  )
-}
-
-fn is_list_shrinkage_descent(body: v1.std.core.Node, func_name: String, params: List<v1.std.core.Node>, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  params |> any(p =>
-    let pname = v1.std.core.param_node_name_at(n: p, source_indices: si)
-    all_self_calls_descend(body: body, func_name: func_name, param_name: pname, check_child: false, check_list: true, si: si)
-  )
-}
-
 fn is_arithmetic_descent_expr(expr: v1.std.core.Node, param_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match expr.expr_data {
     v1.std.core.ExprBinOp { op: std.syntax.Sub, algebra_field: _ } =>
@@ -2543,13 +2426,6 @@ fn build_call_graph(func_entries: List<FuncEntry>, si: Map<String, v1.std.core.N
   }
 }
 
-fn scc_label(members: List<String>) -> String {
-  match members |> first {
-    Present { value: name } => name
-    Absent => "scc"
-  }
-}
-
 fn classify_scc_call_progress(arg_expr: v1.std.core.Node, param_name: String, descent_vars: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> std.termination.DescentEvidence {
   if is_child_descent_expr(expr: arg_expr, param_name: param_name, vars: descent_vars, si: si) {
     std.termination.Strict
@@ -2716,47 +2592,8 @@ fn collect_scc_child_edges(body: v1.std.core.Node, caller: String, param_name: S
   }
 }
 
-fn is_scc_container_child_descent(members: List<String>, func_index: Map<String, FuncEntry>, scc_name_set: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  let measure_params = build_scc_measure_params(members: members, func_index: func_index, si: si)
-  let edges = members |> flat_map(name =>
-    match map_get(func_index, name) {
-      Present { value: entry } =>
-        let best_edges = entry.params |> fold(init: [], f: (best, p) =>
-          let pname = v1.std.core.param_node_name_at(n: p, source_indices: si)
-          let descent_vars = collect_descent_vars(body: entry.body, param_name: pname, vars: empty_map(), check_child: true, check_list: true, si: si)
-          let param_edges = collect_scc_child_edges(body: entry.body, caller: name, param_name: pname, descent_vars: descent_vars, target_set: scc_name_set, check_child: true, check_list: true, scc_measure_params: measure_params, si: si)
-
-          let unknown_count = count_unknown_progress_edges(edges: param_edges)
-          let best_unknown = count_unknown_progress_edges(edges: best)
-          if best |> count == 0 || unknown_count < best_unknown {
-            param_edges
-          } else { best }
-        )
-        best_edges
-      Absent => []
-    }
-  )
-  let unknown_edge_count = count_unknown_progress_edges(edges: edges)
-  unknown_edge_count == 0
-  && (edges |> count) > 0
-  && same_progress_subgraph_has_cycle(members: members, edges: edges) == false
-}
-
 fn progress_edge_to_proof_edge(pe: ParserProgressEdge) -> std.termination.ProofEdge {
   std.termination.ProofEdge { caller: pe.caller, callee: pe.callee, evidence: [pe.progress] }
-}
-
-fn count_unknown_progress_edges(edges: List<ParserProgressEdge>) -> Int {
-  edges |> filter(e => e.progress == std.termination.DescentUnknown) |> count
-}
-
-fn count_unknown_proof_edges(edges: List<std.termination.ProofEdge>) -> Int {
-  edges |> filter(e =>
-    match e.evidence |> first {
-      Present { value: std.termination.DescentUnknown } => true
-      _ => false
-    }
-  ) |> count
 }
 
 fn best_scc_param_edges(entry: FuncEntry, caller: String, scc_name_set: Map<String, Bool>, measure_params: Map<String, Map<String, String>>, check_child: Bool, check_list: Bool, si: Map<String, v1.std.core.NewlineIndex>) -> Map<String, std.termination.DescentEvidence> {
@@ -3216,24 +3053,6 @@ fn cost_expr_degree(e: CostExpr) -> Int? {
   }
 }
 
-fn degree_to_bound(degree: Int, param: String) -> std.induction.CostBound {
-  if degree == 0 { std.induction.cost_constant() } else { std.induction.cost_poly(param: param, degree: degree) }
-}
-
-fn space_asymptotic_bound(work: CostExpr, param: String) -> std.induction.CostBound {
-  match cost_expr_degree(e: space_of(work: work)) {
-    Present { value: d } => degree_to_bound(degree: d, param: param)
-    Absent => std.induction.ForeverBound
-  }
-}
-
-fn time_asymptotic_bound(work: CostExpr, param: String) -> std.induction.CostBound {
-  match cost_expr_degree(e: work) {
-    Present { value: d } => degree_to_bound(degree: d, param: param)
-    Absent => std.induction.ForeverBound
-  }
-}
-
 fn eval_size_expr_concrete(s: SizeExpr, env: Map<String, Int>) -> Int? {
   match s {
     SizeConst { value: v } => Present { value: v }
@@ -3306,10 +3125,6 @@ fn eval_cost_expr_concrete(e: CostExpr, env: Map<String, Int>) -> Int? {
 fn collection_output(binder: String, size: SizeExpr) -> Map<String, CostExpr> {
   let result = seed_cost_map(key: "result", value: cost_loop(binder: binder, iterations: size, body: CostConst { value: 1 }))
   result
-}
-
-fn scalar_output() -> Map<String, CostExpr> {
-  empty_map()
 }
 
 fn method_preserves_collection_size(method_semantics: v1.std.core.MethodSemantics?) -> Bool {
@@ -4244,15 +4059,6 @@ fn cost_of_expr(texpr: v1.std.core.Node, func_index: Map<String, FuncEntry>, scc
           table: cr.table
         }
       })
-  }
-}
-
-fn estimate_expr_size(texpr: v1.std.core.Node, budget: Int) -> Int {
-  if budget <= 0 { 0 }
-  else {
-    texpr.children |> fold(init: budget - 1, f: (acc, child) =>
-      estimate_expr_size(texpr: child, budget: acc)
-    )
   }
 }
 

@@ -3,21 +3,13 @@
 
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_decl_ref::DeclField;
-use crate::std_decl_ref::DeclField::*;
-use crate::std_syntax::BinOp::*;
-use crate::std_syntax::BodyKind::*;
-use crate::std_syntax::ItemFormKind::*;
-use crate::std_syntax::LiteralValue::*;
 pub use crate::std_syntax::{
     BinOp, BodyKind, ItemForm, ItemFormKind, LiteralValue, OperatorSpec, PostfixOperatorSpec,
     PrefixOperatorSpec, SyntaxSpec,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 

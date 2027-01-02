@@ -2,12 +2,9 @@
 // Source module: v1.compiler.runtime_rust
 
 pub use crate::extdeps_posix_clock_gettime::ClockId;
-use crate::extdeps_posix_clock_gettime::ClockId::*;
 pub use crate::extdeps_rust_cargo::CargoFeature;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
