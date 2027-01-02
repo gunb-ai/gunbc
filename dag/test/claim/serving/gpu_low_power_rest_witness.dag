@@ -29,7 +29,7 @@ test fn what_a_controller_did_never_counts_as_unaided() -> Bool {
     && product.part_rest.unaided_rest(runs: [alone_for(lasted: 3000), run(by: "a helper", lasted: 1000, idle: false, level: "P0", draws: 90000), alone_for(lasted: 3000)]) == product.part_rest.Holds { watched: ms(n: 3000), level: "P0", draws: mw(n: 40000) }
 }
 
-fn switch(leaves: std.nat.Nat, enters: std.nat.Nat, late: std.nat.Nat) -> product.part_rest.SwitchCost { product.part_rest.SwitchCost { enters_in: ms(n: enters), leaves_in: ms(n: leaves), reads_in: ms(n: 5), late_by: ms(n: late), listed_before: ms(n: 262) } }
+fn switch(leaves: std.nat.Nat, enters: std.nat.Nat, late: std.nat.Nat) -> product.part_rest.SwitchCost { product.part_rest.SwitchCost { enters_in: ms(n: enters), leaves_in: ms(n: leaves), reads_in: ms(n: 5), late_by: ms(n: late), listed_before: ms(n: 262), checks_in: ms(n: 0) } }
 
 fn cost(leaves: std.nat.Nat) -> product.part_rest.SwitchCost? { std.optional.Present { value: switch(leaves: leaves, enters: 20, late: 0) } }
 
@@ -58,8 +58,12 @@ fn plan(unaided: std.types.List<product.part_rest.Run>, aided: std.types.List<pr
 
 fn looks_of(together: std.types.List<product.part_rest.Woken>) -> std.nat.Nat { product.part_rest.looks_for(woken: together, policy: allowed) }
 
+fn checked_in(takes: std.nat.Nat) -> product.part_rest.Woken {
+  product.part_rest.Woken { cost: product.part_rest.SwitchCost { enters_in: ms(n: 15), leaves_in: ms(n: 42), reads_in: ms(n: 5), late_by: ms(n: 1), listed_before: ms(n: 262), checks_in: ms(n: takes) }, signal: std.optional.Present { value: sign(spends: 3400, within: 5) } }
+}
+
 fn listed_late(before: std.nat.Nat) -> product.part_rest.Woken {
-  product.part_rest.Woken { cost: product.part_rest.SwitchCost { enters_in: ms(n: 15), leaves_in: ms(n: 42), reads_in: ms(n: 5), late_by: ms(n: 1), listed_before: ms(n: before) }, signal: std.optional.Present { value: sign(spends: 3400, within: 5) } }
+  product.part_rest.Woken { cost: product.part_rest.SwitchCost { enters_in: ms(n: 15), leaves_in: ms(n: 42), reads_in: ms(n: 5), late_by: ms(n: 1), listed_before: ms(n: before), checks_in: ms(n: 0) }, signal: std.optional.Present { value: sign(spends: 3400, within: 5) } }
 }
 
 test fn everything_a_machine_must_do_to_wake_comes_out_of_the_time_to_look() -> Bool {
@@ -74,6 +78,7 @@ test fn everything_a_machine_must_do_to_wake_comes_out_of_the_time_to_look() -> 
     && looks_of(together: [listed_late(before: 115)]) == 52
     && looks_of(together: [listed_late(before: 100)]) == 37
     && looks_of(together: [listed_late(before: 80)]) == 0
+    && looks_of(together: [checked_in(takes: 8)]) == 44
     && looks_of(together: [dan, dan]) == 0
     && looks_of(together: [quick, slow_to_enter]) == 94
     && looks_of(together: [quick, slow_to_enter, slow_to_enter, slow_to_enter]) == 0
@@ -161,7 +166,7 @@ fn signs(machine: String, cards: std.types.List<String>) -> std.types.List<gunbc
 
 fn recorded(machine: String, kind: String, timed_kind: String) -> String {
   let text = join(["a heading", join(["r", machine, "card", kind, "", "60000", "idle", "P0", "44000"], ","), join(["r", machine, "card", kind, "gpu-rest.service", "60000", "idle", "P8", "13000"], ",")], "\n")
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14", "5", "1", "262"], ",")], "\n"))
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14", "5", "1", "262", "0"], ",")], "\n"))
   join(map(gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: text), costs: costs, signals: signs(machine: machine, cards: ["card"]), policy: gunbc.serving.card_rest_policy.card_rest_policy), p => gunbc.fleet.part_rest_converge.plan_text(plan: p.plan)), "; ")
 }
 
@@ -289,7 +294,7 @@ fn two_runs(card: String, kind: String, alone_level: String) -> std.types.List<S
 }
 
 fn desired_from(recordings: std.types.List<String>, leaves: String, signed: std.types.List<String>) -> gunbc.fleet.part_rest_converge.DesiredRest {
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join(["one model", "gpu-rest.service", "somewhere", "15", leaves, "5", "1", "262"], ",")], "\n"))
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join(["one model", "gpu-rest.service", "somewhere", "15", leaves, "5", "1", "262", "0"], ",")], "\n"))
   gunbc.fleet.part_rest_converge.desired_rest(machine: "here", planned: gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: join(concat(["a heading"], recordings), "\n")), costs: costs, signals: signs(machine: "here", cards: signed), policy: allowed))
 }
 
@@ -357,8 +362,30 @@ test fn a_unit_for_a_card_nothing_decides_about_is_not_replaced() -> Bool {
 }
 
 test fn a_card_refused_alone_stays_refused_beside_one_that_is_asked() -> Bool {
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: "a heading\nquick,gpu-rest.service,somewhere,15,42,25,1,262\nslow,gpu-rest.service,somewhere,15,60,25,1,262")
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: "a heading\nquick,gpu-rest.service,somewhere,15,42,25,1,262,0\nslow,gpu-rest.service,somewhere,15,60,25,1,262,0")
   let parts = gunbc.fleet.part_rest_readings.parts_of(text: join(concat(concat(["a heading"], two_runs(card: "a", kind: "quick", alone_level: "P0")), two_runs(card: "b", kind: "slow", alone_level: "P0")), "\n"))
   let d = gunbc.fleet.part_rest_converge.desired_rest(machine: "here", planned: gunbc.fleet.part_rest_converge.planned_rests(parts: parts, costs: costs, signals: signs(machine: "here", cards: ["a", "b"]), policy: allowed))
   emitted(d: d) == "52 a,P8,5000,a-server,34" && d.refused == ["b"]
+}
+
+fn failed(code: Int, out: String, why: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: why } }
+
+fn withdrawn_when(ps: gunbc.host_command_binding.HostLeg, enabled: gunbc.host_command_binding.HostLeg) -> String {
+  let refused = desired_from(recordings: two_runs(card: "a", kind: "one model", alone_level: "P0"), leaves: "100", signed: ["a"])
+  gunbc.fleet.part_rest_converge.converge_rest(
+    desired: refused, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
+    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: refused, files: fn() { gunbc.fleet.part_rest_converge.starts_at_boot(leg: enabled) }, run: fn(argv) { if any(argv, a => a == "ps") { ps } else { answered(code: 0, out: "ExecStart=gpu-rest.py 86 a,P8,5000\n") } }) },
+    apply: nothing_applied,
+  ).text
+}
+
+test fn a_question_that_failed_is_not_an_absence() -> Bool {
+  let absent = failed(code: 1, out: "", why: "")
+  let enabled = answered(code: 0, out: "enabled\n")
+  let applied = "rest: REFUSED at apply: reached"
+  withdrawn_when(ps: absent, enabled: enabled) == applied
+    && withdrawn_when(ps: absent, enabled: failed(code: 4, out: "not-found\n", why: "")) == "rest: as desired"
+    && withdrawn_when(ps: failed(code: 1, out: "", why: "cannot read /proc"), enabled: enabled) == "rest: NOT ASSESSED: ps ended with 1: cannot read /proc"
+    && withdrawn_when(ps: failed(code: 255, out: "", why: ""), enabled: enabled) == "rest: NOT ASSESSED: ps ended with 255: "
+    && withdrawn_when(ps: absent, enabled: failed(code: 1, out: "", why: "no bus")) == "rest: NOT SETTLED: its files were not read: is-enabled ended with 1: no bus"
 }

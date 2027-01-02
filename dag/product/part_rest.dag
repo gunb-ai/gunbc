@@ -17,7 +17,7 @@ type UnaidedRest
   | NeverSeenIdle
   | NeverReadUnaided
 
-type SwitchCost { enters_in: std.measure.Millisecond, leaves_in: std.measure.Millisecond, reads_in: std.measure.Millisecond, late_by: std.measure.Millisecond, listed_before: std.measure.Millisecond }
+type SwitchCost { enters_in: std.measure.Millisecond, leaves_in: std.measure.Millisecond, reads_in: std.measure.Millisecond, late_by: std.measure.Millisecond, listed_before: std.measure.Millisecond, checks_in: std.measure.Millisecond }
 
 type WorkSignal { user: String, idles_below: std.measure.Permille, spends: std.measure.Microsecond, within: std.measure.Millisecond }
 
@@ -170,8 +170,8 @@ fn shown_after(woken: std.types.List<Woken>) -> std.nat.Nat {
 fn late_by(woken: std.types.List<Woken>) -> std.nat.Nat { fold(woken, init: 0, f: (most, w) => std.nat.nat_max(a: most, b: std.measure.millisecond_count(m: w.cost.late_by))) }
 
 fn looks_for(woken: std.types.List<Woken>, policy: RestPolicy) -> std.nat.Nat {
-  let back = leaves_of(woken: woken) + late_by(woken: woken)
-  let taken = total(woken: woken, of: fn(c) { std.measure.millisecond_count(m: c.enters_in) + std.measure.millisecond_count(m: c.reads_in) })
+  let back = leaves_of(woken: woken) + late_by(woken: woken) + total(woken: woken, of: fn(c) { std.measure.millisecond_count(m: c.checks_in) })
+  let taken = total(woken: woken, of: fn(c) { std.measure.millisecond_count(m: c.enters_in) + std.measure.millisecond_count(m: c.reads_in) + std.measure.millisecond_count(m: c.checks_in) })
   let for_work = std.nat.nat_saturating_sub(a: std.measure.millisecond_count(m: policy.wake_delay_at_most), b: back + shown_after(woken: woken))
   let looks = fold(woken, init: for_work, f: (least, w) => std.nat.nat_min(a: least, b: std.nat.nat_saturating_sub(a: std.measure.millisecond_count(m: w.cost.listed_before), b: back + taken)))
   if taken > looks { std.nat.nat_saturating_sub(a: looks, b: looks) } else { looks }

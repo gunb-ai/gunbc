@@ -401,23 +401,50 @@ fn watched(desired: DesiredRest, run: fn(std.types.List<String>) -> gunbc.host_c
   }
 }
 
-fn inspect_rest(desired: DesiredRest, files: fn() -> gunbc.fleet.host_boot_script_step.BootFilesStanding, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
-  match run(["ps", "-o", "args=", "-C", rest_program as String]) {
-    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: command, stderr: _ } => {
-      let samples = watched(desired: desired, run: run)
-      match samples {
-        gunbc.host_command_binding.LegAnswered { exit_code: ended, stdout: lines, stderr: _ } => if ended != watch_ran_out { std.goal_assessment.GoalAssessmentRefused { cause: unanswered(leg: samples) } } else {
-          assess_rest(desired: desired, observed: ObservedRest {
-            command: if x == 0 { std.optional.Present { value: std.algebra.trim(s: command) } } else { std.optional.Absent },
-            configured: run(["cat", rest_unit_path]),
-            says: said_by(leg: run(["systemctl", "show", "-p", "StatusText", "--value", rest_unit_name as String])),
-            lost: lost_lines(samples: lines), files: files(), runs: flat_map(split(lines, separator: "\n"), l => sampled_run(line: l)),
-          })
-        }
-        _ => std.goal_assessment.GoalAssessmentRefused { cause: unanswered(leg: samples) }
-      }
+type RunningRead = NoneRuns | Runs { command: String } | RunningUnread { cause: String }
+
+fn running_read(leg: gunbc.host_command_binding.HostLeg) -> RunningRead {
+  match leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } =>
+      if x == 0 && std.algebra.trim(s: o) != "" { Runs { command: std.algebra.trim(s: o) } }
+      else if x == 1 && std.algebra.trim(s: concat(o, e)) == "" { NoneRuns }
+      else { RunningUnread { cause: join(["ps ended with ", to_string(x), ": ", e], "") } }
+    _ => RunningUnread { cause: unanswered(leg: leg) }
+  }
+}
+
+fn starts_at_boot(leg: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.host_boot_script_step.BootFilesStanding {
+  match leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } => {
+      let word = std.algebra.trim(s: o)
+      if x == 0 && word == "enabled" { gunbc.fleet.host_boot_script_step.BootFilesInPlace }
+      else if any(["disabled", "not-found"], w => w == word) { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: concat(rest_unit_name as String, " does not start at boot") } }
+      else { gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: join(["is-enabled ended with ", to_string(x), ": ", word, e], "") } }
     }
-    other => std.goal_assessment.GoalAssessmentRefused { cause: unanswered(leg: other) }
+    _ => gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: unanswered(leg: leg) }
+  }
+}
+
+fn inspect_rest(desired: DesiredRest, files: fn() -> gunbc.fleet.host_boot_script_step.BootFilesStanding, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
+  match running_read(leg: run(["ps", "-o", "args=", "-C", rest_program as String])) {
+    RunningUnread { cause: c } => std.goal_assessment.GoalAssessmentRefused { cause: c }
+    NoneRuns => inspect_beside(desired: desired, command: std.optional.Absent, files: files, run: run)
+    Runs { command: c } => inspect_beside(desired: desired, command: std.optional.Present { value: c }, files: files, run: run)
+  }
+}
+
+fn inspect_beside(desired: DesiredRest, command: String?, files: fn() -> gunbc.fleet.host_boot_script_step.BootFilesStanding, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
+  let samples = watched(desired: desired, run: run)
+  match samples {
+    gunbc.host_command_binding.LegAnswered { exit_code: ended, stdout: lines, stderr: _ } => if ended != watch_ran_out { std.goal_assessment.GoalAssessmentRefused { cause: unanswered(leg: samples) } } else {
+      assess_rest(desired: desired, observed: ObservedRest {
+        command: command,
+        configured: run(["cat", rest_unit_path]),
+        says: said_by(leg: run(["systemctl", "show", "-p", "StatusText", "--value", rest_unit_name as String])),
+        lost: lost_lines(samples: lines), files: files(), runs: flat_map(split(lines, separator: "\n"), l => sampled_run(line: l)),
+      })
+    }
+    _ => std.goal_assessment.GoalAssessmentRefused { cause: unanswered(leg: samples) }
   }
 }
 
@@ -425,7 +452,7 @@ fn rest_standing(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSu
   let legs = gunbc.fleet.host_boot_script_step.boot_script_legs(subject: subject, context: context, files: rest_files(desired: desired))
   let installed = legs.standing
   fn() {
-    if desired.cards.length() > 0 { installed() } else { gunbc.fleet.host_boot_script_step.enabled_standing(unit: rest_unit_name, leg: gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_is_enabled_argv(unit: rest_unit_name))) }
+    if desired.cards.length() > 0 { installed() } else { starts_at_boot(leg: gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_is_enabled_argv(unit: rest_unit_name))) }
   }
 }
 

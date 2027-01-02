@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 
 data simulator: std.types.List<String> = [
   "import hashlib,os,re,subprocess,sys,threading,time as real",
-  "text=open(sys.argv[1]).read(); case=sys.argv[2]; LOOK,ENTER,LEAVE,READS,LATE,WITHIN,LISTED,LIMIT=(int(x)/1000 for x in sys.argv[3:11]); IDLES,SPENDS=int(sys.argv[11])/1000,int(sys.argv[12])/1e6",
+  "text=open(sys.argv[1]).read(); case=sys.argv[2]; LOOK,ENTER,LEAVE,READS,LATE,WITHIN,LISTED,LIMIT=(int(x)/1000 for x in sys.argv[3:11]); IDLES,SPENDS,CHECKS=int(sys.argv[11])/1000,int(sys.argv[12])/1e6,int(sys.argv[13])/1000",
   "loop=text[text.index(\"resting=\{\"):]; names=text[text.index(\"NAMES=\{\}\"):text.index(\"def stop(\")]",
   "if case==\"identity\":",
   "    def read(args):",
@@ -15,7 +15,7 @@ data simulator: std.types.List<String> = [
   "    got=read([\"a\"]),read([\"b\"]); print(got); sys.exit(got!=((False,True),(False,False)))",
   "class Done(Exception): pass",
   "def lost(at):",
-  "    now=[0.0]; woke=[None]; level=[16]; reads=[0]; new=case==\"newcomer\"; begins=at+LISTED if new else at",
+  "    now=[0.0]; woke=[None]; level=[16]; reads=[0]; checks=[0]; new=case==\"newcomer\"; begins=at+LISTED if new else at",
   "    def passed(s):",
   "        now[0]+=s",
   "        if now[0]>begins+1: raise Done",
@@ -26,7 +26,7 @@ data simulator: std.types.List<String> = [
   "        level[0]=l; return 0",
   "    def users(d): return \{7,8\} if new and now[0]>=at else \{7\}",
   "    def busy(d): reads[0]+=1; passed(READS*(reads[0]//2%2)); return False",
-  "    def known(u,p): return p==7 and not (case==\"changed\" and now[0]>=at)",
+  "    def known(u,p): checks[0]+=1; passed(CHECKS*(checks[0]%4==0)); return p==7 and not (case==\"changed\" and now[0]>=at)",
   "    def spent(p):",
   "        t=now[0]-at",
   "        return 0.0 if case!=\"work\" or t<WITHIN else SPENDS+.4*(t-WITHIN)",
@@ -41,35 +41,57 @@ fn dan() -> gunbc.fleet.part_rest_converge.DesiredRest { gunbc.fleet.part_rest_c
 
 fn ms(m: std.measure.Millisecond) -> String { to_string(std.measure.millisecond_count(m: m)) }
 
-fn shortest_lead_allowed(c: product.part_rest.SwitchCost, looks: std.nat.Nat) -> std.nat.Nat { looks + std.measure.millisecond_count(m: c.enters_in) + std.measure.millisecond_count(m: c.reads_in) + std.measure.millisecond_count(m: c.leaves_in) + std.measure.millisecond_count(m: c.late_by) }
+fn shortest_lead_allowed(c: product.part_rest.SwitchCost, looks: std.nat.Nat) -> std.nat.Nat { looks + std.measure.millisecond_count(m: c.enters_in) + std.measure.millisecond_count(m: c.reads_in) + std.measure.millisecond_count(m: c.leaves_in) + std.measure.millisecond_count(m: c.late_by) + 2 * std.measure.millisecond_count(m: c.checks_in) }
 
 fn figures(c: product.part_rest.SwitchCost, s: product.part_rest.WorkSignal, looks: std.nat.Nat) -> std.types.List<String> {
-  [to_string(looks), ms(m: c.enters_in), ms(m: c.leaves_in), ms(m: c.reads_in), ms(m: c.late_by), ms(m: s.within), to_string(shortest_lead_allowed(c: c, looks: looks)), ms(m: gunbc.serving.card_rest_policy.card_rest_policy.wake_delay_at_most), to_string(std.measure.permille_count(p: s.idles_below)), to_string(std.measure.microsecond_count(m: s.spends))]
+  [to_string(looks), ms(m: c.enters_in), ms(m: c.leaves_in), ms(m: c.reads_in), ms(m: c.late_by), ms(m: s.within), to_string(shortest_lead_allowed(c: c, looks: looks)), ms(m: gunbc.serving.card_rest_policy.card_rest_policy.wake_delay_at_most), to_string(std.measure.permille_count(p: s.idles_below)), to_string(std.measure.microsecond_count(m: s.spends)), ms(m: c.checks_in)]
 }
 
-fn ended(case: String, longer: std.nat.Nat) -> Int {
-  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rest_loop.XXXXXX").path as String
+fn with_recorded(case: String, longer: std.nat.Nat) -> Int {
+  match gunbc.fleet.part_rest_readings.recorded_costs().first() {
+    std.optional.Absent => 90
+    std.optional.Present { value: c } => ended(case: case, cost: c.cost, longer: longer)
+  }
+}
+
+fn slow_to_check(c: product.part_rest.SwitchCost) -> product.part_rest.SwitchCost {
+  product.part_rest.SwitchCost { enters_in: c.enters_in, leaves_in: c.leaves_in, reads_in: std.measure.millisecond(count: 20), late_by: c.late_by, listed_before: c.listed_before, checks_in: std.measure.millisecond(count: 8) }
+}
+
+fn with_slow_checks(longer: std.nat.Nat) -> Int {
+  match gunbc.fleet.part_rest_readings.recorded_costs().first() {
+    std.optional.Absent => 90
+    std.optional.Present { value: c } => ended(case: "changed", cost: slow_to_check(c: c.cost), longer: longer)
+  }
+}
+
+fn ended(case: String, cost: product.part_rest.SwitchCost, longer: std.nat.Nat) -> Int {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rest_loop.XXXXXX")
+  let dir = made.path as String
+  if !made.success || dir == "" { 93 } else {
+    let code = match dan().cards.first() {
+      std.optional.Absent => 91
+      std.optional.Present { value: card } => simulated(dir: dir, case: case, cost: cost, signal: card.signal, longer: longer)
+    }
+    let _ = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+    code
+  }
+}
+
+fn simulated(dir: String, case: String, cost: product.part_rest.SwitchCost, signal: product.part_rest.WorkSignal, longer: std.nat.Nat) -> Int {
   let script = concat(dir, "/gpu-rest.py")
   let sim = concat(dir, "/simulator.py")
+  let looks = product.part_rest.looks_for(woken: [product.part_rest.Woken { cost: cost, signal: std.optional.Present { value: signal } }], policy: gunbc.serving.card_rest_policy.card_rest_policy)
   let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: script, content: gunbc.fleet.part_rest_converge.rest_script_text()).success && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sim, content: concat(join(simulator, "\n"), "\n")).success
-  let costs = gunbc.fleet.part_rest_readings.recorded_costs()
-  let code = match costs.first() {
-    std.optional.Absent => 90
-    std.optional.Present { value: c } => match dan().cards.first() {
-      std.optional.Absent => 91
-      std.optional.Present { value: card } => if !wrote { 92 } else {
-        extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/python3", arguments: concat(["-I", sim, script, case], figures(c: c.cost, s: card.signal, looks: std.measure.millisecond_count(m: dan().looks_every) + longer))).exit_code
-      }
-    }
+  if !wrote || looks == 0 { 92 } else {
+    extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/python3", arguments: concat(["-I", sim, script, case], figures(c: cost, s: signal, looks: looks + longer))).exit_code
   }
-  let _ = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
-  code
 }
 
-test fn work_finds_the_card_back_within_the_limit_whenever_it_comes() -> Bool { ended(case: "work", longer: 0) == 0 && ended(case: "work", longer: 4) == 1 }
+test fn work_finds_the_card_back_within_the_limit_whenever_it_comes() -> Bool { with_recorded(case: "work", longer: 0) == 0 && with_recorded(case: "work", longer: 4) == 1 }
 
-test fn a_user_that_changes_gets_the_card_back_within_the_limit() -> Bool { ended(case: "changed", longer: 0) == 0 }
+test fn a_user_that_changes_gets_the_card_back_within_the_limit() -> Bool { with_recorded(case: "changed", longer: 0) == 0 && with_slow_checks(longer: 0) == 0 && with_slow_checks(longer: 8) == 1 }
 
-test fn a_new_user_has_the_card_back_before_it_can_work() -> Bool { ended(case: "newcomer", longer: 0) == 0 }
+test fn a_new_user_has_the_card_back_before_it_can_work() -> Bool { with_recorded(case: "newcomer", longer: 0) == 0 }
 
-test fn a_user_is_known_by_its_program_and_command_line() -> Bool { ended(case: "identity", longer: 0) == 0 }
+test fn a_user_is_known_by_its_program_and_command_line() -> Bool { with_recorded(case: "identity", longer: 0) == 0 }
