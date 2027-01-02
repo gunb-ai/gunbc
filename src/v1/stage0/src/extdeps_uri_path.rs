@@ -160,7 +160,7 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
         {
             let before_and_rest =
                 crate::std_host_text::string_split_on(seg.clone(), "{".to_string());
-            if ((before_and_rest.clone().len() as i64) != 2) {
+            if ((before_and_rest.len() as i64) != 2) {
                 return Rc::new(PathSegmentTokensResult::MalformedPathSegment {
                     segment: seg.clone(),
                     reason: "multiple opening braces in one segment".to_string(),
@@ -190,7 +190,7 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
             let name_and_suffix =
                 crate::std_host_text::string_split_on(after_open, "}".to_string());
             if (v1_rt::string_contains(&prefix, "}".to_string())
-                || ((name_and_suffix.clone().len() as i64) != 2))
+                || ((name_and_suffix.len() as i64) != 2))
             {
                 return Rc::new(PathSegmentTokensResult::MalformedPathSegment {
                     segment: seg.clone(),

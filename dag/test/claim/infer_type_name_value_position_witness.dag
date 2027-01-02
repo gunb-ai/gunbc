@@ -12,37 +12,99 @@ data hole_names_a_value_source: String = "module tnv.entry\nfn tnv_text(x: Strin
 data values_in_value_position_source: String = "module tnv.entry\ntype TnvShade = TnvLight | TnvDark\ndata tnv_default: TnvShade = TnvLight\nfn tnv_shade() -> TnvShade { tnv_default }\nfn tnv_dark() -> TnvShade { TnvDark }\n"
 
 test fn an_interpolation_hole_naming_a_type_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hole_names_a_kernel_type_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.hole_names_a_kernel_type_source)),
+    rendered_path: "src/tnv_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "type 'Bool' is not a value: only a product type's bare name constructs one; i…")]
+  )
 }
 
 test fn a_bare_coproduct_type_name_in_value_position_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bare_coproduct_type_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.bare_coproduct_type_source)),
+    rendered_path: "src/tnv_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "type 'TnvShade' is not a value: only a product type's bare name constructs on…")]
+  )
 }
 
 test fn a_bare_kernel_type_name_in_value_position_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bare_kernel_type_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.bare_kernel_type_source)),
+    rendered_path: "src/tnv_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "type 'Bool' is not a value: only a product type's bare name constructs one; i…")]
+  )
 }
 
 test fn the_escaped_brace_and_a_value_hole_compile_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hole_escaped_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(hole_names_a_value_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.hole_escaped_source)),
+      emitted_file: "src/tnv_entry.rs",
+      includes: ["pub fn tnv_text() -> String {\n    \"a \{Bool} b\".to_string()\n}\n"],
+      excludes: ["compile_error!("]
+      ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.hole_names_a_value_source)),
+      emitted_file: "src/tnv_entry.rs",
+      includes: ["pub fn tnv_text(x: String) -> String {\n    format!(\"a {} b\", x.clone())\n}\n"],
+      excludes: ["compile_error!("]
+      )
   ])
 }
 
 test fn a_variant_and_a_data_declaration_in_value_position_compile_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(values_in_value_position_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.values_in_value_position_source)),
+    emitted_file: "src/tnv_entry.rs",
+    includes: ["pub fn tnv_default() -> TnvShade {\n    thread_local! {\n        static CACHED: TnvShade = {\n            TnvShade::TnvLight\n        };\n    }\n    CACHED.with(|c: &TnvShade| c.clone())\n}\n", "pub fn tnv_shade() -> TnvShade {\n    tnv_default()\n}\n", "pub fn tnv_dark() -> TnvShade {\n    TnvShade::TnvDark\n}\n"],
+    excludes: ["compile_error!("]
+  )
 }
 
 data type_name_at_a_method_receiver_source: String = "module tnv.entry\nimport std.resources \{ Filesystem }\nfn tnv_readable(path: String) -> Bool \{\n  let read = Filesystem.Read(path: path)\n  read.success\n}\n"
+data method_receiver_service_source: String = "module tnv.entry\nimport extdeps.filesystem.filesystem_io \{ Filesystem }\nfn tnv_readable(path: String) -> Bool \{\n  let read = Filesystem.Read(path: path)\n  read.success\n}\n"
+data bool_value_in_value_position_source: String = "module tnv.entry\nfn tnv_flag() -> Bool { true }\n"
+
+data bare_variant_value_source: String = "module tnv.entry\ntype TnvShade = TnvLight | TnvDark\nfn tnv_shade() -> TnvShade { TnvLight }\n"
 
 test fn a_type_name_at_a_method_receiver_is_not_refused_as_a_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(type_name_at_a_method_receiver_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["InternalError"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.type_name_at_a_method_receiver_source)),
+    rendered_path: "src/tnv_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodExistenceUndecided", subject: "Read")]
+  )
+}
+
+test fn a_call_on_a_registered_service_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.method_receiver_service_source)),
+    emitted_file: "src/tnv_entry.rs",
+    includes: ["pub async fn tnv_readable(path: String, filesystem: &crate::extdeps_filesystem_filesystem_io::Filesystem) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let read = filesystem.read(path.clone()).await?;\nOk(read.1.clone())\n}\n"],
+    excludes: ["compile_error!("]
+  )
 }
 
 test fn the_kernel_spelling_row_renders_its_braces_literally() -> Bool {
   std.algebra.string_contains(
     s: gunbc.recurring_failure_mode.authored(r: gunbc.recurring_failure_mode.a_kernel_spelling_imported_from_a_module_that_does_not_export_it.a_kernel_spelling_imported_from_a_module_that_does_not_export_it),
     pattern: "crate::std_logic::\{Bool};"
+  )
+}
+
+test fn a_kernel_boolean_value_in_value_position_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.bool_value_in_value_position_source)),
+    emitted_file: "src/tnv_entry.rs",
+    includes: ["pub fn tnv_flag() -> bool {\n    true\n}\n"],
+    excludes: ["compile_error!("]
+  )
+}
+
+test fn a_bare_variant_name_in_value_position_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.infer_type_name_value_position_witness.bare_variant_value_source)),
+    emitted_file: "src/tnv_entry.rs",
+    includes: ["pub fn tnv_shade() -> TnvShade {\n    TnvShade::TnvLight\n}\n"],
+    excludes: ["compile_error!("]
   )
 }

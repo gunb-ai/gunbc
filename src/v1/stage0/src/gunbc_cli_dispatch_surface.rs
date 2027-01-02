@@ -510,7 +510,7 @@ pub enum CliRunRoute {
 
 pub fn cli_run_route(native: bool, dry_run: bool, functions: Rc<Vec<String>>) -> Rc<CliRunRoute> {
     if native.clone() {
-        if (dry_run.clone() || ((functions.clone().len() as i64) > 0)) {
+        if (dry_run.clone() || ((functions.len() as i64) > 0)) {
             Rc::new(CliRunRoute::CliRunRefused {
                 reason: "--native cannot be combined with --dry-run or --function".to_string(),
             })
@@ -519,7 +519,7 @@ pub fn cli_run_route(native: bool, dry_run: bool, functions: Rc<Vec<String>>) ->
         }
     } else {
         Rc::new(CliRunRoute::CliRunFunctions {
-            names: if ((functions.clone().len() as i64) == 0) {
+            names: if ((functions.len() as i64) == 0) {
                 Rc::new(vec!["main".to_string()])
             } else {
                 functions.clone()
@@ -611,15 +611,15 @@ pub fn cli_test_placement(
                             })
                             .collect::<Vec<_>>(),
                     );
-                    if ((others.clone().len() as i64) == (operands.clone().len() as i64)) {
+                    if ((others.len() as i64) == (operands.len() as i64)) {
                         cli_test_here(host.clone())
                     } else {
-                        if ((others.clone().len() as i64) > 0) {
+                        if ((others.len() as i64) > 0) {
                             Rc::new(CliTestPlacement::CliTestRefused {
     reason: ["this request mixes targets that run remotely (//test/claim, declared-operation labels) with ", (others.clone().join(&", ".to_string())).as_str(), " (which run here); run them as two commands, or pass --local to run all of them here"].concat(),
 })
                         } else {
-                            if ((unserved_roots.clone().len() as i64) > 0) {
+                            if ((unserved_roots.len() as i64) > 0) {
                                 Rc::new(CliTestPlacement::CliTestRefused {
     reason: ["a remote-build serving host reads claims from --source-root dag --source-root src/v2 only, and this request names ", (unserved_roots.clone().join(&", ".to_string())).as_str(), "; drop it (the default pair is what remote reads), or pass --local and say why the claim needs it"].concat(),
 })
@@ -1368,7 +1368,7 @@ pub fn emit_modeled_subcommand_variant(sub: Rc<CliSubcommandRow>) -> String {
                 .map(|d| ["/// ", (d).as_str()].concat())
                 .collect::<Vec<_>>(),
         );
-        let doc_str = if ((doc_lines.clone().len() as i64) == 0) {
+        let doc_str = if ((doc_lines.len() as i64) == 0) {
             "".to_string()
         } else {
             [
@@ -1379,9 +1379,7 @@ pub fn emit_modeled_subcommand_variant(sub: Rc<CliSubcommandRow>) -> String {
         };
         let emitted_operands = cli_subcommand_generated_dispatch_operands(sub.clone());
         let emitted_options = cli_subcommand_generated_dispatch_options(sub.clone());
-        if (((emitted_operands.clone().len() as i64) == 0)
-            && ((emitted_options.clone().len() as i64) == 0))
-        {
+        if (((emitted_operands.len() as i64) == 0) && ((emitted_options.len() as i64) == 0)) {
             [
                 (doc_str).as_str(),
                 "    ",

@@ -107,7 +107,7 @@ pub fn package_of_text(package_text: String) -> Rc<PackageSegmentsParse> {
 }
 
 pub fn package_name_of_segments(segments: Rc<Vec<String>>) -> Rc<PackageName> {
-    if ((segments.clone().len() as i64) == 0) {
+    if ((segments.len() as i64) == 0) {
         Rc::new(PackageName::RootPackage)
     } else {
         Rc::new(PackageName::PackagePath {
@@ -228,7 +228,7 @@ pub fn package_within(a: Rc<PackageName>, b: Rc<PackageName>) -> bool {
     {
         let inner = package_segments(a);
         let outer = package_segments(b);
-        (((outer.clone().len() as i64) <= (inner.clone().len() as i64))
+        (((outer.len() as i64) <= (inner.len() as i64))
             && outer
                 .iter()
                 .cloned()

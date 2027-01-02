@@ -37,7 +37,7 @@ pub fn demand_key_row_of_call(
                     decl_name: decl,
                     ..
                 } => {
-                    if ((texpr.children.clone().len() as i64) > 0) {
+                    if ((texpr.children.len() as i64) > 0) {
                         Rc::new(vec![])
                     } else {
                         Rc::new(vec![Rc::new(DemandKeyRow {

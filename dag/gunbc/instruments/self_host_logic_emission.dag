@@ -1,0 +1,60 @@
+module gunbc.instruments.self_host_logic_emission
+
+
+data logic_driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver = gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver {
+  contract_entry_rel: "dag/gunbc/instruments/self_host_logic_contract.dag",
+  contract_module: "gunbc.instruments.self_host_logic_contract",
+  contract_function: "logic_contract_holds"
+}
+
+type LogicBuild
+  = StageIncomplete
+  | DriverBuildFailed
+  | WitnessBuilt { path: String }
+
+fn build_logic_witness(root: String, gunbc_bin: String, crate_dir: String, pass_marker: String) -> LogicBuild {
+  let emit = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: gunbc_bin,
+    args: [
+      "compile",
+      "--source-root", "dag",
+      "--entry", logic_driver.contract_entry_rel,
+      "--output-dir", crate_dir,
+      "--target", "rust",
+      "--dependency-pool-index", "primary-precedence"
+    ]
+  )
+  if !emit.success {
+    StageIncomplete
+  } else {
+    let manifest = gunbc.instruments.emitted_crate_harness_manifest.derive_harness_manifest_in_place(
+      crate_dir: crate_dir,
+      target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget,
+      linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent
+    )
+    let main_rs = extdeps.filesystem.filesystem_io.Filesystem.Write(
+      path: concat(crate_dir, "/src/main.rs"),
+      content: gunbc.instruments.self_host_curated_seed_linked_harness.cssl_contract_driver_main_source(
+        contract_module: logic_driver.contract_module,
+        contract_function: logic_driver.contract_function,
+        pass_marker: pass_marker
+      )
+    )
+    if !gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_derived(derivation: manifest) || !main_rs.success {
+      StageIncomplete
+    } else {
+      let build = extdeps.rust.cargo_build.cargo.Build.BuildManifest(
+        workdir: crate_dir,
+        manifest_path: concat(crate_dir, "/Cargo.toml"),
+        target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: crate_dir),
+        extra_args: ["--release"]
+      )
+      if build.success {
+        WitnessBuilt { path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: crate_dir), "/witness") }
+      } else {
+        DriverBuildFailed
+      }
+    }
+  }
+}

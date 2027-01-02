@@ -213,7 +213,7 @@ pub fn native_claim_report_parse(stdout: String) -> Rc<NativeClaimReportParse> {
                             .map(|s| s.to_string())
                             .collect::<Vec<_>>(),
                     );
-                    if (((roster.clone().len() as i64) == 0)
+                    if (((roster.len() as i64) == 0)
                         || ({
                             let mut __result = 0i64;
                             for i in roster.iter().cloned() {
@@ -331,7 +331,7 @@ pub fn native_claim_program_standing(stdout: String, status: i64) -> Rc<ProcessE
                 .map(|r| r.identity.clone())
                 .collect::<Vec<_>>(),
             );
-            if ((breaks.clone().len() as i64) > 0) {
+            if ((breaks.len() as i64) > 0) {
                 no_observation(
                     [
                         "rows do not join the roster one-for-one at: ",
@@ -340,10 +340,10 @@ pub fn native_claim_program_standing(stdout: String, status: i64) -> Rc<ProcessE
                     .concat(),
                 )
             } else {
-                if ((status.clone() == 0) && ((failed.clone().len() as i64) == 0)) {
+                if ((status.clone() == 0) && ((failed.len() as i64) == 0)) {
                     Rc::new(ProcessExit::ExitSuccess)
                 } else {
-                    if ((status.clone() == 1) && ((failed.clone().len() as i64) > 0)) {
+                    if ((status.clone() == 1) && ((failed.len() as i64) > 0)) {
                         Rc::new(ProcessExit::ExitFailure {
                             code: native_claim_not_held_code(),
                             reason: [
@@ -364,8 +364,7 @@ pub fn native_claim_program_standing(stdout: String, status: i64) -> Rc<ProcessE
                                         ([
                                             " disagrees with the rows (",
                                             ([
-                                                ((failed.clone().len() as i64).to_string())
-                                                    .as_str(),
+                                                ((failed.len() as i64).to_string()).as_str(),
                                                 " not held)",
                                             ]
                                             .concat())

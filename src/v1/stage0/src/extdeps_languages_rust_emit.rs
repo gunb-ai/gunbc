@@ -295,7 +295,7 @@ pub fn fresh_rust_value_binding_name(blocked: Rc<Vec<String>>, prefix: String) -
         );
         let candidates = v1_rt::rc_list_push(
             first_n.clone(),
-            rust_value_binding_candidate(prefix.clone(), (blocked.clone().len() as i64)),
+            rust_value_binding_candidate(prefix.clone(), (blocked.len() as i64)),
         );
         candidates.iter().cloned().fold(
             std::option::Option::None,

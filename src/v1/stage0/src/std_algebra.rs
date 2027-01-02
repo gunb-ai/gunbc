@@ -2879,7 +2879,7 @@ pub fn non_empty<T: Clone>(xs: Rc<FreeMonoid<T>>) -> bool {
 }
 
 pub fn length<T: Clone>(xs: Rc<FreeMonoid<T>>) -> i64 {
-    (xs.clone().len() as i64)
+    (xs.len() as i64)
 }
 
 pub fn for_all<T: Clone>(xs: Rc<FreeMonoid<T>>, predicate: impl Fn(T) -> bool + Clone) -> bool {
