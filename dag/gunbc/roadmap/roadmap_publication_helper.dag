@@ -232,38 +232,79 @@ type PublicationAnswerStanding
   | AnswerAwaited { request_path: String }
   | AnswerSpoolRefused { reason: String }
 
+type PublicationAnswerUse
+  = AnswerSettlesPublication { receipt: gunbc.roadmap.roadmap_publish.PublicationReceipt }
+  | AnswerAsksAgain { told: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead }
+
+fn publication_outcome_leaves_open(outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> Bool {
+  match gunbc.roadmap.roadmap_workflow_progress.publication_outcome_segment_state(outcome: outcome) {
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => true
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => true
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => false
+  }
+}
+
+fn publication_receipt_recorded_is(recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?, receipt: gunbc.roadmap.roadmap_publish.PublicationReceipt) -> Bool {
+  match recorded {
+    std.optional.Absent => false
+    std.optional.Present { value } => value == receipt
+  }
+}
+
+fn publication_answer_use(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead, recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerUse {
+  match found {
+    gunbc.roadmap.roadmap_publication_helper.AnswerAbsent => gunbc.roadmap.roadmap_publication_helper.AnswerAsksAgain { told: found }
+    gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason: _ } => gunbc.roadmap.roadmap_publication_helper.AnswerAsksAgain { told: found }
+    gunbc.roadmap.roadmap_publication_helper.AnswerPresent { receipt } =>
+      if gunbc.roadmap.roadmap_publication_helper.publication_receipt_recorded_is(recorded: recorded, receipt: receipt) {
+        gunbc.roadmap.roadmap_publication_helper.AnswerAsksAgain { told: gunbc.roadmap.roadmap_publication_helper.AnswerAbsent }
+      } else if gunbc.roadmap.roadmap_publication_helper.publication_outcome_leaves_open(outcome: receipt.outcome) {
+        gunbc.roadmap.roadmap_publication_helper.AnswerAsksAgain { told: found }
+      } else {
+        gunbc.roadmap.roadmap_publication_helper.AnswerSettlesPublication { receipt: receipt }
+      }
+  }
+}
+
+fn publication_answer_told(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead, request_path: String) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
+  match found {
+    gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason } => gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: reason }
+    gunbc.roadmap.roadmap_publication_helper.AnswerPresent { receipt } => gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: receipt }
+    gunbc.roadmap.roadmap_publication_helper.AnswerAbsent => gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path: request_path }
+  }
+}
+
+fn publication_answer_standing_over(
+  found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead,
+  recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?,
+  ask: fn() -> gunbc.roadmap.roadmap_publication_helper.PublicationRequestEnqueue,
+) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
+  match gunbc.roadmap.roadmap_publication_helper.publication_answer_use(found: found, recorded: recorded) {
+    gunbc.roadmap.roadmap_publication_helper.AnswerSettlesPublication { receipt } => gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: receipt }
+    gunbc.roadmap.roadmap_publication_helper.AnswerAsksAgain { told } =>
+      match ask() {
+        gunbc.roadmap.roadmap_publication_helper.RequestNotEnqueued { detail } => gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: detail }
+        gunbc.roadmap.roadmap_publication_helper.RequestAlreadyPresent { path } => gunbc.roadmap.roadmap_publication_helper.publication_answer_told(found: told, request_path: path)
+        gunbc.roadmap.roadmap_publication_helper.RequestEnqueued { path } => gunbc.roadmap.roadmap_publication_helper.publication_answer_told(found: told, request_path: path)
+      }
+  }
+}
+
 fn publication_answer_standing(
   instance_root: String,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
+  recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?,
 ) -> PublicationAnswerStanding {
-  let key = publication_spool_key(subject: subject)
-  let found = publication_answer_read(
-    instance_root: instance_root,
-    key: key,
-    expected: subject,
+  let key = gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: subject)
+  gunbc.roadmap.roadmap_publication_helper.publication_answer_standing_over(
+    found: gunbc.roadmap.roadmap_publication_helper.publication_answer_read(instance_root: instance_root, key: key, expected: subject),
+    recorded: recorded,
+    ask: fn() { gunbc.roadmap.roadmap_publication_helper.publication_request_enqueue(instance_root: instance_root, key: key, subject: subject, item_name: item_name) },
   )
-  let asked = publication_request_enqueue(
-    instance_root: instance_root,
-    key: key,
-    subject: subject,
-    item_name: item_name,
-  )
-  match asked {
-    RequestNotEnqueued { detail } => AnswerSpoolRefused { reason: detail }
-    RequestAlreadyPresent { path } =>
-      match found {
-        AnswerUnreadable { reason } => AnswerSpoolRefused { reason: reason }
-        AnswerPresent { receipt } => AnswerReady { receipt: receipt }
-        AnswerAbsent => AnswerAwaited { request_path: path }
-      }
-    RequestEnqueued { path } =>
-      match found {
-        AnswerUnreadable { reason } => AnswerSpoolRefused { reason: reason }
-        AnswerPresent { receipt } => AnswerReady { receipt: receipt }
-        AnswerAbsent => AnswerAwaited { request_path: path }
-      }
-  }
 }
 
 fn publication_helper_credential() -> gunbc.roadmap.roadmap_publish_observe.PublicationCredentialSource {
