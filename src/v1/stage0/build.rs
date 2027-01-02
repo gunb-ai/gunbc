@@ -106,7 +106,7 @@ fn watch_and_stamp_build_slice(manifest_dir: &Path) {
 // THE CENSUS OF RECURSIVE VALUE WALKERS, KEYED ON A PARSE. `main` REFUSES THE BUILD when it finds one,
 // so every lane that compiles v1-compiler -- the required lint step among them -- enforces it on every
 // merge. It lives here rather than in src/ because every file under src/ is a rostered stage0 surface
-// (v2.compiler.self_host.stage0_crate_layout), and a census needs no new seed module.
+// (gunbc.stage0.stage0_crate_layout), and a census needs no new seed module.
 //
 // A function that takes the interpreter's `Value` and calls itself recurses once per level of a
 // value, and a value's depth is bounded by the heap, not by any call limit

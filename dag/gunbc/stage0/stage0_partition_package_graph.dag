@@ -1,67 +1,40 @@
 module gunbc.stage0.stage0_partition_package_graph
 
 
-type Stage0PartitionKind
-  = PartitionModuleBearingFoundation
-  | PartitionModuleBearingLayeredCore
-  | PartitionEmitCore
-  | PartitionFacade
-
-fn stage0_partition_kind_is_module_bearing(kind: Stage0PartitionKind) -> Bool {
+fn stage0_partition_kind_is_module_bearing(kind: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateKind) -> Bool {
   match kind {
-    PartitionModuleBearingFoundation => true
-    PartitionModuleBearingLayeredCore => true
-    PartitionEmitCore => false
-    PartitionFacade => false
+    gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate => true
+    gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate => true
+    gunbc.stage0.stage0_crate_partition.Stage0EmitCoreCrate => false
+    gunbc.stage0.stage0_crate_partition.Stage0FacadeCrate => false
   }
 }
 
-fn stage0_partition_kind_of_generated_crate_kind(kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateKind) -> Stage0PartitionKind {
-  match kind {
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => PartitionModuleBearingFoundation
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => PartitionModuleBearingLayeredCore
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => PartitionEmitCore
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => PartitionFacade
-  }
-}
-
-fn stage0_partition_row_is_module_bearing_package(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> Bool {
-  stage0_partition_kind_is_module_bearing(
-    kind: stage0_partition_kind_of_generated_crate_kind(kind: row.kind)
-  )
+fn stage0_partition_row_is_module_bearing_package(row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow) -> Bool {
+  stage0_partition_kind_is_module_bearing(kind: row.kind)
 }
 
 fn stage0_partition_module_bearing_package_names() -> std.types.List<String> {
-  partition_module_bearing_package_names_over(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
+  partition_module_bearing_package_names_over(rows: gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows())
 }
 
-fn stage0_partition_package_dependency_names(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> std.types.List<String> {
-  partition_package_dependency_names_over(row: row, rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
-}
-
-fn partition_module_bearing_package_names_over(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> std.types.List<String> {
+fn partition_module_bearing_package_names_over(rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> std.types.List<String> {
   rows
     |> filter(row => stage0_partition_row_is_module_bearing_package(row: row))
     |> map(row => row.package_name)
 }
 
-fn partition_package_dependency_names_over(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow, rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> std.types.List<String> {
+fn partition_package_dependency_names_over(row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow, rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> std.types.List<String> {
   match row.kind {
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => []
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => row.reexport_packages
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => partition_module_bearing_package_names_over(rows: rows)
-    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => partition_module_bearing_package_names_over(rows: rows)
+    gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate => []
+    gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate => row.reexport_packages
+    gunbc.stage0.stage0_crate_partition.Stage0EmitCoreCrate => partition_module_bearing_package_names_over(rows: rows)
+    gunbc.stage0.stage0_crate_partition.Stage0FacadeCrate => partition_module_bearing_package_names_over(rows: rows)
   }
 }
 
-fn stage0_host_shell_package_name() -> String {
-  gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name
-}
+data stage0_host_shell_package_name: String = "v1-compiler"
 
-fn stage0_host_shell_dependency_names() -> std.types.List<String> {
-  gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
-}
+data stage0_host_shell_partition_dependencies: std.types.List<String> = ["v1-stage0-v1-infer", "v1-stage0-v1-emit-rust", "v1-stage0-v1-execution", "v1-stage0-v1-host-support"]
 
-fn stage0_next_pass_executable_bin_name() -> String {
-  gunbc.stage0.stage0_executable_assembly_generated.generated_next_pass_bin_name
-}
+data stage0_next_pass_bin_name: String = "gunbc"

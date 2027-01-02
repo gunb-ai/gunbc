@@ -1,6 +1,6 @@
 module test.claim.map_lookup_dual_dispatch_witness
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn map_get_method_routes_through_dual_dispatch_chokepoint() -> Bool {
   let m = empty_map() |> map_insert("a", 10)
@@ -28,10 +28,99 @@ test fn lookup_builtin_routes_through_dual_dispatch_chokepoint() -> Bool {
   }
 }
 
+test fn updating_a_map_preserves_the_input_and_the_other_keys() -> Bool {
+  let original = empty_map() |> map_insert("a", 10) |> map_insert("b", 21)
+  let changed = original.with(value: 42, key: "a")
+  lookup(original, "a") == Present { value: 10 }
+    && lookup(changed, "a") == Present { value: 42 }
+    && lookup(changed, "b") == Present { value: 21 }
+}
+
+fn map_update_source(call: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      content: concat("module update\n\nfn put(m: Map<String, Int>, k: String, v: Int) -> Map<String, Int> \{ ", call, " }\n")
+    )
+  )
+}
+
+fn accepted_map_update(call: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: map_update_source(call: call),
+    emitted_file: "src/update.rs",
+    includes: ["v1_rt::rc_map_insert(m.clone(), k.clone(), v.clone())"],
+    excludes: ["compile_error!", "Map \{", "v1_rt::rc_map_insert(m.clone(), v.clone()"]
+  )
+}
+
+fn refused_map_update(call: String, diagnostic: String, argument: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: map_update_source(call: call),
+    rendered_path: "src/update.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: diagnostic, subject: argument)]
+  )
+}
+
+test data a_map_update_binds_the_key_and_value_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted_map_update(call: "m.with(value: v, key: k)")
+
+test data a_piped_map_update_inserts_both_operands: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted_map_update(call: "m |> with(key: k, value: v)")
+
+test data a_named_key_leaves_the_value_for_the_positional_operand: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted_map_update(call: "map_insert(m, v, key: k)")
+
+test data a_named_value_leaves_the_key_for_the_positional_operand: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted_map_update(call: "m.with(value: v, k)")
+
+test data a_map_update_requires_a_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_map_update(call: "m.with(value: v)", diagnostic: "CallPositionalDeficit", argument: "key")
+
+test data a_map_insert_requires_a_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_map_update(call: "map_insert(m, k)", diagnostic: "CallPositionalDeficit", argument: "value")
+
+test data a_piped_update_cannot_bind_the_key_twice: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_map_update(call: "m |> with(key: k, key: v)", diagnostic: "CallArgumentDuplicate", argument: "key")
+
+test data a_map_insert_refuses_an_unknown_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_map_update(call: "m.map_insert(key: k, day: v)", diagnostic: "CallArgumentNameUnknown", argument: "day")
+
+test data a_free_map_insert_can_name_the_map_after_its_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  accepted_map_update(call: "map_insert(value: v, m: m, key: k)")
+
+test data a_free_map_update_never_emits_a_fourth_operand: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_map_update(call: "with(m, k, v, value: v)", diagnostic: "CallPositionalSurplus", argument: "with")
+
+test data an_extra_map_insert_operand_names_the_method: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_map_update(call: "m |> map_insert(k, v, v)", diagnostic: "CallPositionalSurplus", argument: "map_insert")
+
+test data an_unknown_name_for_the_map_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  refused_map_update(call: "map_insert(input: m, key: k, value: v)", diagnostic: "CallArgumentNameUnknown", argument: "input")
+
+test data an_update_that_reuses_its_record_clones_the_contents_once: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module word\n\ntype Note \{\n  text: String\n  number: Int\n}\nfn remember(n: Note, number: Int) -> String \{\n  let k = with(n, \{ number: number })\n  concat(k.text, n.text)\n}\n")
+    ),
+    emitted_file: "src/word.rs",
+    includes: ["number: number.clone()", "..(*n).clone()", "n.text.clone()"],
+    excludes: ["compile_error!", "..(*n.clone()).clone()"]
+  )
+
+test data a_callable_record_field_named_with_remains_a_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module recordcall\n\ntype Updater \{ with: fn(Int) -> Int }\nfn transform(obj: Updater, v: Int) -> Int \{ obj.with(v) }\n")
+    ),
+    emitted_file: "src/recordcall.rs",
+    includes: ["(obj.with)(v.clone())"],
+    excludes: ["compile_error!", "rc_map_insert", ".."]
+  )
+
 test fn std_graph_build_adjacency_views_evaluates() -> Bool {
   let names = ["a", "b"]
-  let graph = CallGraph { edges: [GraphEdge { caller: "a", callee: "b" }] }
-  let views = build_adjacency_views(names: names, graph: graph)
+  let graph = std.graph.CallGraph { edges: [std.graph.GraphEdge { caller: "a", callee: "b" }] }
+  let views = std.graph.build_adjacency_views(names: names, graph: graph)
   match map_get(views.forward, "a") {
     Present { value: ns } => ns == ["b"]
     Absent => false

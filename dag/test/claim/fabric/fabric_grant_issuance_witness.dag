@@ -153,6 +153,36 @@ data fixture_lease: product.fabric.execution.LeaseIdentity = product.fabric.exec
   resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
   generation: 9)
 
+data grant_key_work_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey> = product.fabric.identity.FabricIdentity {
+  principal: "work-principal-a",
+  key: "work-key-a",
+}
+
+data grant_key_attempt_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey> = product.fabric.identity.FabricIdentity {
+  principal: "attempt-principal-b",
+  key: "attempt-key-b",
+}
+
+data grant_key_offer_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey> = product.fabric.identity.FabricIdentity {
+  principal: "offer-principal-c",
+  key: "offer-key-c",
+}
+
+data grant_key_offer_id_repeating_the_work_principal: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey> = product.fabric.identity.FabricIdentity {
+  principal: "work-principal-a",
+  key: "offer-key-c",
+}
+
+data grant_key_work_id_with_principals_swapped: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey> = product.fabric.identity.FabricIdentity {
+  principal: "offer-principal-c",
+  key: "work-key-a",
+}
+
+data grant_key_lease: product.fabric.execution.LeaseIdentity = product.fabric.execution.execution_lease_identity(
+  resource: "lease-resource-d",
+  resource_fingerprint: std.content_hash.content_hash_of_value(value: "claim-text-e"),
+  generation: 7)
+
 data fixture_evidence: product.fabric.execution.FabricGrantEvidence = product.fabric.execution.FabricGrantEvidence {
   fungibility_receipt: "fungibility-1",
   offer_authority: "offer-authority-1",
@@ -426,6 +456,33 @@ test fn a_different_lease_derives_a_different_grant_key() -> Bool {
       resource_fingerprint: std.content_hash.content_hash_of_value(value: "srv3-slot-7"),
       generation: 10),
   )
+}
+
+test fn the_nine_part_grant_material_derives_the_written_grant_key() -> Bool {
+  (product.fabric.grant_issue.derive_grant_key(
+    work: test.claim.fabric.fabric_grant_issuance_witness.grant_key_work_id,
+    attempt: test.claim.fabric.fabric_grant_issuance_witness.grant_key_attempt_id,
+    offer: test.claim.fabric.fabric_grant_issuance_witness.grant_key_offer_id,
+    lease: test.claim.fabric.fabric_grant_issuance_witness.grant_key_lease,
+  ) as String) == "42e3942fd75894de"
+}
+
+test fn the_grant_key_changes_when_the_offer_principal_repeats_the_work_principal() -> Bool {
+  (product.fabric.grant_issue.derive_grant_key(
+    work: test.claim.fabric.fabric_grant_issuance_witness.grant_key_work_id,
+    attempt: test.claim.fabric.fabric_grant_issuance_witness.grant_key_attempt_id,
+    offer: test.claim.fabric.fabric_grant_issuance_witness.grant_key_offer_id_repeating_the_work_principal,
+    lease: test.claim.fabric.fabric_grant_issuance_witness.grant_key_lease,
+  ) as String) == "efb33a782f7b4710"
+}
+
+test fn the_grant_key_changes_when_the_work_and_offer_principals_are_swapped() -> Bool {
+  (product.fabric.grant_issue.derive_grant_key(
+    work: test.claim.fabric.fabric_grant_issuance_witness.grant_key_work_id_with_principals_swapped,
+    attempt: test.claim.fabric.fabric_grant_issuance_witness.grant_key_attempt_id,
+    offer: test.claim.fabric.fabric_grant_issuance_witness.grant_key_offer_id_repeating_the_work_principal,
+    lease: test.claim.fabric.fabric_grant_issuance_witness.grant_key_lease,
+  ) as String) == "73dbe30a00dd6f76"
 }
 
 test fn an_attempt_whose_own_principal_is_foreign_is_refused() -> Bool {

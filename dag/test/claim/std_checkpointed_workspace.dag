@@ -162,16 +162,17 @@ test fn a_stored_entry_must_be_the_entry_its_bytes_encode() -> Bool {
     std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
       let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
       let head2 = fence_on(w: fx.ops2, base: rev1)
-      let mismatched = match std.checkpointed_workspace.workspace_stored_entry_of(asked: ref_of(e: rev1), content: obj(e: rev1), decoded: head2) {
+      let entry_ref = test.claim.std_checkpointed_workspace.ref_of(e: rev1)
+      let mismatched = match std.checkpointed_workspace.workspace_stored_entry_of(asked: entry_ref, content: test.claim.std_checkpointed_workspace.obj(e: rev1), decoded: head2) {
         std.checkpointed_workspace.WorkspaceStoredEntryMismatch { ref: _ } => true
         _ => false
       }
-      let corrupt = match std.checkpointed_workspace.workspace_stored_entry_of(asked: ref_of(e: rev1), content: obj(e: head2), decoded: head2) {
+      let corrupt = match std.checkpointed_workspace.workspace_stored_entry_of(asked: entry_ref, content: test.claim.std_checkpointed_workspace.obj(e: head2), decoded: head2) {
         std.checkpointed_workspace.WorkspaceStoredBytesCorrupt { fault: _ } => true
         _ => false
       }
       let admitted = match st(e: rev1) {
-        std.optional.Present { value: s } => std.fabric_storage.fabric_object_ref_eq(a: std.checkpointed_workspace.workspace_stored_entry_ref(stored: s), b: ref_of(e: rev1))
+        std.optional.Present { value: s } => std.fabric_storage.fabric_object_ref_eq(a: std.checkpointed_workspace.workspace_stored_entry_ref(stored: s), b: entry_ref)
         std.optional.Absent => false
       }
       mismatched && corrupt && admitted
@@ -253,33 +254,36 @@ test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Boo
       std.optional.Present { value: p } => {
         let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
         let head2 = fence_on(w: fx.ops2, base: rev1)
+        let head2_ref = test.claim.std_checkpointed_workspace.ref_of(e: head2)
+        let head2_entry = test.claim.std_checkpointed_workspace.st(e: head2)
+        let rev1_ref = test.claim.std_checkpointed_workspace.ref_of(e: rev1)
         let committed = match committed_of(p: p) {
           std.checkpointed_workspace.WorkspaceCommitted { receipt: r } => std.fabric_storage.fabric_object_ref_eq(a: std.checkpointed_workspace.workspace_receipt_revision(receipt: r), b: std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_plan_object(plan: p)))
           _ => false
         }
-        let other_object = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadAdvanced { object: ref_of(e: head2), generation: std.durable_compare_and_set.cas_generation_first() }), observed_entry: none) {
+        let other_object = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadAdvanced { object: head2_ref, generation: std.durable_compare_and_set.cas_generation_first() }), observed_entry: none) {
           std.checkpointed_workspace.WorkspaceCommitResultMismatch { detail: _ } => true
           _ => false
         }
-        let seen_fence = std.fabric_storage.FabricHeadAt { object: ref_of(e: head2), generation: std.durable_compare_and_set.cas_generation_first() }
-        let other_expectation = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadMoved { expected: std.fabric_storage.ExpectHeadAbsent, observed: seen_fence }), observed_entry: st(e: head2)) {
+        let seen_fence = std.fabric_storage.FabricHeadAt { object: head2_ref, generation: std.durable_compare_and_set.cas_generation_first() }
+        let other_expectation = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadMoved { expected: std.fabric_storage.ExpectHeadAbsent, observed: seen_fence }), observed_entry: head2_entry) {
           std.checkpointed_workspace.WorkspaceCommitResultMismatch { detail: _ } => true
           _ => false
         }
-        let moved = std.fabric_storage.FabricHeadMoved { expected: std.fabric_storage.ExpectHeadAt { object: ref_of(e: rev1) }, observed: seen_fence }
-        let stale = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: moved, observed_entry: st(e: head2)) {
+        let moved = std.fabric_storage.FabricHeadMoved { expected: std.fabric_storage.ExpectHeadAt { object: rev1_ref }, observed: seen_fence }
+        let stale = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: moved, observed_entry: head2_entry) {
           std.checkpointed_workspace.WorkspaceCommitFenceSuperseded { verdict: std.durable_fence.FenceGenerationStale { presented: pp, current: cc } } => pp == 1 && cc == 2
           _ => false
         }
         let undecoded = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: moved, observed_entry: none) { std.checkpointed_workspace.WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
         let wrong_ref = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: moved, observed_entry: st(e: rev1)) { std.checkpointed_workspace.WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
         let b1 = std.checkpointed_workspace.WorkspaceRevision { writer: fx.beta1, parent: none, entries: fixture_entries }
-        let foreign = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadMoved { expected: (std.fabric_storage.ExpectHeadAt { object: ref_of(e: rev1) }), observed: (std.fabric_storage.FabricHeadAt { object: ref_of(e: b1), generation: std.durable_compare_and_set.cas_generation_first() }) }), observed_entry: st(e: b1)) {
+        let foreign = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadMoved { expected: (std.fabric_storage.ExpectHeadAt { object: rev1_ref }), observed: (std.fabric_storage.FabricHeadAt { object: test.claim.std_checkpointed_workspace.ref_of(e: b1), generation: std.durable_compare_and_set.cas_generation_first() }) }), observed_entry: test.claim.std_checkpointed_workspace.st(e: b1)) {
           std.checkpointed_workspace.WorkspaceCommitObservedUndecoded { observed: _ } => true
           _ => false
         }
-        let r1b = std.checkpointed_workspace.WorkspaceRevision { writer: fx.ops1, parent: std.optional.Present { value: ref_of(e: rev1) }, entries: [] }
-        let raced = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadMoved { expected: (std.fabric_storage.ExpectHeadAt { object: ref_of(e: rev1) }), observed: (std.fabric_storage.FabricHeadAt { object: ref_of(e: r1b), generation: std.durable_compare_and_set.cas_generation_first() }) }), observed_entry: st(e: r1b)) {
+        let r1b = std.checkpointed_workspace.WorkspaceRevision { writer: fx.ops1, parent: std.optional.Present { value: rev1_ref }, entries: [] }
+        let raced = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadMoved { expected: (std.fabric_storage.ExpectHeadAt { object: rev1_ref }), observed: (std.fabric_storage.FabricHeadAt { object: test.claim.std_checkpointed_workspace.ref_of(e: r1b), generation: std.durable_compare_and_set.cas_generation_first() }) }), observed_entry: test.claim.std_checkpointed_workspace.st(e: r1b)) {
           std.checkpointed_workspace.WorkspaceCommitRaced { observed: _ } => true
           _ => false
         }
@@ -300,8 +304,9 @@ test fn only_the_classified_commit_moves_coverage() -> Bool {
         let kept = age_is(a: std.checkpointed_workspace.oldest_uncommitted_write_age(coverage: failed_at_12().coverage, now: at(n: 20)), n: 20)
         let mismatch = std.checkpointed_workspace.workspace_state_after_commit(prior: dirty0(), result: std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: std.fabric_storage.FabricHeadAdvanced { object: ref_of(e: head2), generation: std.durable_compare_and_set.cas_generation_first() }, observed_entry: none), first_write_after_snapshot: none, at: at(n: 12))
         let mismatch_kept = age_is(a: std.checkpointed_workspace.oldest_uncommitted_write_age(coverage: mismatch.coverage, now: at(n: 20)), n: 20)
-        let advanced = std.checkpointed_workspace.workspace_state_after_commit(prior: failed_at_12(), result: committed_of(p: p), first_write_after_snapshot: std.optional.Present { value: at(n: 18) }, at: at(n: 19))
-        let cleared = std.checkpointed_workspace.workspace_state_after_commit(prior: failed_at_12(), result: committed_of(p: p), first_write_after_snapshot: none, at: at(n: 19))
+        let committed_result = test.claim.std_checkpointed_workspace.committed_of(p: p)
+        let advanced = std.checkpointed_workspace.workspace_state_after_commit(prior: test.claim.std_checkpointed_workspace.failed_at_12(), result: committed_result, first_write_after_snapshot: std.optional.Present { value: test.claim.std_checkpointed_workspace.at(n: 18) }, at: test.claim.std_checkpointed_workspace.at(n: 19))
+        let cleared = std.checkpointed_workspace.workspace_state_after_commit(prior: test.claim.std_checkpointed_workspace.failed_at_12(), result: committed_result, first_write_after_snapshot: none, at: test.claim.std_checkpointed_workspace.at(n: 19))
         kept && mismatch_kept
           && age_is(a: std.checkpointed_workspace.oldest_uncommitted_write_age(coverage: advanced.coverage, now: at(n: 20)), n: 2)
           && (match advanced.path { std.checkpointed_workspace.CheckpointPathMaintainingCoverage => true  _ => false })

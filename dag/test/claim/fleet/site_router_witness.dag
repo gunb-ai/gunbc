@@ -202,11 +202,12 @@ test fn witness_a_factory_identity_diverges_on_identity_alone() -> Bool {
 }
 
 test fn witness_another_routeros_major_diverges() -> Bool {
-  let six = match only_deviation(r: read(identity: "router-01", version: "6.49.10 (long-term)", ethernet: ports(n: "nine"))) {
+  let nine_ports = test.claim.fleet.site_router_witness.ports(n: "nine")
+  let six = match test.claim.fleet.site_router_witness.only_deviation(r: test.claim.fleet.site_router_witness.read(identity: "router-01", version: "6.49.10 (long-term)", ethernet: nine_ports)) {
     std.optional.Present { value: gunbc.fleet.site_router.RouterOsMajorDiffers { desired: d, reported_version: v } } => d == 7 && v == "6.49.10 (long-term)"
     _ => false
   }
-  let seventeen = match only_deviation(r: read(identity: "router-01", version: "17.1", ethernet: ports(n: "nine"))) {
+  let seventeen = match test.claim.fleet.site_router_witness.only_deviation(r: test.claim.fleet.site_router_witness.read(identity: "router-01", version: "17.1", ethernet: nine_ports)) {
     std.optional.Present { value: gunbc.fleet.site_router.RouterOsMajorDiffers { desired: _, reported_version: _ } } => true
     _ => false
   }
@@ -388,7 +389,8 @@ test fn witness_firmware_waits_for_the_pinned_release() -> Bool {
 }
 
 test fn witness_container_mode_off_waits_for_a_person() -> Bool {
-  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
+  let nine_ports = test.claim.fleet.site_router_witness.ports(n: "nine")
+  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: nine_ports, platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
   let deviation = match only_deviation(r: r) {
     std.optional.Present { value: gunbc.fleet.site_router.ContainerModeOff } => true
     _ => false
@@ -398,7 +400,7 @@ test fn witness_container_mode_off_waits_for_a_person() -> Bool {
     _ => false
   }
   let done = gunbc.fleet.site_router.inspection_waits_for_a_person(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r))
-  let unnamed = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "MikroTik", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: test.claim.fleet.site_router_witness.ports(n: "nine"), platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
+  let unnamed = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "MikroTik", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: nine_ports, platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
   deviation && waits && done && !gunbc.fleet.site_router.inspection_waits_for_a_person(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: unnamed))
 }
 
@@ -1096,8 +1098,9 @@ test fn witness_converged_and_diverged_lines_show_only_our_names() -> Bool {
 }
 
 test fn witness_inspection_lines_end_to_end() -> Bool {
-  let converged = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"))))
-  let diverged = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"))))
+  let nine_ports = test.claim.fleet.site_router_witness.ports(n: "nine")
+  let converged = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: test.claim.fleet.site_router_witness.read(identity: "router-01", version: "7.24.8 (long-term)", ethernet: nine_ports)))
+  let diverged = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: test.claim.fleet.site_router_witness.read(identity: "router-01", version: "7.20.8 (long-term)", ethernet: nine_ports)))
   converged == "router router-01 CONVERGED"
     && diverged == "router router-01 DIVERGED (RouterOS release differs, wanted 7.24.8)"
     && !contains(diverged, "7.20.8")

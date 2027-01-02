@@ -77,9 +77,18 @@ fn roadmap_authority_carrier_read_over(layout: gunbc.roadmap.roadmap_event_carri
 }
 
 fn roadmap_authority_carrier_render_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> RoadmapAuthorityCarrierRender {
-  RoadmapAuthorityCarrierRender {
-    history: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: read),
-    retired: roadmap_retired_identities_of_read(read: read),
+  match read {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => RoadmapAuthorityCarrierRender {
+      history: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: read),
+      retired: roadmap_retired_identities_of_read(read: read),
+    }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => {
+      let index = gunbc.roadmap.roadmap_event_log.events_by_identity(envs: envelopes)
+      RoadmapAuthorityCarrierRender {
+        history: gunbc.roadmap.roadmap_operator_acceptance.acceptance_load(index: index),
+        retired: gunbc.roadmap.roadmap_event_log.retired_from_index(index: index),
+      }
+    }
   }
 }
 

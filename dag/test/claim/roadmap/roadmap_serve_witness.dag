@@ -31,6 +31,7 @@ test fn witness_serve_table_selection() -> Bool {
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/attempts.json", want: gunbc.roadmap.roadmap_serve.AttemptsJsonHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/workflow.json", want: gunbc.roadmap.roadmap_serve.WorkflowJsonHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/pieces.json", want: gunbc.roadmap.roadmap_serve.PiecesJsonHandler)
+    && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/pieces/live.json", want: gunbc.roadmap.roadmap_serve.LivePiecesJsonHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/standings.json", want: gunbc.roadmap.roadmap_serve.StandingsJsonHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path, want: gunbc.roadmap.roadmap_serve.DispatchAssetHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/dispatch/some-node", want: gunbc.roadmap.roadmap_serve.BeltDispatchHandler)
@@ -946,4 +947,17 @@ test fn a_refused_follow_up_enqueue_keeps_the_action_status_and_names_the_refusa
     && string_contains(s: refused.body, pattern: "follow-up enqueue refused")
     && string_contains(s: refused.body, pattern: "user manager unread")
     && string_contains(s: refused.body, pattern: "the write stands")
+}
+
+test fn timing_preserves_the_response_and_omits_a_backwards_clock() -> Bool {
+  let original = gunbc.roadmap.roadmap_serve.serve_text_response(status: 409, content_type: extdeps.http.server.application_json_utf8, body: "{}")
+  let start = extdeps.clock.ClockUnixMillisObserved { millis: 10 }
+  let stop = extdeps.clock.ClockUnixMillisObserved { millis: 37 }
+  let timed = gunbc.roadmap.roadmap_serve.timed_read_response(response: original, started: start, finished: stop)
+  timed.status == original.status && timed.body == original.body
+    && any(timed.headers, h => match h {
+      extdeps.http.server.ServeResponseHeaderField { name: _, value } => value == "roadmap;dur=27"
+      _ => false
+    })
+    && gunbc.roadmap.roadmap_serve.timed_read_response(response: original, started: stop, finished: start) == original
 }

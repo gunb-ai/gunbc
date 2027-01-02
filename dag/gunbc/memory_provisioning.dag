@@ -72,23 +72,19 @@ fn standing_supports(standing: EvidenceStanding) -> Bool {
   }
 }
 
-type ProfileEvidenceVerdict
-  = EvidenceSupported { supporting_count: std.nat.Nat, contrasting_count: std.nat.Nat }
-  | EvidenceUnsupported { consulted_count: std.nat.Nat, contrasting_count: std.nat.Nat }
-
-type EvidenceAccum {
-  supporting: std.nat.Nat
-  contrasting: std.nat.Nat
-  consulted: std.nat.Nat
-}
-
-fn evidence_step(acc: EvidenceAccum, standing: EvidenceStanding) -> EvidenceAccum {
-  if standing_supports(standing: standing) {
-    EvidenceAccum { supporting: acc.supporting + 1, contrasting: acc.contrasting, consulted: acc.consulted + 1 }
-  } else {
-    EvidenceAccum { supporting: acc.supporting, contrasting: acc.contrasting + 1, consulted: acc.consulted + 1 }
+fn standing_contradicts(standing: gunbc.memory_provisioning.EvidenceStanding) -> Bool {
+  match standing {
+    gunbc.memory_provisioning.SupportsDeclaredRatio { advertised_per_entitlement, sizes_agreeing } => false
+    gunbc.memory_provisioning.ContrastsOnRatio { advertised_per_entitlement } => true
+    gunbc.memory_provisioning.ContrastsOnUnitWord { advertised_unit_label, declared_unit_label } => true
+    gunbc.memory_provisioning.ContrastsOnRatioUniformity { reading } => true
+    gunbc.memory_provisioning.BenchmarkUnreadable { reading } => false
   }
 }
+
+type ProfileEvidenceVerdict
+  = EvidenceSupported { standings: std.types.List<gunbc.memory_provisioning.EvidenceStanding> }
+  | EvidenceUnsupported { standings: std.types.List<gunbc.memory_provisioning.EvidenceStanding> }
 
 fn classify_all_benchmarks(
   declared: extdeps.ci_runner.types.QuotedByteMagnitude,
@@ -101,15 +97,11 @@ fn evidence_verdict(
   declared: extdeps.ci_runner.types.QuotedByteMagnitude,
   benchmarks: std.types.List<MarketShapeBenchmark>,
 ) -> ProfileEvidenceVerdict {
-  let acc = fold(
-    classify_all_benchmarks(declared: declared, benchmarks: benchmarks),
-    init: EvidenceAccum { supporting: 0, contrasting: 0, consulted: 0 },
-    f: (a, s) => evidence_step(acc: a, standing: s),
-  )
-  if acc.supporting == 0 {
-    EvidenceUnsupported { consulted_count: acc.consulted, contrasting_count: acc.contrasting }
+  let standings = gunbc.memory_provisioning.classify_all_benchmarks(declared: declared, benchmarks: benchmarks)
+  if any(standings, standing => gunbc.memory_provisioning.standing_supports(standing: standing)) {
+    gunbc.memory_provisioning.EvidenceSupported { standings: standings }
   } else {
-    EvidenceSupported { supporting_count: acc.supporting, contrasting_count: acc.contrasting }
+    gunbc.memory_provisioning.EvidenceUnsupported { standings: standings }
   }
 }
 
@@ -240,13 +232,13 @@ fn profile_readiness(cpu: extdeps.cpu.types.CpuModelCatalogRow, profile: RunnerP
     }
   } else {
     match profile_evidence_verdict(profile: profile) {
-      EvidenceUnsupported { consulted_count, contrasting_count } =>
+      gunbc.memory_provisioning.EvidenceUnsupported { standings } =>
         ProfileNotReady {
           cause: ProfileEvidenceUnsupported {
-            verdict: EvidenceUnsupported { consulted_count: consulted_count, contrasting_count: contrasting_count },
+            verdict: gunbc.memory_provisioning.EvidenceUnsupported { standings: standings },
           },
         }
-      EvidenceSupported { supporting_count, contrasting_count } =>
+      gunbc.memory_provisioning.EvidenceSupported { standings } =>
         match entitlement_bytes(profile: profile) {
           EntitlementBytesBasisUndeclared => ProfileNotReady { cause: ProfileBasisUndeclared }
           EntitlementBytesDeclared { bytes } =>
@@ -784,7 +776,7 @@ data arm_memory_profile: RunnerProductProfile = RunnerProductProfile {
   architecture: extdeps.toolchain.types.Aarch64,
   advertised_entitlement: extdeps.ci_runner.types.DedicatedPhysicalCore,
   guaranteed_memory_per_entitlement: extdeps.ci_runner.types.QuotedDecimalGigabytes { value: std.measure.gigabyte(count: 4) },
-  consulted_benchmarks: [github_arm_benchmark, depot_arm_benchmark, warpbuild_arm_benchmark],
+  consulted_benchmarks: [gunbc.memory_provisioning.ubicloud_arm_benchmark, gunbc.memory_provisioning.github_arm_benchmark, gunbc.memory_provisioning.depot_arm_benchmark, gunbc.memory_provisioning.warpbuild_arm_benchmark],
 }
 
 data x64_standard_profile: RunnerProductProfile = RunnerProductProfile {

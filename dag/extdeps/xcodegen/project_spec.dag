@@ -74,11 +74,6 @@ type ProjectOptions {
   create_intermediate_groups: Bool
 }
 
-type ConfigFile {
-  configuration: String
-  path: String
-}
-
 type XcodeGenPlist {
   path: String
   properties: std.types.List<extdeps.apple.property_list.PlistEntry>
@@ -102,6 +97,7 @@ type XcodeGenTarget {
   entitlements: TargetPlist
   dependencies: std.types.List<String>
   package_dependencies: std.types.List<String>
+  scheme_test_targets: std.types.List<String>
 }
 
 type SwiftPackage {
@@ -113,7 +109,6 @@ type SwiftPackage {
 type ProjectSpec {
   name: String
   options: ProjectOptions
-  config_files: std.types.List<ConfigFile>
   settings: std.types.List<extdeps.apple.build_settings.BuildSetting>
   packages: std.types.List<SwiftPackage>
   targets: std.types.List<XcodeGenTarget>
@@ -145,10 +140,6 @@ fn options_yaml(o: ProjectOptions) -> extdeps.languages.yaml.types.YamlValue {
   ])
 }
 
-fn config_files_yaml(files: std.types.List<ConfigFile>) -> extdeps.languages.yaml.types.YamlValue {
-  extdeps.languages.yaml.types.yaml_mapping(entries: map(files, f => extdeps.languages.yaml.types.kv(key: f.configuration, value: extdeps.languages.yaml.types.yaml_string(s: f.path))))
-}
-
 fn target_source_yaml(s: TargetSource) -> extdeps.languages.yaml.types.YamlValue {
   match s {
     SourcePath { path: p } => extdeps.languages.yaml.types.yaml_string(s: p)
@@ -176,14 +167,14 @@ fn target_yaml(t: XcodeGenTarget) -> extdeps.languages.yaml.types.YamlKeyValue {
   let settings = if (t.settings |> count) == 0 { [] } else { [extdeps.languages.yaml.types.kv(key: "settings", value: build_settings_yaml(settings: t.settings))] }
   let dep_elements = concat(map(t.dependencies, d => extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "target", value: extdeps.languages.yaml.types.yaml_string(s: d))])), map(t.package_dependencies, d => extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "package", value: extdeps.languages.yaml.types.yaml_string(s: d))])))
   let deps = if (dep_elements |> count) == 0 { [] } else { [extdeps.languages.yaml.types.kv(key: "dependencies", value: extdeps.languages.yaml.types.yaml_sequence(elements: dep_elements))] }
-  extdeps.languages.yaml.types.kv(key: t.name, value: extdeps.languages.yaml.types.yaml_mapping(entries: concat(concat(concat(concat(head, settings), target_plist_entries(key: "info", p: t.info)), target_plist_entries(key: "entitlements", p: t.entitlements)), deps)))
+  let scheme = if (t.scheme_test_targets |> count) == 0 { [] } else { [extdeps.languages.yaml.types.kv(key: "scheme", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "testTargets", value: extdeps.languages.yaml.types.yaml_sequence(elements: map(t.scheme_test_targets, n => extdeps.languages.yaml.types.yaml_string(s: n))))]))] }
+  extdeps.languages.yaml.types.kv(key: t.name, value: extdeps.languages.yaml.types.yaml_mapping(entries: concat(concat(concat(concat(concat(head, settings), target_plist_entries(key: "info", p: t.info)), target_plist_entries(key: "entitlements", p: t.entitlements)), deps), scheme)))
 }
 
 fn project_spec_yaml(p: ProjectSpec) -> extdeps.languages.yaml.types.YamlValue {
   extdeps.languages.yaml.types.yaml_mapping(entries: [
     extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: p.name)),
     extdeps.languages.yaml.types.kv(key: "options", value: options_yaml(o: p.options)),
-    extdeps.languages.yaml.types.kv(key: "configFiles", value: config_files_yaml(files: p.config_files)),
     extdeps.languages.yaml.types.kv(key: "settings", value: build_settings_yaml(settings: p.settings)),
     extdeps.languages.yaml.types.kv(key: "packages", value: extdeps.languages.yaml.types.yaml_mapping(entries: map(p.packages, k => extdeps.languages.yaml.types.kv(key: k.name, value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "url", value: extdeps.languages.yaml.types.yaml_string(s: k.url)), extdeps.languages.yaml.types.kv(key: "from", value: extdeps.languages.yaml.types.yaml_string(s: k.from))]))))),
     extdeps.languages.yaml.types.kv(key: "targets", value: extdeps.languages.yaml.types.yaml_mapping(entries: map(p.targets, t => target_yaml(t: t))))

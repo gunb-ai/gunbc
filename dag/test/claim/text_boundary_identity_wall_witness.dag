@@ -62,6 +62,28 @@ fn generic_free_monoid_formal_probe(
   )
 }
 
+fn own_generic_free_monoid_formal_probe(
+  name: String,
+  imports: String,
+  declared_parameter: String
+) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      content: concat("module ", name, "\n", imports, "fn cnt<T>(xs: std.algebra.FreeMonoid<T>) -> Int { 1 }\n", "fn n(t: ", declared_parameter, ") -> Int { cnt(xs: t) }\n"))
+  )
+}
+
+fn own_generic_free_monoid_read_probe(
+  name: String,
+  imports: String,
+  declared_parameter: String
+) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+    source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+      content: concat("module ", name, "\n", imports, "fn cnt<T>(xs: std.algebra.FreeMonoid<T>) -> Int { 1 }\n", "fn cnt_read<T>(xs: std.algebra.FreeMonoid<T>) -> Int { length(xs: xs) }\n", "fn n(t: ", declared_parameter, ") -> Int { cnt(xs: t) }\n", "fn m(t: ", declared_parameter, ") -> Int { cnt_read(xs: t) }\n"))
+  )
+}
+
 fn generic_fold_empty_probe(
   name: String,
   declared_spelling: String
@@ -248,6 +270,28 @@ test fn c_code_point_sequence_into_generic_free_monoid_formal_admitted() -> gunb
     emitted_file: "src/probe_generic_free_monoid_structural.rs",
     includes: ["pub fn n(t: Rc<Vec<i64>>) -> i64 {\n    crate::std_algebra::length(t)\n}"],
     excludes: [])
+}
+
+test fn a_host_string_at_a_generic_list_parameter_of_its_own_function_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: test.claim.text_boundary_identity_wall_witness.own_generic_free_monoid_formal_probe(name: "probe_generic_free_monoid_host", imports: "import std.types { String, Int }\n", declared_parameter: "String"),
+      rendered_path: "src/probe_generic_free_monoid_host.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'xs'")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.text_boundary_identity_wall_witness.own_generic_free_monoid_formal_probe(name: "probe_generic_free_monoid_host", imports: "import std.types { String, Int }\n", declared_parameter: "v2.std.text.String"),
+      emitted_file: "src/probe_generic_free_monoid_host.rs",
+      includes: ["pub fn cnt<T: Clone>(xs: Rc<crate::std_algebra::FreeMonoid<T>>) -> i64 {\n    1\n}", "pub fn n(t: Rc<Vec<i64>>) -> i64 {\n    cnt(t)\n}"],
+      excludes: ["compile_error!("]),
+  ])
+}
+
+test fn a_code_point_sequence_at_a_generic_list_parameter_of_its_own_function_is_written() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: test.claim.text_boundary_identity_wall_witness.own_generic_free_monoid_read_probe(name: "probe_generic_free_monoid_structural", imports: "import std.types { Int }\nimport std.algebra { length }\nimport v2.std.text { string_is_empty }\n", declared_parameter: "v2.std.text.String"),
+    emitted_file: "src/probe_generic_free_monoid_structural.rs",
+    includes: ["pub fn cnt<T: Clone>(xs: Rc<crate::std_algebra::FreeMonoid<T>>) -> i64 {\n    1\n}", "pub fn cnt_read<T: Clone>(xs: Rc<crate::std_algebra::FreeMonoid<T>>) -> i64 {\n    crate::std_algebra::length(xs)\n}", "pub fn n(t: Rc<Vec<i64>>) -> i64 {\n    cnt(t)\n}", "pub fn m(t: Rc<Vec<i64>>) -> i64 {\n    cnt_read(t)\n}"],
+    excludes: ["v1_rt::string_length"])
 }
 
 test fn c_qualified_text_as_generic_fold_empty_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {

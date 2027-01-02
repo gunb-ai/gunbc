@@ -2044,20 +2044,36 @@ fn roadmap_acceptance_row_of_events(events: std.types.List<RoadmapEventEnvelope>
   }
 }
 
-fn roadmap_event_identities(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
-  roadmap_event_identities_step(envs: envs, acc: [])
+type EventsByIdentity {
+  identities: std.types.List<gunbc.planning.piece.MintedIdentity>
+  groups: std.types.Map<String, std.types.List<RoadmapEventEnvelope>>
 }
 
-fn roadmap_event_identities_step(envs: std.types.List<RoadmapEventEnvelope>, acc: std.types.List<gunbc.planning.piece.MintedIdentity>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
-  match envs.first() {
-    Absent => acc
-    Present { value: hd } =>
-      if any(acc, a => a == hd.event.identity) {
-        roadmap_event_identities_step(envs: envs.skip(n: 1), acc: acc)
-      } else {
-        roadmap_event_identities_step(envs: envs.skip(n: 1), acc: concat(acc, [hd.event.identity]))
+fn events_by_identity(envs: std.types.List<RoadmapEventEnvelope>) -> EventsByIdentity {
+  fold(envs, init: EventsByIdentity { identities: [], groups: std.algebra.empty_map() }, f: (acc, e) => {
+    let key = e.event.identity as String
+    match std.algebra.map_lookup(m: acc.groups, key: key) {
+      Absent => EventsByIdentity {
+        identities: concat(acc.identities, [e.event.identity]),
+        groups: std.algebra.map_insert(m: acc.groups, key: key, value: [e]),
       }
+      Present { value: prior } => EventsByIdentity {
+        identities: acc.identities,
+        groups: std.algebra.map_insert(m: acc.groups, key: key, value: concat(prior, [e])),
+      }
+    }
+  })
+}
+
+fn events_for_identity(index: EventsByIdentity, identity: gunbc.planning.piece.MintedIdentity) -> std.types.List<RoadmapEventEnvelope> {
+  match std.algebra.map_lookup(m: index.groups, key: identity as String) {
+    Absent => []
+    Present { value } => value
   }
+}
+
+fn roadmap_event_identities(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<gunbc.planning.piece.MintedIdentity> {
+  events_by_identity(envs: envs).identities
 }
 
 type RoadmapRetiredIdentities
@@ -2065,32 +2081,22 @@ type RoadmapRetiredIdentities
   | RetiredIdentitiesRefused { detail: std.types.NonEmptyStr }
 
 fn roadmap_retired_identities_of(envs: std.types.List<RoadmapEventEnvelope>) -> RoadmapRetiredIdentities {
-  roadmap_retired_identities_step(
-    identities: roadmap_event_identities(envs: envs),
-    envs: envs,
-    acc: [] as std.types.List<gunbc.planning.piece.MintedIdentity>)
+  retired_from_index(index: events_by_identity(envs: envs))
 }
 
-fn roadmap_retired_identities_step(
-  identities: std.types.List<gunbc.planning.piece.MintedIdentity>,
-  envs: std.types.List<RoadmapEventEnvelope>,
-  acc: std.types.List<gunbc.planning.piece.MintedIdentity>
-) -> RoadmapRetiredIdentities {
-  match identities.first() {
-    Absent => RetiredIdentitiesLoaded { identities: acc }
-    Present { value: hd } => {
-      let mine = filter(envs, e => e.event.identity == hd)
-      match roadmap_history_unordered_reason(envs: mine) {
-        Present { value: why } => RetiredIdentitiesRefused { detail: join(["item '", hd as String, "' history cannot be ordered: ", why], "") as std.types.NonEmptyStr }
-        Absent =>
-          if roadmap_standing_is_retired(standing: roadmap_node_standing(envs: mine)) {
-            roadmap_retired_identities_step(identities: identities.skip(n: 1), envs: envs, acc: concat(acc, [hd]))
-          } else {
-            roadmap_retired_identities_step(identities: identities.skip(n: 1), envs: envs, acc: acc)
-          }
+fn retired_from_index(index: EventsByIdentity) -> RoadmapRetiredIdentities {
+  fold(index.identities, init: RetiredIdentitiesLoaded { identities: [] }, f: (acc, id) => match acc {
+    RetiredIdentitiesRefused { detail: _ } => acc
+    RetiredIdentitiesLoaded { identities } => {
+      let standing = roadmap_node_standing(envs: events_for_identity(index: index, identity: id))
+      match roadmap_standing_unordered_reason(standing: standing) {
+        Present { value: why } => RetiredIdentitiesRefused { detail: join(["item '", id as String, "' history cannot be ordered: ", why], "") as std.types.NonEmptyStr }
+        Absent => if roadmap_standing_is_retired(standing: standing) {
+          RetiredIdentitiesLoaded { identities: concat(identities, [id]) }
+        } else { acc }
       }
     }
-  }
+  })
 }
 
 type RoadmapAcceptanceHistoryAdmission

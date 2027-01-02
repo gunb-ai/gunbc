@@ -141,6 +141,16 @@ data interpreter_numeric_list_seed_growth: gunbc.seed_growth.SeedGrowthJustifica
   current_boundary: "src/v1/stage0/src/v1_interpreter.rs",
 }
 
+data interpreter_slice_count_seed_growth: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
+  hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "rrb_count", field: std.decl_ref.WholeDeclaration },
+  ],
+  reason: "The seed interpreter must record the same range that skip or take selects. A single bound on the count keeps the recorded range and the persistent list operation in agreement for negative and oversized counts.",
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+  trigger: "Delete with the interpreter's skip and take handlers when the native route evaluates those calls.",
+  current_boundary: "src/v1/stage0/src/v1_interpreter.rs uses rrb_count in the method handlers and in rrb_skip and rrb_take.",
+}
+
 data interpreter_type_identity_seed_growth: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "RuntimeTypeIdentity", field: std.decl_ref.WholeDeclaration },

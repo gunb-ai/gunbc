@@ -22,9 +22,18 @@ test data w_leading_eq_test: gunbc.instruments.multi_module_compile_fixture.Comp
   )
 
 test data w_null_coalesce_newline_continuation_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  parse_ok(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module null_coalesce\nfn null_coalesce(x: Int?) -> Int \{\n  x\n    ?? 1\n\}\n")),
+    "src/null_coalesce.rs",
+    ["x.clone().unwrap_or_else(|| 1)"],
+    ["compile_error!"]
+  )
+
+test data an_untyped_none_still_fails_the_return_check: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  parse_ok_refused(
     "module null_coalesce\nfn null_coalesce() -> Int {\n  none\n    ?? 1\n}\n",
-    "src/null_coalesce.rs"
+    "src/null_coalesce.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "declared return")]
   )
 
 test data w_comparison_operator_newline_family_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -64,7 +73,16 @@ test data w_trailing_minus_continuation_still_parses_test: gunbc.instruments.mul
   )
 
 test data w_parenthesized_unary_minus_statement_still_parses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  parse_ok(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module parenthesized_unary_minus\nfn demo() -> Int \{\n  let a = 1\n  (-a)\n\}\n")),
+    "src/parenthesized_unary_minus.rs",
+    ["v1_rt::int_neg(a.clone())"],
+    ["compile_error!"]
+  )
+
+test data a_nonfinal_unbound_unary_value_is_not_discarded: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  parse_ok_refused(
     "module parenthesized_unary_minus\nfn demo() -> Int {\n  let a = 1\n  (-2)\n  a\n}\n",
-    "src/parenthesized_unary_minus.rs"
+    "src/parenthesized_unary_minus.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "a bare value statement precedes another statement in the same block, so its v…")]
   )

@@ -24,3 +24,29 @@ fn ubuntu_distribution_catalog_row(distro: std.os.types.UbuntuDistribution) -> s
     std.os.types.NobleNumbat2404Lts => noble_numbat_2404_catalog
   }
 }
+
+data noble_24_04_3_live_server_amd64_manifest_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "releases.ubuntu.com/24.04.3/ubuntu-24.04.3-live-server-amd64.manifest"
+  }
+}
+
+data noble_24_04_3_live_server_amd64_udev_package_version: std.types.NonEmptyStr = "255.4-1ubuntu8.10"
+
+data noble_24_04_3_live_server_arm64_manifest_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "cdimage.ubuntu.com/ubuntu/releases/24.04.3/release/ubuntu-24.04.3-live-server-arm64.manifest"
+  }
+}
+
+data noble_24_04_3_live_server_arm64_udev_package_version: std.types.NonEmptyStr = "255.4-1ubuntu8.10"
+
+fn noble_24_04_3_live_server_udev_package_version_for_architecture(architecture: extdeps.toolchain.types.Architecture) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match architecture {
+    extdeps.toolchain.types.X86_64 => std.optional.Present { value: noble_24_04_3_live_server_amd64_udev_package_version }
+    extdeps.toolchain.types.Aarch64 => std.optional.Present { value: noble_24_04_3_live_server_arm64_udev_package_version }
+    _ => std.optional.Absent
+  }
+}

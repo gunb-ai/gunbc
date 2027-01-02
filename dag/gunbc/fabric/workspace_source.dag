@@ -51,9 +51,9 @@ fn workspace_agent_state_slot_admission(requested: String?, observed: std.types.
 
 fn workspace_agent_state_slot_words(admission: WorkspaceAgentStateSlot) -> String {
   match admission {
-    AgentStateSlotAdmitted { slot: s, root: r } => join(["agent_state_slot=", s as String, " path=", r.path as String], "")
-    AgentStateSlotAbsent { observed: o } => join(["agent_state_slot=refused-absent observed=", join(o, ","), " (", workspace_agent_state_slot_env as String, " names no slot; there is no default)"], "")
-    AgentStateSlotUnknown { requested: r, observed: o } => join(["agent_state_slot=refused-unknown requested=", r, " observed=", join(o, ","), " (no ", workspace_agent_state_home as String, "/", workspace_agent_state_prefix as String, r, " exists)"], "")
+    gunbc.fabric.workspace_source.AgentStateSlotAdmitted { slot: s, root: r } => join(["agent_state_slot=", s as String, " path=", r.path as String], "")
+    gunbc.fabric.workspace_source.AgentStateSlotAbsent { observed: o } => join(["agent_state_slot=refused-absent observed=", to_string(std.algebra.length(xs: o)), " (", gunbc.fabric.workspace_source.workspace_agent_state_slot_env as String, " names no slot; there is no default)"], "")
+    gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: r, observed: o } => join(["agent_state_slot=refused-unknown requested=", r, " observed=", to_string(std.algebra.length(xs: o)), " (", gunbc.fabric.workspace_source.workspace_agent_state_home as String, "/", gunbc.fabric.workspace_source.workspace_agent_state_prefix as String, r, " was not among them)"], "")
   }
 }
 
@@ -439,34 +439,17 @@ type WorkspaceSourceEnumeration
   = WorkspaceSourceEnumerated { root: WorkspaceSourceRoot, tally: WorkspaceSourceTally }
   | WorkspaceSourceUnreadable { root: WorkspaceSourceRoot, detail: String }
 
-fn workspace_runner_principal() -> String {
-  let id = extdeps.shell.shell.Id.UserName()
-  if id.success { gunbc.fabric.workspace_source.trim_newline(s: id.stdout) } else { "unnamed (id -un failed)" }
-}
-
-fn trim_newline(s: String) -> String {
-  replace(s, "\n", "")
-}
-
-fn workspace_source_enumeration_refused_detail(root_path: String, principal: String, owner: String, mode: String, exit_code: Int) -> String {
-  join([
-    "the runner principal ", principal, " could not enumerate ", root_path,
-    " (owner ", owner, ", mode ", mode, ") (exit ", to_string(exit_code), ")",
-  ], "")
+fn workspace_source_enumeration_refused_detail(root_path: String, exit_code: Int) -> String {
+  join(["the files under ", root_path, " could not be listed (exit ", to_string(exit_code), ")"], "")
 }
 
 fn workspace_source_enumerate(root: WorkspaceSourceRoot) -> WorkspaceSourceEnumeration {
   let listing = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: root.path as std.types.FilePath)
   if listing.success == false {
-    let owner = extdeps.shell.shell.Stat.OwnerOf(path: root.path as std.types.FilePath)
-    let mode = extdeps.shell.shell.Stat.ModeOf(path: root.path as std.types.FilePath)
     WorkspaceSourceUnreadable {
       root: root,
       detail: workspace_source_enumeration_refused_detail(
         root_path: root.path as String,
-        principal: workspace_runner_principal(),
-        owner: trim_newline(s: owner.stdout),
-        mode: trim_newline(s: mode.stdout),
         exit_code: listing.exit_code,
       ),
     }
@@ -501,7 +484,7 @@ fn workspace_source_tallies(enumerations: std.types.List<WorkspaceSourceEnumerat
 fn workspace_tally_line(e: WorkspaceSourceEnumeration) -> String {
   match e {
     WorkspaceSourceEnumerated { root: r, tally: t } =>
-      join(["root ", r.label as String, " path=", r.path as String, " files=", to_string(t.files), " symlinks=", to_string(t.symlinks), " excluded=", to_string(t.excluded), " excluded_credentials=", to_string(t.excluded_credentials), " excluded_credential_bytes=", to_string(std.measure.measure_count(m: t.excluded_credential_bytes)), " excluded_credential_paths=", join(map(t.excluded_credential_members, m => m as String), ","), " excluded_transcripts=", to_string(t.excluded_transcripts), " excluded_transcript_bytes=", to_string(std.measure.measure_count(m: t.excluded_transcript_bytes)), " transcript_placeholders=", to_string(length(t.transcript_placeholders)), " build_output=", to_string(t.build_output)], "")
+      join(["root ", r.label as String, " path=", r.path as String, " files=", to_string(t.files), " symlinks=", to_string(t.symlinks), " excluded=", to_string(t.excluded), " excluded_credentials=", to_string(t.excluded_credentials), " excluded_credential_bytes=", to_string(std.measure.measure_count(m: t.excluded_credential_bytes)), " excluded_transcripts=", to_string(t.excluded_transcripts), " excluded_transcript_bytes=", to_string(std.measure.measure_count(m: t.excluded_transcript_bytes)), " transcript_placeholders=", to_string(std.algebra.length(xs: t.transcript_placeholders)), " build_output=", to_string(t.build_output)], "")
     WorkspaceSourceUnreadable { root: r, detail: _ } => join(["root ", r.label as String, " path=", r.path as String, " UNREADABLE"], "")
   }
 }
@@ -543,10 +526,17 @@ fn workspace_source_receipt_head(enumerations: std.types.List<WorkspaceSourceEnu
   ], "")
 }
 
-fn workspace_source_finish(receipt: String, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
-  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: workspace_source_receipt_path, content: receipt)
+fn workspace_receipt_write_failed_finish(outcome: std.process.ProcessExit) -> std.process.ProcessExit {
+  match outcome {
+    std.process.ExitSuccess => std.process.exit_failure(reason: "the run completed; the receipt could not be written, so whether anything was left behind on the host is not known")
+    std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: join([r, "\n", "the receipt could not be written, so whether anything was left behind on the host is not known"], "") }
+  }
+}
+
+fn workspace_finish(path: String, receipt: String, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: receipt)
   if w.success == false {
-    std.process.exit_failure(reason: join(["workspace_source_pack: receipt write failed\n", receipt], ""))
+    gunbc.fabric.workspace_source.workspace_receipt_write_failed_finish(outcome: outcome)
   } else {
     outcome
   }
@@ -554,7 +544,7 @@ fn workspace_source_finish(receipt: String, outcome: std.process.ProcessExit) ->
 
 fn workspace_run_refusal(run: extdeps.shell.exec.ProcessRunOutcome) -> String? {
   match run {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: _ } => std.optional.Present { value: join([p as String, " could not be started"], "") }
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: _ } => std.optional.Present { value: join([std.filesystem.path_basename(path: p as String), " could not be started"], "") }
     extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { none } else { std.optional.Present { value: concat("the command ended with exit ", to_string(o.exit_code)) } }
   }
 }
@@ -576,14 +566,14 @@ fn workspace_source_pack_on(host: String) -> std.process.ProcessExit {
   let slot = workspace_agent_state_slot_observe()
   let slot_line = concat(workspace_agent_state_slot_words(admission: slot), "\n")
   match slot {
-    AgentStateSlotAbsent { observed: _ } => workspace_source_finish(receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
-    AgentStateSlotUnknown { requested: _, observed: _ } => workspace_source_finish(receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
+    gunbc.fabric.workspace_source.AgentStateSlotAbsent { observed: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
+    gunbc.fabric.workspace_source.AgentStateSlotUnknown { requested: _, observed: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: join(["workspace_source_pack host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", slot_line)))
     AgentStateSlotAdmitted { slot: _, root: agent } => {
       let enumerations = workspace_source_enumerate_all(roots: concat(workspace_source_fixed_roots, [agent]))
       let head = concat(workspace_source_receipt_head(enumerations: enumerations), slot_line)
       match workspace_source_refusals(enumerations: enumerations) {
         std.algebra.Cons { head: _, tail: _ } =>
-          workspace_source_finish(receipt: concat(head, "verdict=refused-source-unreadable\n"), outcome: std.process.exit_failure(reason: join(concat(["workspace_source_pack: a source root is unreadable by the runner; no permission is widened here:"], workspace_source_refusals(enumerations: enumerations)), "\n")))
+          gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: concat(head, "verdict=refused-source-unreadable\n"), outcome: std.process.exit_failure(reason: join(concat(["workspace_source_pack: a source root is unreadable by the runner; no permission is widened here:"], gunbc.fabric.workspace_source.workspace_source_refusals(enumerations: enumerations)), "\n")))
         std.algebra.Empty => workspace_source_pack_readable(head: head, tallies: workspace_source_tallies(enumerations: enumerations))
       }
     }
@@ -625,17 +615,17 @@ fn workspace_source_pack_admission(head: String, tallies: std.types.List<Workspa
 fn workspace_source_pack_readable(head: String, tallies: std.types.List<WorkspaceSourceTally>) -> std.process.ProcessExit {
   match gunbc.fabric.workspace_source.workspace_source_pack_admission(head: head, tallies: tallies) {
     gunbc.fabric.workspace_source.WorkspacePackRefusedAtAdmission { receipt: receipt, why: why } =>
-      workspace_source_finish(receipt: receipt, outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", why, "; nothing was uploaded"], "")))
+      gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: receipt, outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", why, "; nothing was uploaded"], "")))
     gunbc.fabric.workspace_source.WorkspacePackAdmitted { head: head2, placeholders: placeholders } => {
       let staging = extdeps.shell.shell.Mktemp.Dir()
       if staging.success == false {
-        workspace_source_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: no private staging directory could be minted"))
+        gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: concat(head, "verdict=refused-no-staging\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: no private staging directory could be minted"))
       } else {
         let placeholder_root = join([staging.path as String, "/placeholders"], "")
         match gunbc.fabric.workspace_source.workspace_stage_placeholders(root: placeholder_root, placeholders: placeholders, staged: []) {
           WorkspacePlaceholdersRefused { why: why } => {
             let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
-            workspace_source_finish(receipt: join([head2, "verdict=refused-placeholder-unstaged staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: a transcript placeholder could not be staged: ", why)))
+            gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: join([head2, "verdict=refused-placeholder-unstaged staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: a transcript placeholder could not be staged: ", why)))
           }
           WorkspacePlaceholdersStaged { placeholders: staged } => {
             let pack_start = workspace_source_instant(label: "workspace-source-pack-start")
@@ -894,7 +884,7 @@ fn workspace_pack_readback_refusal(readback: WorkspacePackReadback) -> Workspace
 
 fn workspace_source_refuse_archive(head: String, staging: String, refusal: WorkspacePackRefusal, why: String) -> std.process.ProcessExit {
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging as std.types.FilePath)
-  workspace_source_finish(receipt: join([head, "verdict=", workspace_pack_refusal_words(refusal: refusal), " archive_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", why, "; nothing was uploaded"], "")))
+  gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: join([head, "verdict=", gunbc.fabric.workspace_source.workspace_pack_refusal_words(refusal: refusal), " archive_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", why, "; nothing was uploaded"], "")))
 }
 
 type WorkspaceArchiveListings {
@@ -941,12 +931,12 @@ fn workspace_archive_listings(archive: String) -> WorkspaceArchiveListings? {
 
 fn workspace_source_publish(head: String, archive: String, staging: String) -> std.process.ProcessExit {
   match std.fabric_blob.read_staged_fabric_blob(path: archive as std.types.NonEmptyStr) {
-    std.fabric_blob.FabricBlobReadRefused { fault: _ } => gunbc.fabric.workspace_source.workspace_source_finish(receipt: concat(head, "verdict=refused-archive-unread\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: the staged archive could not be read for upload"))
+    std.fabric_blob.FabricBlobReadRefused { fault: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: concat(head, "verdict=refused-archive-unread\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: the staged archive could not be read for upload"))
     std.fabric_blob.FabricBlobRead { reading: r } => {
       let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: r) }
       let head2 = join([head, "address=", std.fabric_blob.fabric_blob_object_name(address: address) as String, " bytes=", to_string(std.measure.measure_count(m: std.fabric_blob.fabric_blob_reading_size(reading: r))), "\n"], "")
       match gunbc.auth.access_token_source.select_access_token_source() {
-        gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: c } => workspace_source_finish(receipt: concat(head2, "verdict=refused-no-token-source\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", c as String)))
+        gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: c } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: concat(head2, "verdict=refused-no-token-source\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", c as String)))
         gunbc.auth.access_token_source.AccessTokenSourceSelected { source: s } => {
           let up_start = workspace_source_instant(label: "workspace-source-upload-start")
           let put = gunbc.fabric.fabric_blob_r2.put_fabric_blob(address: address, reading: r, key: fabric_workspace_source_key(address: address), bound: gunbc.fabric.fabric_blob_placement.fabric_workspace_object_bound(), purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}, token_source: s)
@@ -955,12 +945,12 @@ fn workspace_source_publish(head: String, archive: String, staging: String) -> s
           let receipt = join([head2, "upload=", workspace_put_words(put: put.verdict), " upload_span=", up_span, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], "")
           match put.credential {
             gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: _ } =>
-              gunbc.fabric.workspace_source.workspace_source_finish(receipt: join([receipt, "credential=RESIDUE ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, "\nverdict=", if gunbc.fabric.workspace_source.workspace_put_landed(put: put.verdict) { "published-with-residue" } else { gunbc.fabric.workspace_source.verdict_upload_not_confirmed_with_residue }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, " (upload=", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict), ")"], "")))
+              gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: join([receipt, "credential=RESIDUE ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, "\nverdict=", if gunbc.fabric.workspace_source.workspace_put_landed(put: put.verdict) { "published-with-residue" } else { gunbc.fabric.workspace_source.verdict_upload_not_confirmed_with_residue }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, " (upload=", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict), ")"], "")))
             gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded =>
           if workspace_put_landed(put: put.verdict) {
-            workspace_source_finish(receipt: concat(receipt, "verdict=published\n"), outcome: std.process.ExitSuccess)
+            gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: concat(receipt, "verdict=published\n"), outcome: std.process.ExitSuccess)
           } else {
-            gunbc.fabric.workspace_source.workspace_source_finish(receipt: concat(receipt, gunbc.fabric.workspace_source.verdict_upload_not_confirmed_line), outcome: std.process.exit_failure(reason: gunbc.fabric.workspace_source.workspace_publish_reason(put: put.verdict)))
+            gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_source.workspace_source_receipt_path, receipt: concat(receipt, gunbc.fabric.workspace_source.verdict_upload_not_confirmed_line), outcome: std.process.exit_failure(reason: gunbc.fabric.workspace_source.workspace_publish_reason(put: put.verdict)))
           }
           }
         }

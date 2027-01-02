@@ -25,11 +25,11 @@ fn conforming_count(c: MemoryPerVcpuConvention) -> std.nat.Nat {
 }
 
 fn non_conforming_count(c: MemoryPerVcpuConvention) -> std.nat.Nat {
-  fold(convention_standings(c: c), init: 0, f: (n, s) => if gunbc.memory_provisioning.standing_supports(standing: s) { n } else { n + 1 })
+  fold(gunbc.runner.memory_per_vcpu_convention.convention_standings(c: c), init: 0, f: (n, s) => if gunbc.memory_provisioning.standing_contradicts(standing: s) { n + 1 } else { n })
 }
 
 fn convention_is_universal(c: MemoryPerVcpuConvention) -> Bool {
-  non_conforming_count(c: c) == 0
+  all(gunbc.runner.memory_per_vcpu_convention.convention_standings(c: c), standing => gunbc.memory_provisioning.standing_supports(standing: standing))
 }
 
 fn arm_benchmarks() -> std.types.List<gunbc.memory_provisioning.MarketShapeBenchmark> {

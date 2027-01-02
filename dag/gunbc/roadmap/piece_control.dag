@@ -100,6 +100,23 @@ fn only_code_undone(control: String, main: String, paths: Paths) -> Ran {
     if all_of == code { gunbc.roadmap.piece_control.git(dir: control, args: ["write-tree"]) } else { gunbc.roadmap.piece_control.Stopped { step: "undo", reason: "it reached a file outside the compared code" } }))
 }
 
+fn takes_out_all_of(dir: String, merge: String, paths: Paths) -> Bool {
+  let changed = at => gunbc.roadmap.piece_control.raw(dir: dir, args: concat(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", concat(merge, "^1"), merge, "--"], at))
+  match gunbc.roadmap.piece_control.chain(before: changed([]), next: all_of => gunbc.roadmap.piece_control.chain(before: changed(gunbc.roadmap.piece_control.shown_paths(paths: paths)), next: shown =>
+    if all_of == shown { gunbc.roadmap.piece_control.Done { text: shown } } else { gunbc.roadmap.piece_control.Stopped { step: "undo", reason: "the work also changed files that stay as they are" } })) {
+    gunbc.roadmap.piece_control.Done { text } => text != ""
+    gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => false
+  }
+}
+
+fn takes_out_the_same(dir: String, merge: String, red_at: String, main: String, paths: Paths) -> Bool {
+  let change = (from, to) => gunbc.roadmap.piece_control.raw(dir: dir, args: concat(["-c", "core.quotePath=false", "diff", "--raw", "--no-abbrev", "--no-renames", from, to, "--"], gunbc.roadmap.piece_control.compared_paths(paths: paths)))
+  match change(concat(merge, "^1"), merge) {
+    gunbc.roadmap.piece_control.Done { text: merged } => merged != "" && change(red_at, main) == gunbc.roadmap.piece_control.Done { text: merged }
+    gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => false
+  }
+}
+
 fn compared_paths(paths: Paths) -> std.types.List<String> {
   concat(gunbc.roadmap.piece_control.shown_paths(paths: paths), map(paths.tests, p => concat(":(exclude)", p)))
 }
