@@ -4618,19 +4618,17 @@ fn run_site_pxe_edge(
     PlacementNotNeeded => false
     PlacementNotAttempted { reason: _ } => false
   }
-  let standings = if placement_changed_files {
-    let observations = map(site_pxe_edge_blob_members(pins: pins), m => observe_site_pxe_edge_member(target: target, context: context, member: m))
-    map(pins, p => site_pxe_edge_chain_standing(pin: p, observations: observations))
+  let observations = if placement_changed_files {
+    map(site_pxe_edge_blob_members(pins: pins), m => observe_site_pxe_edge_member(target: target, context: context, member: m))
   } else {
-    first_standings
+    first_observations
   }
+  let post_placement_standings = map(pins, p => site_pxe_edge_chain_standing(pin: p, observations: observations))
   let permanent_causes = if placement_changed_files {
-    observe_site_pxe_edge_permanent_causes(target: target, context: context, machines: permanent, standings: standings, other_macs: other_macs)
+    observe_site_pxe_edge_permanent_causes(target: target, context: context, machines: permanent, standings: post_placement_standings, other_macs: other_macs)
   } else {
     first_permanent_causes
   }
-  let servable = site_pxe_edge_servable_chains(standings: standings)
-  let bindings = site_pxe_edge_request_bindings(admissions: admissions)
   let live_admissions = map(site_pxe_edge_live_sources, r => site_pxe_edge_live_source_admission(
         host: gunbc.host_command_binding.FleetSshCommandHost { target: target, context: context },
         source: r,
@@ -4638,50 +4636,32 @@ fn run_site_pxe_edge(
         placement: site_pxe_edge_live_placement_of(mode: change_mode, permissions: placement_permissions),
       ))
   let lan = observe_site_pxe_edge_lan_binding(target: target, context: context)
-  let edge = site_pxe_edge_lan_address(lan: lan)
-  let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: lan)
-  let collisions = match inputs {
-    Absent => []
-    Present { value: i } => gunbc.site_pxe_edge.site_edge_served_path_collisions(roster: i.roster)
-  }
-  let causes = site_pxe_edge_gate_causes(lan: lan, known: site_pxe_edge_known_client_observations, servable: servable, collisions: collisions, dnsmasq_binary: binary, privilege: privilege)
-    + site_pxe_edge_request_gate_causes(admissions: admissions)
-    + site_pxe_edge_live_gate_causes(admissions: live_admissions)
-    + map(permanent_causes, c => PermanentStartUnverified { cause: c })
-  let decisions = map(bindings, b => {
-    let install = site_pxe_edge_install_chain(architecture: b.architecture, chains: servable)
-    let image = match install {
-      Absent => InstallerImageUnplaced { reason: "no servable install chain for the binding's architecture" }
-      Present { value: ic } => site_pxe_edge_image_standing(image: ic.image, observation: site_pxe_edge_digest_as_served(target: target, context: context, kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, path: site_pxe_edge_installer_image_path(image: ic.image)))
-    }
-    SitePxeEdgeInstallDecision {
-      binding: b,
-      install: install,
-      standing: site_pxe_edge_mac_conflict_standing(standing: match inputs {
-        Absent => InstallWithheld { mac: site_pxe_edge_binding_mac(binding: b), refusals: std.algebra.FreeSemigroup { head: InstallChainNotServable, tail: [] } }
-        Present { value: i } => site_pxe_edge_install_standing(binding: b, roster: i.roster, install: install, image: image, edge: edge)
-      }, mac: site_pxe_edge_binding_mac(binding: b), same_kind: request_macs, other_kind: site_pxe_edge_live_macs(admissions: live_admissions)),
-    }
+  let installer_image_observations = map(site_pxe_edge_images_to_read(servable: site_pxe_edge_servable_chains(standings: post_placement_standings), install_requests: install_requests, decided_at: decided_at), p => match p {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: path } => std.optional.Present { value: site_pxe_edge_installer_image_observation(target: target, context: context, path: path) }
   })
-  let installs = site_pxe_edge_withheld_with_conflicts(standings: site_pxe_edge_request_withheld(admissions: admissions), same_kind: request_macs, other_kind: site_pxe_edge_live_macs(admissions: live_admissions)) + site_pxe_edge_live_standings(admissions: live_admissions, request_macs: request_macs, edge: edge) + map(decisions, d => d.standing)
-  let serves = site_pxe_edge_install_serves(decisions: decisions)
-  let admitted = map(serves, sv => sv.binding)
-  let live_serves = site_pxe_edge_live_serves(admissions: live_admissions, request_macs: request_macs, edge: edge)
-  let files = match inputs {
-    Absent => [site_pxe_edge_unit_file()]
-    Present { value: i } => site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains) + match site_pxe_edge_lan_address(lan: lan) {
-      Present { value: bind } => site_pxe_edge_rendered_boot_files(serves: serves, live_serves: live_serves, permanent: permanent, bind: bind)
-      Absent => []
-    }
-  }
-  let desired_set = site_pxe_edge_desired_set(inputs: inputs, files: files, gate_causes: site_pxe_edge_gate_causes(lan: lan, known: site_pxe_edge_known_client_observations, servable: servable, collisions: collisions, dnsmasq_binary: binary, privilege: privilege))
-  let remover = site_pxe_edge_remover_of(purpose: purpose, admitted: map(admitted, b => site_pxe_edge_binding_mac(binding: b)), gate_causes: causes)
+  let build = site_pxe_edge_build(
+    readings: SitePxeEdgeReadings {
+      privilege: privilege,
+      dnsmasq_binary: binary,
+      member_observations: observations,
+      live_admissions: live_admissions,
+      lan: lan,
+      installer_image_observations: installer_image_observations,
+      permanent_causes: permanent_causes,
+    },
+    purpose: purpose,
+    install_requests: install_requests,
+    permanent: permanent,
+    decided_at: decided_at,
+  )
+  let edge = site_pxe_edge_lan_address(lan: lan)
   let root_absent = site_pxe_edge_tree_root_is_absent(reading: tree)
-  let before_writes = site_pxe_edge_cleanup_before_writes(reading: tree, mode: mode, desired_set: desired_set, remover: remover, legs: stale_legs)
+  let before_writes = site_pxe_edge_cleanup_before_writes(reading: tree, mode: mode, desired_set: build.desired_set, remover: build.remover, legs: stale_legs)
   let serving_row = site_pxe_edge_serving_row(standing: before_writes.standing, root_absent: root_absent)
   let serving = site_pxe_edge_serving_permissions(row: serving_row)
-  let gate_open = site_pxe_edge_writes_permitted(mode: mode, gate_causes: causes, permissions: serving)
-  let results = site_pxe_edge_file_results(target: target, context: context, mode: mode, gate_open: gate_open, files: files)
+  let gate_open = site_pxe_edge_writes_permitted(mode: mode, gate_causes: build.gate_causes, permissions: serving)
+  let results = site_pxe_edge_file_results(target: target, context: context, mode: mode, gate_open: gate_open, files: build.files)
   let activation = match mode {
     SitePxeEdgeObserveOnly => SitePxeEdgeProbeNotAttempted { reason: "observe-only" }
     SitePxeEdgeApply =>
@@ -4697,27 +4677,27 @@ fn run_site_pxe_edge(
     SitePxeEdgeApply =>
       if site_pxe_edge_probe_held(probe: activation) {
         site_pxe_edge_post_activation(
-          chains: servable,
-          observations: map(flat_map(servable, c => filter(site_pxe_edge_pinned_members(chain: c), m => site_pxe_edge_member_is_rendered(m: m) == false)), m => observe_site_pxe_edge_member(target: target, context: context, member: m)),
+          chains: build.servable,
+          observations: map(flat_map(build.servable, c => filter(site_pxe_edge_pinned_members(chain: c), m => site_pxe_edge_member_is_rendered(m: m) == false)), m => observe_site_pxe_edge_member(target: target, context: context, member: m)),
         )
       } else {
         PostActivationNotRead { reason: "activation did not hold" }
       }
   }
-  let http = if !site_pxe_edge_http_is_needed(serves: serves, live_serves: live_serves, permanent: permanent) {
+  let http = if !site_pxe_edge_http_is_needed(serves: build.serves, live_serves: build.live_serves, permanent: permanent) {
     HttpLegNotNeeded
   } else {
     match mode {
       SitePxeEdgeObserveOnly => match edge {
-        Absent => HttpLegNotRead { reason: "the LAN binding was not observed" }
-        Present { value: bind } => HttpLegObserved { listen: observe_site_pxe_edge_http_listen(target: target, context: context, bind: bind) }
+        std.optional.Absent => HttpLegNotRead { reason: "the LAN binding was not observed" }
+        std.optional.Present { value: bind } => HttpLegObserved { listen: observe_site_pxe_edge_http_listen(target: target, context: context, bind: bind) }
       }
       SitePxeEdgeApply =>
         if site_pxe_edge_probe_held(probe: activation) {
           let http_activation = activate_site_pxe_edge_named_unit(target: target, context: context, unit: site_pxe_edge_http_unit_name)
-          match site_pxe_edge_lan_address(lan: lan) {
-            Absent => HttpLegNotRead { reason: "the LAN binding was not observed" }
-            Present { value: bind } => {
+          match edge {
+            std.optional.Absent => HttpLegNotRead { reason: "the LAN binding was not observed" }
+            std.optional.Present { value: bind } => {
               let listen = site_pxe_edge_http_listen_poll(target: target, context: context, bind: bind, remaining: site_pxe_edge_http_listen_samples)
               HttpLegActivation {
                 activation: http_activation,
@@ -4738,22 +4718,22 @@ fn run_site_pxe_edge(
   let run = SitePxeEdgeRun {
     mode: mode,
     package: package,
-    chains: standings,
-    gate_causes: causes,
-    installs: installs,
+    chains: build.chains,
+    gate_causes: build.gate_causes,
+    installs: build.installs,
     placement: placement,
     files: results,
     stale_install_files: before_writes.standing,
-    leftovers: site_pxe_edge_leftovers(reading: before_writes.reading, desired_set: desired_set, remover: remover),
+    leftovers: site_pxe_edge_leftovers(reading: before_writes.reading, desired_set: build.desired_set, remover: build.remover),
     serving: serving,
     serving_refusal: site_pxe_edge_serving_row_refusal(row: serving_row),
     activation: activation,
     unit_active: unit_active,
     post_activation: post_activation,
     http: http,
-    live_evidence: site_pxe_edge_live_readings(admissions: live_admissions),
+    live_evidence: site_pxe_edge_live_readings(admissions: build.live_admissions),
   }
-  site_pxe_edge_with_retirement(run: run, reading: before_writes.reading, root_absent: root_absent, desired_set: desired_set, remover: remover, legs: stale_legs)
+  site_pxe_edge_with_retirement(run: run, reading: before_writes.reading, root_absent: root_absent, desired_set: build.desired_set, remover: build.remover, legs: stale_legs)
 }
 
 fn site_pxe_edge_listens_on_the_edge(listen: SitePxeEdgeHttpListenStanding) -> Bool {
@@ -5063,3 +5043,149 @@ fn site_pxe_edge_converge_ci_wet() -> std.process.ProcessExit
 }
 
 data site_pxe_edge_converge_receipt_path: String = "target/site-pxe-edge-converge-receipt.txt"
+type SitePxeEdgeInstallerImageObservation {
+  path: std.types.NonEmptyStr,
+  standing: SitePxeEdgeChainloaderObservation,
+}
+
+type SitePxeEdgeReadings {
+  privilege: SitePxeEdgeProbe,
+  dnsmasq_binary: SitePxeEdgeProbe,
+  member_observations: std.types.List<SitePxeEdgeMemberObservation>,
+  live_admissions: std.types.List<SitePxeEdgeLiveAdmission>,
+  lan: SitePxeEdgeLanBinding,
+  installer_image_observations: std.types.List<SitePxeEdgeInstallerImageObservation?>,
+  permanent_causes: std.types.List<SitePxeEdgePermanentCause>,
+}
+
+type SitePxeEdgeBuild sole_constructor {
+  chains: std.types.List<SitePxeEdgeChainStanding>,
+  servable: std.types.List<SitePxeEdgePinnedChain>,
+  admissions: std.types.List<SitePxeEdgeRequestAdmission>,
+  bindings: std.types.List<SitePxeEdgeInstallBinding>,
+  live_admissions: std.types.List<SitePxeEdgeLiveAdmission>,
+  inputs: SitePxeEdgeDesiredInputs?,
+  gate_causes: std.types.List<SitePxeEdgeGateCause>,
+  decisions: std.types.List<SitePxeEdgeInstallDecision>,
+  installs: std.types.List<SitePxeEdgeInstallStanding>,
+  serves: std.types.List<SitePxeEdgeInstallServe>,
+  admitted: std.types.List<SitePxeEdgeInstallBinding>,
+  live_serves: std.types.List<SitePxeEdgeLiveServe>,
+  files: std.types.List<SitePxeEdgeFile>,
+  desired_set: SitePxeEdgeDesiredSet,
+  remover: SitePxeEdgeRemover,
+}
+
+fn site_pxe_edge_installer_image_observation(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, path: std.types.NonEmptyStr) -> SitePxeEdgeInstallerImageObservation {
+  SitePxeEdgeInstallerImageObservation {
+    path: path,
+    standing: match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, target: target, context: context, argv: ["sha256sum", path as String]) {
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => ChainloaderDigestUnobservable { reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "site PXE edge", deadline: d) }
+      gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => ChainloaderDigestUnobservable { reason: why }
+      gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => site_pxe_edge_digest_observation(path: path, success: r.success, line: r.stdout)
+    },
+  }
+}
+
+fn site_pxe_edge_images_to_read(servable: std.types.List<SitePxeEdgePinnedChain>, install_requests: std.types.List<SitePxeEdgeInstallRequest>, decided_at: std.types.EpochMs) -> std.types.List<std.types.NonEmptyStr?> {
+  let admissions = map(install_requests, r => site_pxe_edge_request_admission(request: r, decided_at: decided_at))
+  map(site_pxe_edge_request_bindings(admissions: admissions), b => match site_pxe_edge_install_chain(architecture: b.architecture, chains: servable) {
+    Absent => Absent
+    Present { value: ic } => std.optional.Present { value: site_pxe_edge_installer_image_path(image: ic.image) }
+  })
+}
+
+fn site_pxe_edge_build(
+  readings: SitePxeEdgeReadings,
+  purpose: SitePxeEdgeRunPurpose,
+  install_requests: std.types.List<SitePxeEdgeInstallRequest>,
+  permanent: std.types.List<gunbc.host.board_network_start.NetworkStartedMachine>,
+  decided_at: std.types.EpochMs,
+) -> SitePxeEdgeBuild {
+  let standings = map(site_pxe_edge_chain_pins, p => site_pxe_edge_chain_standing(pin: p, observations: readings.member_observations))
+  let servable = site_pxe_edge_servable_chains(standings: standings)
+  let admissions = map(install_requests, r => site_pxe_edge_request_admission(request: r, decided_at: decided_at))
+  let bindings = site_pxe_edge_request_bindings(admissions: admissions)
+  let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: readings.lan)
+  let collisions = match inputs {
+    Absent => []
+    Present { value: i } => gunbc.site_pxe_edge.site_edge_served_path_collisions(roster: i.roster)
+  }
+  let edge_causes = site_pxe_edge_gate_causes(lan: readings.lan, known: site_pxe_edge_known_client_observations, servable: servable, collisions: collisions, dnsmasq_binary: readings.dnsmasq_binary, privilege: readings.privilege)
+  let causes = edge_causes
+    + site_pxe_edge_request_gate_causes(admissions: admissions)
+    + site_pxe_edge_live_gate_causes(admissions: readings.live_admissions)
+    + map(readings.permanent_causes, c => PermanentStartUnverified { cause: c })
+  let edge = site_pxe_edge_lan_address(lan: readings.lan)
+  let request_macs = site_pxe_edge_request_macs(admissions: admissions)
+  let live_macs = site_pxe_edge_live_macs(admissions: readings.live_admissions)
+  let positions = std.algebra.fold_list(
+    xs: bindings,
+    empty: [] as std.types.List<Int>,
+    cons: fn(acc, _b) { acc + [std.algebra.length(xs: acc)] },
+  )
+  let decisions = std.algebra.zip_map(a: bindings, b: positions, f: fn(b, i) {
+    let install = site_pxe_edge_install_chain(architecture: b.architecture, chains: servable)
+    let expected_path = match install {
+      Absent => ""
+      Present { value: ic } => site_pxe_edge_installer_image_path(image: ic.image) as String
+    }
+    let observation = match std.algebra.list_at_optional(xs: readings.installer_image_observations, index: i) {
+      std.optional.Present { value: at_position } => match at_position {
+        std.optional.Present { value: o } =>
+          if (o.path as String) == expected_path {
+            std.optional.Present { value: o }
+          } else {
+            std.optional.Absent
+          }
+        std.optional.Absent => std.optional.Absent
+      }
+      std.optional.Absent => std.optional.Absent
+    }
+    let image = match install {
+      Absent => InstallerImageUnplaced { reason: "no servable install chain for the binding's architecture" }
+      Present { value: ic } => site_pxe_edge_image_standing(
+        image: ic.image,
+        observation: match observation {
+          Present { value: o } => o.standing
+          Absent => ChainloaderDigestUnobservable { reason: "installer image digest unread at this request's position" }
+        },
+      )
+    }
+    SitePxeEdgeInstallDecision {
+      binding: b,
+      install: install,
+      standing: site_pxe_edge_mac_conflict_standing(standing: match inputs {
+        Absent => InstallWithheld { mac: site_pxe_edge_binding_mac(binding: b), refusals: std.algebra.FreeSemigroup { head: InstallChainNotServable, tail: [] } }
+        Present { value: i } => site_pxe_edge_install_standing(binding: b, roster: i.roster, install: install, image: image, edge: edge)
+      }, mac: site_pxe_edge_binding_mac(binding: b), same_kind: request_macs, other_kind: live_macs),
+    }
+  })
+  let serves = site_pxe_edge_install_serves(decisions: decisions)
+  let admitted = map(serves, sv => sv.binding)
+  let live_serves = site_pxe_edge_live_serves(admissions: readings.live_admissions, request_macs: request_macs, edge: edge)
+  let files = match inputs {
+    Absent => [site_pxe_edge_unit_file()]
+    Present { value: i } => site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains) + match edge {
+      Present { value: bind } => site_pxe_edge_rendered_boot_files(serves: serves, live_serves: live_serves, permanent: permanent, bind: bind)
+      Absent => []
+    }
+  }
+  SitePxeEdgeBuild {
+    chains: standings,
+    servable: servable,
+    admissions: admissions,
+    bindings: bindings,
+    live_admissions: readings.live_admissions,
+    inputs: inputs,
+    gate_causes: causes,
+    decisions: decisions,
+    installs: site_pxe_edge_withheld_with_conflicts(standings: site_pxe_edge_request_withheld(admissions: admissions), same_kind: request_macs, other_kind: live_macs) + site_pxe_edge_live_standings(admissions: readings.live_admissions, request_macs: request_macs, edge: edge) + map(decisions, d => d.standing),
+    serves: serves,
+    admitted: admitted,
+    live_serves: live_serves,
+    files: files,
+    desired_set: site_pxe_edge_desired_set(inputs: inputs, files: files, gate_causes: edge_causes),
+    remover: site_pxe_edge_remover_of(purpose: purpose, admitted: map(admitted, b => site_pxe_edge_binding_mac(binding: b)), gate_causes: causes),
+  }
+}
