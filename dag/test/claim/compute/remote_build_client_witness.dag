@@ -1676,3 +1676,25 @@ test fn the_context_creates_the_handed_folder_as_its_own_private_child() -> Bool
     v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => false
   }
 }
+
+test fn the_client_reads_recorded_objects_of_its_own_repository_and_keeps_the_settings_it_was_given() -> Bool {
+  let words = gunbc.compute.test_run.recorded_object_git_args(
+    git: "git", own: [std.env_binding.EnvSet { name: "GIT_INDEX_FILE", value: "own-index" }], args: ["show", "HEAD"])
+  words == [
+    "-u", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "-u", "GIT_CONFIG",
+    "-u", "GIT_OBJECT_DIRECTORY",
+    "-u", "GIT_DIR",
+    "-u", "GIT_WORK_TREE",
+    "-u", "GIT_IMPLICIT_WORK_TREE",
+    "-u", "GIT_GRAFT_FILE",
+    "-u", "GIT_INDEX_FILE",
+    "-u", "GIT_NO_REPLACE_OBJECTS",
+    "-u", "GIT_REPLACE_REF_BASE",
+    "-u", "GIT_PREFIX",
+    "-u", "GIT_SHALLOW_FILE",
+    "-u", "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE=own-index",
+    "git", "--no-replace-objects", "show", "HEAD",
+  ]
+}

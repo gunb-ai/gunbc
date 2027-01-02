@@ -26,6 +26,8 @@ data git_local_env_vars_external_authority_anchor: extdeps.external_authority.Ex
 
 data git_env_guard_unset_flag: String = "-u"
 
+data git_no_replace_objects_flag: String = "--no-replace-objects"
+
 data git_env_guard_word_separator: String = " "
 
 data git_env_guard_text: String = "-u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_OBJECT_DIRECTORY -u GIT_DIR -u GIT_WORK_TREE -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_INDEX_FILE -u GIT_NO_REPLACE_OBJECTS -u GIT_REPLACE_REF_BASE -u GIT_PREFIX -u GIT_SHALLOW_FILE -u GIT_COMMON_DIR"
@@ -43,6 +45,14 @@ fn git_inherited_repository_env_bindings() -> std.types.List<std.env_binding.Env
 
 fn git_guarded_env_bindings(extra: std.types.List<std.env_binding.EnvBinding>) -> std.types.List<std.env_binding.EnvBinding> {
   concat(extdeps.git.git_inherited_repository_env_bindings(), extra)
+}
+
+data git_config_parameters_env_name: String = "GIT_CONFIG_PARAMETERS"
+
+fn git_own_settings_env_bindings(extra: std.types.List<std.env_binding.EnvBinding>) -> std.types.List<std.env_binding.EnvBinding> {
+  let located = extdeps.git.git_inherited_repository_env_names()
+    |> filter(name => (name as String) != extdeps.git.git_config_parameters_env_name && (name as String) != extdeps.git.git_config_count_env_name)
+  concat(located.map(name => std.env_binding.EnvUnset { name: name as String }), extra)
 }
 
 fn git_untrusted_config_env_bindings() -> std.types.List<std.env_binding.EnvBinding> {
