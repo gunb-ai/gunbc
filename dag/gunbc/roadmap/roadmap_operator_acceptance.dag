@@ -315,8 +315,8 @@ fn roadmap_operator_close_attempt(
             reason: gunbc.roadmap.roadmap_operator_acceptance.CloseHistoryUnreadable { reason: join(["event log read refused at ", step, ": ", reason], "") as std.types.NonEmptyStr } } }
           gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
             match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of(envelopes: envelopes) {
-              OperatorAcceptanceHistoryRefused { detail: d } => gunbc.roadmap.roadmap_operator_acceptance.CloseAttempted { write: gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseInvalidHistory { detail: d } } }
-              OperatorAcceptanceHistoryLoaded { replay: replay, rows: rows } =>
+              gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryRefused { detail: d } => gunbc.roadmap.roadmap_operator_acceptance.CloseAttempted { write: gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseInvalidHistory { detail: d } } }
+              gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryLoaded { replay: replay, rows: rows } =>
                 if gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_node_has_live_receipt(replayed: replay.replayed, identity: inputs.identity) {
                   match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_existing(rows: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_standing_row(rows: rows, envelopes: envelopes, identity: inputs.identity, seen: seen), inputs: inputs, facts: facts) {
                     std.optional.Present { value: already } => gunbc.roadmap.roadmap_operator_acceptance.CloseAttempted { write: already }
@@ -452,7 +452,7 @@ fn roadmap_operator_node_has_live_receipt(replayed: gunbc.roadmap.roadmap_model.
   count(filter(replayed.live, r => r.identity == identity)) > 0
 }
 
-fn roadmap_operator_close_receipt(inputs: OperatorCloseInputs, facts: OperatorClosePrFacts) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+fn roadmap_operator_close_receipt(inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs, facts: gunbc.roadmap.roadmap_operator_acceptance.OperatorClosePrFacts) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
   gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
     identity: inputs.identity,
     criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: inputs.ticket),
@@ -463,7 +463,7 @@ fn roadmap_operator_close_receipt(inputs: OperatorCloseInputs, facts: OperatorCl
   }
 }
 
-fn roadmap_operator_close_record(inputs: OperatorCloseInputs, facts: OperatorClosePrFacts) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseRefusal? {
+fn roadmap_operator_close_record(inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs, facts: gunbc.roadmap.roadmap_operator_acceptance.OperatorClosePrFacts) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseRefusal? {
   if gunbc.roadmap.roadmap_status.acceptance_is_attested(e: inputs.red_control) && !gunbc.roadmap.roadmap_status.red_control_evidence_satisfied(e: inputs.red_control) { std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.CloseEvidenceMissing { field: "a note" as std.types.NonEmptyStr } } }
   else if !gunbc.roadmap.roadmap_status.red_control_evidence_satisfied(e: inputs.red_control) { std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.CloseEvidenceMissing { field: "red observation (well-formed commits: where the witness failed, where it passed, and for a probe its red_base and red-control/<row-id> ref)" as std.types.NonEmptyStr } } }
   else if gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_receipt_line(receipt: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_receipt(inputs: inputs, facts: facts)) == "" { std.optional.Present { value: gunbc.roadmap.roadmap_operator_acceptance.CloseEvidenceMissing { field: "red_control/handback" as std.types.NonEmptyStr } } } else { none }
@@ -509,7 +509,7 @@ fn roadmap_operator_close_matching_row(
   }
 }
 
-fn roadmap_operator_close_repeated(inputs: OperatorCloseInputs, facts: OperatorClosePrFacts, first: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+fn roadmap_operator_close_repeated(inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs, facts: gunbc.roadmap.roadmap_operator_acceptance.OperatorClosePrFacts, first: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
   let r = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_receipt(inputs: inputs, facts: facts)
   if !gunbc.roadmap.roadmap_status.acceptance_is_attested(e: r.red_control) { r }
   else { gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {

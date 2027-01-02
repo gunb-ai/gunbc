@@ -861,26 +861,46 @@ fn serve_close_pr_readback(repo: String, pr_number: Int) -> gunbc.roadmap.roadma
   let viewed = extdeps.github.pulls.github.CliPulls.ViewMergedJson(repo: repo as std.types.NonEmptyStr, pull_number: pr_number)
   if !viewed.success {
     gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["gh pr view #", to_string(value: pr_number), " refused: ", viewed.stderr], "") as std.types.NonEmptyStr }
-  } else { gunbc.roadmap.roadmap_serve.serve_close_pr_readback_of(text: viewed.stdout, pr_number: pr_number) }
+  } else { gunbc.roadmap.roadmap_serve.serve_close_pr_readback_of(text: viewed.stdout, repo: repo, pr_number: pr_number) }
 }
 
-fn serve_close_pr_readback_of(text: String, pr_number: Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
+fn serve_close_pr_readback_of(text: String, repo: String, pr_number: Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
   match extdeps.languages.json.parse.parse_json_document(s: text) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["could not decode gh pr view #", to_string(value: pr_number), ": ", extdeps.languages.json.parse.json_document_gap_text(gap: g)], "") as std.types.NonEmptyStr }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "state") {
-        extdeps.languages.json.parse.JsonMemberFound { value: _ } => if gunbc.roadmap.roadmap_serve.serve_close_answer_names_this_pr(v: v, pr_number: pr_number) { gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [gunbc.roadmap.roadmap_serve.serve_close_pr_row(v: v, pr_number: pr_number)] } } else { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["gh pr view #", to_string(value: pr_number), " answered another pull request, or without the number and address it must name: a close records only what the answer itself says"], "") as std.types.NonEmptyStr } }
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } => if gunbc.roadmap.roadmap_serve.serve_close_answer_names_this_pr(v: v, repo: repo, pr_number: pr_number) { gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [gunbc.roadmap.roadmap_serve.serve_close_pr_row(v: v, pr_number: pr_number)] } } else { gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["gh pr view #", to_string(value: pr_number), " answered another pull request, or without the number and address it must name: a close records only what the answer itself says"], "") as std.types.NonEmptyStr } }
         _ => gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "gh pr view returned no unique state" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn serve_close_answer_names_this_pr(v: extdeps.languages.json.emit.JsonValue, pr_number: Int) -> Bool {
+type PullRequestAddress { repository: std.types.NonEmptyStr, number: Int, number_text: std.types.NonEmptyStr }
+
+fn serve_pull_request_address(url: String) -> gunbc.roadmap.roadmap_serve.PullRequestAddress? {
+  let parts = split(s: url, delimiter: "/pull/")
+  let repo = join(take(parts, 1), "")
+  let host = "https://github.com/"
+  let tail = join(parts.skip(n: 1), "")
+  if count(parts) != 2 || !starts_with(s: repo, prefix: host) || string_length(s: repo) == string_length(s: host) || tail == "" { std.optional.Absent }
+  else { match parse_int(s: tail) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: number } => std.optional.Present { value: gunbc.roadmap.roadmap_serve.PullRequestAddress { repository: substring(s: repo, start: string_length(s: host), end: string_length(s: repo)) as std.types.NonEmptyStr, number: number, number_text: tail as std.types.NonEmptyStr } }
+  } }
+}
+
+fn serve_close_answer_names_this_pr(v: extdeps.languages.json.emit.JsonValue, repo: String, pr_number: Int) -> Bool {
   let named_number = match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "number") {
     extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: l } } => match parse_int(s: l as String) { std.optional.Present { value: n } => n == pr_number std.optional.Absent => false }
     _ => false
   }
-  let named_url = match gunbc.roadmap.roadmap_serve.serve_close_member_text(v: v, key: "url") { std.optional.Present { value: _ } => true std.optional.Absent => false }
+  let named_url = match gunbc.roadmap.roadmap_serve.serve_close_member_text(v: v, key: "url") {
+    std.optional.Absent => false
+    std.optional.Present { value: u } => match gunbc.roadmap.roadmap_serve.serve_pull_request_address(url: u as String) {
+      std.optional.Absent => false
+      std.optional.Present { value: a } => a.number == pr_number && (a.number_text as String) == to_string(value: pr_number) && std.unicode.scalar.ascii_lowercase(s: a.repository as String) == std.unicode.scalar.ascii_lowercase(s: repo)
+    }
+  }
   named_number && named_url
 }
 
@@ -1133,13 +1153,9 @@ type DeliveryBranches
   | DeliveryBranchesUnread { reason: String }
 
 fn delivery_branch(url: String, read: fn(String, Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback) -> DeliveryBranches {
-  let parts = split(s: url, delimiter: "/pull/")
-  let repo = join(take(parts, 1), "")
-  let host = "https://github.com/"
-  if count(parts) != 2 || !starts_with(s: repo, prefix: host) { DeliveryBranchesUnread { reason: join(["not a pull request address: ", url], "") } }
-  else { match parse_int(s: join(parts.skip(n: 1), "")) {
+  match gunbc.roadmap.roadmap_serve.serve_pull_request_address(url: url) {
     Absent => DeliveryBranchesUnread { reason: join(["not a pull request address: ", url], "") }
-    Present { value: number } => match read(substring(s: repo, start: string_length(s: host), end: string_length(s: repo)), number) {
+    Present { value: a } => match read(a.repository as String, a.number) {
       gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause } => DeliveryBranchesUnread { reason: cause as String }
       gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows } => {
         let read_out = flat_map(rows, r => match r.head_branch { Present { value: b } => [b as String]  Absent => [] })
@@ -1147,7 +1163,7 @@ fn delivery_branch(url: String, read: fn(String, Int) -> gunbc.roadmap.roadmap_o
         else { DeliveryBranchesUnread { reason: join(["the branch of ", url, " could not be read"], "") } }
       }
     }
-  } }
+  }
 }
 
 fn delivery_branches(urls: std.types.List<String>, read: fn(String, Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback) -> DeliveryBranches {

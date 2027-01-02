@@ -349,14 +349,17 @@ test fn a_retired_attested_piece_is_refused_the_close_on_its_first_attempt() -> 
     let put = test.claim.roadmap.roadmap_attested_acceptance_wet_witness.put_after(instance: instance, node: "node-retired-first", previous: "", kinds: [gunbc.roadmap.roadmap_event_log.Retired { reason: "fixture" as std.types.NonEmptyStr }], at: "2026-12-28T09:00:00Z")
     let wrote = !starts_with(s: put, prefix: "refused")
     let stood = test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: "node-retired-first")
+    let rows_before = test.claim.roadmap.roadmap_operator_close_retire_witness.log_row_count(instance: instance, node: "node-retired-first")
     let answer = test.claim.roadmap.roadmap_attested_acceptance_wet_witness.close_on(
       instance: instance, node: "node-retired-first", by: test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else(),
       red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: "I used it" as std.types.NonEmptyStr },
       standing: stood, seen: std.optional.Present { value: "" })
+    let rows_after = test.claim.roadmap.roadmap_operator_close_retire_witness.log_row_count(instance: instance, node: "node-retired-first")
     match answer {
       gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAttestationRefused { reason: r } } =>
         test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retired piece is refused on a first close", std.algebra.string_contains(s: r as String, pattern: "retired"))
           && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close wrote nothing, the piece still stands retired", match test.claim.roadmap.roadmap_operator_close_retire_witness.standing_after(instance: instance, node: "node-retired-first") { std.optional.Present { value: gunbc.roadmap.roadmap_event_log.NodeRetired { by: _, reason: _ } } => true _ => false })
+          && test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the refused close left no row in the log either", rows_before >= 1 && rows_after == rows_before)
       _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the retired piece's first close came as something else", false)
     } && wrote
   })
