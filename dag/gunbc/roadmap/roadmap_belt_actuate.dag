@@ -14271,7 +14271,7 @@ fn belt_scm_recapture_bound(
 data belt_recapture_receipt_schema: String = "gunbc-belt-recapture/v1"
 
 fn belt_scm_recapture_cli(project_key: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
-  let identity = gunbc.planning.piece.minted(s: node_id as String)
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_scm_recapture_cli", text: node_id, continuation: identity =>
   match belt_dispatch_instance_cli() {
     Absent => std.process.exit_failure(reason: "belt_scm_recapture_cli: GUNBC_BELT_INSTANCE_ID names no admitted instance (fail-closed)")
     Present { value: instance } =>
@@ -14280,6 +14280,7 @@ fn belt_scm_recapture_cli(project_key: String, node_id: std.types.NonEmptyStr, a
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => gunbc.roadmap.roadmap_belt_actuate.belt_scm_recapture_cli_admitted(instance: instance, admitted: admitted, project_key: project_key, node_id: identity, attempt_key: attempt_key, receipt_path: receipt_path)
       }
   }
+  )
 }
 
 fn belt_scm_recapture_cli_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, admitted: gunbc.roadmap.roadmap_work_gate_read.AdmittedAttemptStep, project_key: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
