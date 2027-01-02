@@ -378,8 +378,18 @@ type NetworkInstallDispatchRefusalCause
   | AttemptRequestCarriesNoCard { host: product.host_identity.HostIdentity }
   | AttemptOpenStands { host: product.host_identity.HostIdentity, attempt_id: std.types.NonEmptyStr, started_at: std.types.EpochMs, owner: std.types.NonEmptyStr }
   | AttemptRecordUnreadable { host: product.host_identity.HostIdentity, detail: String }
-  | AttemptRecordMalformed { host: product.host_identity.HostIdentity, payload: String }
-  | AttemptCloseRefused { host: product.host_identity.HostIdentity, attempt_id: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | AttemptRecordMalformed {
+      host: product.host_identity.HostIdentity
+      payload: String
+      asked_unit: std.optional.Optional<std.types.NonEmptyStr>
+      found_unit: std.optional.Optional<std.types.NonEmptyStr>
+    }
+  | AttemptCloseRefused {
+      host: product.host_identity.HostIdentity
+      attempt_id: std.types.NonEmptyStr
+      reason: std.types.NonEmptyStr
+      standing: gunbc.host.network_install_attempt.NetworkInstallAttemptStanding
+    }
   | AttemptCloseRefusedAlongside { host: product.host_identity.HostIdentity, primary: NetworkInstallDispatchRefusalCause, close: std.types.NonEmptyStr }
 
 type NetworkInstallDispatch
@@ -1323,7 +1333,8 @@ fn network_install_run(
   expected_serial: std.types.NonEmptyStr,
   dispatch_owner: std.types.NonEmptyStr,
   password_file_raw: String,
-  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
+  client: extdeps.network.mac.MacParseResult,
+  architecture: extdeps.toolchain.types.Architecture,
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
@@ -1395,7 +1406,7 @@ fn network_install_run(
           StageWithAcquiredFence { fence: fence } => NetworkInstallRunCarried {
             outcome: network_install_run_staged(
               ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+              password_file_raw: password_file_raw, client: client, architecture: architecture, population: population, managed: managed,
               intended_controller: intended_controller, evidence: evidence, board: board,
               route: route, capability_row: capability_row, qualification: qualification, reading: reading,
               boot_nic_readings: boot_nic_readings, boot_nic_carrier: boot_nic_carrier,
@@ -1407,7 +1418,7 @@ fn network_install_run(
           StageOnOwnHoldObserved => NetworkInstallRunCarried {
             outcome: network_install_run_staged(
               ports: ports, host: host, install_subject: install_subject, expected_serial: expected_serial, dispatch_owner: dispatch_owner,
-              password_file_raw: password_file_raw, request: request, population: population, managed: managed,
+              password_file_raw: password_file_raw, client: client, architecture: architecture, population: population, managed: managed,
               intended_controller: intended_controller, evidence: evidence, board: board,
               route: route, capability_row: capability_row, qualification: qualification, reading: reading,
               boot_nic_readings: boot_nic_readings, boot_nic_carrier: boot_nic_carrier,
@@ -1459,7 +1470,8 @@ fn network_install_run_staged(
   expected_serial: std.types.NonEmptyStr,
   dispatch_owner: std.types.NonEmptyStr,
   password_file_raw: String,
-  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
+  client: extdeps.network.mac.MacParseResult,
+  architecture: extdeps.toolchain.types.Architecture,
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
@@ -1486,14 +1498,20 @@ fn network_install_run_staged(
         host: host, serial: expected_serial, decided_at: decided_at, cause: cause
       ),
     }
-    std.optional.Absent => match request {
-    std.optional.Absent => NetworkInstallRunRefused {
+    std.optional.Absent => match client {
+    extdeps.network.mac.MacParseFailed { error: _ } => NetworkInstallRunRefused {
       receipt: network_install_cause_refused_receipt(
         host: host, serial: expected_serial, decided_at: decided_at,
         cause: InstallClientUnknown { host: host }
       ),
     }
-    std.optional.Present { value: one_request } =>
+    extdeps.network.mac.MacParsed { address: _ } =>
+      let one_request = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+        client: client,
+        target_disk: reading,
+        disk_admission_window: window,
+        architecture: architecture,
+      }
       match network_install_attempt_start_refusal(
         host: host, reading: ports.read_attempt(query: gunbc.host.network_install_attempt.NetworkInstallAttemptQuery { unit: install_subject.attempt.unit })
       ) {
@@ -1523,8 +1541,8 @@ fn network_install_run_staged(
             ),
           }
           InstallSubjectPreAdmitted { subject: admitted_subject, disk: admitted_disk, pin: admitted_pin } => match network_install_attempt_new_for(
-          host: host, install_subject: install_subject, request: one_request,
-          expected_serial: expected_serial, dispatch_owner: dispatch_owner, decided_at: decided_at, window: window
+          host: host, install_subject: install_subject, client: client,
+          expected_serial: expected_serial, dispatch_owner: dispatch_owner, decided_at: decided_at
         ) {
           std.optional.Absent => NetworkInstallRunRefused {
             receipt: network_install_cause_refused_receipt(
@@ -1597,8 +1615,8 @@ fn network_install_attempt_start_refusal(
     gunbc.host.network_install_attempt.AttemptSlotUnreadable { detail: detail } => std.optional.Present {
       value: AttemptRecordUnreadable { host: host, detail: detail }
     }
-    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: payload } => std.optional.Present {
-      value: AttemptRecordMalformed { host: host, payload: payload }
+    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: payload, asked_unit: asked_unit, found_unit: found_unit } => std.optional.Present {
+      value: AttemptRecordMalformed { host: host, payload: payload, asked_unit: asked_unit, found_unit: found_unit }
     }
   }
 }
@@ -1609,10 +1627,24 @@ fn network_install_close_refused_alongside(
   close_cause: NetworkInstallDispatchRefusalCause
 ) -> NetworkInstallDispatchRefusalCause {
   match close_cause {
-    AttemptCloseRefused { host: _, attempt_id: _, reason: reason } =>
+    AttemptCloseRefused { host: _, attempt_id: _, reason: reason, standing: _ } =>
       AttemptCloseRefusedAlongside { host: host, primary: primary, close: reason }
     _ => AttemptCloseRefusedAlongside {
       host: host, primary: primary, close: network_install_refusal_text(cause: close_cause)
+    }
+  }
+}
+
+fn network_install_attempt_unit_mismatch_text(
+  asked_unit: std.optional.Optional<std.types.NonEmptyStr>,
+  found_unit: std.optional.Optional<std.types.NonEmptyStr>
+) -> String {
+  match asked_unit {
+    std.optional.Absent => ""
+    std.optional.Present { value: asked } => match found_unit {
+      std.optional.Absent => ""
+      std.optional.Present { value: found } =>
+        concat("; the slot names ", concat(found as String, concat(", this run asked ", asked as String))),
     }
   }
 }
@@ -1631,8 +1663,8 @@ fn network_install_attempt_closed_before_publication(
     }
   ) {
     gunbc.host.network_install_attempt.AttemptClosed { generation: _ } => std.optional.Absent
-    gunbc.host.network_install_attempt.AttemptCloseRefused { reason: reason } => std.optional.Present {
-      value: AttemptCloseRefused { host: host, attempt_id: proof.attempt_id, reason: reason }
+    gunbc.host.network_install_attempt.AttemptCloseRefused { reason: reason, standing: standing } => std.optional.Present {
+      value: AttemptCloseRefused { host: host, attempt_id: proof.attempt_id, reason: reason, standing: standing }
     }
   }
 }
@@ -1640,13 +1672,12 @@ fn network_install_attempt_closed_before_publication(
 fn network_install_attempt_new_for(
   host: product.host_identity.HostIdentity,
   install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject,
-  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
+  client: extdeps.network.mac.MacParseResult,
   expected_serial: std.types.NonEmptyStr,
   dispatch_owner: std.types.NonEmptyStr,
-  decided_at: std.types.EpochMs,
-  window: std.types.Milliseconds
+  decided_at: std.types.EpochMs
 ) -> std.optional.Optional<gunbc.host.network_install_attempt.NetworkInstallAttemptNew> {
-  match request.client {
+  match client {
     extdeps.network.mac.MacParsed { address: address } => std.optional.Present {
       value: gunbc.host.network_install_attempt.NetworkInstallAttemptNew {
         attempt_id: install_subject.attempt.attempt as std.types.NonEmptyStr,
@@ -1654,7 +1685,6 @@ fn network_install_attempt_new_for(
         card_mac: boot_nic_carrier_mac(address: address),
         disk_serial: expected_serial,
         started_at: decided_at,
-        expires_at: decided_at + (window as Int),
         binding_paths: network_install_binding_paths(address: address),
         dispatch_owner: dispatch_owner,
       }
@@ -2016,16 +2046,21 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
       )
     AttemptRecordUnreadable { host: host, detail: detail } =>
       concat("the install attempt record for ", host as String, " cannot be read: ", detail)
-    AttemptRecordMalformed { host: host, payload: payload } =>
-      concat("the install attempt record for ", host as String, " is malformed: ", payload)
-    AttemptCloseRefused { host: host, attempt_id: attempt_id, reason: reason } =>
+    AttemptRecordMalformed { host: host, payload: payload, asked_unit: asked_unit, found_unit: found_unit } =>
       concat(
-        "the install attempt ",
-        attempt_id as String,
-        " for ",
-        host as String,
-        " could not be closed before publication: ",
-        reason as String
+        concat("the install attempt record for ", concat(host as String, concat(" is malformed: ", payload))),
+        network_install_attempt_unit_mismatch_text(asked_unit: asked_unit, found_unit: found_unit)
+      )
+    AttemptCloseRefused { host: host, attempt_id: attempt_id, reason: reason, standing: standing } =>
+      concat(
+        concat(
+          "the install attempt ",
+          concat(
+            attempt_id as String,
+            concat(" for ", concat(host as String, concat(" could not be closed before publication: ", reason as String))),
+          ),
+        ),
+        concat("; in the slot stands ", network_install_attempt_standing_text(standing: standing))
       )
     AttemptCloseRefusedAlongside { host: host, primary: primary, close: close } =>
       concat(
@@ -2283,7 +2318,8 @@ fn network_install_run_and_release(
   expected_serial: std.types.NonEmptyStr,
   dispatch_owner: std.types.NonEmptyStr,
   password_file_raw: String,
-  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
+  client: extdeps.network.mac.MacParseResult,
+  architecture: extdeps.toolchain.types.Architecture,
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>,
   managed: std.types.List<product.host_identity.HostIdentity>,
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
@@ -2307,7 +2343,8 @@ fn network_install_run_and_release(
     expected_serial: expected_serial,
     dispatch_owner: dispatch_owner,
     password_file_raw: password_file_raw,
-    request: request,
+    client: client,
+    architecture: architecture,
     population: population,
     managed: managed,
     intended_controller: intended_controller,

@@ -15,7 +15,8 @@ type NetworkInstallCiPlan {
   install_subject: gunbc.provisioning.network_install_receipt.NetworkInstallSubject
   expected_serial: std.types.NonEmptyStr
   client_mac: extdeps.network.mac.Eui48Address
-  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?
+  client: extdeps.network.mac.MacParseResult
+  architecture: extdeps.toolchain.types.Architecture
   population: std.types.List<gunbc.machine_intake.arrival_subject.ArrivalConvergePopulationRow>
   managed: std.types.List<product.host_identity.HostIdentity>
   intended_controller: extdeps.bmc.endpoint.BmcControllerEndpoint
@@ -688,7 +689,8 @@ fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> NetworkInstallCiVer
     expected_serial: plan.expected_serial,
     dispatch_owner: plan.dispatch_owner,
     password_file_raw: plan.password_file_raw,
-    request: plan.request,
+    client: plan.client,
+    architecture: plan.architecture,
     population: plan.population,
     managed: plan.managed,
     intended_controller: plan.intended_controller,
@@ -1337,7 +1339,8 @@ fn network_install_ci_build(
                                                                       },
                                                                       expected_serial: expected_serial,
                                                                       client_mac: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_binding_mac(binding: binding),
-                                                                      request: std.optional.Present { value: request },
+                                                                      client: request.client,
+                                                                      architecture: request.architecture,
                                                                       population: gunbc.machine_intake.arrival_subject.arrival_converge_population,
                                                                       managed: network_install_ci_managed_list(),
                                                                       intended_controller: controller_row.endpoint,
@@ -1426,7 +1429,7 @@ fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> gunbc.host.network_in
     read_journal: query => network_install_ci_read_journal(store: store, query: query),
     read_hold: unit => network_install_ci_read_hold(store: store, host: unit),
     acquire_hold: request => network_install_ci_acquire_hold(store: store, request: request),
-    stage_binding: staging => network_install_ci_stage(store: store, plan: plan, request: staging.request),
+    stage_binding: staging => network_install_ci_stage(store: store, plan: plan, stage: staging),
     withdraw_binding: unit => network_install_ci_withdraw(store: store, plan: plan, host: unit),
     observe_install: query => network_install_ci_observe(plan: plan, query: query),
     commit_completion: completion => network_install_ci_commit_completion(store: store, completion: completion),
@@ -1464,14 +1467,18 @@ fn network_install_ci_commit_completion(store: gunbc.host.network_install_store.
 fn network_install_ci_stage(
   store: gunbc.host.network_install_store.NetworkInstallStore,
   plan: NetworkInstallCiPlan,
-  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest
-) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
+  stage: gunbc.host.network_install.NetworkInstallStageRequest
+) -> gunbc.host.network_install.NetworkInstallBindingEvidence
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_ports")
+  ]
+{
   gunbc.host.network_install_store.network_install_store_binding_stage(
     target: plan.edge_target,
     context: plan.edge_context,
     decided_at: plan.decided_at,
     client: network_install_ci_mac_text(mac: plan.client_mac),
-    request: request
+    stage: stage
   )
 }
 

@@ -493,25 +493,87 @@ fn network_install_store_serving_refusal_text(
   ) as std.types.NonEmptyStr
 }
 
+fn network_install_store_stage_proof_disagreement(
+  stage: gunbc.host.network_install.NetworkInstallStageRequest
+) -> std.optional.Optional<std.types.NonEmptyStr> {
+  match stage.request.client {
+    extdeps.network.mac.MacParseFailed { error: _ } => std.optional.Present {
+      value: "the staging request names no network card, while the recorded attempt names a boot card" as std.types.NonEmptyStr
+    }
+    extdeps.network.mac.MacParsed { address: address } =>
+      let card = extdeps.network.mac.render_mac_address(addr: address)
+      if (card as String) != (stage.proof.card_mac as String) {
+        std.optional.Present {
+          value: join(
+            [
+              "the recorded attempt names boot card ",
+              stage.proof.card_mac as String,
+              " but the staging request asks ",
+              card as String,
+            ],
+            "",
+          ) as std.types.NonEmptyStr
+        }
+      } else {
+        match stage.request.target_disk {
+          gunbc.provisioning.install_target_disk.DiskReported {
+            host: _,
+            device: _,
+            reported_serial: std.optional.Present { value: serial },
+            reported_model: _,
+            source: _,
+            captured_in: _,
+            read_at: _,
+          } =>
+            if (serial as String) != (stage.proof.disk_serial as String) {
+              std.optional.Present {
+                value: join(
+                  [
+                    "the recorded attempt names disk serial ",
+                    stage.proof.disk_serial as String,
+                    " but the staging request asks ",
+                    serial as String,
+                  ],
+                  "",
+                ) as std.types.NonEmptyStr
+              }
+            } else {
+              std.optional.Absent
+            }
+          _ => std.optional.Present {
+            value: "the staging request's disk reading names no disk, while the recorded attempt names a disk serial" as std.types.NonEmptyStr
+          }
+        }
+      }
+  }
+}
+
 fn network_install_store_binding_stage(
   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   decided_at: std.types.EpochMs,
   client: std.types.NonEmptyStr,
-  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
-) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
-  network_install_store_binding_staging_of(
-    run: gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
-      target: target,
-      context: context,
-      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-      purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding,
-      install_requests: [request],
-      decided_at: decided_at,
-    ),
-    client: client,
-    request: request,
-  )
+  stage: gunbc.host.network_install.NetworkInstallStageRequest,
+) -> gunbc.host.network_install.NetworkInstallBindingEvidence
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_stage")
+  ]
+{
+  match network_install_store_stage_proof_disagreement(stage: stage) {
+    std.optional.Present { value: reason } => gunbc.host.network_install.BindingWithheld { client: client, reason: reason }
+    std.optional.Absent => network_install_store_binding_staging_of(
+      run: gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
+        target: target,
+        context: context,
+        mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+        purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding,
+        install_requests: [stage.request],
+        decided_at: decided_at,
+      ),
+      client: client,
+      request: stage.request,
+    )
+  }
 }
 
 fn network_install_store_journal_slot_detail(observed: std.durable_compare_and_set.CasReadableSlot<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {

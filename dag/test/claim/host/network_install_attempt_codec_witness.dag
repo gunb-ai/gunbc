@@ -8,7 +8,6 @@ fn attempt_record(unit: gunbc.machine_intake.subject.UnitKey, end: gunbc.host.ne
     card_mac: "52:54:00:11:22:33" as std.types.NonEmptyStr,
     disk_serial: "disk-serial-1" as std.types.NonEmptyStr,
     started_at: 1765000000000,
-    expires_at: 1765000600000,
     binding_paths: ["/srv/network-install/one" as std.types.NonEmptyStr, "/srv/network-install/two" as std.types.NonEmptyStr],
     dispatch_owner: "install-run-7" as std.types.NonEmptyStr,
     end: end,
@@ -19,33 +18,12 @@ fn board_unit() -> gunbc.machine_intake.subject.UnitKey {
   gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "unit-a" as std.types.NonEmptyStr }
 }
 
-test fn an_open_record_round_trips_through_the_payload() -> Bool {
-  let read_back = gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Present { value: gunbc.host.network_install_attempt.network_install_attempt_payload(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install_attempt.AttemptOpen)) })
-  match read_back {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } =>
-      record.attempt_id == "att-1"
-        && record.card_mac == "52:54:00:11:22:33"
-        && record.disk_serial == "disk-serial-1"
-        && record.started_at == 1765000000000
-        && record.expires_at == 1765000600000
-        && record.dispatch_owner == "install-run-7"
-        && std.algebra.length(xs: record.binding_paths) == 2
-        && join(map(record.binding_paths, p => p as String), ";") == "/srv/network-install/one;/srv/network-install/two"
-        && gunbc.machine_intake.subject.unit_key_equal(a: record.unit, b: board_unit())
-    _ => false
-  }
+fn another_board_unit() -> gunbc.machine_intake.subject.UnitKey {
+  gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "unit-b" as std.types.NonEmptyStr }
 }
 
-test fn a_closed_before_publication_record_reads_as_closed() -> Bool {
-  let read_back = gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Present { value: gunbc.host.network_install_attempt.network_install_attempt_payload(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install_attempt.AttemptClosedBeforePublication)) })
-  match read_back {
-    gunbc.host.network_install_attempt.AttemptReadingClosed { record: record } => record.attempt_id == "att-1"
-    _ => false
-  }
-}
-
-test fn a_provider_unit_round_trips_through_the_payload() -> Bool {
-  let unit = gunbc.machine_intake.subject.UnitKey {
+fn provider_unit() -> gunbc.machine_intake.subject.UnitKey {
+  gunbc.machine_intake.subject.UnitKey {
     kind: gunbc.machine_intake.subject.ProviderUnitKey {
       provider: std.decl_ref.DeclarationRef {
         module_path: "gunbc.provider.kind" as std.types.NonEmptyStr,
@@ -55,31 +33,105 @@ test fn a_provider_unit_round_trips_through_the_payload() -> Bool {
     },
     value: "provider-resource-9" as std.types.NonEmptyStr,
   }
-  let read_back = gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Present { value: gunbc.host.network_install_attempt.network_install_attempt_payload(record: attempt_record(unit: unit, end: gunbc.host.network_install_attempt.AttemptOpen)) })
-  match read_back {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => gunbc.machine_intake.subject.unit_key_equal(a: record.unit, b: unit)
+}
+
+fn spell(record: gunbc.host.network_install_attempt.NetworkInstallAttemptRecord) -> String {
+  match gunbc.host.network_install_attempt.network_install_attempt_payload(record: record) {
+    std.optional.Present { value: text } => text
+    std.optional.Absent => ""
+  }
+}
+
+test fn an_open_record_round_trips_through_the_payload() -> Bool {
+  match gunbc.host.network_install_attempt.network_install_attempt_reading(
+    payload: std.optional.Present { value: spell(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install_attempt.AttemptOpen)) },
+    unit: board_unit(),
+  ) {
+    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } =>
+      record.attempt_id == "att-1"
+        && record.card_mac == "52:54:00:11:22:33"
+        && record.disk_serial == "disk-serial-1"
+        && record.started_at == 1765000000000
+        && record.dispatch_owner == "install-run-7"
+        && std.algebra.length(xs: record.binding_paths) == 2
+        && join(map(record.binding_paths, p => p as String), ";") == "/srv/network-install/one;/srv/network-install/two"
+        && gunbc.machine_intake.subject.unit_key_equal(a: record.unit, b: board_unit())
     _ => false
   }
 }
 
+test fn a_closed_before_publication_record_reads_as_closed() -> Bool {
+  match gunbc.host.network_install_attempt.network_install_attempt_reading(
+    payload: std.optional.Present { value: spell(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install_attempt.AttemptClosedBeforePublication)) },
+    unit: board_unit(),
+  ) {
+    gunbc.host.network_install_attempt.AttemptReadingClosed { record: record } => record.attempt_id == "att-1"
+    _ => false
+  }
+}
+
+test fn a_record_of_another_unit_reads_as_malformed_and_names_both_units() -> Bool {
+  match gunbc.host.network_install_attempt.network_install_attempt_reading(
+    payload: std.optional.Present { value: spell(record: attempt_record(unit: another_board_unit(), end: gunbc.host.network_install_attempt.AttemptOpen)) },
+    unit: board_unit(),
+  ) {
+    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _, asked_unit: asked_unit, found_unit: found_unit } =>
+      match asked_unit {
+        std.optional.Present { value: asked } =>
+          asked == ("unit-a" as std.types.NonEmptyStr)
+            && match found_unit {
+              std.optional.Present { value: found } => found == ("unit-b" as std.types.NonEmptyStr)
+              std.optional.Absent => false
+            }
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+test fn a_closed_record_of_another_unit_does_not_read_as_a_free_slot() -> Bool {
+  match gunbc.host.network_install_attempt.network_install_attempt_reading(
+    payload: std.optional.Present { value: spell(record: attempt_record(unit: another_board_unit(), end: gunbc.host.network_install_attempt.AttemptClosedBeforePublication)) },
+    unit: board_unit(),
+  ) {
+    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _, asked_unit: _, found_unit: found_unit } =>
+      match found_unit {
+        std.optional.Present { value: found } => found == ("unit-b" as std.types.NonEmptyStr)
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+test fn a_provider_unit_spells_no_payload() -> Bool {
+  match gunbc.host.network_install_attempt.network_install_attempt_payload(
+    record: attempt_record(unit: provider_unit(), end: gunbc.host.network_install_attempt.AttemptOpen)
+  ) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
+  }
+}
+
 test fn no_payload_reads_as_absent() -> Bool {
-  match gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Absent) {
+  match gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Absent, unit: board_unit()) {
     gunbc.host.network_install_attempt.AttemptSlotAbsent => true
     _ => false
   }
 }
 
 test fn a_payload_that_is_not_a_field_list_reads_as_malformed() -> Bool {
-  match gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Present { value: "not-a-payload" }) {
-    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _ } => true
+  match gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Present { value: "not-a-payload" }, unit: board_unit()) {
+    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _, asked_unit: _, found_unit: _ } => true
     _ => false
   }
 }
 
 test fn a_truncated_payload_reads_as_malformed() -> Bool {
-  let full = gunbc.host.network_install_attempt.network_install_attempt_payload(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install_attempt.AttemptOpen))
-  match gunbc.host.network_install_attempt.network_install_attempt_reading(payload: std.optional.Present { value: join([full, "8#xy"], "") }) {
-    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _ } => true
+  match gunbc.host.network_install_attempt.network_install_attempt_reading(
+    payload: std.optional.Present { value: join([spell(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install_attempt.AttemptOpen)), "8#xy"], "") },
+    unit: board_unit(),
+  ) {
+    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _, asked_unit: _, found_unit: _ } => true
     _ => false
   }
 }
@@ -88,5 +140,5 @@ test fn the_attempt_slot_key_is_the_unit_alone() -> Bool {
   gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: board_unit())
     == gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "unit-a" as std.types.NonEmptyStr })
     && gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: board_unit())
-      != gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "unit-b" as std.types.NonEmptyStr })
+      != gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: another_board_unit())
 }
