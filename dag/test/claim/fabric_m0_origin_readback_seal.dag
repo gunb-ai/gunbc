@@ -8,7 +8,7 @@ fn probe_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixtu
 
 fn refusal_row(source: String, rendered: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: probe_fixture(source),
+    fixture: test.claim.fabric_m0_origin_readback_seal.probe_fixture(source),
     rendered_path: rendered,
     rows: rows,
   )
@@ -16,7 +16,7 @@ fn refusal_row(source: String, rendered: String, rows: std.types.List<gunbc.inst
 
 fn emitted_row(source: String, rendered: String, item: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: probe_fixture(source),
+    fixture: test.claim.fabric_m0_origin_readback_seal.probe_fixture(source),
     emitted_file: rendered,
     includes: [join([item, "("], "")],
     excludes: [],
@@ -35,11 +35,11 @@ data forged_reading_source: String = "OriginReadingTaken { reading: OriginReadin
 
 data sanctioned_body: String = "read_origin_staged_file(staged_path: p)"
 
-data manifest_read_mended_source: String = "module probe_fabric_m0_forged_manifest_read\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nfn forged(reading: OriginReading) -> ManifestReadbackObservation {\n  ManifestRead { reading: reading }\n}\n"
+data manifest_read_mended_source: String = "module probe_fabric_m0_forged_manifest_read\nfn forged(reading: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> gunbc.fabric.fabric_m0_commit.ManifestReadbackObservation {\n  gunbc.fabric.fabric_m0_commit.ManifestRead { reading: reading }\n}\n"
 
-data confirmed_readback_mended_source: String = "module probe_fabric_m0_forged_confirmed\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_completion { OriginReadback, ReadbackConfirmed }\nfn forged(reading: OriginReading) -> OriginReadback {\n  ReadbackConfirmed { reading: reading }\n}\n"
+data confirmed_readback_mended_source: String = "module probe_fabric_m0_forged_confirmed\nfn forged(reading: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> gunbc.fabric.fabric_m0_completion.OriginReadback {\n  gunbc.fabric.fabric_m0_completion.ReadbackConfirmed { reading: reading }\n}\n"
 
-data wrapper_proxy_mended_source: String = "module probe_fabric_m0_wrapper_proxy\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nfn forged(reading: OriginReading) -> ManifestReadbackObservation {\n  ManifestRead { reading: reading }\n}\n"
+data wrapper_proxy_mended_source: String = "module probe_fabric_m0_wrapper_proxy\nfn forged(reading: gunbc.fabric.fabric_m0_origin_readback.OriginReading) -> gunbc.fabric.fabric_m0_commit.ManifestReadbackObservation {\n  gunbc.fabric.fabric_m0_commit.ManifestRead { reading: reading }\n}\n"
 
 data forged_manifest_read_source: String = "module probe_fabric_m0_forged_manifest_read\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
 
@@ -49,33 +49,33 @@ data wrapper_proxy_source: String = "module probe_fabric_m0_wrapper_proxy\nimpor
 
 test data a_forged_origin_reading_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: origin_reading_probe_source(body: forged_reading_source), rendered: "src/probe_fabric_m0_axis.rs", rows: [origin_reading_violation]),
-    emitted_row(source: origin_reading_probe_source(body: sanctioned_body), rendered: "src/probe_fabric_m0_axis.rs", item: "fn subject"),
+    test.claim.fabric_m0_origin_readback_seal.refusal_row(source: test.claim.fabric_m0_origin_readback_seal.origin_reading_probe_source(body: test.claim.fabric_m0_origin_readback_seal.forged_reading_source), rendered: "src/probe_fabric_m0_axis.rs", rows: [test.claim.fabric_m0_origin_readback_seal.origin_reading_violation]),
+    test.claim.fabric_m0_origin_readback_seal.emitted_row(source: test.claim.fabric_m0_origin_readback_seal.origin_reading_probe_source(body: test.claim.fabric_m0_origin_readback_seal.sanctioned_body), rendered: "src/probe_fabric_m0_axis.rs", item: "fn subject"),
   ])
 
 test data a_forged_manifest_read_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: forged_manifest_read_source, rendered: "src/probe_fabric_m0_forged_manifest_read.rs", rows: [origin_reading_violation]),
-    emitted_row(source: manifest_read_mended_source, rendered: "src/probe_fabric_m0_forged_manifest_read.rs", item: "fn forged"),
+    test.claim.fabric_m0_origin_readback_seal.refusal_row(source: test.claim.fabric_m0_origin_readback_seal.forged_manifest_read_source, rendered: "src/probe_fabric_m0_forged_manifest_read.rs", rows: [test.claim.fabric_m0_origin_readback_seal.origin_reading_violation]),
+    test.claim.fabric_m0_origin_readback_seal.emitted_row(source: test.claim.fabric_m0_origin_readback_seal.manifest_read_mended_source, rendered: "src/probe_fabric_m0_forged_manifest_read.rs", item: "fn forged"),
   ])
 
 test data a_forged_confirmed_readback_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: forged_readback_confirmed_source, rendered: "src/probe_fabric_m0_forged_confirmed.rs", rows: [origin_reading_violation]),
-    emitted_row(source: confirmed_readback_mended_source, rendered: "src/probe_fabric_m0_forged_confirmed.rs", item: "fn forged"),
+    test.claim.fabric_m0_origin_readback_seal.refusal_row(source: test.claim.fabric_m0_origin_readback_seal.forged_readback_confirmed_source, rendered: "src/probe_fabric_m0_forged_confirmed.rs", rows: [test.claim.fabric_m0_origin_readback_seal.origin_reading_violation]),
+    test.claim.fabric_m0_origin_readback_seal.emitted_row(source: test.claim.fabric_m0_origin_readback_seal.confirmed_readback_mended_source, rendered: "src/probe_fabric_m0_forged_confirmed.rs", item: "fn forged"),
   ])
 
 test data the_deleted_wrapper_proxy_route_no_longer_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: wrapper_proxy_source, rendered: "src/probe_fabric_m0_wrapper_proxy.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "witness_reading"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:witness_reading"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'witness_reading' in probe_fabric_m0_wrapp…")]),
-    emitted_row(source: wrapper_proxy_mended_source, rendered: "src/probe_fabric_m0_wrapper_proxy.rs", item: "fn forged"),
+    test.claim.fabric_m0_origin_readback_seal.refusal_row(source: test.claim.fabric_m0_origin_readback_seal.wrapper_proxy_source, rendered: "src/probe_fabric_m0_wrapper_proxy.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "witness_reading"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:witness_reading"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'witness_reading' in probe_fabric_m0_wrapp…")]),
+    test.claim.fabric_m0_origin_readback_seal.emitted_row(source: test.claim.fabric_m0_origin_readback_seal.wrapper_proxy_mended_source, rendered: "src/probe_fabric_m0_wrapper_proxy.rs", item: "fn forged"),
   ])
 
 test data the_sanctioned_read_route_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_row(source: origin_reading_probe_source(body: sanctioned_body), rendered: "src/probe_fabric_m0_axis.rs", item: "fn subject")
+  test.claim.fabric_m0_origin_readback_seal.emitted_row(source: test.claim.fabric_m0_origin_readback_seal.origin_reading_probe_source(body: test.claim.fabric_m0_origin_readback_seal.sanctioned_body), rendered: "src/probe_fabric_m0_axis.rs", item: "fn subject")
 
 test data both_arms_of_the_differential_actually_compiled: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: origin_reading_probe_source(body: forged_reading_source), rendered: "src/probe_fabric_m0_axis.rs", rows: [origin_reading_violation]),
-    emitted_row(source: origin_reading_probe_source(body: sanctioned_body), rendered: "src/probe_fabric_m0_axis.rs", item: "fn subject"),
+    test.claim.fabric_m0_origin_readback_seal.refusal_row(source: test.claim.fabric_m0_origin_readback_seal.origin_reading_probe_source(body: test.claim.fabric_m0_origin_readback_seal.forged_reading_source), rendered: "src/probe_fabric_m0_axis.rs", rows: [test.claim.fabric_m0_origin_readback_seal.origin_reading_violation]),
+    test.claim.fabric_m0_origin_readback_seal.emitted_row(source: test.claim.fabric_m0_origin_readback_seal.origin_reading_probe_source(body: test.claim.fabric_m0_origin_readback_seal.sanctioned_body), rendered: "src/probe_fabric_m0_axis.rs", item: "fn subject"),
   ])
