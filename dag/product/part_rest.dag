@@ -17,9 +17,11 @@ type UnaidedRest
   | NeverSeenIdle
   | NeverReadUnaided
 
-type SwitchCost { enters_in: std.measure.Millisecond, leaves_in: std.measure.Millisecond }
+type SwitchCost { enters_in: std.measure.Millisecond, leaves_in: std.measure.Millisecond, reads_in: std.measure.Millisecond, late_by: std.measure.Millisecond }
 
-type WorkSignal { user: String, idles_below: std.measure.Permille, works_above: std.measure.Permille }
+type WorkSignal { user: String, idles_below: std.measure.Permille, spends: std.measure.Microsecond, within: std.measure.Millisecond }
+
+type Woken { cost: SwitchCost, signal: WorkSignal? }
 
 type Transition { by: String, level: String, draws: std.measure.Milliwatt, cost: SwitchCost? }
 
@@ -157,25 +159,36 @@ fn settled_without_asking(unaided: UnaidedRest, quiet: std.nat.Nat) -> RestPlan?
   }
 }
 
-fn looks_within(left: std.nat.Nat, signal: WorkSignal) -> std.nat.Nat {
-  let works = std.measure.permille_count(p: signal.works_above)
-  match std.nat.nat_div_rem(a: left * works, b: works + std.measure.permille_count(p: signal.idles_below)) {
-    std.nat.NatQuotientRemainder { quotient: q, remainder: _ } => q
-    _ => 0
-  }
+fn total(woken: std.types.List<Woken>, of: fn(SwitchCost) -> std.nat.Nat) -> std.nat.Nat { fold(woken, init: 0, f: (sum, w) => sum + of(w.cost)) }
+
+fn leaves_of(woken: std.types.List<Woken>) -> std.nat.Nat { total(woken: woken, of: fn(c) { std.measure.millisecond_count(m: c.leaves_in) }) }
+
+fn shown_after(woken: std.types.List<Woken>) -> std.nat.Nat {
+  fold(woken, init: 0, f: (most, w) => match w.signal { std.optional.Absent => most  std.optional.Present { value: s } => std.nat.nat_max(a: most, b: std.measure.millisecond_count(m: s.within)) })
 }
 
-fn asking(t: Transition, cost: SwitchCost, signal: WorkSignal?, parts: std.nat.Nat, policy: RestPolicy, level: String, awake: std.measure.Milliwatt, unaided: UnaidedRest) -> RestPlan {
-  let delay = std.measure.millisecond_count(m: policy.wake_delay_at_most)
-  let leaves = parts * std.measure.millisecond_count(m: cost.leaves_in)
+fn late_by(woken: std.types.List<Woken>) -> std.nat.Nat { fold(woken, init: 0, f: (most, w) => std.nat.nat_max(a: most, b: std.measure.millisecond_count(m: w.cost.late_by))) }
+
+fn looks_for(woken: std.types.List<Woken>, policy: RestPolicy) -> std.nat.Nat {
+  let looks = std.nat.nat_saturating_sub(a: std.measure.millisecond_count(m: policy.wake_delay_at_most), b: leaves_of(woken: woken) + shown_after(woken: woken) + late_by(woken: woken))
+  let taken = total(woken: woken, of: fn(c) { std.measure.millisecond_count(m: c.enters_in) + std.measure.millisecond_count(m: c.reads_in) })
+  if taken > looks { std.nat.nat_saturating_sub(a: looks, b: looks) } else { looks }
+}
+
+fn covers(signal: WorkSignal, policy: RestPolicy) -> Bool {
+  std.measure.permille_count(p: signal.idles_below) * std.measure.millisecond_count(m: policy.wake_delay_at_most) <= std.measure.microsecond_count(m: signal.spends)
+}
+
+fn asking(t: Transition, cost: SwitchCost, signal: WorkSignal?, woken: std.types.List<Woken>, policy: RestPolicy, level: String, awake: std.measure.Milliwatt, unaided: UnaidedRest) -> RestPlan {
+  let leaves = leaves_of(woken: woken)
   if t.level == level || mw_of(w: awake) <= mw_of(w: t.draws) { NothingToSave }
-  else if leaves >= delay { SwitchSlowerThanPolicyAllows { leaves_in: std.measure.millisecond(count: leaves) } }
+  else if leaves >= std.measure.millisecond_count(m: policy.wake_delay_at_most) { SwitchSlowerThanPolicyAllows { leaves_in: std.measure.millisecond(count: leaves) } }
   else {
     match signal {
       std.optional.Absent => WorkSignalUnread
-      std.optional.Present { value: s } => if std.measure.permille_count(p: s.works_above) <= std.measure.permille_count(p: s.idles_below) { WorkSignalUnread } else {
-        let looks = looks_within(left: std.nat.nat_saturating_sub(a: delay, b: leaves), signal: s)
-        if looks == 0 || looks < parts * std.measure.millisecond_count(m: cost.enters_in) { SwitchSlowerThanPolicyAllows { leaves_in: std.measure.millisecond(count: leaves) } }
+      std.optional.Present { value: s } => if !covers(signal: s, policy: policy) { WorkSignalUnread } else {
+        let looks = looks_for(woken: woken, policy: policy)
+        if looks == 0 { SwitchSlowerThanPolicyAllows { leaves_in: std.measure.millisecond(count: leaves) } }
         else { asking_every(looks: looks, t: t, cost: cost, signal: s, policy: policy, awake: awake, unaided: unaided) }
       }
     }
@@ -198,7 +211,7 @@ fn asking_every(looks: std.nat.Nat, t: Transition, cost: SwitchCost, signal: Wor
   }
 }
 
-fn with_transition(unaided: UnaidedRest, t: Transition, signal: WorkSignal?, parts: std.nat.Nat, policy: RestPolicy) -> RestPlan {
+fn with_transition(unaided: UnaidedRest, t: Transition, signal: WorkSignal?, woken: std.types.List<Woken>, policy: RestPolicy) -> RestPlan {
   match t.cost {
     std.optional.Absent => match unaided {
       NeverSeenIdle => UnaidedUnknown
@@ -206,18 +219,18 @@ fn with_transition(unaided: UnaidedRest, t: Transition, signal: WorkSignal?, par
       _ => SwitchCostUnread { by: t.by }
     }
     std.optional.Present { value: cost } => match unaided {
-      Drops { level: l, after: _, from: awake, to: _ } => asking(t: t, cost: cost, signal: signal, parts: parts, policy: policy, level: l, awake: awake, unaided: unaided)
-      Holds { watched: _, level: l, draws: awake } => asking(t: t, cost: cost, signal: signal, parts: parts, policy: policy, level: l, awake: awake, unaided: unaided)
+      Drops { level: l, after: _, from: awake, to: _ } => asking(t: t, cost: cost, signal: signal, woken: woken, policy: policy, level: l, awake: awake, unaided: unaided)
+      Holds { watched: _, level: l, draws: awake } => asking(t: t, cost: cost, signal: signal, woken: woken, policy: policy, level: l, awake: awake, unaided: unaided)
       _ => UnaidedUnknown
     }
   }
 }
 
-fn rest_plan(unaided: UnaidedRest, available: std.types.List<Transition>, signal: WorkSignal?, parts: std.nat.Nat, policy: RestPolicy) -> RestPlan {
+fn rest_plan(unaided: UnaidedRest, available: std.types.List<Transition>, signal: WorkSignal?, woken: std.types.List<Woken>, policy: RestPolicy) -> RestPlan {
   match available.first() {
     std.optional.Absent => without_transition(unaided: unaided)
     std.optional.Present { value: t } =>
       if available.length() > 1 { SeveralTransitions { by: map(available, a => a.by) } }
-      else { with_transition(unaided: unaided, t: t, signal: signal, parts: parts, policy: policy) }
+      else { with_transition(unaided: unaided, t: t, signal: signal, woken: woken, policy: policy) }
   }
 }

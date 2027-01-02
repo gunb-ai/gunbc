@@ -29,15 +29,21 @@ test fn what_a_controller_did_never_counts_as_unaided() -> Bool {
     && product.part_rest.unaided_rest(runs: [alone_for(lasted: 3000), run(by: "a helper", lasted: 1000, idle: false, level: "high", draws: 90000), alone_for(lasted: 3000)]) == product.part_rest.Holds { watched: ms(n: 3000), level: "high", draws: mw(n: 40000) }
 }
 
-fn cost_of(leaves: std.nat.Nat, enters: std.nat.Nat) -> product.part_rest.SwitchCost? {
-  std.optional.Present { value: product.part_rest.SwitchCost { enters_in: ms(n: enters), leaves_in: ms(n: leaves) } }
+fn switch(leaves: std.nat.Nat, enters: std.nat.Nat, late: std.nat.Nat) -> product.part_rest.SwitchCost { product.part_rest.SwitchCost { enters_in: ms(n: enters), leaves_in: ms(n: leaves), reads_in: ms(n: 5), late_by: ms(n: late) } }
+
+fn cost(leaves: std.nat.Nat) -> product.part_rest.SwitchCost? { std.optional.Present { value: switch(leaves: leaves, enters: 20, late: 0) } }
+
+fn sign(spends: std.nat.Nat, within: std.nat.Nat) -> product.part_rest.WorkSignal {
+  product.part_rest.WorkSignal { user: "a-server", idles_below: std.measure.permille(count: 34), spends: std.measure.microsecond(count: spends), within: ms(n: within) }
 }
 
-fn cost(leaves: std.nat.Nat) -> product.part_rest.SwitchCost? { cost_of(leaves: leaves, enters: 20) }
+fn clear_sign() -> product.part_rest.WorkSignal? { std.optional.Present { value: sign(spends: 90000, within: 0) } }
 
-fn sign(idles: std.nat.Nat, works: std.nat.Nat) -> product.part_rest.WorkSignal { product.part_rest.WorkSignal { user: "a server", idles_below: std.measure.permille(count: idles), works_above: std.measure.permille(count: works) } }
+fn woken(leaves: std.nat.Nat, enters: std.nat.Nat, late: std.nat.Nat, within: std.nat.Nat) -> product.part_rest.Woken {
+  product.part_rest.Woken { cost: switch(leaves: leaves, enters: enters, late: late), signal: std.optional.Present { value: sign(spends: 3400, within: within) } }
+}
 
-fn clear_sign() -> product.part_rest.WorkSignal? { std.optional.Present { value: sign(idles: 0, works: 1000) } }
+fn beside(leaves: std.nat.Nat) -> std.types.List<product.part_rest.Woken> { [product.part_rest.Woken { cost: switch(leaves: leaves, enters: 20, late: 0), signal: clear_sign() }] }
 
 data allowed: product.part_rest.RestPolicy = product.part_rest.RestPolicy { wake_delay_at_most: ms(n: 100), slower_by_at_most: std.measure.permille(count: 20) }
 
@@ -45,54 +51,59 @@ fn plan(unaided: std.types.List<product.part_rest.Run>, aided: std.types.List<pr
   product.part_rest.rest_plan(
     unaided: product.part_rest.unaided_rest(runs: unaided),
     available: product.part_rest.transitions(runs: aided, cost_of: fn(_by) { cost(leaves: leaves) }),
-    signal: clear_sign(), parts: 1,
+    signal: clear_sign(), woken: beside(leaves: leaves),
     policy: product.part_rest.RestPolicy { wake_delay_at_most: ms(n: delay), slower_by_at_most: std.measure.permille(count: slower) },
   )
 }
 
-fn looks_of(parts: std.nat.Nat, leaves: std.nat.Nat, enters: std.nat.Nat, idles: std.nat.Nat, works: std.nat.Nat) -> std.nat.Nat {
-  match product.part_rest.rest_plan(
-    unaided: product.part_rest.unaided_rest(runs: held_high),
-    available: product.part_rest.transitions(runs: helped, cost_of: fn(_by) { cost_of(leaves: leaves, enters: enters) }),
-    signal: std.optional.Present { value: sign(idles: idles, works: works) }, parts: parts, policy: allowed,
-  ) {
-    product.part_rest.Ask { by: _, level: _, quiet: _, looks_every: l, signal: _, saves: _ } => std.measure.millisecond_count(m: l)
-    _ => 0
-  }
+fn looks_of(together: std.types.List<product.part_rest.Woken>) -> std.nat.Nat { product.part_rest.looks_for(woken: together, policy: allowed) }
+
+test fn everything_a_machine_must_do_to_wake_comes_out_of_the_time_to_look() -> Bool {
+  let dan = woken(leaves: 42, enters: 15, late: 1, within: 5)
+  let quick = woken(leaves: 2, enters: 3, late: 0, within: 2)
+  let slow_to_enter = woken(leaves: 2, enters: 30, late: 0, within: 2)
+  looks_of(together: [dan]) == 52
+    && looks_of(together: [woken(leaves: 30, enters: 15, late: 1, within: 5)]) == 64
+    && looks_of(together: [woken(leaves: 42, enters: 15, late: 4, within: 5)]) == 49
+    && looks_of(together: [woken(leaves: 42, enters: 15, late: 1, within: 20)]) == 37
+    && looks_of(together: [woken(leaves: 42, enters: 48, late: 1, within: 5)]) == 0
+    && looks_of(together: [dan, dan]) == 0
+    && looks_of(together: [quick, slow_to_enter]) == 94
+    && looks_of(together: [quick, slow_to_enter, slow_to_enter, slow_to_enter]) == 0
 }
 
-test fn more_cards_and_a_fainter_sign_of_work_leave_less_time_to_look() -> Bool {
-  looks_of(parts: 1, leaves: 20, enters: 10, idles: 0, works: 1000) == 80
-    && looks_of(parts: 3, leaves: 20, enters: 10, idles: 0, works: 1000) == 40
-    && looks_of(parts: 4, leaves: 20, enters: 10, idles: 0, works: 1000) == 0
-    && looks_of(parts: 1, leaves: 20, enters: 10, idles: 100, works: 400) == 64
-    && looks_of(parts: 1, leaves: 20, enters: 10, idles: 400, works: 400) == 0
-    && looks_of(parts: 2, leaves: 42, enters: 15, idles: 34, works: 400) == 0
-    && looks_of(parts: 1, leaves: 42, enters: 15, idles: 34, works: 400) == 53
+fn plan_signed(spends: std.nat.Nat) -> product.part_rest.RestPlan {
+  product.part_rest.rest_plan(
+    unaided: product.part_rest.unaided_rest(runs: held_high), available: product.part_rest.transitions(runs: helped, cost_of: fn(_by) { cost(leaves: 20) }),
+    signal: std.optional.Present { value: sign(spends: spends, within: 0) }, woken: beside(leaves: 20), policy: allowed,
+  )
 }
+
+test fn a_sign_read_for_too_little_work_is_not_used() -> Bool { asked(p: plan_signed(spends: 3400)) && plan_signed(spends: 3399) == product.part_rest.WorkSignalUnread }
 
 data never_seen: std.nat.Nat = 1000
 
 type Waited { at: std.nat.Nat, seen: Bool }
 
-fn lost_when_work_comes(before_the_look: std.nat.Nat, looks: std.nat.Nat, parts: std.nat.Nat, leaves: std.nat.Nat, idles: std.nat.Nat, works: std.nat.Nat) -> std.nat.Nat {
-  let found = fold([0, 1, 2], init: Waited { at: 0, seen: false }, f: (w, k) => if w.seen { w } else {
-    let worked = before_the_look + k * looks
-    let spent_since = std.nat.nat_min(a: worked, b: looks)
-    Waited { at: worked, seen: spent_since * works > looks * idles }
+fn lost_when_work_comes(before_the_look: std.nat.Nat, looks: std.nat.Nat, w: product.part_rest.Woken, within: std.nat.Nat) -> std.nat.Nat {
+  let late = std.measure.millisecond_count(m: w.cost.late_by)
+  let found = fold([0, 1, 2], init: Waited { at: 0, seen: false }, f: (waited, k) => if waited.seen { waited } else {
+    let worked = before_the_look + k * (looks + late)
+    Waited { at: worked, seen: worked >= within }
   })
-  if found.seen { std.nat.nat_add(a: found.at, b: std.nat.nat_mul(a: parts, b: leaves)) } else { never_seen }
+  if found.seen { std.nat.nat_add(a: found.at, b: std.measure.millisecond_count(m: w.cost.leaves_in)) } else { never_seen }
 }
 
-fn most_lost(looks: std.nat.Nat, parts: std.nat.Nat, leaves: std.nat.Nat, idles: std.nat.Nat, works: std.nat.Nat) -> std.nat.Nat {
-  fold(std.nat.nat_range_inclusive(lo: 1, hi: looks), init: 0, f: (m, b) => std.nat.nat_max(a: m, b: lost_when_work_comes(before_the_look: b, looks: looks, parts: parts, leaves: leaves, idles: idles, works: works)))
+fn most_lost(looks: std.nat.Nat, w: product.part_rest.Woken, within: std.nat.Nat) -> std.nat.Nat {
+  fold(std.nat.nat_range_inclusive(lo: 0, hi: looks), init: 0, f: (m, b) => std.nat.nat_max(a: m, b: lost_when_work_comes(before_the_look: b, looks: looks, w: w, within: within)))
 }
 
 test fn whenever_work_comes_the_card_is_back_within_the_limit() -> Bool {
-  most_lost(looks: looks_of(parts: 1, leaves: 42, enters: 15, idles: 34, works: 400), parts: 1, leaves: 42, idles: 34, works: 400) <= 100
-    && most_lost(looks: looks_of(parts: 1, leaves: 20, enters: 10, idles: 100, works: 400), parts: 1, leaves: 20, idles: 100, works: 400) <= 100
-    && most_lost(looks: looks_of(parts: 3, leaves: 20, enters: 10, idles: 34, works: 400), parts: 3, leaves: 20, idles: 34, works: 400) <= 100
-    && most_lost(looks: 56, parts: 1, leaves: 42, idles: 34, works: 400) > 100
+  let dan = woken(leaves: 42, enters: 15, late: 1, within: 5)
+  let faint = woken(leaves: 20, enters: 10, late: 3, within: 20)
+  most_lost(looks: looks_of(together: [dan]), w: dan, within: 5) <= 100
+    && most_lost(looks: looks_of(together: [faint]), w: faint, within: 20) <= 100
+    && most_lost(looks: 54, w: dan, within: 5) > 100
 }
 
 test fn another_draw_at_the_same_level_is_no_transition() -> Bool {
@@ -100,7 +111,7 @@ test fn another_draw_at_the_same_level_is_no_transition() -> Bool {
 }
 
 fn ask(quiet: std.nat.Nat, looks: std.nat.Nat, saves: std.nat.Nat) -> product.part_rest.RestPlan {
-  product.part_rest.Ask { by: "a helper", level: "low", quiet: ms(n: quiet), looks_every: ms(n: looks), signal: sign(idles: 0, works: 1000), saves: mw(n: saves) }
+  product.part_rest.Ask { by: "a helper", level: "low", quiet: ms(n: quiet), looks_every: ms(n: looks), signal: sign(spends: 90000, within: 0), saves: mw(n: saves) }
 }
 
 test fn the_policy_moves_the_wait_and_the_measured_cost_moves_only_the_looking() -> Bool {
@@ -131,19 +142,19 @@ test fn a_way_nobody_tried_or_timed_or_chose_is_not_assumed() -> Bool {
   let held = product.part_rest.unaided_rest(runs: held_high)
   let untimed = product.part_rest.transitions(runs: helped, cost_of: fn(_by) { none })
   let two = product.part_rest.transitions(runs: concat(helped, [run(by: "another", lasted: 5000, idle: true, level: "low", draws: 9000)]), cost_of: fn(_by) { cost(leaves: 20) })
-  product.part_rest.rest_plan(unaided: held, available: [] as std.types.List<product.part_rest.Transition>, signal: clear_sign(), parts: 1, policy: allowed) == product.part_rest.HoldsAndNothingTried { watched: ms(n: 20000), draws: mw(n: 40000) }
-    && product.part_rest.rest_plan(unaided: held, available: untimed, signal: clear_sign(), parts: 1, policy: allowed) == product.part_rest.SwitchCostUnread { by: "a helper" }
-    && product.part_rest.rest_plan(unaided: held, available: product.part_rest.transitions(runs: helped, cost_of: fn(_by) { cost(leaves: 20) }), signal: none, parts: 1, policy: allowed) == product.part_rest.WorkSignalUnread
-    && product.part_rest.rest_plan(unaided: held, available: two, signal: clear_sign(), parts: 1, policy: allowed) == product.part_rest.SeveralTransitions { by: ["a helper", "another"] }
+  product.part_rest.rest_plan(unaided: held, available: [] as std.types.List<product.part_rest.Transition>, signal: clear_sign(), woken: beside(leaves: 20), policy: allowed) == product.part_rest.HoldsAndNothingTried { watched: ms(n: 20000), draws: mw(n: 40000) }
+    && product.part_rest.rest_plan(unaided: held, available: untimed, signal: clear_sign(), woken: beside(leaves: 20), policy: allowed) == product.part_rest.SwitchCostUnread { by: "a helper" }
+    && product.part_rest.rest_plan(unaided: held, available: product.part_rest.transitions(runs: helped, cost_of: fn(_by) { cost(leaves: 20) }), signal: none, woken: beside(leaves: 20), policy: allowed) == product.part_rest.WorkSignalUnread
+    && product.part_rest.rest_plan(unaided: held, available: two, signal: clear_sign(), woken: beside(leaves: 20), policy: allowed) == product.part_rest.SeveralTransitions { by: ["a helper", "another"] }
 }
 
 fn signs(machine: String, cards: std.types.List<String>) -> std.types.List<gunbc.fleet.part_rest_readings.ReadSignal> {
-  gunbc.fleet.part_rest_readings.signals_of(text: join(concat(["a heading"], map(cards, c => join([machine, c, "a-server", "34", "400"], ","))), "\n"))
+  gunbc.fleet.part_rest_readings.signals_of(text: join(concat(["a heading"], map(cards, c => join([machine, c, "a-server", "34", "3400", "5"], ","))), "\n"))
 }
 
 fn recorded(machine: String, kind: String, timed_kind: String) -> String {
   let text = join(["a heading", join(["r", machine, "card", kind, "", "60000", "idle", "P0", "44000"], ","), join(["r", machine, "card", kind, "gpu-rest.service", "60000", "idle", "P8", "13000"], ",")], "\n")
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14"], ",")], "\n"))
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14", "5", "1"], ",")], "\n"))
   join(map(gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: text), costs: costs, signals: signs(machine: machine, cards: ["card"]), policy: gunbc.serving.card_rest_policy.card_rest_policy), p => gunbc.fleet.part_rest_converge.plan_text(plan: p.plan)), "; ")
 }
 
@@ -165,16 +176,16 @@ test fn the_recording_asks_one_card_refuses_three_that_wake_in_turn_and_leaves_t
 }
 
 data desired: gunbc.fleet.part_rest_converge.DesiredRest = gunbc.fleet.part_rest_converge.DesiredRest {
-  looks_every: ms(n: 86), cards: [gunbc.fleet.part_rest_converge.CardRest { card: "card", level: "low", quiet: ms(n: 5000), signal: sign_of_strata() }],
+  looks_every: ms(n: 86), cards: [gunbc.fleet.part_rest_converge.CardRest { card: "card", level: "low", quiet: ms(n: 5000), signal: sign(spends: 3400, within: 5) }],
   refused: [] as std.types.List<String>, open: [] as std.types.List<String>,
 }
 
-fn sign_of_strata() -> product.part_rest.WorkSignal { product.part_rest.WorkSignal { user: "a-server", idles_below: std.measure.permille(count: 34), works_above: std.measure.permille(count: 400) } }
+fn observed(command: String?, says: String, runs: std.types.List<product.part_rest.Run>) -> gunbc.fleet.part_rest_converge.ObservedRest { gunbc.fleet.part_rest_converge.ObservedRest { command: command, configured: "", says: says, lost: [] as std.types.List<String>, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, runs: runs } }
 
-fn observed(command: String?, runs: std.types.List<product.part_rest.Run>) -> gunbc.fleet.part_rest_converge.ObservedRest { gunbc.fleet.part_rest_converge.ObservedRest { command: command, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, runs: runs } }
+fn said(command: String?, runs: std.types.List<product.part_rest.Run>) -> String { said_while(says: "", command: command, runs: runs) }
 
-fn said(command: String?, runs: std.types.List<product.part_rest.Run>) -> String {
-  gunbc.fleet.part_rest_converge.assessment_text(a: gunbc.fleet.part_rest_converge.assess_rest(desired: desired, observed: observed(command: command, runs: runs)))
+fn said_while(says: String, command: String?, runs: std.types.List<product.part_rest.Run>) -> String {
+  gunbc.fleet.part_rest_converge.assessment_text(a: gunbc.fleet.part_rest_converge.assess_rest(desired: desired, observed: observed(command: command, says: says, runs: runs)))
 }
 
 data wanted_command: String = gunbc.fleet.part_rest_converge.running_command(desired: desired)
@@ -200,9 +211,19 @@ test fn a_running_controller_is_not_enough_and_a_resting_card_is_not_enough() ->
 test fn a_part_of_the_watch_settles_nothing_and_an_older_script_still_running_differs() -> Bool {
   said(command: wanted(), runs: seconds(n: 6, idle: true, level: "low")) == "NOT SETTLED: card was watched only in part"
     && said(command: std.optional.Present { value: older_command }, runs: seconds(n: 10, idle: true, level: "low")) == concat("DIFFERS: the controller runs as: ", older_command)
+    && said_while(says: "user not read: card", command: wanted(), runs: seconds(n: 10, idle: true, level: "high")) == "NOT SETTLED: card is kept awake for a program whose sign of work was not read"
+    && watched_text(lines: concat(every_second(level: "low", used: "0", n: 9), ["card, low, 40, [N/A]", "card, low, 40, 12.50"])) == "rest: NOT SETTLED: a reading was not understood: card, low, 40, [N/A]"
     && converged_when(ended: 1, samples: 10).text == "rest: NOT ASSESSED: the watch ended early with 1: "
     && converged_when(ended: 124, samples: 10).holds
     && !converged_when(ended: 124, samples: 1).holds
+}
+
+fn every_second(level: String, used: String, n: std.nat.Nat) -> std.types.List<String> { map(std.nat.nat_range_inclusive(lo: 1, hi: n), _i => join(["card", level, used, "12.50"], ", ")) }
+
+fn watched_text(lines: std.types.List<String>) -> String {
+  gunbc.fleet.part_rest_converge.settled(a: gunbc.fleet.part_rest_converge.inspect_rest(desired: desired, files: fn() { gunbc.fleet.host_boot_script_step.BootFilesInPlace }, run: fn(argv) {
+    if any(argv, a => a == "nvidia-smi") { answered(code: 124, out: join(lines, "\n")) } else if any(argv, a => a == "ps") { answered(code: 0, out: wanted_command) } else { answered(code: 0, out: "") }
+  })).text
 }
 
 fn converged_when(ended: Int, samples: std.nat.Nat) -> gunbc.fleet.host_boot_script_step.HostStepReport {
@@ -224,6 +245,7 @@ fn converged_from(standing: gunbc.serving.card_rest_policy.PolicyStanding, comma
     desired: desired, standing: standing,
     inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: desired, files: fn() { files }, run: fn(argv) {
       if any(argv, a => a == "nvidia-smi") { answered(code: ended, out: join(map(std.nat.nat_range_inclusive(lo: 1, hi: samples), _i => join(["card, ", level, ", 0, 12.50\n"], "")), "")) }
+      else if any(argv, a => a == "systemctl") { answered(code: 0, out: "\n") }
       else if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: concat(command, "\n")) }
     }) },
     apply: nothing_applied,
@@ -253,7 +275,7 @@ fn two_runs(card: String, kind: String, alone_level: String) -> std.types.List<S
 }
 
 fn desired_from(recordings: std.types.List<String>, leaves: String, signed: std.types.List<String>) -> gunbc.fleet.part_rest_converge.DesiredRest {
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join(["one model", "gpu-rest.service", "somewhere", "15", leaves], ",")], "\n"))
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join(["one model", "gpu-rest.service", "somewhere", "15", leaves, "5", "1"], ",")], "\n"))
   gunbc.fleet.part_rest_converge.desired_rest(machine: "here", planned: gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: join(concat(["a heading"], recordings), "\n")), costs: costs, signals: signs(machine: "here", cards: signed), policy: allowed))
 }
 
@@ -263,19 +285,21 @@ test fn the_command_follows_from_the_recordings() -> Bool {
   let one = two_runs(card: "a", kind: "one model", alone_level: "P0")
   let two = concat(one, two_runs(card: "b", kind: "one model", alone_level: "P0"))
   let mixed = concat(concat(one, two_runs(card: "c", kind: "another model", alone_level: "P0")), two_runs(card: "d", kind: "one model", alone_level: "P8"))
-  emitted(d: desired_from(recordings: one, leaves: "42", signed: ["a"])) == "53 a,P8,5000,a-server,34"
-    && emitted(d: desired_from(recordings: two, leaves: "20", signed: ["a", "b"])) == "55 a,P8,5000,a-server,34 b,P8,5000,a-server,34"
-    && emitted(d: desired_from(recordings: mixed, leaves: "42", signed: ["a", "c", "d"])) == "53 a,P8,5000,a-server,34"
+  emitted(d: desired_from(recordings: one, leaves: "42", signed: ["a"])) == "52 a,P8,5000,a-server,34"
+    && emitted(d: desired_from(recordings: two, leaves: "20", signed: ["a", "b"])) == "54 a,P8,5000,a-server,34 b,P8,5000,a-server,34"
+    && emitted(d: desired_from(recordings: mixed, leaves: "42", signed: ["a", "c", "d"])) == "52 a,P8,5000,a-server,34"
     && desired_from(recordings: mixed, leaves: "42", signed: ["a", "c", "d"]).open == ["c"]
     && desired_from(recordings: mixed, leaves: "42", signed: ["a", "c", "d"]).refused == ["d"]
     && desired_from(recordings: two, leaves: "42", signed: ["a", "b"]).refused == ["a", "b"]
     && desired_from(recordings: one, leaves: "42", signed: [] as std.types.List<String>).open == ["a"]
 }
 
-fn converged_without_cards(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+fn converged_without_cards(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool) -> gunbc.fleet.host_boot_script_step.HostStepReport { converged_with_unit(d: d, command: command, at_boot: at_boot, unit: "ExecStart=gpu-rest.py 86 a,P8,5000\nRestart=on-failure\n") }
+
+fn converged_with_unit(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool, unit: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
   gunbc.fleet.part_rest_converge.converge_rest(
     desired: d, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
-    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: d, files: fn() { if at_boot { gunbc.fleet.host_boot_script_step.BootFilesInPlace } else { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "not enabled" } } }, run: fn(_argv) { if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: command) } }) },
+    inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: d, files: fn() { if at_boot { gunbc.fleet.host_boot_script_step.BootFilesInPlace } else { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "not enabled" } } }, run: fn(argv) { if any(argv, a => a == "cat") { answered(code: 0, out: unit) } else if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: command) } }) },
     apply: nothing_applied,
   )
 }
@@ -294,4 +318,12 @@ test fn only_a_decision_withdraws_a_controller() -> Bool {
     && converged_without_cards(d: refused, command: "", at_boot: false).holds
     && !any([untimed, unsigned, unrecorded], d => converged_without_cards(d: d, command: runs_for_a, at_boot: true).text == applied || converged_without_cards(d: d, command: "", at_boot: true).text == applied)
     && !converged_without_cards(d: untimed, command: runs_for_a, at_boot: true).holds
+}
+
+test fn a_stopped_helper_for_three_refused_cards_is_withdrawn_although_the_processor_is_unknown() -> Bool {
+  let ken = gunbc.fleet.part_rest_converge.desired_rest(machine: "ken", planned: gunbc.fleet.part_rest_converge.fleet_rests())
+  let unit = join(["[Service]\nExecStart=/usr/local/sbin/gpu-rest.py 5700 100 ", join(ken.refused, " "), "\nRestart=on-failure\n"], "")
+  ken.refused.length() == 3 && ken.open == ["ken-processor-package"]
+    && converged_with_unit(d: ken, command: "", at_boot: true, unit: unit).text == "rest: REFUSED at apply: reached"
+    && converged_with_unit(d: ken, command: "", at_boot: true, unit: "ExecStart=gpu-rest.py 86 GPU-another,P8,5000\n").text != "rest: REFUSED at apply: reached"
 }
