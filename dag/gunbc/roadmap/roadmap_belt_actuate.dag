@@ -11790,8 +11790,8 @@ fn belt_publish_gate(
         }
       } else {
         match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: receipt.outcome) {
-          Present { value: closed } => gunbc.roadmap.roadmap_belt_actuate.PublishHalted { outcome: closed }
-          Absent => gunbc.roadmap.roadmap_belt_actuate.PublishProceed
+          std.optional.Present { value: closed } => gunbc.roadmap.roadmap_belt_actuate.PublishHalted { outcome: closed }
+          std.optional.Absent => gunbc.roadmap.roadmap_belt_actuate.PublishProceed
         }
       }
     gunbc.roadmap.roadmap_publish.EvidenceUnreadable { reason } =>
@@ -11838,8 +11838,8 @@ fn belt_publish_written(
     extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error } => gunbc.roadmap.roadmap_belt_actuate.belt_publish_lost(node_id: node_id, error: error)
     extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } =>
       match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: outcome) {
-        Present { value: closed } => closed
-        Absent =>
+        std.optional.Present { value: closed } => closed
+        std.optional.Absent =>
           gunbc.roadmap.roadmap_belt_actuate.PublishRecorded {
             node_id: node_id,
             head_sha: subject.expected_head as String,

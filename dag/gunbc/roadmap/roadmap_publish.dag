@@ -86,8 +86,8 @@ fn publication_pull_requests_read(query: gunbc.roadmap.roadmap_publish.Publicati
     }
   } else {
     match pulls |> filter(p => p.head.label != query.head || join([query.repository.owner, ":", p.head.ref], "") != query.head) |> first() {
-      Absent => gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: pulls }
-      Present { value: _ } =>
+      std.optional.Absent => gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: pulls }
+      std.optional.Present { value: _ } =>
         gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
           cause: gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: query.repository.full_name, head: query.head },
         }
@@ -807,14 +807,14 @@ fn publication_receipt_outcome_decode(doc: extdeps.languages.json.emit.JsonValue
         }
       } else if kind == "publication-no-longer-open" {
         match gunbc.roadmap.roadmap_publish.publication_receipt_int_member(doc: doc, key: "pr_number") {
-          Absent => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "pr_number")
-          Present { value: n } =>
+          std.optional.Absent => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "pr_number")
+          std.optional.Present { value: n } =>
             match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "url") {
               gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: _ } => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "url")
               gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: u } =>
                 match gunbc.roadmap.roadmap_publish.publication_receipt_bool_member(doc: doc, key: "merged") {
-                  Absent => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "merged")
-                  Present { value: m } =>
+                  std.optional.Absent => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "merged")
+                  std.optional.Present { value: m } =>
                     gunbc.roadmap.roadmap_publish.OutcomeDecoded { outcome: gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: n, url: u as std.types.NonEmptyStr, merged: m } }
                 }
             }
