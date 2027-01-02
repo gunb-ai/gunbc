@@ -4,10 +4,14 @@ module test.claim.parse_test_grammar_choice_overlap
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn dag_grammar_choice_ambiguity_count_is_zero() -> Bool {
-  match v2.extdeps.languages.dag.dag_grammar() {
-    v2.std.grammar.VoidGrammar => false
-    v2.std.grammar.ModeledGrammar { root: root } =>
-      std.algebra.length(xs: v2.compiler.parse.grammar_choice_ambiguity_roster(root: root)) == 0
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match prepared {
+        v2.compiler.parse.PreparedVoidGrammar => false
+        v2.compiler.parse.PreparedModeled { modeled: m } =>
+          std.algebra.length(xs: v2.compiler.parse.grammar_choice_ambiguity_roster_from_analysis(root: m.validated.root, analysis: m.analysis)) == 0
+      }
   }
 }
 
