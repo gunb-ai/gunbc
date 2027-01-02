@@ -305,6 +305,8 @@ fn arrival_wet_incomplete_clause(cause: gunbc.machine_intake.arrival_converge.Ar
       "the prior-life archive was written but did not read back from the store" as std.types.NonEmptyStr
     gunbc.machine_intake.arrival_converge.PriorLifeBoundaryIncomplete { cause: gunbc.machine_intake.prior_life_boundary.ArchiveReadBackDiffersFromWrite { write: _, digest: _, read: _ } } =>
       "the prior-life archive read back differs from what was written" as std.types.NonEmptyStr
+    gunbc.machine_intake.arrival_converge.PriorLifeBoundaryIncomplete { cause: gunbc.machine_intake.prior_life_boundary.ArchiveObjectSubstitutedAtStore { write: _, digest: _, detail: _ } } =>
+      "the prior-life archive read back differs from what was written" as std.types.NonEmptyStr
     gunbc.machine_intake.arrival_converge.ForcedWritePriorLifeIndeterminate { verdict: _ } => "the forced write left the prior-life archive indeterminate" as std.types.NonEmptyStr
   }
 }
@@ -851,7 +853,9 @@ fn arrival_run_wet_gated(row: gunbc.machine_intake.arrival_unit_captures.Arrival
   let census_channel_text = to_string(census_channel) as std.types.NonEmptyStr
   let roster_paths = match arrival_retain_each_response(root: evidence_root, items: roster_probes.filter(p => p.success).map(q => q.stdout)) {
     Present { value: paths } => paths
-    Absent => std.process.exit_failure(reason: "ARRIVAL WET ROSTER STORE REFUSED: a channel-info response did not commit to the evidence store")
+    Absent => {
+      return std.process.exit_failure(reason: "ARRIVAL WET ROSTER STORE REFUSED: a channel-info response did not commit to the evidence store")
+    }
   }
   let lan = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.LanPrint(bmc_host: host, username: row.managed_account, password_file: password_file, channel: census_channel_text, deadline: arrival_deadline_text(), kill_after: arrival_kill_after_text(), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: none), retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()))
   if !lan.success {

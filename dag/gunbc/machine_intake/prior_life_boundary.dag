@@ -660,6 +660,7 @@ type PriorLifeIncomplete
   | ArchiveWriteLegNotCompleted { write: ArchiveWriteReceipt, completion: gunbc.fleet.convergence_fold.LegCompletion }
   | ArchiveWrittenButNotReadBack { write: ArchiveWriteReceipt, digest: std.content_hash.ContentHash }
   | ArchiveReadBackDiffersFromWrite { write: ArchiveWriteReceipt, digest: std.content_hash.ContentHash, read: std.content_hash.ContentHash }
+  | ArchiveObjectSubstitutedAtStore { write: ArchiveWriteReceipt, digest: std.content_hash.ContentHash, detail: std.types.NonEmptyStr }
 
 type PriorLifeArchiveOutcome
   = PriorLifeArchiveEstablished { receipt: PriorLifeBoundaryEstablished }
@@ -1229,7 +1230,7 @@ fn live_archive_prior_life(
                 BytesCommittedButUnreadable { detail: detail } =>
                   PriorLifeArchiveIncomplete { cause: ArchiveWrittenButNotReadBack { write: receipt, digest: archive.digest } }
                 BytesReadBackDiffersFromWrite { detail: observed } =>
-                  PriorLifeArchiveIncomplete { cause: ArchiveReadBackDiffersFromWrite { write: receipt, digest: archive.digest, read: std.content_hash.content_hash_of_value(value: observed) } }
+                  PriorLifeArchiveIncomplete { cause: ArchiveObjectSubstitutedAtStore { write: receipt, digest: archive.digest, detail: observed } }
                 BytesCommittedToStore { text: bytes } =>
                   let recomputed = std.content_hash.content_hash_of_value(value: bytes)
                   if std.content_hash.content_hash_equal(left: recomputed, right: archive.digest) && (bytes as String) == (archive.body as String) {
