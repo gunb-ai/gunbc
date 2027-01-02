@@ -197,7 +197,7 @@ pub fn external_model_scope_decision_of_findings(
     findings: Rc<Vec<Rc<ScopeFinding>>>,
 ) -> Rc<ScopeDecision> {
     {
-        let n = (findings.clone().len() as i64);
+        let n = (findings.len() as i64);
         if (n.clone() == 0) {
             Rc::new(ScopeDecision::ScopeCoherent)
         } else {

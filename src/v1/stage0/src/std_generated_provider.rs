@@ -269,7 +269,7 @@ pub fn provider_acquisition_step(
                 .flat_map(v1_rt::take_owned)
                 .collect::<Vec<_>>(),
         );
-        match refusals.clone().first().cloned() {
+        match refusals.first().cloned() {
             Some(r) => Rc::new(ProviderAcquisitionStep::ProviderAcquisitionRefused {
                 refusals: Rc::new(crate::std_algebra::FreeSemigroup {
                     head: r.clone(),
@@ -286,7 +286,7 @@ pub fn provider_acquisition_step(
                         .flat_map(v1_rt::take_owned)
                         .collect::<Vec<_>>(),
                 ));
-                match modules.clone().first().cloned() {
+                match modules.first().cloned() {
                     Some(m) => Rc::new(ProviderAcquisitionStep::AcquireModules {
                         modules: Rc::new(crate::std_algebra::FreeSemigroup {
                             head: m.clone(),

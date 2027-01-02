@@ -153,7 +153,7 @@ pub fn first_uint8_out_of_range(mut __tco_loop_remaining: Rc<Vec<i64>>) -> Optio
     {
         loop {
             let remaining = __tco_loop_remaining;
-            match remaining.clone().first().cloned() {
+            match remaining.first().cloned() {
                 std::option::Option::None => {
                     break std::option::Option::None;
                 }

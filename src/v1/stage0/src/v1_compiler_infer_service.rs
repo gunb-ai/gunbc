@@ -422,7 +422,7 @@ let merged = extra.iter().cloned().fold(seeded.clone(), |acc: Rc<UniqueAccum>, s
     result: v1_rt::rc_list_push(acc.result.clone(), svc.clone()),
 })
                     }).result.clone();
-let same_count = ((merged.clone().len() as i64) == (info.service_names.clone().len() as i64));
+let same_count = ((merged.len() as i64) == (info.service_names.len() as i64));
 if same_count.clone() {
                         reg2.clone()
                     } else {
@@ -441,7 +441,7 @@ pub fn total_service_count(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 {
         .iter()
         .cloned()
         .fold(0, |acc: i64, info: Rc<ItemInfo>| {
-            v1_rt::int_add(acc, (info.service_names.clone().len() as i64))
+            v1_rt::int_add(acc, (info.service_names.len() as i64))
         })
 }
 
@@ -632,7 +632,7 @@ pub fn expand_transitive_services(
                 registry: closed_registry,
                 ..
             } => {
-                if ((unresolved.clone().len() as i64) == 0) {
+                if ((unresolved.len() as i64) == 0) {
                     Rc::new(ServiceEffectAnalysis::EffectsComplete {
                         registry: closed_registry.clone(),
                     })
@@ -662,7 +662,7 @@ pub fn check_service_field_access_node(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
     if ((base_type.connective.clone() == Connective::NoConnective)
-        && ((base_type.children.clone().len() as i64) == 0))
+        && ((base_type.children.len() as i64) == 0))
     {
         {
             let path = [
@@ -690,7 +690,7 @@ pub fn check_service_method_call_node(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<ServiceMethodResult>> {
     if ((receiver_type.connective.clone() == Connective::NoConnective)
-        && ((receiver_type.children.clone().len() as i64) == 0))
+        && ((receiver_type.children.len() as i64) == 0))
     {
         match v1_rt::map_get(
             &service_registry,
@@ -709,9 +709,9 @@ pub fn check_service_method_call_node(
                         })
                         .collect::<Vec<_>>(),
                 );
-                match matching.clone().first().cloned() {
+                match matching.first().cloned() {
                     Some(op) => {
-                        if ((op.outputs.clone().len() as i64) == 0) {
+                        if ((op.outputs.len() as i64) == 0) {
                             Some(Rc::new(ServiceMethodResult {
                                 result_type: crate::v1_std_core::unit_type(),
                                 op_params: op.params.clone(),
@@ -1132,7 +1132,7 @@ pub fn service_endpoint_supply(
                                     })
                                     .collect::<Vec<_>>(),
                             );
-                            match rest_operations.clone().first().cloned() {
+                            match rest_operations.first().cloned() {
                                 Some(first_rest) => match operation_input_string_type(
                                     first_rest.clone(),
                                     name.clone(),

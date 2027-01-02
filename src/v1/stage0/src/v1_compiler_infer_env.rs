@@ -49,7 +49,7 @@ pub struct UnitVariantContribution {
 }
 
 pub fn is_unit_variant_node(variant: Rc<Node>) -> bool {
-    ((variant.children.clone().len() as i64) == 0)
+    ((variant.children.len() as i64) == 0)
 }
 
 pub fn variant_lookup_structural(ty: Rc<Node>) -> Rc<Node> {
@@ -915,7 +915,7 @@ pub fn guarded_union_str_bindings(
     import_path: String,
     conflicts: Rc<Vec<Rc<TypeEnvCacheMergeConflict>>>,
 ) -> Rc<GuardedStrBindingsUnion> {
-    if ((acc.clone().len() as i64) >= (overlay.clone().len() as i64)) {
+    if ((acc.len() as i64) >= (overlay.len() as i64)) {
         guarded_union_str_bindings_into_acc(
             acc.clone(),
             overlay.clone(),
@@ -990,7 +990,7 @@ pub fn union_deps_map_skip_equal(
     acc: Rc<HashMap<String, Rc<Vec<String>>>>,
     overlay: Rc<HashMap<String, Rc<Vec<String>>>>,
 ) -> Rc<HashMap<String, Rc<Vec<String>>>> {
-    if ((acc.clone().len() as i64) >= (overlay.clone().len() as i64)) {
+    if ((acc.len() as i64) >= (overlay.len() as i64)) {
         union_deps_map_into_acc(acc.clone(), overlay.clone())
     } else {
         union_deps_map_into_overlay(acc.clone(), overlay.clone())
@@ -1041,7 +1041,7 @@ pub fn union_bool_set_skip_equal(
     acc: Rc<HashMap<String, bool>>,
     overlay: Rc<HashMap<String, bool>>,
 ) -> Rc<HashMap<String, bool>> {
-    if ((acc.clone().len() as i64) >= (overlay.clone().len() as i64)) {
+    if ((acc.len() as i64) >= (overlay.len() as i64)) {
         union_bool_set_into_acc(acc.clone(), overlay.clone())
     } else {
         union_bool_set_into_overlay(acc.clone(), overlay.clone())
@@ -1331,8 +1331,8 @@ pub fn projected_reference_is_unsettled(
     excluded: Rc<HashMap<String, bool>>,
 ) -> bool {
     (((((((t.connective.clone() == Connective::NoConnective)
-        && ((t.children.clone().len() as i64) == 0))
-        && ((t.params.clone().len() as i64) == 0))
+        && ((t.children.len() as i64) == 0))
+        && ((t.params.len() as i64) == 0))
         && (t.inferred.clone() == std::option::Option::None))
         && v1_rt::contains(name.clone(), ".".to_string()))
         && !crate::std_types::is_kernel_type(name.clone()))
@@ -1343,8 +1343,7 @@ pub fn projected_reference_is_kernel_leaf(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (((n.connective.clone() == Connective::NoConnective)
-        && ((n.children.clone().len() as i64) == 0))
+    (((n.connective.clone() == Connective::NoConnective) && ((n.children.len() as i64) == 0))
         && crate::std_types::is_kernel_type(crate::v1_std_core::authored_name_at(
             source_indices,
             n.clone(),
@@ -1475,8 +1474,8 @@ pub fn census_refinement_rhs(decl: Rc<Node>) -> Option<Rc<Node>> {
         Some(decl.clone())
     } else {
         if ((((decl.connective.clone() != Connective::NoConnective)
-            || ((decl.params.clone().len() as i64) > 0))
-            || ((decl.children.clone().len() as i64) > 0))
+            || ((decl.params.len() as i64) > 0))
+            || ((decl.children.len() as i64) > 0))
             || (decl.type_annotation.clone() != std::option::Option::None))
         {
             std::option::Option::None
@@ -1637,7 +1636,7 @@ pub fn segment_lcp_len(a: Rc<Vec<String>>, b: Rc<Vec<String>>) -> i64 {
             }),
             |acc: Rc<SegmentLcpScan>, seg: String| {
                 if acc.live.clone() {
-                    match acc.remaining.clone().first().cloned() {
+                    match acc.remaining.first().cloned() {
                         Some(bh) => {
                             if (bh.clone() == seg.clone()) {
                                 Rc::new(SegmentLcpScan {
@@ -1750,7 +1749,7 @@ pub fn global_bare_chain_candidates(
                         let cand_segs =
                             crate::v1_std_core::module_path_segments(cand.module_path.clone());
                         (segment_lcp_len(cand_segs.clone(), env_segs.clone())
-                            == (cand_segs.clone().len() as i64))
+                            == (cand_segs.len() as i64))
                     } {
                         std::option::Option::Some(cand)
                     } else {
@@ -1825,7 +1824,7 @@ pub fn bare_name_miss_diagnostic(
 ) -> Rc<CompilerDiagnostic> {
     {
         let cands = global_bare_strict_ambiguity_candidates(env, name.clone());
-        if ((cands.clone().len() as i64) > 0) {
+        if ((cands.len() as i64) > 0) {
             Rc::new(CompilerDiagnostic::AmbiguousReference {
                 name: name.clone(),
                 candidates: cands.clone(),
@@ -1893,7 +1892,7 @@ pub fn borrowed_generic_param_names(
             let pt = crate::v1_std_core::param_node_type_expr(p.clone());
             let pname = crate::v1_std_core::param_node_name_at(p.clone(), source_indices.clone());
             let tname = crate::v1_std_core::authored_name_at(source_indices.clone(), pt.clone());
-            if (((((pt.children.clone().len() as i64) == 0)
+            if (((((pt.children.len() as i64) == 0)
                 && (pt.connective.clone() == Connective::NoConnective))
                 && (pname.clone() != "".to_string()))
                 && ((pname.clone() == tname.clone()) || (pname.clone() == pt.name.clone())))
@@ -2105,7 +2104,7 @@ pub fn qualify_borrowed_inferred(
 pub fn qualified_all_but_last(name: String) -> String {
     {
         let segs = crate::v1_std_core::module_path_segments(name);
-        let seg_count = (segs.clone().len() as i64);
+        let seg_count = (segs.len() as i64);
         if (seg_count.clone() <= 1) {
             "".to_string()
         } else {
@@ -2134,7 +2133,7 @@ pub fn record_global_bare_ambiguous_silent_pick(
     name: String,
     cands: Rc<Vec<Rc<GlobalBareCandidate>>>,
 ) -> () {
-    let cand_count = (cands.clone().len() as i64);
+    let cand_count = (cands.len() as i64);
     match global_bare_nearest_ancestor_candidate(env_module_path.clone(), cands.clone()) {
         Some(cand) => v1_rt::resolution_silent_pick_record_global_bare_lcp_pick(
             env_module_path.clone(),
@@ -2168,7 +2167,7 @@ pub fn global_bare_declarer_in_scope(env: Rc<TypeEnv>, name: String, declarer: S
         ((segment_lcp_len(
             declarer_segs.clone(),
             crate::v1_std_core::module_path_segments(env.module_path.clone()),
-        ) == (declarer_segs.clone().len() as i64))
+        ) == (declarer_segs.len() as i64))
             || (import_visible_name(env.clone(), name.clone())
                 && (env
                     .parents
@@ -2232,9 +2231,7 @@ pub fn global_bare_lookup_candidates(
                 }
             } else {
                 {
-                    if (v1_rt::resolution_silent_pick_is_enabled()
-                        && ((cands.clone().len() as i64) >= 2))
-                    {
+                    if (v1_rt::resolution_silent_pick_is_enabled() && ((cands.len() as i64) >= 2)) {
                         record_global_bare_ambiguous_silent_pick(
                             env.module_path.clone(),
                             name.clone(),
@@ -2349,7 +2346,7 @@ pub fn declaration_substitution_basis(
         let with_children = node_with_children(n.clone(), children);
         let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
         let generic_leaf = ((((n.connective.clone() == Connective::NoConnective)
-            && ((n.children.clone().len() as i64) == 0))
+            && ((n.children.len() as i64) == 0))
             && (name.clone() != "".to_string()))
             && generic_names
                 .iter()
@@ -2370,8 +2367,8 @@ pub fn type_ref_module_path_is_containment_prefix(ancestor: String, descendant: 
     {
         let a_segs = crate::v1_std_core::module_path_segments(ancestor);
         let d_segs = crate::v1_std_core::module_path_segments(descendant);
-        (((a_segs.clone().len() as i64) > 0)
-            && (segment_lcp_len(a_segs.clone(), d_segs) == (a_segs.clone().len() as i64)))
+        (((a_segs.len() as i64) > 0)
+            && (segment_lcp_len(a_segs.clone(), d_segs) == (a_segs.len() as i64)))
     }
 }
 
@@ -2575,7 +2572,7 @@ pub fn variant_arm_type_projection(
             name,
             env.source_indices.clone(),
         ) {
-            Some(arm) => match ((arm.children.clone().len() as i64) == 0) {
+            Some(arm) => match ((arm.children.len() as i64) == 0) {
                 true => Some(arm.clone()),
                 false => std::option::Option::None,
             },
@@ -2677,13 +2674,13 @@ pub fn inductive_fields_for(env: Rc<TypeEnv>, type_name: String) -> Rc<Vec<Rc<In
             Some(fields) => fields.clone(),
             std::option::Option::None => Rc::new(vec![]),
         };
-        if ((local.clone().len() as i64) > 0) {
+        if ((local.len() as i64) > 0) {
             local.clone()
         } else {
             env.parents.clone().iter().cloned().fold(
                 Rc::new(vec![]),
                 |acc: Rc<Vec<Rc<InductiveField>>>, parent: Rc<TypeEnv>| {
-                    if ((acc.clone().len() as i64) > 0) {
+                    if ((acc.len() as i64) > 0) {
                         acc.clone()
                     } else {
                         inductive_fields_for(parent.clone(), type_name.clone())
@@ -2843,7 +2840,7 @@ pub fn merge_inductive_fields(
                                         })
                                         .collect::<Vec<_>>(),
                                 );
-                                if ((additions.clone().len() as i64) == 0) {
+                                if ((additions.len() as i64) == 0) {
                                     acc.clone()
                                 } else {
                                     v1_rt::rc_map_insert(
@@ -2997,20 +2994,19 @@ pub fn census_declaration_type_env(
 ) -> Rc<TypeEnv> {
     {
         let owner_imports = owner_import_visibility_map(census.clone(), module_path.clone());
-        let visible =
-            if (v1_rt::map_is_empty(&owner_imports) && ((tp_names.clone().len() as i64) == 0)) {
-                owner_imports.clone()
-            } else {
-                match v1_rt::map_get(&census.module_imports.clone(), module_path.clone()) {
-                    Some(rows) => rows.iter().cloned().fold(
-                        owner_imports.clone(),
-                        |acc: Rc<HashMap<String, bool>>, row: Rc<CensusImportRow>| {
-                            v1_rt::rc_map_merge(acc, row.names.clone())
-                        },
-                    ),
-                    std::option::Option::None => owner_imports.clone(),
-                }
-            };
+        let visible = if (v1_rt::map_is_empty(&owner_imports) && ((tp_names.len() as i64) == 0)) {
+            owner_imports.clone()
+        } else {
+            match v1_rt::map_get(&census.module_imports.clone(), module_path.clone()) {
+                Some(rows) => rows.iter().cloned().fold(
+                    owner_imports.clone(),
+                    |acc: Rc<HashMap<String, bool>>, row: Rc<CensusImportRow>| {
+                        v1_rt::rc_map_merge(acc, row.names.clone())
+                    },
+                ),
+                std::option::Option::None => owner_imports.clone(),
+            }
+        };
         let base = Rc::new(TypeEnv {
             module_path: module_path.clone(),
             bindings: v1_rt::rc_empty_map::<i64, Rc<TypeBinding>>(),
@@ -3115,13 +3111,13 @@ pub fn census_owner_import_decl(
                 }
             },
         );
-        if ((distinct_modules.clone().len() as i64) == 0) {
+        if ((distinct_modules.len() as i64) == 0) {
             Rc::new(OwnerImportRead::OwnerImportAbsent)
         } else {
-            if ((distinct_modules.clone().len() as i64) > 1) {
+            if ((distinct_modules.len() as i64) > 1) {
                 Rc::new(OwnerImportRead::OwnerImportAmbiguous)
             } else {
-                match hits.clone().first().cloned() {
+                match hits.first().cloned() {
                     std::option::Option::None => Rc::new(OwnerImportRead::OwnerImportAbsent),
                     Some(h) => Rc::new(OwnerImportRead::OwnerImportFound {
                         node: h.node.clone(),
@@ -3598,7 +3594,7 @@ pub fn declaration_binding_of_ref(
 }
 
 pub fn text_element_is_char(n: Rc<Node>, env: Rc<TypeEnv>) -> TextRepresentation {
-    match n.children.clone().first().cloned() {
+    match n.children.first().cloned() {
         std::option::Option::None => TextRepresentation::TextRepresentationUnidentified,
         Some(ch) => {
             let el = match ch.inferred.clone().as_deref().cloned() {
@@ -3664,7 +3660,7 @@ pub fn text_representation_by_identity_bounded(
                         break TextRepresentation::TextRepresentationUnidentified;
                     } else {
                         if is_where_refinement_node(n.clone()) {
-                            match n.children.clone().first().cloned() {
+                            match n.children.first().cloned() {
                                 Some(base) => {
                                     (
                                         __tco_loop_n,
@@ -3701,7 +3697,7 @@ if visited.iter().cloned().any(|v| (v.clone() == key.clone())) {
                                 match declaration_binding_of_ref(d.clone(), env.clone()) {
     std::option::Option::None => { break TextRepresentation::TextRepresentationUnidentified; },
     Some(b) => { let decl = b.resolved.clone();
-let is_alias = ((decl.connective.clone() == Connective::NoConnective) && ((decl.children.clone().len() as i64) == 0));
+let is_alias = ((decl.connective.clone() == Connective::NoConnective) && ((decl.children.len() as i64) == 0));
 if is_where_refinement_node(decl.clone()) {
                                     {
                                         (__tco_loop_n, __tco_loop_env, __tco_loop_fuel, __tco_loop_visited) = (decl.clone(), env, v1_rt::int_sub(fuel, 1), v1_rt::rc_list_push(visited, key.clone()));
@@ -3743,7 +3739,7 @@ continue;
 pub fn is_where_refinement_node(n: Rc<Node>) -> bool {
     (((n.connective.clone() == Connective::Conj)
         && (n.type_annotation.clone() != std::option::Option::None))
-        && ((n.children.clone().len() as i64) == 1))
+        && ((n.children.len() as i64) == 1))
 }
 
 pub fn text_representation_is_unidentified(r: TextRepresentation) -> bool {
@@ -3899,7 +3895,7 @@ pub fn type_declaration_has_implicit_self_leaf(decl: Rc<Node>) -> bool {
             ((((decl.ident_span.clone() != std::option::Option::None)
                 && (rhs.ident_span.clone() == decl.ident_span.clone()))
                 && (rhs.connective.clone() == Connective::NoConnective))
-                && ((rhs.children.clone().len() as i64) == 0))
+                && ((rhs.children.len() as i64) == 0))
         }
         _ => false,
     }
@@ -3910,9 +3906,9 @@ pub fn parameterized_alias_rhs(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<ParameterizedAlias>> {
     if ((((((pre.connective.clone() != Connective::NoConnective)
-        || ((pre.params.clone().len() as i64) == 0))
+        || ((pre.params.len() as i64) == 0))
         || (pre.type_annotation.clone() != std::option::Option::None))
-        || ((pre.children.clone().len() as i64) > 0))
+        || ((pre.children.len() as i64) > 0))
         || (pre.return_cardinality.clone() != crate::v1_std_core::Cardinality::Required))
         || type_declaration_has_implicit_self_leaf(pre.clone()))
     {
@@ -3993,7 +3989,7 @@ pub fn is_unsolved_type_variable(n: Rc<Node>) -> bool {
 }
 
 pub fn generic_actual_position_type(slot: Rc<Node>) -> Rc<Node> {
-    if (((slot.children.clone().len() as i64) == 0)
+    if (((slot.children.len() as i64) == 0)
         && (slot.connective.clone() == Connective::NoConnective))
     {
         match slot.inferred.clone().as_deref().cloned() {
@@ -4018,9 +4014,7 @@ pub fn settled_parameterized_alias(
     env: Rc<TypeEnv>,
     fuel: i64,
 ) -> Option<Rc<SettledType>> {
-    if (((alias.params.clone().len() as i64) != (use_args.clone().len() as i64))
-        || (fuel.clone() <= 0))
-    {
+    if (((alias.params.len() as i64) != (use_args.len() as i64)) || (fuel.clone() <= 0)) {
         std::option::Option::None
     } else {
         {
@@ -4120,7 +4114,7 @@ pub fn substitute_type_slots_mode(
                 tv_slot.clone().unwrap(),
             );
         }
-        let leaf = ((((n.children.clone().len() as i64) == 0)
+        let leaf = ((((n.children.len() as i64) == 0)
             && (n.connective.clone() == Connective::NoConnective))
             && (n.body.clone() == std::option::Option::None));
         let is_slot = (leaf.clone()
@@ -4380,9 +4374,9 @@ pub fn declaration_is_nominal_opaque(decl: Rc<Node>) -> bool {
 
 pub fn transparent_alias_rhs(pre: Rc<Node>) -> Option<Rc<Node>> {
     if ((((((pre.connective.clone() != Connective::NoConnective)
-        || ((pre.params.clone().len() as i64) > 0))
+        || ((pre.params.len() as i64) > 0))
         || (pre.type_annotation.clone() != std::option::Option::None))
-        || ((pre.children.clone().len() as i64) > 0))
+        || ((pre.children.len() as i64) > 0))
         || (pre.return_cardinality.clone() != crate::v1_std_core::Cardinality::Required))
         || type_declaration_has_implicit_self_leaf(pre.clone()))
     {
@@ -4564,12 +4558,12 @@ pub fn settled_arity_agrees(
     match declaration_node_of_ref(head, env) {
         std::option::Option::None => false,
         Some(decl) => {
-            let arity = (decl.params.clone().len() as i64);
+            let arity = (decl.params.len() as i64);
             if (arity.clone() == 0) {
                 true
             } else {
-                ((((l.args.clone().len() as i64) == arity.clone())
-                    && ((r.args.clone().len() as i64) == arity.clone()))
+                ((((l.args.len() as i64) == arity.clone())
+                    && ((r.args.len() as i64) == arity.clone()))
                     && settled_args_agree(l.args.clone(), r.args.clone(), agree))
             }
         }

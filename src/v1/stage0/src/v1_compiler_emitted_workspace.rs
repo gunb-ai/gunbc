@@ -221,7 +221,7 @@ pub fn emitted_workspace_realization(
     rust_crates: Rc<Vec<Rc<EmittedRustCrate>>>,
     bin_name: String,
 ) -> Rc<EmittedWorkspaceRealization> {
-    match rust_crates.clone().first().cloned() {
+    match rust_crates.first().cloned() {
         std::option::Option::None => Rc::new(
             EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
                 cause: Rc::new(
@@ -230,12 +230,12 @@ pub fn emitted_workspace_realization(
             },
         ),
         Some(rust_crate) => {
-            if ((rust_crates.clone().len() as i64) != 1) {
+            if ((rust_crates.len() as i64) != 1) {
                 Rc::new(
                     EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
                         cause: Rc::new(
                             EmittedWorkspaceRealizationRefusal::EmittedWorkspaceCrateNotUnique {
-                                count: (rust_crates.clone().len() as i64),
+                                count: (rust_crates.len() as i64),
                             },
                         ),
                     },
@@ -331,13 +331,13 @@ pub fn emitted_workspace_realization_of(
                 .flat_map(v1_rt::take_owned)
                 .collect::<Vec<_>>(),
         );
-        match unplaced.clone().first().cloned() {
+        match unplaced.first().cloned() {
     Some(path) => Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
     cause: Rc::new(EmittedWorkspaceRealizationRefusal::EmittedWorkspaceFileUnplaced {
     path: path.clone(),
 }),
 }),
-    std::option::Option::None => match entries.clone().first().cloned() {
+    std::option::Option::None => match entries.first().cloned() {
     std::option::Option::None => Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizationRefused {
     cause: Rc::new(EmittedWorkspaceRealizationRefusal::EmittedWorkspaceEntryAbsent),
 }),

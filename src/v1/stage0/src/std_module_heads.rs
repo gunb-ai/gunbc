@@ -69,7 +69,7 @@ pub fn marked_tests(heads: Rc<ModuleHeads>) -> Rc<MarkedTests> {
             );
             match body_refusal.clone() {
                 Some(cause) => {
-                    if ((names.clone().len() as i64) == 0) {
+                    if ((names.len() as i64) == 0) {
                         Rc::new(MarkedTests::MarkedTestsUnreadable {
                             cause: cause.clone(),
                         })

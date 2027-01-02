@@ -50,15 +50,15 @@ pub fn container_diagnostics_at(
                 } => {
                     let name =
                         crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
-                    let got = (n.children.clone().len() as i64);
+                    let got = (n.children.len() as i64);
                     let mismatch = if v1_rt::contains(name.clone(), ".".to_string()) {
                         (got.clone() != expected.clone())
                     } else {
-                        ((((((got.clone() == 0) && ((n.params.clone().len() as i64) == 0))
+                        ((((((got.clone() == 0) && ((n.params.len() as i64) == 0))
                             && (n.connective.clone() == Connective::NoConnective))
                             && (n.body.clone() == std::option::Option::None))
-                            && ((n.uses.clone().len() as i64) == 0))
-                            && ((n.properties.clone().len() as i64) == 0))
+                            && ((n.uses.len() as i64) == 0))
+                            && ((n.properties.len() as i64) == 0))
                     };
                     if mismatch.clone() {
                         Rc::new(vec![crate::v1_std_core::make_error_node(
@@ -122,7 +122,7 @@ pub fn check_bare_containers(
             }
             std::option::Option::None => Rc::new(vec![]),
         };
-        let inferred_diags = if ((n.params.clone().len() as i64) > 0) {
+        let inferred_diags = if ((n.params.len() as i64) > 0) {
             Rc::new(vec![])
         } else {
             match n.inferred.clone() {

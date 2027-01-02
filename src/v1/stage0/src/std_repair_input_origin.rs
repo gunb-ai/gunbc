@@ -89,14 +89,14 @@ pub fn candidate_spelling_from_text(name: String) -> Rc<CandidateSpelling> {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
         );
-        if ((segments.clone().len() as i64) > 1) {
+        if ((segments.len() as i64) > 1) {
             Rc::new(CandidateSpelling::QualifiedCandidate {
                 authored_qualifier: Rc::new(v1_rt::list_take(
                     &segments.clone(),
-                    v1_rt::int_sub((segments.clone().len() as i64), 1),
+                    v1_rt::int_sub((segments.len() as i64), 1),
                 ))
                 .join(&".".to_string()),
-                member: match segments.clone().last().cloned() {
+                member: match segments.last().cloned() {
                     Some(member) => member.clone(),
                     std::option::Option::None => "".to_string(),
                 },

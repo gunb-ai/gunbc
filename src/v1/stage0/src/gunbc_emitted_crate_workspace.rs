@@ -202,7 +202,6 @@ pub fn emitted_workspace_unit_rows(
                                 __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
                             }),
                             reexport_packages: Rc::new(vec![]),
-                            carries_non_empty_wrappers: false,
                         },
                     ),
                 })
@@ -222,7 +221,6 @@ pub fn emitted_workspace_row_reexporting(
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: row.modules.clone(),
             reexport_packages: reexports.clone(),
-            carries_non_empty_wrappers: false,
         },
     )
 }
@@ -237,7 +235,6 @@ pub fn emitted_workspace_runtime_row() -> Rc<Stage0PartitionCrateRow> {
                 crate::gunbc_rust_emitted_edge::rust_runtime_prelude_module(),
             ]),
             reexport_packages: Rc::new(vec![]),
-            carries_non_empty_wrappers: true,
         },
     )
 }
@@ -305,7 +302,7 @@ pub fn emitted_workspace_edge_is_irredundant(
         !crate::gunbc_crate_partition::unit_dep_closure(
             unit_edges.clone(),
             others,
-            v1_rt::int_add((unit_edges.clone().len() as i64), 1),
+            v1_rt::int_add((unit_edges.len() as i64), 1),
         )
         .iter()
         .cloned()
@@ -403,7 +400,6 @@ pub fn emitted_workspace_red_rows(
                                     })
                                     .collect::<Vec<_>>(),
                             ),
-                            carries_non_empty_wrappers: row.carries_non_empty_wrappers.clone(),
                         },
                     )
                 } else {
@@ -430,10 +426,10 @@ pub fn emitted_workspace_facade_is_whole_closure(
                 })
                 .collect::<Vec<_>>(),
         );
-        layered.iter().cloned().all(|r| {
-            ((r.reexport_packages.clone().len() as i64)
-                == v1_rt::int_sub((rows.clone().len() as i64), 1))
-        })
+        layered
+            .iter()
+            .cloned()
+            .all(|r| ((r.reexport_packages.len() as i64) == v1_rt::int_sub((rows.len() as i64), 1)))
     }
 }
 
@@ -511,7 +507,6 @@ pub fn emitted_workspace_top_row(
                     .collect::<Vec<_>>(),
             ),
             reexport_packages: Rc::new(vec![]),
-            carries_non_empty_wrappers: false,
         },
     )
 }
@@ -635,8 +630,8 @@ match (*emitted_workspace_derived_rows(emitted_workspace_unit_rows(closure.modul
     plan: Rc::new(EmittedWorkspacePlan {
     rows: rows.clone(),
     red: emitted_workspace_red(edges.clone(), assignment.clone(), unit_edges.clone()),
-    module_count: (closure.modules.clone().len() as i64),
-    crate_count: (rows.clone().len() as i64),
+    module_count: (closure.modules.len() as i64),
+    crate_count: (rows.len() as i64),
     facade_is_whole_closure: emitted_workspace_facade_is_whole_closure(rows.clone()),
 }),
 }),

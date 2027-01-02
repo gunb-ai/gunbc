@@ -1233,23 +1233,23 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::DeclaredTypeNotInhabited { position: pos, expected: e, got: g, .. } => ["value does not inhabit its declared type at the ", (pos).as_str(), ": declared '", (e).as_str(), "', produced '", (g).as_str(), "'"].concat(),
     crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { position: pos, reason: r, .. } => ["declared-type inhabitance is undecidable at the ", (pos).as_str(), " (", (r).as_str(), "): the modeled facts do not settle whether the produced value inhabits its declared type, so no verdict is asserted in either direction"].concat(),
     crate::v1_std_core::CompilerDiagnostic::ArithmeticWithoutCarrier { operation: op, operands: os, .. } => ["no arithmetic carrier: no declared carrier defines ", (op).as_str(), " for the operands (", (os.clone().join(&", ".to_string())).as_str(), ") through the declared implicit injections"].concat(),
-    crate::v1_std_core::CompilerDiagnostic::ArithmeticAmbiguousCarrier { operation: op, candidates: cs, .. } => ["arithmetic carrier is ambiguous for ", (op).as_str(), ": ", (((cs.clone().len() as i64)).to_string()).as_str(), " incomparable carriers (", (cs.clone().join(&", ".to_string())).as_str(), ") define it through the declared implicit injections; name the conversion"].concat(),
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticAmbiguousCarrier { operation: op, candidates: cs, .. } => ["arithmetic carrier is ambiguous for ", (op).as_str(), ": ", (((cs.len() as i64)).to_string()).as_str(), " incomparable carriers (", (cs.clone().join(&", ".to_string())).as_str(), ") define it through the declared implicit injections; name the conversion"].concat(),
     crate::v1_std_core::CompilerDiagnostic::ArithmeticUndecidedCarrier { operation: op, .. } => ["arithmetic carrier is undecided for ", (op).as_str(), ": an operand's alias chain is longer than the carrier reader's bound, so its carrier was not read; no carrier is assumed"].concat(),
     crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { position: pos, .. } => ["declared-type inhabitance is UNMODELED at the ", (pos).as_str(), ": no arm of the relation judges this pair yet. This is not an undecidable fact but a gap in the relation's wiring, counted here instead of read as acceptance until the class is dispositioned and the terminal arm refuses"].concat(),
     crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { name: n, .. } => ["unlisted import use '", (n).as_str(), "' (referenced but not in any import's name list)"].concat(),
     crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { name: n, referencing_module: rm, .. } => ["no provider is present for '", (n).as_str(), "', referenced by module '", (rm).as_str(), "': the compile closure carries no module that declares the name, so no use-line can be synthesized and the emitted Rust references a name it never imported. The remedy is to AUTHOR AN IMPORT -- closure membership is driven by imports, so a name the module never imported is a name the closure was never asked to supply"].concat(),
     crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven { name: n, referencing_module: rm, provider_module: p, .. } => ["the provider of '", (n).as_str(), "' is present but its export could not be established: module '", (rm).as_str(), "' references the name, the registry maps it to '", (p).as_str(), "', and that module's transitive export surface does not establish it. The remedy is NOT an import -- the provider is already in the closure -- it is that the emitter cannot prove an export the provider may well hold"].concat(),
     crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { name: n, .. } => ["unlisted variant value use '", (n).as_str(), "' (a coproduct arm referenced but not in any import's name list)"].concat(),
-    crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { name: n, candidates: cs, .. } => ["ambiguous reference '", (n).as_str(), "': ", (((cs.clone().len() as i64)).to_string()).as_str(), " candidates: ", (cs.clone().join(&", ".to_string())).as_str(), " — qualify by containment path, alias, or rename"].concat(),
+    crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { name: n, candidates: cs, .. } => ["ambiguous reference '", (n).as_str(), "': ", (((cs.len() as i64)).to_string()).as_str(), " candidates: ", (cs.clone().join(&", ".to_string())).as_str(), " — qualify by containment path, alias, or rename"].concat(),
     crate::v1_std_core::CompilerDiagnostic::SharedTypeSharingDisagreement { name: n, declarers: ds, .. } => ["declarers of '", (n).as_str(), "' disagree on whether it is a shared (Rc-wrapped) type: ", (ds.clone().join(&", ".to_string())).as_str(), " — a leaf the emitter shares must be shared at every declaration; give the disagreeing declaration the same representation"].concat(),
     crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized { name: n, .. } => ["effectful declaration '", (n).as_str(), "' calls itself outside tail position: the Rust realization lowers tail calls to a loop, but non-tail async recursion has no realization. Put the recursive call in tail position or move it into a pure helper."].concat(),
-    crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { filename: f, modules: ms, .. } => ["module filename collision: ", (((ms.clone().len() as i64)).to_string()).as_str(), " modules render one emitted file name '", (f).as_str(), "': ", (ms.clone().join(&", ".to_string())).as_str(), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment"].concat(),
-    crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { symbol: s, identities: ids, .. } => ["emitted symbol collision: ", (((ids.clone().len() as i64)).to_string()).as_str(), " authored identities render one emitted symbol '", (s).as_str(), "': ", (ids.clone().join(&", ".to_string())).as_str(), " — two authored identities one emitted scope cannot hold apart (an undotted service with a type's name, a type spelled with `__`, dotted services differing only in first-letter case or in a segment's leading or trailing `_`); rename one"].concat(),
+    crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { filename: f, modules: ms, .. } => ["module filename collision: ", (((ms.len() as i64)).to_string()).as_str(), " modules render one emitted file name '", (f).as_str(), "': ", (ms.clone().join(&", ".to_string())).as_str(), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment"].concat(),
+    crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { symbol: s, identities: ids, .. } => ["emitted symbol collision: ", (((ids.len() as i64)).to_string()).as_str(), " authored identities render one emitted symbol '", (s).as_str(), "': ", (ids.clone().join(&", ".to_string())).as_str(), " — two authored identities one emitted scope cannot hold apart (an undotted service with a type's name, a type spelled with `__`, dotted services differing only in first-letter case or in a segment's leading or trailing `_`); rename one"].concat(),
     crate::v1_std_core::CompilerDiagnostic::NativeEffectRealizationRefused { entry: e, refusals: rs, .. } => ["native effect realization refused for entry '", (e).as_str(), "': ", (rs.clone().join(&"; ".to_string())).as_str(), " (v1.compiler.emit NativeEffectRealizationAdmission: the rendered main binds only admitted handlers, so an unadmitted effect refuses here rather than failing to build or link)"].concat(),
     crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { program: p, reasons: rs, .. } => ["native ingress program refused for ", (p).as_str(), ": ", (rs.clone().join(&"; ".to_string())).as_str(), " (v1.compiler.emit_rust native_ingress_program_resolution: a NativeIngressDriver names one NativeIngressProgram descriptor, and its binding constructor, handler and startup must each resolve to exactly one whole declaration of the declared kind and signature before any main is rendered)"].concat(),
     crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryAmbiguous { modules: ms, .. } => ["REFUSED: the corpus declares more than one compiler pipeline entry (", (ms.clone().join(&", ".to_string())).as_str(), ") -- one emitted crate has one entry point, so no main can be emitted without choosing among them"].concat(),
     crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised { module: m, driver_reading: r, .. } => ["REFUSED: the compiler pipeline entry in ", (m).as_str(), " declares a driver this emitter does not recognise (read as [", (r).as_str(), "]); std.compiler_entry CompilerEntryDriver declares the drivers this emitter renders, and an unrecognised reading is a defect in the declaration or in the name read off it -- never a reason to render one of the arms anyway"].concat(),
-    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { module_basename: m, packages: ps, .. } => ["stage0 partition owner emission refused for module '", (m).as_str(), "': claimed by ", (((ps.clone().len() as i64)).to_string()).as_str(), " module-bearing partition packages [", (ps.clone().join(&", ".to_string())).as_str(), "] — one relation decides which package owns a stage0 partition module (gunbc.stage0.stage0_emitted_edge_admission::stage0_partition_module_owner_package_name), and an ambiguous owner is refused at emission rather than rendered into the host shell twice"].concat(),
+    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { module_basename: m, packages: ps, .. } => ["stage0 partition owner emission refused for module '", (m).as_str(), "': claimed by ", (((ps.len() as i64)).to_string()).as_str(), " module-bearing partition packages [", (ps.clone().join(&", ".to_string())).as_str(), "] — one relation decides which package owns a stage0 partition module (gunbc.stage0.stage0_emitted_edge_admission::stage0_partition_module_owner_package_name), and an ambiguous owner is refused at emission rather than rendered into the host shell twice"].concat(),
     crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { caller: c, .. } => ["effect summary incomplete: ", (c).as_str(), " calls through a function value, whose callee is chosen at runtime, so its effects are unknown rather than empty — the caller's summary is a lower bound, not the answer"].concat(),
     crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { caller: c, name: n, .. } => [([([(["effect summary incomplete: ", (c).as_str()].concat()).as_str(), " calls the local binding '"].concat()).as_str(), (n).as_str()].concat()).as_str(), "', whose effects this pass cannot join through the registry, so the caller's summary is a lower bound rather than the answer"].concat(),
     crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { callee: c, argument: a, declared: ds, .. } => ["call shape mismatch calling '", (c).as_str(), "': no parameter named '", (a).as_str(), "' (declared: [", (ds.clone().join(&", ".to_string())).as_str(), "])"].concat(),
@@ -1853,7 +1853,7 @@ pub fn resource_use_name_at(
 }
 
 pub fn resource_use_resource(n: Rc<Node>) -> Rc<Node> {
-    match n.children.clone().first().cloned() {
+    match n.children.first().cloned() {
         Some(v) => v.clone(),
         std::option::Option::None => make_expr_error_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -2122,7 +2122,7 @@ pub fn has_child_named(
 }
 
 pub fn param_node_type_expr(n: Rc<Node>) -> Rc<Node> {
-    match n.children.clone().first().cloned() {
+    match n.children.first().cloned() {
         Some(v) => v.clone(),
         std::option::Option::None => make_expr_error_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -2134,7 +2134,7 @@ pub fn param_node_type_expr(n: Rc<Node>) -> Rc<Node> {
 }
 
 pub fn param_node_default_value(n: Rc<Node>) -> Option<Rc<Node>> {
-    if ((n.children.clone().len() as i64) > 1) {
+    if ((n.children.len() as i64) > 1) {
         n.children.clone().get((1) as usize).cloned()
     } else {
         std::option::Option::None
@@ -2195,7 +2195,7 @@ pub fn field_node_name_at(
 }
 
 pub fn field_node_type_expr(n: Rc<Node>) -> Rc<Node> {
-    match n.children.clone().first().cloned() {
+    match n.children.first().cloned() {
         Some(v) => v.clone(),
         std::option::Option::None => make_expr_error_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -2211,7 +2211,7 @@ pub fn field_node_cardinality(n: Rc<Node>) -> Cardinality {
 }
 
 pub fn field_node_default_value(n: Rc<Node>) -> Option<Rc<Node>> {
-    if ((n.children.clone().len() as i64) > 1) {
+    if ((n.children.len() as i64) > 1) {
         n.children.clone().get((1) as usize).cloned()
     } else {
         std::option::Option::None
@@ -2434,7 +2434,7 @@ pub fn arg_name_at(
 }
 
 pub fn arg_value(n: Rc<Node>) -> Rc<Node> {
-    match n.children.clone().first().cloned() {
+    match n.children.first().cloned() {
         Some(v) => v.clone(),
         std::option::Option::None => make_expr_error_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -2453,15 +2453,15 @@ pub fn arm_pattern(n: Rc<Node>) -> Rc<MatchPattern> {
 }
 
 pub fn arm_guard(n: Rc<Node>) -> Option<Rc<Node>> {
-    if ((n.children.clone().len() as i64) == 2) {
-        n.children.clone().first().cloned()
+    if ((n.children.len() as i64) == 2) {
+        n.children.first().cloned()
     } else {
         std::option::Option::None
     }
 }
 
 pub fn arm_body(n: Rc<Node>) -> Rc<Node> {
-    match n.children.clone().last().cloned() {
+    match n.children.last().cloned() {
         Some(v) => v.clone(),
         std::option::Option::None => make_expr_error_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -2480,7 +2480,7 @@ pub fn field_init_node_name_at(
 }
 
 pub fn field_init_node_value(n: Rc<Node>) -> Rc<Node> {
-    match n.children.clone().first().cloned() {
+    match n.children.first().cloned() {
         Some(v) => v.clone(),
         std::option::Option::None => make_expr_error_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -3384,7 +3384,7 @@ pub fn is_file_transport(
 }
 
 pub fn is_bare_transport(t: Rc<Node>) -> bool {
-    ((((t.properties.clone().len() as i64) == 0) && ((t.children.clone().len() as i64) == 0))
+    ((((t.properties.len() as i64) == 0) && ((t.children.len() as i64) == 0))
         && (t.body.clone() == std::option::Option::None))
 }
 
@@ -3815,7 +3815,7 @@ pub fn expr_has_non_tail_self_call(
             }
             crate::v1_std_core::ExprData::ExprBlock => {
                 let ss = texpr.children.clone();
-                let ss_count = (ss.clone().len() as i64);
+                let ss_count = (ss.len() as i64);
                 if (ss_count.clone() == 0) {
                     false
                 } else {
@@ -3838,7 +3838,7 @@ pub fn expr_has_non_tail_self_call(
                                 source_indices.clone(),
                             )
                         });
-                        let last_bad = match ss.clone().last().cloned() {
+                        let last_bad = match ss.last().cloned() {
                             Some(last_expr) => expr_has_non_tail_self_call(
                                 last_expr.clone(),
                                 fn_name.clone(),
@@ -4511,7 +4511,7 @@ pub fn build_newline_index(file: String, source: String) -> Rc<NewlineIndex> {
         let _ = v1_rt::record_host_text_chars_conversion();
         newline_index_from_chars(
             file,
-            Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>()),
+            Rc::new(source.chars().map(|c| c as i64).collect::<Vec<_>>()),
         )
     }
 }
@@ -4605,7 +4605,7 @@ pub fn locate_span(
                 }),
             }),
             Some(index) => {
-                let src_len = (index.char_codes.clone().len() as i64);
+                let src_len = (index.char_codes.len() as i64);
                 if (((span.start.clone() < 0) || (span.end.clone() < span.start.clone()))
                     || (span.end.clone() > src_len.clone()))
                 {
@@ -4721,7 +4721,7 @@ pub fn located_span_of(
 
 pub fn source_line_at(index: Rc<NewlineIndex>, line: i64) -> String {
     {
-        let src_len = (index.char_codes.clone().len() as i64);
+        let src_len = (index.char_codes.len() as i64);
         let line_start = if (line.clone() <= 1) {
             0
         } else {

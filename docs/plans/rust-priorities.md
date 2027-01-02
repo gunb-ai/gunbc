@@ -21,7 +21,7 @@ With all three snapshots counted the same way, retained Rust fell by **8,167 lin
 | Change in #19153 | −3 | −1,812 | −2,220 | −4,032 | −66 | −4,098 |
 | Change since previous inventory | +7 | −8,464 | +297 | −8,167 | +6,976 | −1,191 |
 
-The previous report counted 159,199 retained lines. This table includes the 41 lines in [std_logic.rs](../../src/v1/stage0/src/std_logic.rs), a historical output that the [seed now retains](../../src/v2/compiler/self_host/seed_retention_frontier.dag#L115). Counting nested items and statements in the old snapshot assigns 988 more lines to tests and hooks. Both adjustments are applied before computing the changes.
+The previous report counted 159,199 retained lines. This table includes the 41 lines in [std_logic.rs](https://github.com/gunb-ai/gunbc/blob/028a3a0e5ecaebc1293856fbd14af8e955b455da/src/v1/stage0/src/std_logic.rs), a generated file the [seed retained at that revision](https://github.com/gunb-ai/gunbc/blob/028a3a0e5ecaebc1293856fbd14af8e955b455da/src/v2/compiler/self_host/seed_retention_frontier.dag#L115). Counting nested items and statements in the old snapshot assigns 988 more lines to tests and hooks. Both adjustments are applied before computing the changes.
 
 ## Which work retires the files?
 

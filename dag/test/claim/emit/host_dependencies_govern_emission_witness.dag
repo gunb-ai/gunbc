@@ -10,8 +10,7 @@ data foundation: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow = g
   crate_dir: "src/v1/fixture_runtime",
   kind: gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate,
   modules: ["fixture_runtime_module"],
-  reexport_packages: [],
-  carries_non_empty_wrappers: false
+  reexport_packages: []
 }
 
 data added_row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow = gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
@@ -19,14 +18,13 @@ data added_row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow = gu
   crate_dir: "src/v1/fixture_added_host_crate",
   kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
   modules: ["fixture_added_module"],
-  reexport_packages: ["fixture-runtime"],
-  carries_non_empty_wrappers: false
+  reexport_packages: ["fixture-runtime"]
 }
 
 fn forwards(host_dependencies: std.types.List<String>, expected: std.types.List<extdeps.rust.cargo.CargoFeature>) -> Bool {
   match v1.compiler.stage0_crates.partition_crate_plan_outcome_over(rows: [foundation, added_row], host_dependencies: host_dependencies, registry_dependencies: []) {
     v1.compiler.stage0_crates.Stage0CratePlanOk { plan } => {
-      let planned = plan.crates |> filter(c => c.package_name == added)
+      let planned = plan.crates |> filter(c => c.row.package_name == added)
       (planned |> count) == 1 && all(planned, c => c.features == expected)
     }
     _ => false
