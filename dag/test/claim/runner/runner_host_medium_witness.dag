@@ -737,3 +737,37 @@ test fn a_unit_without_a_baked_release_still_follows_its_own_row_architecture() 
     _ => false
   }
 }
+
+fn unit_stage_name_order(stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage>) -> std.types.List<String> {
+  map(stages, s => s.name as String)
+}
+
+fn unit_runner_host_up_stage_order() -> std.types.List<String> {
+  [
+    gunbc.runner.runner_host_medium.runner_host_section_boot_media as String,
+    gunbc.runner.runner_host_medium.runner_host_section_tarball_digest as String,
+    gunbc.runner.runner_host_medium.runner_host_section_runner_clear as String,
+    gunbc.runner.runner_host_medium.runner_host_section_runner_dir as String,
+    gunbc.runner.runner_host_medium.runner_host_section_runner_extract as String,
+    gunbc.runner.runner_host_medium.runner_host_section_runner_listener as String,
+    gunbc.runner.runner_host_medium.runner_host_section_runner_account as String,
+    gunbc.runner.runner_host_medium.runner_host_section_release_dir as String,
+    gunbc.runner.runner_host_medium.runner_host_section_release_extract as String,
+    gunbc.runner.runner_host_medium.runner_host_section_host_key_gen as String,
+    gunbc.runner.runner_host_medium.runner_host_section_host_key_pub as String,
+    gunbc.runner.runner_host_medium.runner_host_section_host_key_fingerprint as String,
+    gunbc.runner.runner_host_medium.runner_host_section_fleet_authorized_keys as String,
+    gunbc.runner.runner_host_medium.runner_host_section_systemd as String,
+    gunbc.runner.runner_host_medium.runner_host_section_meminfo as String,
+    gunbc.runner.runner_host_medium.runner_host_section_nproc as String,
+    gunbc.runner.runner_host_medium.runner_host_section_machine as String,
+  ]
+}
+
+test fn the_baked_release_runner_program_renders_every_stage_in_the_order_the_single_list_had() -> Bool {
+  join(unit_stage_name_order(stages: unit_up_stages(baked: baked_choice())), ",") == join(unit_runner_host_up_stage_order(), ",")
+}
+
+test fn the_runner_program_without_a_baked_release_renders_the_same_order_without_the_two_release_stages() -> Bool {
+  join(unit_stage_name_order(stages: unit_up_stages(baked: not_baked_choice())), ",") == join(filter(unit_runner_host_up_stage_order(), n => n != (gunbc.runner.runner_host_medium.runner_host_section_release_dir as String) && n != (gunbc.runner.runner_host_medium.runner_host_section_release_extract as String)), ",")
+}
