@@ -1625,9 +1625,24 @@ type TargetOperatorShape
   | MethodIdent { ident: v2.std.node.Symbol }
   | OperandUnchanged
 
+type TargetOperatorAssociativity
+  = TargetOperatorAssociativityLeft
+  | TargetOperatorAssociativityNonAssociative
+
+type TargetOperatorGrouping {
+  binding_power: Int
+  associativity: std.optional.Optional<v2.std.compilers.target_model.TargetOperatorAssociativity>
+}
+
 type TargetOperatorRealization {
   operation: CanonicalOperation
   shape: TargetOperatorShape
+  grouping: std.optional.Optional<v2.std.compilers.target_model.TargetOperatorGrouping>
+}
+
+type TargetValueExpressionPair {
+  left: v2.std.compilers.target_model.TargetValueExpression
+  right: v2.std.compilers.target_model.TargetValueExpression
 }
 
 type TargetBindingRefShape {
@@ -2509,6 +2524,14 @@ fn target_operator_realization_wire_malformed_diagnostic(row: v2.std.node.Node) 
   }
 }
 
+fn target_operator_realization_row_malformed_diagnostic(row: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^target_operator_realization_row_malformed,
+    at: v2.std.diagnostic.node_locus(node: row),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
 fn target_operator_realization_row_wire_schema_valid(row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Bool> {
   match row.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
@@ -2522,6 +2545,11 @@ fn target_operator_realization_row_wire_schema_valid(row: v2.std.node.Node) -> v
         children: row.children
       ) != 1 {
         v2.std.diagnostic.outcome_rejected(target_operator_realization_wire_malformed_diagnostic(row: row))
+      } else if v2.std.node.name_occurrences(
+        name: ^target_operator_realization_field_grouping,
+        children: row.children
+      ) > 1 {
+        v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: row))
       } else {
         match fold(
           row.children,
@@ -2532,6 +2560,7 @@ fn target_operator_realization_row_wire_schema_valid(row: v2.std.node.Node) -> v
                 v2.std.node.Authored { name: n } =>
                   n == ^target_operator_realization_field_operation
                   || n == ^target_operator_realization_field_shape
+                  || n == ^target_operator_realization_field_grouping
                 v2.std.node.StructuralLabel { label: _ } => false
                 v2.std.node.Positional => false
               }
@@ -2574,10 +2603,25 @@ fn target_operator_realization_from_wire_row(row: v2.std.node.Node) -> v2.std.di
                   v2.std.diagnostic.bind_outcome(
                     o: target_operator_shape_from_wire_node(wire: shape_wire),
                     f: fn(shape) {
-                      v2.std.diagnostic.outcome_accepted(
-                        TargetOperatorRealization {
-                          operation: canonical_op,
-                          shape: shape
+                      v2.std.diagnostic.bind_outcome(
+                        o: v2.std.compilers.target_model.target_operator_realization_grouping_optional(row: row),
+                        f: fn(grouping) {
+                          if !v2.std.compilers.target_model.target_operator_grouping_matches_shape(
+                            shape: shape,
+                            grouping: grouping
+                          ) {
+                            v2.std.diagnostic.outcome_rejected(
+                              v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: row)
+                            )
+                          } else {
+                            v2.std.diagnostic.outcome_accepted(
+                              v2.std.compilers.target_model.TargetOperatorRealization {
+                                operation: canonical_op,
+                                shape: shape,
+                                grouping: grouping
+                              }
+                            )
+                          }
                         }
                       )
                     }
@@ -2608,6 +2652,264 @@ fn target_operator_realization_node(
       )
     ]
   )
+}
+
+fn target_operator_grouping_binding_power_node(binding_power: Int) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_type_atom_node(
+    identity: v2.std.node.symbol_intern_lexeme(lexeme: std.integer.int_to_decimal_string(value: binding_power))
+  )
+}
+
+fn target_operator_associativity_node(associativity: TargetOperatorAssociativity) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_type_atom_node(
+    identity: match associativity {
+      v2.std.compilers.target_model.TargetOperatorAssociativityLeft => ^target_operator_associativity_left
+      v2.std.compilers.target_model.TargetOperatorAssociativityNonAssociative => ^target_operator_associativity_non_associative
+    }
+  )
+}
+
+fn target_operator_grouping_node(grouping: TargetOperatorGrouping) -> v2.std.node.Node {
+  match grouping.associativity {
+    std.optional.Absent =>
+      v2.std.compilers.target_model.target_model_type_conj_node(
+        children: [
+          v2.std.compilers.target_model.target_model_named_edge(
+            name: ^target_operator_grouping_field_binding_power,
+            target: v2.std.compilers.target_model.target_operator_grouping_binding_power_node(binding_power: grouping.binding_power)
+          )
+        ]
+      )
+    std.optional.Present { value: associativity } =>
+      v2.std.compilers.target_model.target_model_type_conj_node(
+        children: [
+          v2.std.compilers.target_model.target_model_named_edge(
+            name: ^target_operator_grouping_field_binding_power,
+            target: v2.std.compilers.target_model.target_operator_grouping_binding_power_node(binding_power: grouping.binding_power)
+          ),
+          v2.std.compilers.target_model.target_model_named_edge(
+            name: ^target_operator_grouping_field_associativity,
+            target: v2.std.compilers.target_model.target_operator_associativity_node(associativity: associativity)
+          )
+        ]
+      )
+  }
+}
+
+fn target_operator_realization_node_with_grouping(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  shape: v2.std.compilers.target_model.TargetOperatorShape,
+  grouping: v2.std.compilers.target_model.TargetOperatorGrouping
+) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_type_conj_node(
+    children: [
+      v2.std.compilers.target_model.target_model_named_edge(
+        name: ^target_operator_realization_field_operation,
+        target: v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: operation)
+      ),
+      v2.std.compilers.target_model.target_model_named_edge(
+        name: ^target_operator_realization_field_shape,
+        target: v2.std.compilers.target_model.target_model_operator_shape_wire_node(shape: shape)
+      ),
+      v2.std.compilers.target_model.target_model_named_edge(
+        name: ^target_operator_realization_field_grouping,
+        target: v2.std.compilers.target_model.target_operator_grouping_node(grouping: grouping)
+      )
+    ]
+  )
+}
+
+fn target_operator_grouping_from_wire_node(
+  wire: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetOperatorGrouping> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_operator_grouping_wire_schema_valid(wire: wire),
+    f: fn(_) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.node_query.find_named_child(root: wire, name: ^target_operator_grouping_field_binding_power),
+        f: fn(power_wire) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_operator_grouping_binding_power_value(wire: power_wire),
+            f: fn(binding_power) {
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.compilers.target_model.target_operator_grouping_associativity_optional(wire: wire),
+                f: fn(associativity) {
+                  v2.std.diagnostic.outcome_accepted(
+                    v2.std.compilers.target_model.TargetOperatorGrouping {
+                      binding_power: binding_power,
+                      associativity: associativity
+                    }
+                  )
+                }
+              )
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+fn target_operator_grouping_wire_schema_valid(
+  wire: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<Bool> {
+  match wire.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      if v2.std.node.name_occurrences(
+        name: ^target_operator_grouping_field_binding_power,
+        children: wire.children
+      ) != 1 {
+        v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+      } else if v2.std.node.name_occurrences(
+        name: ^target_operator_grouping_field_associativity,
+        children: wire.children
+      ) > 1 {
+        v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+      } else {
+        match fold(
+          wire.children,
+          init: true,
+          f: fn(acc, edge) {
+            if acc {
+              match edge.label {
+                v2.std.node.Authored { name: n } =>
+                  n == ^target_operator_grouping_field_binding_power
+                  || n == ^target_operator_grouping_field_associativity
+                v2.std.node.StructuralLabel { label: _ } => false
+                v2.std.node.Positional => false
+              }
+            } else {
+              false
+            }
+          }
+        ) {
+          true => v2.std.diagnostic.outcome_accepted(true)
+          false =>
+            v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+        }
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+  }
+}
+
+fn target_operator_grouping_binding_power_value(
+  wire: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<Int> {
+  match wire.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      if std.algebra.length(xs: wire.children) != 0 {
+        v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+      } else {
+        match v2.std.integer.integer_lexeme_to_int_optional(lexeme: v2.std.node.symbol_lexeme(sym: id)) {
+          std.optional.Present { value: binding_power } =>
+            v2.std.diagnostic.outcome_accepted(value: binding_power)
+          std.optional.Absent =>
+            v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+        }
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+    v2.std.node.ComputationNode { behavior: _ } =>
+      v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+  }
+}
+
+fn target_operator_grouping_associativity_optional(
+  wire: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.compilers.target_model.TargetOperatorAssociativity>> {
+  match v2.std.node_query.find_named_child(root: wire, name: ^target_operator_grouping_field_associativity) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent())
+    v2.std.diagnostic.Accepted { value: edge_wire, diagnostics: _ } =>
+      match edge_wire.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+          if std.algebra.length(xs: edge_wire.children) != 0 {
+            v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+          } else if id == ^target_operator_associativity_left {
+            v2.std.diagnostic.outcome_accepted(
+              value: std.optional.optional_present(value: v2.std.compilers.target_model.TargetOperatorAssociativityLeft)
+            )
+          } else if id == ^target_operator_associativity_non_associative {
+            v2.std.diagnostic.outcome_accepted(
+              value: std.optional.optional_present(value: v2.std.compilers.target_model.TargetOperatorAssociativityNonAssociative)
+            )
+          } else {
+            v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+          }
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+          v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+          v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+          v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+          v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+        v2.std.node.ComputationNode { behavior: _ } =>
+          v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_operator_realization_wire_malformed_diagnostic(row: wire))
+      }
+  }
+}
+
+fn target_operator_grouping_matches_shape(
+  shape: v2.std.compilers.target_model.TargetOperatorShape,
+  grouping: std.optional.Optional<v2.std.compilers.target_model.TargetOperatorGrouping>
+) -> Bool {
+  match shape {
+    v2.std.compilers.target_model.InfixToken { token: _ } =>
+      match grouping {
+        std.optional.Absent => true
+        std.optional.Present { value: g } => match g.associativity {
+          std.optional.Present { value: _ } => true
+          std.optional.Absent => false
+        }
+      }
+    v2.std.compilers.target_model.PrefixToken { token: _ } =>
+      match grouping {
+        std.optional.Absent => true
+        std.optional.Present { value: g } => match g.associativity {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        }
+      }
+    v2.std.compilers.target_model.CallIdent { ident: _ } => true
+    v2.std.compilers.target_model.MethodIdent { ident: _ } => true
+    v2.std.compilers.target_model.OperandUnchanged =>
+      match grouping {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
+      }
+  }
+}
+
+fn target_operator_realization_grouping_optional(
+  row: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<v2.std.compilers.target_model.TargetOperatorGrouping>> {
+  match v2.std.node_query.find_named_child(root: row, name: ^target_operator_realization_field_grouping) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(value: std.optional.optional_absent())
+    v2.std.diagnostic.Accepted { value: wire, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_operator_grouping_from_wire_node(wire: wire),
+        f: fn(grouping) {
+          v2.std.diagnostic.outcome_accepted(value: std.optional.optional_present(value: grouping))
+        }
+      )
+  }
 }
 
 fn target_operator_realizations_catalog_node(rows: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
@@ -5063,7 +5365,7 @@ fn target_value_expression_list_introduction_element_tokens(
           v2.std.diagnostic.Rejected { diagnostics: r } => acc
           v2.std.diagnostic.Accepted { value: rest, diagnostics: d } =>
             v2.std.diagnostic.bind_outcome(
-              o: target_value_expression_to_concrete_tokens(expr: element, projection: projection, catalog: catalog),
+              o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(expr: element, projection: projection, catalog: catalog),
               f: fn(element_tokens) {
                 v2.std.diagnostic.outcome_accepted(
                   std.algebra.list_append(
@@ -5310,7 +5612,9 @@ fn target_value_expr_primitive_apply_wire_schema_valid(wire: v2.std.node.Node) -
   }
 }
 
-fn target_value_expr_primitive_apply_operand_bindings(wire: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Symbol>> {
+fn target_value_expr_primitive_apply_operands(
+  wire: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.TargetValueExpression>> {
   v2.std.diagnostic.bind_outcome(
     o: target_value_expr_primitive_apply_wire_schema_valid(wire: wire),
     f: fn(_) {
@@ -5320,17 +5624,17 @@ fn target_value_expr_primitive_apply_operand_bindings(wire: v2.std.node.Node) ->
         f: fn(acc, edge) {
           match acc {
             v2.std.diagnostic.Rejected { diagnostics: r } => acc
-            v2.std.diagnostic.Accepted { value: bindings, diagnostics: d } =>
+            v2.std.diagnostic.Accepted { value: operands, diagnostics: d } =>
               match edge.label {
                 v2.std.node.Authored { name: n } =>
                   if n == ^target_value_expr_field_operation {
                     acc
                   } else if n == ^target_value_expr_field_operand {
                     v2.std.diagnostic.bind_outcome(
-                      o: target_value_expr_operand_wire_binding(operand_wire: edge.target),
-                      f: fn(binding) {
+                      o: v2.std.compilers.target_model.target_value_expression_reify_from_wire(wire: edge.target),
+                      f: fn(operand) {
                         v2.std.diagnostic.outcome_accepted(
-                          std.algebra.list_snoc_item(xs: bindings, item: binding)
+                          std.algebra.list_snoc_item(xs: operands, item: operand)
                         )
                       }
                     )
@@ -5351,8 +5655,8 @@ fn target_value_expr_primitive_apply_operand_bindings(wire: v2.std.node.Node) ->
           }
         }
       ) {
-        v2.std.diagnostic.Accepted { value: bindings, diagnostics: d } =>
-          v2.std.diagnostic.Accepted { value: bindings, diagnostics: d }
+        v2.std.diagnostic.Accepted { value: operands, diagnostics: d } =>
+          v2.std.diagnostic.Accepted { value: operands, diagnostics: d }
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
     }
@@ -6066,6 +6370,32 @@ fn target_operator_realization_row_matches_canonical_op(
   }
 }
 
+fn target_operator_realization_row_any_operation_child_matches(
+  row: v2.std.node.Node,
+  canonical_op: v2.std.compilers.target_model.CanonicalOperation
+) -> Bool {
+  fold(
+    row.children,
+    init: false,
+    f: fn(acc, edge) {
+      if acc {
+        true
+      } else {
+        match edge.label {
+          v2.std.node.Authored { name: n } =>
+            n == ^target_operator_realization_field_operation
+            && v2.std.compilers.target_model.canonical_operation_wire_matches_operation(
+              wire: edge.target,
+              operation: canonical_op
+            )
+          v2.std.node.StructuralLabel { label: _ } => false
+          v2.std.node.Positional => false
+        }
+      }
+    }
+  )
+}
+
 fn target_operator_realization_catalog_wire_schema_valid(catalog: v2.std.node.Node) -> v2.std.diagnostic.Outcome<Bool> {
   match catalog.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
@@ -6105,11 +6435,17 @@ fn target_operator_realization_catalog_wire_schema_valid_otherwise(catalog: v2.s
   )
 }
 
+type TargetOperatorRealizationRowScan
+  = NoRealizationRowSeen
+  | OneRealizationRowSeen { row: v2.std.node.Node }
+  | ManyRealizationRowsSeen
+  | MalformedRealizationRowSeen { row: v2.std.node.Node }
+
 fn target_operator_realization_catalog_lookup_step(
-  acc: v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.node.Node>,
+  acc: v2.std.compilers.target_model.TargetOperatorRealizationRowScan,
   row_node: v2.std.node.Node,
   canonical_op: CanonicalOperation
-) -> v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.node.Node> {
+) -> v2.std.compilers.target_model.TargetOperatorRealizationRowScan {
   match target_operator_realization_row_wire_schema_valid(row: row_node) {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       if target_operator_realization_row_matches_canonical_op(
@@ -6117,14 +6453,26 @@ fn target_operator_realization_catalog_lookup_step(
         canonical_op: canonical_op
       ) {
         match acc {
-          v2.std.passing_candidate_fold.NoPassingCandidate => v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row_node }
-          v2.std.passing_candidate_fold.OnePassingCandidate { candidate: _ } => v2.std.passing_candidate_fold.ManyPassingCandidates
-          v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.passing_candidate_fold.ManyPassingCandidates
+          v2.std.compilers.target_model.NoRealizationRowSeen => v2.std.compilers.target_model.OneRealizationRowSeen { row: row_node }
+          v2.std.compilers.target_model.OneRealizationRowSeen { row: _ } => v2.std.compilers.target_model.ManyRealizationRowsSeen
+          v2.std.compilers.target_model.ManyRealizationRowsSeen => v2.std.compilers.target_model.ManyRealizationRowsSeen
+          v2.std.compilers.target_model.MalformedRealizationRowSeen { row: seen } => v2.std.compilers.target_model.MalformedRealizationRowSeen { row: seen }
         }
       } else {
         acc
       }
-    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      if v2.std.compilers.target_model.target_operator_realization_row_any_operation_child_matches(
+        row: row_node,
+        canonical_op: canonical_op
+      ) {
+        match acc {
+          v2.std.compilers.target_model.MalformedRealizationRowSeen { row: seen } => v2.std.compilers.target_model.MalformedRealizationRowSeen { row: seen }
+          _ => v2.std.compilers.target_model.MalformedRealizationRowSeen { row: row_node }
+        }
+      } else {
+        acc
+      }
   }
 }
 
@@ -6132,6 +6480,7 @@ type TargetOperatorRealizationRefusal
   = TargetOperatorRealizationRowMissing { operation: std.decl_ref.DeclarationRef }
   | TargetOperatorRealizationRowAmbiguous { operation: std.decl_ref.DeclarationRef }
   | TargetOperatorRealizationRowDecodeInvalid { row: v2.std.node.Node }
+  | TargetOperatorRealizationRowMalformed { row: v2.std.node.Node }
   | TargetOperatorRealizationCatalogUnreadable
 
 type TargetOperatorRealizationRowVerdict
@@ -6168,7 +6517,7 @@ fn target_operator_realization_catalog_rows_lookup(
     v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match fold(
         catalog.children,
-        init: v2.std.passing_candidate_fold.NoPassingCandidate,
+        init: v2.std.compilers.target_model.NoRealizationRowSeen,
         f: fn(acc, e) {
           match e.label {
             v2.std.node.Authored { name: n } =>
@@ -6186,12 +6535,12 @@ fn target_operator_realization_catalog_rows_lookup(
           }
         }
       ) {
-        v2.std.passing_candidate_fold.NoPassingCandidate =>
+        v2.std.compilers.target_model.NoRealizationRowSeen =>
           target_operator_realization_row_refused(
             cause: TargetOperatorRealizationRowMissing { operation: canonical_op.declaration },
             diagnostic: target_operator_realization_catalog_miss_diagnostic(catalog: catalog)
           )
-        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row_node } =>
+        v2.std.compilers.target_model.OneRealizationRowSeen { row: row_node } =>
           match target_operator_realization_from_wire_row(row: row_node) {
             v2.std.diagnostic.Accepted { value: row, diagnostics: _ } => TargetOperatorRealizationRowHit { row: row }
             v2.std.diagnostic.Rejected { diagnostics: r } =>
@@ -6200,10 +6549,15 @@ fn target_operator_realization_catalog_rows_lookup(
                 diagnostics: r
               }
           }
-        v2.std.passing_candidate_fold.ManyPassingCandidates =>
+        v2.std.compilers.target_model.ManyRealizationRowsSeen =>
           target_operator_realization_row_refused(
             cause: TargetOperatorRealizationRowAmbiguous { operation: canonical_op.declaration },
             diagnostic: target_operator_realization_catalog_ambiguous_diagnostic(catalog: catalog)
+          )
+        v2.std.compilers.target_model.MalformedRealizationRowSeen { row: row_node } =>
+          v2.std.compilers.target_model.target_operator_realization_row_refused(
+            cause: v2.std.compilers.target_model.TargetOperatorRealizationRowMalformed { row: row_node },
+            diagnostic: v2.std.compilers.target_model.target_operator_realization_row_malformed_diagnostic(row: row_node)
           )
       }
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => target_operator_realization_catalog_lookup_otherwise(catalog: catalog)
@@ -6379,116 +6733,393 @@ fn target_value_expression_binding_refs_intersperse_separator(
 fn target_operator_shape_emit_primitive_apply_tokens(
   shape: TargetOperatorShape,
   projection: TargetValueExpressionProjection,
-  bindings: std.types.List<v2.std.node.Symbol>,
+  operands: std.types.List<v2.std.compilers.target_model.TargetValueExpression>,
+  grouping: std.optional.Optional<v2.std.compilers.target_model.TargetOperatorGrouping>,
+  catalog: v2.std.compilers.target_model.TargetRealizationCatalog,
   expr: TargetValueExpression
 ) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
   match shape {
     InfixToken { token: op_token } =>
-      if std.algebra.length(xs: bindings) != 2 {
-        v2.std.diagnostic.outcome_rejected(
-          target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
-        )
-      } else {
-        match std.algebra.list_at_optional(xs: bindings, index: 0) {
-          std.optional.Absent =>
-            v2.std.diagnostic.outcome_rejected(
-              target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
-            )
-          std.optional.Present { value: left_binding } =>
-            match std.algebra.list_at_optional(xs: bindings, index: 1) {
-              std.optional.Absent =>
-                v2.std.diagnostic.outcome_rejected(
-                  target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
-                )
-              std.optional.Present { value: right_binding } =>
-                v2.std.diagnostic.outcome_accepted(
-                  std.algebra.Cons {
-                    head: target_value_expression_binding_ref_token(
-                      binding: left_binding,
-                      projection: projection
-                    ),
-                    tail: std.algebra.Cons {
-                      head: FixedToken { token_class: op_token },
-                      tail: std.algebra.Cons {
-                        head: target_value_expression_binding_ref_token(
-                          binding: right_binding,
-                          projection: projection
-                        ),
-                        tail: std.algebra.Empty
-                      }
-                    }
-                  }
-                )
+      match v2.std.compilers.target_model.target_value_expression_operands_pair(operands: operands) {
+        std.optional.Present { value: pair } =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_value_expression_operand_grouped_tokens(
+              operand: pair.left,
+              at_right: false,
+              delimited: false,
+              enclosing_grouping: grouping,
+              projection: projection,
+              catalog: catalog
+            ),
+            f: fn(left_tokens) {
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.compilers.target_model.target_value_expression_operand_grouped_tokens(
+                  operand: pair.right,
+                  at_right: true,
+                  delimited: false,
+                  enclosing_grouping: grouping,
+                  projection: projection,
+                  catalog: catalog
+                ),
+                f: fn(right_tokens) {
+                  v2.std.diagnostic.outcome_accepted(
+                    std.algebra.list_append(
+                      left: std.algebra.list_append(
+                        left: left_tokens,
+                        right: std.algebra.Cons {
+                          head: v2.std.compilers.target_model.FixedToken { token_class: op_token },
+                          tail: std.algebra.Empty
+                        }
+                      ),
+                      right: right_tokens
+                    )
+                  )
+                }
+              )
             }
-        }
+          )
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.compilers.target_model.target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
+          )
       }
     PrefixToken { token: op_token } =>
-      if std.algebra.length(xs: bindings) != 1 {
-        v2.std.diagnostic.outcome_rejected(
-          target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
-        )
-      } else {
-        match std.algebra.list_at_optional(xs: bindings, index: 0) {
-          std.optional.Absent =>
-            v2.std.diagnostic.outcome_rejected(
-              target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
-            )
-          std.optional.Present { value: binding } =>
-            v2.std.diagnostic.outcome_accepted(
-              std.algebra.Cons {
-                head: FixedToken { token_class: op_token },
-                tail: std.algebra.Cons {
-                  head: target_value_expression_binding_ref_token(
-                    binding: binding,
-                    projection: projection
-                  ),
-                  tail: std.algebra.Empty
-                }
-              }
-            )
-        }
+      match v2.std.compilers.target_model.target_value_expression_operands_single(operands: operands) {
+        std.optional.Present { value: operand } =>
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_value_expression_operand_grouped_tokens(
+              operand: operand,
+              at_right: true,
+              delimited: false,
+              enclosing_grouping: grouping,
+              projection: projection,
+              catalog: catalog
+            ),
+            f: fn(operand_tokens) {
+              v2.std.diagnostic.outcome_accepted(
+                std.algebra.list_append(
+                  left: std.algebra.Cons {
+                    head: v2.std.compilers.target_model.FixedToken { token_class: op_token },
+                    tail: std.algebra.Empty
+                  },
+                  right: operand_tokens
+                )
+              )
+            }
+          )
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.compilers.target_model.target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
+          )
       }
     CallIdent { ident: callee } =>
-      v2.std.diagnostic.outcome_accepted(
-        std.algebra.list_append(
-          left: std.algebra.list_append(
-            left: std.algebra.Cons {
-              head: FixedToken { token_class: projection.primitive_apply_form.open },
-              tail: std.algebra.Cons {
-                head: FixedToken { token_class: callee },
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_value_expression_operands_tokens(
+          operands: operands,
+          delimited: true,
+          projection: projection,
+          catalog: catalog
+        ),
+        f: fn(argument_tokens) {
+          v2.std.diagnostic.outcome_accepted(
+            std.algebra.list_append(
+              left: std.algebra.list_append(
+                left: std.algebra.Cons {
+                  head: v2.std.compilers.target_model.FixedToken { token_class: projection.primitive_apply_form.open },
+                  tail: std.algebra.Cons {
+                    head: v2.std.compilers.target_model.FixedToken { token_class: callee },
+                    tail: std.algebra.Empty
+                  }
+                },
+                right: argument_tokens
+              ),
+              right: std.algebra.Cons {
+                head: v2.std.compilers.target_model.FixedToken { token_class: projection.primitive_apply_form.close },
                 tail: std.algebra.Empty
               }
-            },
-            right: target_value_expression_binding_refs_intersperse_separator(
-              bindings: bindings,
-              projection: projection,
-              separator: projection.primitive_apply_form.separator
             )
-          ),
-          right: std.algebra.Cons {
-            head: FixedToken { token_class: projection.primitive_apply_form.close },
-            tail: std.algebra.Empty
-          }
-        )
+          )
+        }
       )
-    MethodIdent { ident: _ } =>
+    v2.std.compilers.target_model.MethodIdent { ident: _ } =>
       v2.std.diagnostic.outcome_rejected(
-        target_value_expression_emit_operator_shape_unsupported_diagnostic(expr: expr)
+        v2.std.compilers.target_model.target_value_expression_emit_operator_shape_unsupported_diagnostic(expr: expr)
       )
-    OperandUnchanged =>
-      match bindings {
-        std.algebra.Cons { head: binding, tail: std.algebra.Empty } =>
-          v2.std.diagnostic.outcome_accepted(
-            std.algebra.Cons {
-              head: target_value_expression_binding_ref_token(binding: binding, projection: projection),
+    v2.std.compilers.target_model.OperandUnchanged =>
+      match v2.std.compilers.target_model.target_value_expression_operands_single(operands: operands) {
+        std.optional.Present { value: operand } =>
+          v2.std.compilers.target_model.target_value_expression_single_value_tokens(
+            expr: operand,
+            projection: projection,
+            catalog: catalog
+          )
+        std.optional.Absent =>
+          v2.std.diagnostic.outcome_rejected(
+            v2.std.compilers.target_model.target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
+          )
+      }
+  }
+}
+
+fn target_value_expression_operands_pair(
+  operands: std.types.List<v2.std.compilers.target_model.TargetValueExpression>
+) -> std.optional.Optional<v2.std.compilers.target_model.TargetValueExpressionPair> {
+  match operands {
+    std.algebra.Cons {
+      head: left,
+      tail: std.algebra.Cons { head: right, tail: std.algebra.Empty }
+    } =>
+      std.optional.optional_present(value: v2.std.compilers.target_model.TargetValueExpressionPair { left: left, right: right })
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn target_value_expression_operands_single(
+  operands: std.types.List<v2.std.compilers.target_model.TargetValueExpression>
+) -> std.optional.Optional<v2.std.compilers.target_model.TargetValueExpression> {
+  match operands {
+    std.algebra.Cons { head: operand, tail: std.algebra.Empty } =>
+      std.optional.optional_present(value: operand)
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn target_value_expression_operands_tokens(
+  operands: std.types.List<v2.std.compilers.target_model.TargetValueExpression>,
+  delimited: Bool,
+  projection: v2.std.compilers.target_model.TargetValueExpressionProjection,
+  catalog: v2.std.compilers.target_model.TargetRealizationCatalog
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>> {
+  match fold(
+    xs: operands,
+    init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty),
+    f: fn(acc, operand) {
+      v2.std.diagnostic.bind_outcome(
+        o: acc,
+        f: fn(acc_tokens) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_value_expression_operand_grouped_tokens(
+              operand: operand,
+              at_right: true,
+              delimited: delimited,
+              enclosing_grouping: std.optional.optional_absent(),
+              projection: projection,
+              catalog: catalog
+            ),
+            f: fn(operand_tokens) {
+              v2.std.diagnostic.outcome_accepted(
+                value: if std.algebra.length(xs: acc_tokens) == 0 {
+                  operand_tokens
+                } else {
+                  std.algebra.list_append(
+                    left: std.algebra.list_append(
+                      left: acc_tokens,
+                      right: std.algebra.Cons {
+                        head: v2.std.compilers.target_model.FixedToken { token_class: projection.primitive_apply_form.separator },
+                        tail: std.algebra.Empty
+                      }
+                    ),
+                    right: operand_tokens
+                  )
+                }
+              )
+            }
+          )
+        }
+      )
+    }
+  ) {
+    v2.std.diagnostic.Accepted { value: tokens, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: tokens, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+  }
+}
+
+fn target_value_expr_let_operand_token_separated_diagnostic(expr: TargetValueExpression) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
+    reason: ^target_value_expr_let_operand_token_separated,
+    at: v2.std.diagnostic.node_locus(node: expr.node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+  }
+}
+
+fn target_value_expression_operand_let_separated_by_token(
+  operand: v2.std.compilers.target_model.TargetValueExpression,
+  projection: v2.std.compilers.target_model.TargetValueExpressionProjection
+) -> Bool {
+  match operand.kind {
+    v2.std.compilers.target_model.TargetValueExprBindLet =>
+      match projection.let_form.in_token {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+fn target_value_expression_single_value_tokens(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  projection: v2.std.compilers.target_model.TargetValueExpressionProjection,
+  catalog: v2.std.compilers.target_model.TargetRealizationCatalog
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>> {
+  if v2.std.compilers.target_model.target_value_expression_operand_let_separated_by_token(operand: expr, projection: projection) {
+    v2.std.diagnostic.outcome_rejected(
+      v2.std.compilers.target_model.target_value_expr_let_operand_token_separated_diagnostic(expr: expr)
+    )
+  } else {
+    v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
+      expr: expr,
+      projection: projection,
+      catalog: catalog
+    )
+  }
+}
+
+fn target_value_expression_conditional_arm_tokens(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  delimiter: std.optional.Optional<v2.std.node.Symbol>,
+  projection: v2.std.compilers.target_model.TargetValueExpressionProjection,
+  catalog: v2.std.compilers.target_model.TargetRealizationCatalog
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>> {
+  match delimiter {
+    std.optional.Present { value: _ } =>
+      v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
+        expr: expr,
+        projection: projection,
+        catalog: catalog
+      )
+    std.optional.Absent =>
+      v2.std.compilers.target_model.target_value_expression_single_value_tokens(
+        expr: expr,
+        projection: projection,
+        catalog: catalog
+      )
+  }
+}
+
+fn target_value_expression_operand_grouped_tokens(
+  operand: v2.std.compilers.target_model.TargetValueExpression,
+  at_right: Bool,
+  delimited: Bool,
+  enclosing_grouping: std.optional.Optional<v2.std.compilers.target_model.TargetOperatorGrouping>,
+  projection: v2.std.compilers.target_model.TargetValueExpressionProjection,
+  catalog: v2.std.compilers.target_model.TargetRealizationCatalog
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.ConcreteSyntaxToken>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(expr: operand, projection: projection, catalog: catalog),
+    f: fn(tokens) {
+      if !v2.std.compilers.target_model.target_value_expression_operand_needs_grouping(
+        operand: operand,
+        at_right: at_right,
+        delimited: delimited,
+        enclosing_grouping: enclosing_grouping,
+        catalog: catalog
+      ) {
+        v2.std.diagnostic.outcome_accepted(value: tokens)
+      } else {
+        v2.std.diagnostic.outcome_accepted(
+          value: std.algebra.list_append(
+            left: std.algebra.list_append(
+              left: std.algebra.Cons {
+                head: v2.std.compilers.target_model.FixedToken { token_class: projection.primitive_apply_form.open },
+                tail: std.algebra.Empty
+              },
+              right: tokens
+            ),
+            right: std.algebra.Cons {
+              head: v2.std.compilers.target_model.FixedToken { token_class: projection.primitive_apply_form.close },
               tail: std.algebra.Empty
             }
           )
-        _ =>
-          v2.std.diagnostic.outcome_rejected(
-            target_value_expression_emit_primitive_apply_arity_invalid_diagnostic(expr: expr)
-          )
+        )
       }
+    }
+  )
+}
+
+fn target_value_expression_operand_needs_grouping(
+  operand: v2.std.compilers.target_model.TargetValueExpression,
+  at_right: Bool,
+  delimited: Bool,
+  enclosing_grouping: std.optional.Optional<v2.std.compilers.target_model.TargetOperatorGrouping>,
+  catalog: v2.std.compilers.target_model.TargetRealizationCatalog
+) -> Bool {
+  if delimited {
+    false
+  } else {
+    match v2.std.compilers.target_model.target_value_expression_operand_operation(operand: operand) {
+      std.optional.Present { value: operand_op } =>
+        match v2.std.compilers.target_model.target_operator_realization_grouping_of(
+          catalog: catalog.operators,
+          canonical_op: operand_op
+        ) {
+          std.optional.Present { value: operand_grouping } =>
+            match enclosing_grouping {
+              std.optional.Absent => true
+              std.optional.Present { value: enclosing } =>
+                if operand_grouping.binding_power < enclosing.binding_power {
+                  true
+                } else if operand_grouping.binding_power > enclosing.binding_power {
+                  false
+                } else {
+                  at_right
+                  || (enclosing.associativity
+                    != std.optional.optional_present(value: v2.std.compilers.target_model.TargetOperatorAssociativityLeft))
+                }
+            }
+          std.optional.Absent => true
+        }
+      std.optional.Absent => !v2.std.compilers.target_model.target_value_expression_operand_is_primary(expr: operand)
+    }
+  }
+}
+
+fn target_value_expression_operand_operation(
+  operand: v2.std.compilers.target_model.TargetValueExpression
+) -> std.optional.Optional<v2.std.compilers.target_model.CanonicalOperation> {
+  match operand.kind {
+    v2.std.compilers.target_model.TargetValueExprPrimitiveApply =>
+      match v2.std.compilers.target_model.target_value_expr_primitive_apply_operation_from_wire(wire: operand.node) {
+        v2.std.diagnostic.Accepted { value: canonical_op, diagnostics: _ } =>
+          std.optional.optional_present(value: canonical_op)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+      }
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn target_value_expression_operand_is_primary(expr: TargetValueExpression) -> Bool {
+  match expr.kind {
+    v2.std.compilers.target_model.TargetValueExprBindingRef => true
+    v2.std.compilers.target_model.TargetValueExprBoolLiteral => true
+    v2.std.compilers.target_model.TargetValueExprIntLiteral => true
+    v2.std.compilers.target_model.TargetValueExprStringLiteral => true
+    v2.std.compilers.target_model.TargetValueExprCharUnicodeScalar => true
+    v2.std.compilers.target_model.TargetValueExprSymbolIdentity => true
+    v2.std.compilers.target_model.TargetValueExprSymbolToOwnedString => true
+    v2.std.compilers.target_model.TargetValueExprCallableApply => true
+    v2.std.compilers.target_model.TargetValueExprFieldAccess => true
+    v2.std.compilers.target_model.TargetValueExprListIntroduction => true
+    v2.std.compilers.target_model.TargetValueExprRecordConstruct => true
+    v2.std.compilers.target_model.TargetValueExprPrimitiveApply => false
+    v2.std.compilers.target_model.TargetValueExprEffectApply => false
+    v2.std.compilers.target_model.TargetValueExprConditional => false
+    v2.std.compilers.target_model.TargetValueExprBindLet => false
+    v2.std.compilers.target_model.TargetValueExprLoop => false
+    v2.std.compilers.target_model.TargetValueExprMatch => false
+    v2.std.compilers.target_model.TargetValueExprClosure => false
+    v2.std.compilers.target_model.TargetValueExprReferenceRcNew => false
+    v2.std.compilers.target_model.TargetValueExprReferenceBoxNew => false
+  }
+}
+
+fn target_operator_realization_grouping_of(
+  catalog: v2.std.node.Node,
+  canonical_op: v2.std.compilers.target_model.CanonicalOperation
+) -> std.optional.Optional<v2.std.compilers.target_model.TargetOperatorGrouping> {
+  match v2.std.compilers.target_model.target_operator_realization_catalog_lookup(catalog: catalog, canonical_op: canonical_op) {
+    v2.std.compilers.target_model.TargetOperatorRealizationRowHit { row: row } => row.grouping
+    v2.std.compilers.target_model.TargetOperatorRealizationRowRefused { cause: _, diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
@@ -6504,8 +7135,8 @@ fn target_value_expression_primitive_apply_to_concrete_tokens(
         o: target_value_expr_primitive_apply_operation_from_wire(wire: expr.node),
         f: fn(canonical_op) {
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expr_primitive_apply_operand_bindings(wire: expr.node),
-            f: fn(bindings) {
+            o: v2.std.compilers.target_model.target_value_expr_primitive_apply_operands(wire: expr.node),
+            f: fn(operands) {
               match target_operator_realization_catalog_lookup(
                 catalog: catalog.operators,
                 canonical_op: canonical_op
@@ -6514,7 +7145,9 @@ fn target_value_expression_primitive_apply_to_concrete_tokens(
                   target_operator_shape_emit_primitive_apply_tokens(
                     shape: operator_row.shape,
                     projection: projection,
-                    bindings: bindings,
+                    operands: operands,
+                    grouping: operator_row.grouping,
+                    catalog: catalog,
                     expr: expr
                   )
                 TargetOperatorRealizationRowRefused { cause: _, diagnostics: r } =>
@@ -6533,7 +7166,7 @@ fn target_value_expression_binding_ref_to_concrete_tokens(
   projection: TargetValueExpressionProjection
 ) -> v2.std.diagnostic.Outcome<std.types.List<ConcreteSyntaxToken>> {
   v2.std.diagnostic.bind_outcome(
-    o: target_value_expr_binding_ref_binding_from_wire(wire: expr.node),
+    o: v2.std.compilers.target_model.target_value_expr_operand_wire_binding(operand_wire: expr.node),
     f: fn(binding) {
       v2.std.diagnostic.outcome_accepted(
         std.algebra.Cons {
@@ -7003,7 +7636,7 @@ fn target_value_expression_bind_let_to_concrete_tokens(
                     ),
                     f: fn(key_tokens) {
                       v2.std.diagnostic.bind_outcome(
-                        o: target_value_expression_to_concrete_tokens(
+                        o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
                           expr: bind_value,
                           projection: projection,
                           catalog: catalog
@@ -7145,7 +7778,7 @@ fn target_value_expression_loop_to_concrete_tokens_inner(
         o: target_value_expr_loop_child_from_wire(wire: expr.node),
         f: fn(body) {
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(
+            o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
               expr: body,
               projection: projection,
               catalog: catalog
@@ -7310,7 +7943,7 @@ fn target_value_expr_record_construct_field_tokens(
         v2.std.diagnostic.Rejected { diagnostics: r } => acc
         v2.std.diagnostic.Accepted { value: prior_tokens, diagnostics: d } =>
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(
+            o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
               expr: slot.value,
               projection: projection,
               catalog: catalog
@@ -7861,7 +8494,7 @@ fn target_value_expression_field_access_to_concrete_tokens(
             o: target_value_expr_field_access_field_from_wire(wire: expr.node),
             f: fn(field_name) {
               v2.std.diagnostic.bind_outcome(
-                o: target_value_expression_to_concrete_tokens(
+                o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
                   expr: base,
                   projection: projection,
                   catalog: catalog
@@ -8111,7 +8744,7 @@ fn target_value_expr_match_arm_tokens(
             ),
             f: fn(pattern_tokens) {
               v2.std.diagnostic.bind_outcome(
-                o: target_value_expression_to_concrete_tokens(
+                o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
                   expr: arm.body,
                   projection: projection,
                   catalog: catalog
@@ -8312,7 +8945,7 @@ fn target_value_expression_match_to_concrete_tokens_inner(
             o: target_value_expr_match_arms_from_wire(wire: expr.node),
             f: fn(arms) {
               v2.std.diagnostic.bind_outcome(
-                o: target_value_expression_to_concrete_tokens(
+                o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
                   expr: scrutinee,
                   projection: projection,
                   catalog: catalog
@@ -8560,22 +9193,24 @@ fn target_value_expression_conditional_to_concrete_tokens(
                 ),
                 f: fn(else_arm) {
                   v2.std.diagnostic.bind_outcome(
-                    o: target_value_expression_to_concrete_tokens(
+                    o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
                       expr: condition,
                       projection: projection,
                       catalog: catalog
                     ),
                     f: fn(cond_tokens) {
                       v2.std.diagnostic.bind_outcome(
-                        o: target_value_expression_to_concrete_tokens(
+                        o: v2.std.compilers.target_model.target_value_expression_conditional_arm_tokens(
                           expr: then_arm,
+                          delimiter: projection.conditional_form.then_close_token,
                           projection: projection,
                           catalog: catalog
                         ),
                         f: fn(then_tokens) {
                           v2.std.diagnostic.bind_outcome(
-                            o: target_value_expression_to_concrete_tokens(
+                            o: v2.std.compilers.target_model.target_value_expression_conditional_arm_tokens(
                               expr: else_arm,
+                              delimiter: projection.conditional_form.else_open_token,
                               projection: projection,
                               catalog: catalog
                             ),
@@ -8698,7 +9333,7 @@ fn target_value_expr_tokenize_intersperse(
         v2.std.diagnostic.Rejected { diagnostics: _ } => acc
         v2.std.diagnostic.Accepted { value: toks, diagnostics: _ } =>
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(
+            o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(
               expr: e,
               projection: projection,
               catalog: catalog
@@ -8765,7 +9400,7 @@ fn target_primitive_arguments_to_tokens(
               std.algebra.Empty => v2.std.diagnostic.outcome_rejected(target_primitive_realization_arity_diagnostic(at: at))
               std.algebra.Cons { head: shape, tail: rest } =>
                 v2.std.diagnostic.bind_outcome(
-                  o: target_value_expression_to_concrete_tokens(expr: e, projection: projection, catalog: catalog),
+                  o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(expr: e, projection: projection, catalog: catalog),
                   f: fn(et) {
                     v2.std.diagnostic.outcome_accepted(
                       TargetPrimitiveArgumentFold {
@@ -8841,7 +9476,7 @@ fn target_primitive_call_to_concrete_tokens(
         std.algebra.Empty => v2.std.diagnostic.outcome_rejected(target_primitive_realization_arity_diagnostic(at: at))
         std.algebra.Cons { head: receiver, tail: rest } =>
           v2.std.diagnostic.bind_outcome(
-            o: target_value_expression_to_concrete_tokens(expr: receiver, projection: projection, catalog: catalog),
+            o: v2.std.compilers.target_model.target_value_expression_single_value_tokens(expr: receiver, projection: projection, catalog: catalog),
             f: fn(rt) {
               v2.std.diagnostic.bind_outcome(
                 o: target_primitive_arguments_to_tokens(
@@ -15045,11 +15680,108 @@ fn target_arrow_scope_positional_operand_binding(
   }
 }
 
+fn target_value_expr_reject_operand_bool_literal(
+  operand: v2.std.node.Node,
+  value: v2.std.compilers.target_model.TargetValueExpression,
+  reason: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  if value.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral {
+    v2.std.diagnostic.outcome_rejected(
+      v2.std.compilers.target_model.target_value_expr_diagnostic(reason: reason, node: operand)
+    )
+  } else {
+    v2.std.diagnostic.outcome_accepted(value)
+  }
+}
+
+fn target_value_expr_operand_node_truth_value_diagnostic(
+  node: v2.std.node.Node,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape
+) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  if match node.kind {
+    v2.std.node.ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      id == source_bool_form.true_token || id == source_bool_form.false_token
+    v2.std.node.TypeNode { connective: _ } => false
+  } {
+    std.optional.optional_present(
+      v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_operand_is_a_truth_value, node: node)
+    )
+  } else {
+    std.algebra.fold_list(
+      xs: v2.std.node.node_subtree_nodes(root: node),
+      empty: std.optional.optional_absent(),
+      cons: fn(acc, inner) {
+        match acc {
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
+            match v2.std.compilers.target_model.target_value_expr_local_reference_leaf(node: inner) {
+              std.optional.Present { value: leaf } =>
+                if leaf == source_bool_form.true_token || leaf == source_bool_form.false_token {
+                  std.optional.optional_present(
+                    v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_operand_is_a_truth_value, node: inner)
+                  )
+                } else {
+                  std.optional.optional_absent()
+                }
+              std.optional.Absent => std.optional.optional_absent()
+            }
+        }
+      }
+    )
+  }
+}
+
+fn target_arrow_scope_positional_operand_value(
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  index: Int,
+  target: v2.std.compilers.target_model.TargetModel,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: body), index: index) {
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
+        v2.std.compilers.target_model.target_value_expr_diagnostic(
+          reason: ^target_value_expr_reason_transform_shape_invalid,
+          node: body
+        )
+      )
+    std.optional.Present { value: operand } =>
+      match v2.std.compilers.target_model.target_value_expr_operand_node_truth_value_diagnostic(node: operand, source_bool_form: source_bool_form) {
+        std.optional.Present { value: refusal } => v2.std.diagnostic.outcome_rejected(refusal)
+        std.optional.Absent =>
+          match v2.std.compilers.target_model.target_value_expr_local_reference_leaf(node: operand) {
+            std.optional.Present { value: _ } =>
+              v2.std.diagnostic.bind_outcome(
+                o: v2.std.compilers.target_model.target_arrow_scope_positional_operand_binding(arrow: arrow, body: body, index: index, target: target),
+                f: fn(scoped_operand_binding) {
+                  v2.std.diagnostic.outcome_accepted(
+                    v2.std.compilers.target_model.target_value_expression_binding_ref(binding: scoped_operand_binding)
+                  )
+                }
+              )
+            std.optional.Absent =>
+          v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
+            arrow: arrow,
+            node: operand,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
+          )
+          }
+      }
+  }
+}
+
 fn target_project_cast_primitive_apply_in_arrow_scope(
   arrow: v2.std.node.Node,
   body: v2.std.node.Node,
   canonical_op: CanonicalOperation,
-  target: TargetModel
+  target: v2.std.compilers.target_model.TargetModel,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
 ) -> v2.std.diagnostic.Outcome<TargetValueExpression> {
   let shape_ok = match v2.std.type_binder.cast_target_optional(n: body) {
     std.optional.Present { value: _ } => (std.algebra.length(xs: v2.std.node.positional_child_target_nodes(node: body)) == 2) && (count(body.children) == 3)
@@ -15061,12 +15793,19 @@ fn target_project_cast_primitive_apply_in_arrow_scope(
     )
   } else {
     v2.std.diagnostic.bind_outcome(
-      o: target_arrow_scope_positional_operand_binding(arrow: arrow, body: body, index: 1, target: target),
-      f: fn(scoped_operand_binding) {
+      o: v2.std.compilers.target_model.target_arrow_scope_positional_operand_value(
+        arrow: arrow,
+        body: body,
+        index: 1,
+        target: target,
+        source_bool_form: source_bool_form,
+        handle_transform: handle_transform
+      ),
+      f: fn(scoped_operand) {
         v2.std.diagnostic.outcome_accepted(
           target_value_expression_primitive_apply(
             operation: canonical_op,
-            operands: [target_value_expression_binding_ref(binding: scoped_operand_binding)]
+            operands: [scoped_operand]
           )
         )
       }
@@ -15078,12 +15817,28 @@ fn target_project_transform_primitive_apply_in_arrow_scope(
   arrow: v2.std.node.Node,
   body: v2.std.node.Node,
   canonical_op: CanonicalOperation,
-  target: TargetModel
+  target: v2.std.compilers.target_model.TargetModel,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
 ) -> v2.std.diagnostic.Outcome<TargetValueExpression> {
   if canonical_operation_equal(left: canonical_op, right: canonical_operation_op_coerce()) {
-    target_project_cast_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
+    v2.std.compilers.target_model.target_project_cast_primitive_apply_in_arrow_scope(
+      arrow: arrow,
+      body: body,
+      canonical_op: canonical_op,
+      target: target,
+      source_bool_form: source_bool_form,
+      handle_transform: handle_transform
+    )
   } else {
-    target_project_binary_primitive_apply_in_arrow_scope(arrow: arrow, body: body, canonical_op: canonical_op, target: target)
+    v2.std.compilers.target_model.target_project_binary_primitive_apply_in_arrow_scope(
+      arrow: arrow,
+      body: body,
+      canonical_op: canonical_op,
+      target: target,
+      source_bool_form: source_bool_form,
+      handle_transform: handle_transform
+    )
   }
 }
 
@@ -15091,39 +15846,74 @@ fn target_project_binary_primitive_apply_in_arrow_scope(
   arrow: v2.std.node.Node,
   body: v2.std.node.Node,
   canonical_op: CanonicalOperation,
-  target: TargetModel
+  target: v2.std.compilers.target_model.TargetModel,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
 ) -> v2.std.diagnostic.Outcome<TargetValueExpression> {
-  if !v2.std.node.all_edges_positional(children: body.children)
-    || std.algebra.length(xs: v2.std.node.positional_child_target_nodes(node: body)) != 3 {
+  let positional_count = std.algebra.length(xs: v2.std.node.positional_child_target_nodes(node: body))
+  if !v2.std.node.all_edges_positional(children: body.children) {
     v2.std.diagnostic.outcome_rejected(
       target_value_expr_diagnostic(
         reason: ^target_value_expr_reason_transform_shape_invalid,
         node: body
       )
     )
-  } else {
+  } else if positional_count == 3 {
     v2.std.diagnostic.bind_outcome(
-      o: target_arrow_scope_positional_operand_binding(arrow: arrow, body: body, index: 1, target: target),
-      f: fn(scoped_left_binding) {
+      o: v2.std.compilers.target_model.target_arrow_scope_positional_operand_value(
+        arrow: arrow,
+        body: body,
+        index: 1,
+        target: target,
+        source_bool_form: source_bool_form,
+        handle_transform: handle_transform
+      ),
+      f: fn(left_operand) {
         v2.std.diagnostic.bind_outcome(
-          o: target_arrow_scope_positional_operand_binding(arrow: arrow, body: body, index: 2, target: target),
-          f: fn(scoped_right_binding) {
+          o: v2.std.compilers.target_model.target_arrow_scope_positional_operand_value(
+            arrow: arrow,
+            body: body,
+            index: 2,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
+          ),
+          f: fn(right_operand) {
             v2.std.diagnostic.outcome_accepted(
               target_value_expression_primitive_apply(
                 operation: canonical_op,
-                operands: [
-                  target_value_expression_binding_ref(
-                    binding: scoped_left_binding
-                  ),
-                  target_value_expression_binding_ref(
-                    binding: scoped_right_binding
-                  )
-                ]
+                operands: [left_operand, right_operand]
               )
             )
           }
         )
       }
+    )
+  } else if positional_count == 2 {
+    v2.std.diagnostic.bind_outcome(
+      o: v2.std.compilers.target_model.target_arrow_scope_positional_operand_value(
+        arrow: arrow,
+        body: body,
+        index: 1,
+        target: target,
+        source_bool_form: source_bool_form,
+        handle_transform: handle_transform
+      ),
+      f: fn(operand) {
+        v2.std.diagnostic.outcome_accepted(
+          v2.std.compilers.target_model.target_value_expression_primitive_apply(
+            operation: canonical_op,
+            operands: [operand]
+          )
+        )
+      }
+    )
+  } else {
+    v2.std.diagnostic.outcome_rejected(
+      v2.std.compilers.target_model.target_value_expr_diagnostic(
+        reason: ^target_value_expr_reason_transform_shape_invalid,
+        node: body
+      )
     )
   }
 }
@@ -16242,16 +17032,11 @@ fn target_project_bind_tail(
             source_bool_form: source_bool_form
           ) {
             v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
-              if v.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral {
-                v2.std.diagnostic.outcome_rejected(
-                  v2.std.compilers.target_model.target_value_expr_diagnostic(
-                    reason: ^target_value_expr_reason_body_scope_binding_invalid,
-                    node: tail
-                  )
-                )
-              } else {
-                v2.std.diagnostic.outcome_accepted(v)
-              }
+              v2.std.compilers.target_model.target_value_expr_reject_operand_bool_literal(
+                operand: tail,
+                value: v,
+                reason: ^target_value_expr_reason_body_scope_binding_invalid
+              )
             v2.std.diagnostic.Rejected { diagnostics: d } =>
               if v2.std.compilers.target_model.target_value_expr_atom_carries_its_own_value(node: tail) {
                 v2.std.diagnostic.Rejected { diagnostics: d }
@@ -16349,6 +17134,136 @@ fn target_project_loop(
   }
 }
 
+fn target_value_expr_operand_value_from_node(
+  arrow: v2.std.node.Node,
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  match v2.std.compilers.target_model.target_value_expr_operand_node_truth_value_diagnostic(node: node, source_bool_form: source_bool_form) {
+    std.optional.Present { value: refusal } => v2.std.diagnostic.outcome_rejected(refusal)
+    std.optional.Absent =>
+      match v2.std.compilers.target_model.target_value_expr_local_reference_leaf(node: node) {
+        std.optional.Present { value: leaf } =>
+          v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: leaf))
+        std.optional.Absent =>
+          v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
+            arrow: arrow,
+            node: node,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
+          )
+      }
+  }
+}
+
+fn target_value_expr_operand_values_from_nodes(
+  arrow: v2.std.node.Node,
+  nodes: std.types.List<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.compilers.target_model.TargetValueExpression>> {
+  fold(
+    xs: nodes,
+    init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty),
+    f: fn(acc, node) {
+      v2.std.diagnostic.bind_outcome(
+        o: acc,
+        f: fn(values) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_value_expr_operand_value_from_node(
+              arrow: arrow,
+              node: node,
+              target: target,
+              source_bool_form: source_bool_form,
+              handle_transform: handle_transform
+            ),
+            f: fn(value) {
+              v2.std.diagnostic.outcome_accepted(
+                std.algebra.list_snoc_item(xs: values, item: value)
+              )
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+fn target_value_expression_connective_left_nest(
+  accumulated: v2.std.compilers.target_model.TargetValueExpression,
+  remaining: std.types.List<v2.std.compilers.target_model.TargetValueExpression>,
+  canonical_op: v2.std.compilers.target_model.CanonicalOperation
+) -> v2.std.compilers.target_model.TargetValueExpression {
+  match remaining {
+    std.algebra.Empty => accumulated
+    std.algebra.Cons { head: next, tail: rest } =>
+      v2.std.compilers.target_model.target_value_expression_connective_left_nest(
+        accumulated: v2.std.compilers.target_model.target_value_expression_primitive_apply(
+          operation: canonical_op,
+          operands: [accumulated, next]
+        ),
+        remaining: rest,
+        canonical_op: canonical_op
+      )
+  }
+}
+
+fn target_project_value_position_connective_in_arrow_scope(
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  canonical_op: v2.std.compilers.target_model.CanonicalOperation,
+  arity_invalid_reason: v2.std.node.Symbol,
+  target: v2.std.compilers.target_model.TargetModel,
+  source_bool_form: v2.std.compilers.target_model.TargetBoolLiteralShape,
+  handle_transform: fn(v2.std.node.Node, v2.std.node.Node, v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression>
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  if !v2.std.node.all_edges_positional(children: body.children) {
+    v2.std.diagnostic.outcome_rejected(
+      v2.std.compilers.target_model.target_value_expr_diagnostic(
+        reason: ^target_value_expr_reason_connective_operands_not_positional,
+        node: body
+      )
+    )
+  } else {
+    match std.algebra.length(xs: v2.std.node.positional_child_target_nodes(node: body)) < 2 {
+      true =>
+        v2.std.diagnostic.outcome_rejected(
+          v2.std.compilers.target_model.target_value_expr_diagnostic(reason: arity_invalid_reason, node: body)
+        )
+      false =>
+        v2.std.diagnostic.bind_outcome(
+          o: v2.std.compilers.target_model.target_value_expr_operand_values_from_nodes(
+            arrow: arrow,
+            nodes: v2.std.node.positional_child_target_nodes(node: body),
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
+          ),
+          f: fn(values) {
+            match values {
+              std.algebra.Cons { head: first, tail: rest } =>
+                v2.std.diagnostic.outcome_accepted(
+                  v2.std.compilers.target_model.target_value_expression_connective_left_nest(
+                    accumulated: first,
+                    remaining: rest,
+                    canonical_op: canonical_op
+                  )
+                )
+              std.algebra.Empty =>
+                v2.std.diagnostic.outcome_rejected(
+                  v2.std.compilers.target_model.target_value_expr_diagnostic(reason: arity_invalid_reason, node: body)
+                )
+            }
+          }
+        )
+    }
+  }
+}
+
 fn target_value_expr_project_body_subexpression(
   arrow: v2.std.node.Node,
   node: v2.std.node.Node,
@@ -16431,11 +17346,14 @@ fn target_value_expr_project_body_subexpression(
         if v2.std.node.declaration_reference_body_marked(target: node) {
           handle_transform(arrow, node, target)
         } else {
-          v2.std.diagnostic.outcome_rejected(
-            target_value_expr_diagnostic(
-              reason: ^target_value_expr_reason_transform_shape_invalid,
-              node: node
-            )
+          v2.std.compilers.target_model.target_project_value_position_connective_in_arrow_scope(
+            arrow: arrow,
+            body: node,
+            canonical_op: v2.std.compilers.target_model.canonical_operation_op_and(),
+            arity_invalid_reason: ^target_value_expr_reason_conj_operand_count_invalid,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
           )
         }
       }
@@ -16455,10 +17373,32 @@ fn target_value_expr_project_body_subexpression(
         target: target,
         source_bool_form: source_bool_form
       )
-    v2.std.node.TypeNode { connective: v2.std.node.Disj } => target_value_expr_transform_shape_invalid(node: node)
-    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => target_value_expr_transform_shape_invalid(node: node)
-    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => target_value_expr_transform_shape_invalid(node: node)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      match v2.std.compilers.target_model.target_value_expr_local_reference_leaf(node: node) {
+        std.optional.Present { value: leaf } => v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: leaf))
+        std.optional.Absent =>
+          v2.std.compilers.target_model.target_project_value_position_connective_in_arrow_scope(
+            arrow: arrow,
+            body: node,
+            canonical_op: v2.std.compilers.target_model.canonical_operation_op_or(),
+            arity_invalid_reason: ^target_value_expr_reason_disj_operand_count_invalid,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
+          )
+      }
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      v2.std.compilers.target_model.target_value_expr_shape_not_a_value_expression(node: node, reason: ^target_value_expr_reason_instantiation_not_a_value_expression)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } =>
+      v2.std.compilers.target_model.target_value_expr_shape_not_a_value_expression(node: node, reason: ^target_value_expr_reason_computation_value_not_a_value_expression)
   }
+}
+
+fn target_value_expr_shape_not_a_value_expression(
+  node: v2.std.node.Node,
+  reason: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_value_expr_diagnostic(reason: reason, node: node))
 }
 
 fn target_project_closure_in_arrow_scope(
@@ -16798,11 +17738,14 @@ fn target_project_arrow_body_by_kind(
             handle_transform: handle_transform
           )
         } else {
-          v2.std.diagnostic.outcome_rejected(
-            target_value_expr_diagnostic(
-              reason: ^target_value_expr_reason_transform_shape_invalid,
-              node: body
-            )
+          v2.std.compilers.target_model.target_project_value_position_connective_in_arrow_scope(
+            arrow: arrow,
+            body: body,
+            canonical_op: v2.std.compilers.target_model.canonical_operation_op_and(),
+            arity_invalid_reason: ^target_value_expr_reason_conj_operand_count_invalid,
+            target: target,
+            source_bool_form: source_bool_form,
+            handle_transform: handle_transform
           )
         }
         }
@@ -16813,20 +17756,32 @@ fn target_project_arrow_body_by_kind(
           target: target,
           source_bool_form: source_bool_form
         )
-      v2.std.node.TypeNode { connective: v2.std.node.Disj } => target_project_arrow_body_by_kind_otherwise(body: body)
-      v2.std.node.TypeNode { connective: v2.std.node.Arrow } => target_project_arrow_body_by_kind_otherwise(body: body)
-      v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => target_project_arrow_body_by_kind_otherwise(body: body)
-      v2.std.node.ComputationNode { behavior: v2.std.node.Value } => target_project_arrow_body_by_kind_otherwise(body: body)
+      v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+        match v2.std.compilers.target_model.target_value_expr_local_reference_leaf(node: body) {
+          std.optional.Present { value: leaf } => v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: leaf))
+          std.optional.Absent =>
+            v2.std.compilers.target_model.target_project_value_position_connective_in_arrow_scope(
+              arrow: arrow,
+              body: body,
+              canonical_op: v2.std.compilers.target_model.canonical_operation_op_or(),
+              arity_invalid_reason: ^target_value_expr_reason_disj_operand_count_invalid,
+              target: target,
+              source_bool_form: source_bool_form,
+              handle_transform: handle_transform
+            )
+        }
+      v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+        v2.std.compilers.target_model.target_project_closure_in_arrow_scope(
+          closure: body,
+          target: target,
+          source_bool_form: source_bool_form,
+          handle_transform: handle_transform
+        )
+      v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+        v2.std.compilers.target_model.target_value_expr_shape_not_a_value_expression(node: body, reason: ^target_value_expr_reason_instantiation_not_a_value_expression)
+      v2.std.node.ComputationNode { behavior: v2.std.node.Value } =>
+        v2.std.compilers.target_model.target_value_expr_shape_not_a_value_expression(node: body, reason: ^target_value_expr_reason_computation_value_not_a_value_expression)
   }
-}
-
-fn target_project_arrow_body_by_kind_otherwise(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<TargetValueExpression> {
-  v2.std.diagnostic.outcome_rejected(
-    target_value_expr_diagnostic(
-      reason: ^target_value_expr_reason_arrow_body_form_unsupported,
-      node: body
-    )
-  )
 }
 
 data target_value_expr_int_bool_octet_channel_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "the modeled octet-to-bool codec authority is inhabited over the \{0,1} domain (NOT general nonzero), at which point the remaining infer_match_int_scrutinee_bool_literal_scaffold diagnostic grounds on it and deletes (emit match-seam production already uprooted)")

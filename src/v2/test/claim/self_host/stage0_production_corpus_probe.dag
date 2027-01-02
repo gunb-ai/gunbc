@@ -1,0 +1,967 @@
+module v2.test.claim.self_host.stage0_production_corpus_probe
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn probe_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
+    children: []
+  )
+}
+
+fn probe_positional(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Positional,
+    target: target,
+    declaration: v2.std.node.NotADeclaration
+  }
+}
+
+fn probe_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: name },
+    target: target,
+    declaration: v2.std.node.NotADeclaration
+  }
+}
+
+fn probe_positionals(nodes: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Edge> {
+  std.algebra.list_map(xs: nodes, f: fn(n) { v2.test.claim.self_host.stage0_production_corpus_probe.probe_positional(target: n) })
+}
+
+fn probe_x() -> v2.std.node.Node {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_param_x)
+}
+
+fn probe_y() -> v2.std.node.Node {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_param_y)
+}
+
+fn probe_domain_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node_query.binder_edge(name: ^dag_binding_param_x, type_node: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_type_int)),
+      v2.std.node_query.binder_edge(name: ^dag_binding_param_y, type_node: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_type_int))
+    ]
+  )
+}
+
+fn probe_arrow(body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_arrow_with_body_node(
+    domain: v2.test.claim.self_host.stage0_production_corpus_probe.probe_domain_node(),
+    return_type_binding: ^dag_binding_type_int,
+    body: body
+  )
+}
+
+fn probe_conj(children: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: v2.test.claim.self_host.stage0_production_corpus_probe.probe_positionals(nodes: children)
+  )
+}
+
+fn probe_disj(children: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
+    children: v2.test.claim.self_host.stage0_production_corpus_probe.probe_positionals(nodes: children)
+  )
+}
+
+fn probe_named_edge_conj() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^probe_field_operand, target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_x())]
+  )
+}
+
+fn probe_instantiation_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
+    children: v2.test.claim.self_host.stage0_production_corpus_probe.probe_positionals(nodes: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()])
+  )
+}
+
+fn probe_computation_value_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
+    children: v2.test.claim.self_host.stage0_production_corpus_probe.probe_positionals(nodes: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()])
+  )
+}
+
+fn probe_closure_node() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_arrow_with_body_node(
+    domain: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+      children: [v2.std.node_query.binder_edge(name: ^dag_binding_param_x, type_node: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_type_int))]
+    ),
+    return_type_binding: ^dag_binding_type_int,
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+  )
+}
+
+fn probe_operator_node(operation: v2.std.compilers.target_model.CanonicalOperation) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: operation)
+}
+
+fn probe_apply(operator_child: v2.std.node.Node, operands: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: std.algebra.list_append(
+      left: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_positional(target: operator_child)],
+      right: v2.test.claim.self_host.stage0_production_corpus_probe.probe_positionals(nodes: operands)
+    )
+  )
+}
+
+fn probe_transform(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  operands: std.types.List<v2.std.node.Node>
+) -> v2.std.node.Node {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_apply(operator_child: v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_node(operation: operation), operands: operands)
+}
+
+fn probe_cast(operand: v2.std.node.Node, target: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_positional(target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_node(operation: v2.std.compilers.target_model.canonical_operation_op_coerce())),
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_positional(target: operand),
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.CastTargetEdge),
+        target: target,
+        declaration: v2.std.node.NotADeclaration
+      }
+    ]
+  )
+}
+
+fn probe_handle_transform(
+  a: v2.std.node.Node,
+  b: v2.std.node.Node,
+  t: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(
+    arrow: a,
+    body: b,
+    target: t,
+    resolved_declarations: std.optional.optional_absent()
+  )
+}
+
+fn probe_value_expression(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.compilers.target_model.target_project_arrow_body_to_value_expression(
+    arrow: v2.test.claim.self_host.stage0_production_corpus_probe.probe_arrow(body: body),
+    target: v2.extdeps.languages.rust.rust_target_model(),
+    source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+    handle_transform: v2.test.claim.self_host.stage0_production_corpus_probe.probe_handle_transform
+  )
+}
+
+fn probe_rust_text(expr: v2.std.compilers.target_model.TargetValueExpression) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
+      expr: expr,
+      projection: v2.extdeps.languages.rust.rust_value_expression_projection(),
+      catalog: v2.std.compilers.target_model.TargetRealizationCatalog {
+        operators: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+        primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
+      }
+    ),
+    f: fn(tokens) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(
+          target: v2.extdeps.languages.rust.rust_target_model(),
+          tokens: tokens
+        ),
+        f: fn(carrier) {
+          v2.std.diagnostic.Accepted {
+            value: v2.std.compilers.target_model.render_target_text(t: carrier),
+            diagnostics: v2.std.diagnostic.None
+          }
+        }
+      )
+    }
+  )
+}
+
+fn probe_rust_text_with_catalog(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  operator_catalog: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
+      expr: expr,
+      projection: v2.extdeps.languages.rust.rust_value_expression_projection(),
+      catalog: v2.std.compilers.target_model.TargetRealizationCatalog {
+        operators: operator_catalog,
+        primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
+      }
+    ),
+    f: fn(tokens) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(
+          target: v2.extdeps.languages.rust.rust_target_model(),
+          tokens: tokens
+        ),
+        f: fn(carrier) {
+          v2.std.diagnostic.Accepted {
+            value: v2.std.compilers.target_model.render_target_text(t: carrier),
+            diagnostics: v2.std.diagnostic.None
+          }
+        }
+      )
+    }
+  )
+}
+
+fn probe_emitted_text_with_catalog(
+  body: v2.std.node.Node,
+  operator_catalog: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.self_host.stage0_production_corpus_probe.probe_value_expression(body: body),
+    f: fn(expr) {
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_rust_text_with_catalog(expr: expr, operator_catalog: operator_catalog)
+    }
+  )
+}
+
+fn probe_refuses_with_catalog_reason(
+  body: v2.std.node.Node,
+  operator_catalog: v2.std.node.Node,
+  reason: v2.std.node.Symbol
+) -> Bool {
+  match v2.test.claim.self_host.stage0_production_corpus_probe.probe_emitted_text_with_catalog(body: body, operator_catalog: operator_catalog) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn probe_emitted_text(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.self_host.stage0_production_corpus_probe.probe_value_expression(body: body), f: v2.test.claim.self_host.stage0_production_corpus_probe.probe_rust_text)
+}
+
+fn probe_emits(body: v2.std.node.Node, expected: String) -> Bool {
+  match v2.test.claim.self_host.stage0_production_corpus_probe.probe_emitted_text(body: body) {
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn probe_refuses_with(body: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.self_host.stage0_production_corpus_probe.probe_emitted_text(body: body) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn probe_projects_as(
+  body: v2.std.node.Node,
+  expected: v2.std.compilers.target_model.TargetValueExpressionKind
+) -> Bool {
+  match v2.test.claim.self_host.stage0_production_corpus_probe.probe_value_expression(body: body) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } => expr.kind == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn infix_row_with_binding_power_and_no_associativity_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+            token: ^rust_token_plus
+          },
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 4,
+            associativity: std.optional.optional_absent()
+          }
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn value_position_conjunction_emits_the_target_conjunction() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]), expected: "x && y")
+}
+
+test fn value_position_disjunction_emits_the_target_disjunction() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_disj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]), expected: "x || y")
+}
+
+test fn conjunction_operand_named_like_the_true_token_without_a_binding_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_token_kw_true),
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+    ]),
+    reason: ^target_value_expr_reason_operand_is_a_truth_value
+  )
+}
+
+test fn value_position_three_way_conjunction_emits_without_added_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    expected: "x && y && x"
+  )
+}
+
+test fn value_position_disjunction_operand_of_conjunction_keeps_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_disj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]), v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    expected: "(x || y) && x"
+  )
+}
+
+test fn comparison_operand_of_equality_keeps_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
+      operands: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+          operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+      ]
+    ),
+    expected: "(x < y) == x"
+  )
+}
+
+test fn equality_operand_of_comparison_keeps_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+      operands: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_eq(),
+          operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+        )
+      ]
+    ),
+    expected: "x < (x == y)"
+  )
+}
+
+test fn left_associative_subtraction_emits_without_added_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_sub(),
+      operands: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_sub(),
+          operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+      ]
+    ),
+    expected: "x - y - x"
+  )
+}
+
+test fn right_nested_subtraction_keeps_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_sub(),
+      operands: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_sub(),
+          operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_y(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]
+        )
+      ]
+    ),
+    expected: "x - (y - x)"
+  )
+}
+
+test fn multiplication_operand_of_addition_emits_without_added_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_mul(),
+          operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+      ]
+    ),
+    expected: "x * y + x"
+  )
+}
+
+test fn addition_operand_of_multiplication_keeps_brackets() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_mul(),
+      operands: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+          operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+      ]
+    ),
+    expected: "(x + y) * x"
+  )
+}
+
+test fn target_without_binding_levels_brackets_its_nested_operand() -> Bool {
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.self_host.stage0_production_corpus_probe.probe_value_expression(
+      body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+        operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+        operands: [
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+            operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+            operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+          ),
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+        ]
+      )
+    ),
+    f: fn(expr) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
+          expr: expr,
+          projection: v2.extdeps.languages.typescript.ts_value_expression_projection(),
+          catalog: v2.std.compilers.target_model.TargetRealizationCatalog {
+            operators: v2.extdeps.languages.typescript.ts_operator_realizations_catalog_node(),
+            primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
+          }
+        ),
+        f: fn(tokens) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(
+              target: v2.extdeps.languages.typescript.ts_target_model(),
+              tokens: tokens
+            ),
+            f: fn(carrier) {
+              v2.std.diagnostic.Accepted {
+                value: v2.std.compilers.target_model.render_target_text(t: carrier),
+                diagnostics: v2.std.diagnostic.None
+              }
+            }
+          )
+        }
+      )
+    }
+  ) {
+    v2.std.diagnostic.Accepted { value: s, diagnostics: _ } => s == "(x + y) + x"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn value_position_connective_with_one_operand_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    reason: ^target_value_expr_reason_conj_operand_count_invalid
+  )
+}
+
+test fn value_position_connective_with_named_operand_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge_conj(),
+    reason: ^target_value_expr_reason_connective_operands_not_positional
+  )
+}
+
+test fn value_position_instantiation_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_instantiation_node(),
+    reason: ^target_value_expr_reason_instantiation_not_a_value_expression
+  )
+}
+
+test fn value_position_value_computation_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_computation_value_node(),
+    reason: ^target_value_expr_reason_computation_value_not_a_value_expression
+  )
+}
+
+test fn value_position_arrow_projects_as_a_closure() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_projects_as(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_closure_node(),
+    expected: v2.std.compilers.target_model.TargetValueExpressionKind.TargetValueExprClosure
+  )
+}
+
+test fn nested_conjunction_operand_of_conjunction_emits_flat() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_emits(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]), v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    expected: "x && y && x"
+  )
+}
+
+test fn conjunction_as_operator_child_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_apply(operator_child: v2.test.claim.self_host.stage0_production_corpus_probe.probe_conj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]), operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    reason: ^target_value_expr_reason_conj_callee_not_a_callable
+  )
+}
+
+test fn named_edge_conjunction_as_operator_child_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_apply(operator_child: v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge_conj(), operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    reason: ^target_value_expr_reason_conj_callee_not_a_callable
+  )
+}
+
+test fn disjunction_as_operator_child_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_apply(operator_child: v2.test.claim.self_host.stage0_production_corpus_probe.probe_disj(children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]), operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    reason: ^target_value_expr_reason_disj_callee_not_a_callable
+  )
+}
+
+test fn instantiation_as_operator_child_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_apply(operator_child: v2.test.claim.self_host.stage0_production_corpus_probe.probe_instantiation_node(), operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    reason: ^target_value_expr_reason_instantiation_callee_not_a_callable
+  )
+}
+
+test fn value_computation_as_operator_child_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_apply(operator_child: v2.test.claim.self_host.stage0_production_corpus_probe.probe_computation_value_node(), operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    reason: ^target_value_expr_reason_computation_callee_not_a_callable
+  )
+}
+
+test fn closure_as_operator_child_refuses_under_its_own_name() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_apply(operator_child: v2.test.claim.self_host.stage0_production_corpus_probe.probe_closure_node(), operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()]),
+    reason: ^target_value_expr_reason_arrow_callee_not_a_callable
+  )
+}
+
+fn probe_binding_ref_expr_wire(binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_binding_ref_atom } },
+    children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_value_expr_field_binding, target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: binding))]
+  )
+}
+
+fn probe_primitive_apply_wire(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  operand_wires: std.types.List<v2.std.node.Node>
+) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_primitive_apply_atom } },
+    children: std.algebra.list_append(
+      left: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+          name: ^target_value_expr_field_operation,
+          target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_node(operation: operation)
+        )
+      ],
+      right: std.algebra.list_map(
+        xs: operand_wires,
+        f: fn(w) { v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_value_expr_field_operand, target: w) }
+      )
+    )
+  )
+}
+
+fn probe_primitive_apply_expr(
+  operation: v2.std.compilers.target_model.CanonicalOperation,
+  operand_wires: std.types.List<v2.std.node.Node>
+) -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.TargetValueExpression {
+    kind: v2.std.compilers.target_model.TargetValueExpressionKind.TargetValueExprPrimitiveApply,
+    node: v2.test.claim.self_host.stage0_production_corpus_probe.probe_primitive_apply_wire(operation: operation, operand_wires: operand_wires)
+  }
+}
+
+fn probe_expr_refuses_with_catalog_reason(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  operator_catalog: v2.std.node.Node,
+  reason: v2.std.node.Symbol
+) -> Bool {
+  match v2.test.claim.self_host.stage0_production_corpus_probe.probe_rust_text_with_catalog(expr: expr, operator_catalog: operator_catalog) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn probe_operator_row_wire(grouping_wires: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_type_conj_node(
+    children: std.algebra.list_append(
+      left: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+          name: ^target_operator_realization_field_operation,
+          target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_node(operation: v2.std.compilers.target_model.canonical_operation_op_add())
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+          name: ^target_operator_realization_field_shape,
+          target: v2.std.compilers.target_model.target_model_operator_shape_wire_node(
+            shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+              token: ^rust_token_plus
+            }
+          )
+        )
+      ],
+      right: std.algebra.list_map(
+        xs: grouping_wires,
+        f: fn(w) { v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_operator_realization_field_grouping, target: w) }
+      )
+    )
+  )
+}
+
+fn probe_grouping_wire(
+  power: v2.std.node.Node,
+  associativity: std.optional.Optional<v2.std.node.Node>
+) -> v2.std.node.Node {
+  match associativity {
+    std.optional.Absent =>
+      v2.std.compilers.target_model.target_model_type_conj_node(
+        children: [
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_operator_grouping_field_binding_power, target: power)
+        ]
+      )
+    std.optional.Present { value: associativity_wire } =>
+      v2.std.compilers.target_model.target_model_type_conj_node(
+        children: [
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_operator_grouping_field_binding_power, target: power),
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_operator_grouping_field_associativity, target: associativity_wire)
+        ]
+      )
+  }
+}
+
+fn probe_leaf_atom_with_children(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
+    children: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_positional(target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_param_x))]
+  )
+}
+
+test fn binding_ref_operand_with_two_binding_fields_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_expr_refuses_with_catalog_reason(
+    expr: v2.test.claim.self_host.stage0_production_corpus_probe.probe_primitive_apply_expr(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operand_wires: [
+        v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_binding_ref_atom } },
+          children: [
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_value_expr_field_binding, target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_param_x)),
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_value_expr_field_binding, target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_param_y))
+          ]
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+      ]
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    reason: ^target_value_expr_operand_wire_malformed
+  )
+}
+
+test fn operand_unchanged_row_with_grouping_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_cast(
+      operand: v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(),
+      target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_type_int)
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_coerce(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.OperandUnchanged,
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 12,
+            associativity: std.optional.optional_absent()
+          }
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn grouping_row_with_empty_power_text_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_row_wire(
+          grouping_wires: [
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_grouping_wire(
+              power: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "")),
+              associativity: std.optional.optional_present(
+                value: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^target_operator_associativity_left)
+              )
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn grouping_row_with_children_on_power_atom_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_row_wire(
+          grouping_wires: [
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_grouping_wire(
+              power: v2.test.claim.self_host.stage0_production_corpus_probe.probe_leaf_atom_with_children(sym: v2.std.node.symbol_intern_lexeme(lexeme: "12")),
+              associativity: std.optional.optional_present(
+                value: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^target_operator_associativity_left)
+              )
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn grouping_row_with_children_on_associativity_atom_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_row_wire(
+          grouping_wires: [
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_grouping_wire(
+              power: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "12")),
+              associativity: std.optional.optional_present(
+                v2.test.claim.self_host.stage0_production_corpus_probe.probe_leaf_atom_with_children(sym: ^target_operator_associativity_left)
+              )
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
+}
+
+test fn malformed_catalog_row_naming_operation_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+            token: ^rust_token_plus
+          },
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 4,
+            associativity: std.optional.optional_present(v2.std.compilers.target_model.TargetOperatorAssociativityLeft)
+          }
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_row_wire(
+          grouping_wires: [
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_grouping_wire(
+              power: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "12")),
+              associativity: std.optional.optional_absent()
+            ),
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_grouping_wire(
+              power: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "13")),
+              associativity: std.optional.optional_absent()
+            )
+          ]
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_row_malformed
+  )
+}
+
+test fn conditional_left_operand_of_conjunction_emits_bracketed() -> Bool {
+  match v2.test.claim.self_host.stage0_production_corpus_probe.probe_rust_text_with_catalog(
+    expr: v2.test.claim.self_host.stage0_production_corpus_probe.probe_primitive_apply_expr(
+      operation: v2.std.compilers.target_model.canonical_operation_op_and(),
+      operand_wires: [
+        v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_conditional_atom } },
+          children: [
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+              name: ^target_value_expr_field_branch_condition,
+              target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
+            ),
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+              name: ^target_value_expr_field_branch_then_arm,
+              target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+            ),
+            v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+              name: ^target_value_expr_field_branch_else_arm,
+              target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
+            )
+          ]
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+      ]
+    ),
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node()
+  ) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == "(if x { y } else  { x }) && y"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn binding_ref_operand_with_two_binding_fields_inside_conditional_test_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_expr_refuses_with_catalog_reason(
+    expr: v2.std.compilers.target_model.TargetValueExpression {
+      kind: v2.std.compilers.target_model.TargetValueExprConditional,
+      node: v2.std.node.node_synthetic(
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_conditional_atom } },
+        children: [
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+            name: ^target_value_expr_field_branch_condition,
+            target: v2.std.node.node_synthetic(
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^target_value_expression_binding_ref_atom } },
+              children: [
+                v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_value_expr_field_binding, target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_param_x)),
+                v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(name: ^target_value_expr_field_binding, target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^dag_binding_param_y))
+              ]
+            )
+          ),
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+            name: ^target_value_expr_field_branch_then_arm,
+            target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_binding_ref_expr_wire(binding: ^dag_binding_param_y)
+          ),
+          v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+            name: ^target_value_expr_field_branch_else_arm,
+            target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_binding_ref_expr_wire(binding: ^dag_binding_param_x)
+          )
+        ]
+      )
+    },
+    operator_catalog: v2.extdeps.languages.rust.rust_operator_realizations_catalog_node(),
+    reason: ^target_value_expr_operand_wire_malformed
+  )
+}
+
+test fn mixed_binding_levels_outer_absent_inner_present_keeps_brackets() -> Bool {
+  match v2.test.claim.self_host.stage0_production_corpus_probe.probe_value_expression(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+          operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+          operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_x()
+      ]
+    )
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      match v2.test.claim.self_host.stage0_production_corpus_probe.probe_rust_text_with_catalog(
+        expr: expr,
+        operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+          rows: [
+            v2.std.compilers.target_model.target_operator_realization_node(
+              operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+              shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+                token: ^rust_token_plus
+              }
+            ),
+            v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+              operation: v2.std.compilers.target_model.canonical_operation_op_lt(),
+              shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+                token: ^rust_token_lt
+              },
+              grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+                binding_power: 3,
+                associativity: std.optional.optional_present(v2.std.compilers.target_model.TargetOperatorAssociativityNonAssociative)
+              }
+            )
+          ]
+        )
+      ) {
+        v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == "(x < y) + x"
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn probe_operator_row_wire_with_doubled_operation() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_type_conj_node(
+    children: [
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+        name: ^target_operator_realization_field_operation,
+        target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_node(operation: v2.std.compilers.target_model.canonical_operation_op_add())
+      ),
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+        name: ^target_operator_realization_field_operation,
+        target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_node(operation: v2.std.compilers.target_model.canonical_operation_op_add())
+      ),
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+        name: ^target_operator_realization_field_shape,
+        target: v2.std.compilers.target_model.target_model_operator_shape_wire_node(
+          shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+            token: ^rust_token_plus
+          }
+        )
+      ),
+      v2.test.claim.self_host.stage0_production_corpus_probe.probe_named_edge(
+        name: ^target_operator_realization_field_grouping,
+        target: v2.test.claim.self_host.stage0_production_corpus_probe.probe_grouping_wire(
+          power: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: v2.std.node.symbol_intern_lexeme(lexeme: "4")),
+          associativity: std.optional.optional_present(value: v2.test.claim.self_host.stage0_production_corpus_probe.probe_atom(id: ^target_operator_associativity_left))
+        )
+      )
+    ]
+  )
+}
+
+test fn malformed_catalog_row_naming_the_operation_twice_refuses() -> Bool {
+  v2.test.claim.self_host.stage0_production_corpus_probe.probe_refuses_with_catalog_reason(
+    body: v2.test.claim.self_host.stage0_production_corpus_probe.probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [v2.test.claim.self_host.stage0_production_corpus_probe.probe_x(), v2.test.claim.self_host.stage0_production_corpus_probe.probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+            token: ^rust_token_plus
+          },
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 4,
+            associativity: std.optional.optional_present(v2.std.compilers.target_model.TargetOperatorAssociativityLeft)
+          }
+        ),
+        v2.test.claim.self_host.stage0_production_corpus_probe.probe_operator_row_wire_with_doubled_operation()
+      ]
+    ),
+    reason: ^target_operator_realization_row_malformed
+  )
+}
