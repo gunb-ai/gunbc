@@ -406,10 +406,25 @@ test fn a_host_that_never_prints_a_census_refuses_at_the_deadline() -> Bool {
   }
 }
 
+fn the_deactivation_answer_is_recorded(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld?) -> Bool {
+  match state {
+    std.optional.Absent => false
+    std.optional.Present { value: world } => the_events_file_carries_the_answer_and_the_request(fs: world.fs)
+  }
+}
+
+fn the_events_file_carries_the_answer_and_the_request(fs: gunbc.filesystem_model.ModeledFilesystem) -> Bool {
+  match gunbc.filesystem_model.fs_read(fs: fs, path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: sol_capture_path)) {
+    extdeps.transports.file.FileOperationSucceeded { byte_count: _, content: c } => std.algebra.string_contains(s: c, pattern: concat(gunbc.machine_intake.sol_capture.sol_workflow_answer_prefix, gunbc.machine_intake.sol_release_answer.clause_head)) && std.algebra.string_contains(s: c, pattern: concat(gunbc.machine_intake.sol_capture.sol_workflow_request_prefix, gunbc.machine_intake.sol_capture.sol_teardown_act))
+    extdeps.transports.file.FileOperationFailed { kind: _, error: _ } => false
+  }
+}
+
 test fn a_healthy_census_completes_and_releases_its_collector() -> Bool {
   match run_attempt(world: world_with_console(lines: console_of(capture: one_socket_census_capture, begin_after: 60, end_after: 240))) {
-    v2.std.witness_evaluation.WitnessReturned { value, route } =>
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
       census_ended(a: value)
+        && the_deactivation_answer_is_recorded(state: state)
         && outcome_reason(a: value) == "ok"
         && count_named(route: route, name: "diagnostic.ipmi.Tool.SolDeactivate") == 1
         && precedes(route: route, earlier: "diagnostic.ipmi.Tool.SolDeactivate", later: "gunbc.machine_intake.sol_hold.ReleaseHeld")

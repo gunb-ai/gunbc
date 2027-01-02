@@ -103,7 +103,7 @@ fn mtcollins1_sol_acquire_under_unit_hold(
         gunbc.machine_intake.sol_capture.SolAcquireReleaseThenStart => {
           let attempt = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: username, password_file: password_file)
           let started = mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
-          mtcollins1_sol_start_after_release(start: started, attempt: attempt, recorded: gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: capture_path, attempt: attempt), event_path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path))
+          mtcollins1_sol_start_after_release(start: started, attempt: attempt, capture_path: capture_path)
         }
         gunbc.machine_intake.sol_capture.SolAcquireStart =>
           mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
@@ -114,20 +114,30 @@ fn mtcollins1_sol_acquire_under_unit_hold(
 fn mtcollins1_sol_start_after_release(
   start: std.process.ProcessExit,
   attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt,
-  recorded: Bool,
-  event_path: String,
+  capture_path: String,
 ) -> std.process.ProcessExit
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
-    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_start_failure_text_names_the_answer_and_the_missing_record"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_answer_is_written_after_the_start_it_belongs_to"),
     std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_start_of_a_session_after_a_refused_deactivation_still_starts"),
   ]
 {
+  let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: capture_path, attempt: attempt)
   match start {
     std.process.ExitSuccess => std.process.ExitSuccess
     std.process.ExitFailure { code: c, reason: r } =>
-      std.process.ExitFailure { code: c, reason: concat(concat(r, gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: attempt, recorded: recorded, event_path: event_path)), gunbc.machine_intake.sol_release_answer.sol_release_answer_record_note(attempt: attempt, recorded: recorded, event_path: event_path)) }
+      std.process.ExitFailure { code: c, reason: mtcollins1_sol_start_failure_text(reason: r, attempt: attempt, recorded: recorded, event_path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)) }
   }
+}
+
+fn mtcollins1_sol_start_failure_text(reason: String, attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt, recorded: Bool, event_path: String) -> String
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_start_after_release"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_start_failure_text_names_the_answer_and_the_missing_record"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "w_the_start_failure_text_separates_the_reason_from_the_answer"),
+  ]
+{
+  concat(reason, concat("; ", concat(gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: attempt, recorded: recorded, event_path: event_path), gunbc.machine_intake.sol_release_answer.sol_release_answer_record_note(attempt: attempt, recorded: recorded, event_path: event_path))))
 }
 
 fn mtcollins1_sol_activate_held(

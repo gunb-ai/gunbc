@@ -16,16 +16,23 @@ data recorded_lead: String = "; it is in "
 
 data unrecorded_head: String = " and it could not be recorded in "
 
+data tool_text_line_join: String = " | "
+
 type SolReleaseAttempt
   = SolReleaseNotIssued { reason: String }
-  | SolReleaseReleased
-  | SolReleaseNotReleased { answer: std.optional.Optional<extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer>, exit_code: Int, tool_text: String }
+  | SolReleaseReleased { at: std.types.NonEmptyStr }
+  | SolReleaseNotReleased { answer: std.optional.Optional<extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer>, exit_code: Int, tool_text: String, at: std.types.NonEmptyStr }
 
-fn sol_release_attempt_of(success: Bool, exit_code: Int, tool_text: String) -> SolReleaseAttempt {
+fn sol_release_tool_text_on_one_line(text: String) -> String {
+  std.algebra.trim(s: replace(s: text, from: "\n", to: tool_text_line_join))
+}
+
+fn sol_release_attempt_of(success: Bool, exit_code: Int, tool_text: String, at: std.types.NonEmptyStr) -> SolReleaseAttempt {
   if success {
-    SolReleaseReleased
+    SolReleaseReleased { at: at }
   } else {
-    SolReleaseNotReleased { answer: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer(stderr_text: tool_text), exit_code: exit_code, tool_text: tool_text }
+    let one_line = sol_release_tool_text_on_one_line(text: tool_text)
+    SolReleaseNotReleased { answer: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer(stderr_text: one_line), exit_code: exit_code, tool_text: one_line, at: at }
   }
 }
 
@@ -39,8 +46,8 @@ fn sol_release_is_issued(attempt: SolReleaseAttempt) -> Bool {
 fn sol_release_answer_text(attempt: SolReleaseAttempt) -> String {
   match attempt {
     SolReleaseNotIssued { reason: r } => concat(not_issued_head, r)
-    SolReleaseReleased => released_text
-    SolReleaseNotReleased { answer: a, exit_code: e, tool_text: t } =>
+    SolReleaseReleased { at: _ } => released_text
+    SolReleaseNotReleased { answer: a, exit_code: e, tool_text: t, at: _ } =>
       match a {
         std.optional.Present { value: v } => extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text_with_tool_text(answer: v, tool_text: t)
         std.optional.Absent => concat(unrecognised_head, concat(to_string(e), concat(unrecognised_tail, t)))

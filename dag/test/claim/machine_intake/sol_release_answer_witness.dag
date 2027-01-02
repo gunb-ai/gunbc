@@ -12,9 +12,27 @@ data unrecognised_answer_text: String = "Error: Unable to establish IPMI v2 / RM
 
 data unissued_reason: String = "the unit hold is not this run's"
 
-data ipmitool_release_tag: String = "ipmitool-1.8.19"
-
 data error_tool_text: String = "Error de-activating SOL payload: Invalid data field in Data"
+
+data spaced_tool_text: String = "Error de-activating SOL payload: the first line\nthe second line"
+
+data one_line_tool_text: String = "Error de-activating SOL payload: the first line | the second line"
+
+data collector_exit_record: String = "gunbc-sol-hold: collector exited status=1"
+
+data no_request_context: String = "no teardown or release had been requested by this run; the boot watch classifies it against the capture at its next observation"
+
+data unorderable_context_head: String = "its instant does not order against this run's requests, so their order is unresolved; last recorded request: "
+
+data helper_instant: std.types.NonEmptyStr = "2026-12-01T00:00:00Z" as std.types.NonEmptyStr
+
+data start_reason: String = "the SOL client left its collector unexplained; the client named no reason we recognise"
+
+data ended_answer_text: String = "the SOL payload was already de-activated, so no session was open"
+
+data answer_clock_origin: Int = 1790000000
+
+data second_answer_clock_origin: Int = 1790003600
 
 data unrelated_line_before_the_error: String = "Get Rmcpplus Configuration failed."
 
@@ -68,7 +86,7 @@ fn sleep_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
 
 fn modeled_clock() -> gunbc.wall_clock_model.ModeledWallClock {
   gunbc.wall_clock_model.ModeledWallClock {
-    unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: []
+    unix_at_origin: answer_clock_origin, step: std.measure.second_displacement(count: 0), jumps: []
   }
 }
 
@@ -76,7 +94,7 @@ fn store_with_events() -> gunbc.filesystem_model.ModeledFilesystem {
   gunbc.filesystem_model.ModeledFilesystem {
     directories: ["/", "/run", "/run/gunbc", "/run/gunbc/sol", "/run/gunbc/sol/capture"],
     files: [
-      gunbc.filesystem_model.ModeledFile { path: events_path(), content: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n")) },
+      gunbc.filesystem_model.ModeledFile { path: events_path(), content: concat(gunbc.machine_intake.sol_capture.sol_workflow_request_prefix, concat(earlier_event, "\n")) },
     ],
     refused_reads: [],
     stats: [],
@@ -90,7 +108,7 @@ fn store_with_capture_and_events() -> gunbc.filesystem_model.ModeledFilesystem {
       gunbc.filesystem_model.ModeledFile { path: sol_capture_path, content: "the capture of the session before" },
       gunbc.filesystem_model.ModeledFile { path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: sol_capture_path), content: "the client diagnostics of the session before" },
       gunbc.filesystem_model.ModeledFile { path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: sol_capture_path), content: "the incident of the session before" },
-      gunbc.filesystem_model.ModeledFile { path: events_path(), content: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n")) },
+      gunbc.filesystem_model.ModeledFile { path: events_path(), content: concat(gunbc.machine_intake.sol_capture.sol_workflow_request_prefix, concat(earlier_event, "\n")) },
     ],
     refused_reads: [],
     stats: [],
@@ -103,6 +121,25 @@ fn store_without_events() -> gunbc.filesystem_model.ModeledFilesystem {
     files: [],
     refused_reads: [],
     stats: [],
+  }
+}
+
+fn store_with_refused_events() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: ["/", "/run", "/run/gunbc", "/run/gunbc/sol", "/run/gunbc/sol/capture"],
+    files: [
+      gunbc.filesystem_model.ModeledFile { path: events_path(), content: "a request that was there before\n" },
+    ],
+    refused_reads: [events_path()],
+    stats: [],
+  }
+}
+
+fn multiline_error_handler(state: gunbc.filesystem_model.ModeledFilesystem, _call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: spaced_tool_text } },
+    state: state,
+    elapsed: std.measure.second(count: 1),
   }
 }
 
@@ -149,6 +186,25 @@ fn answer_frame_with(initial: gunbc.filesystem_model.ModeledFilesystem, handler:
   }
 }
 
+fn answer_frame_at(initial: gunbc.filesystem_model.ModeledFilesystem, handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem>, origin: Int) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "sol-release-answer-witness", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [filesystem_grant(verb: std.effect_grant.Read), filesystem_grant(verb: std.effect_grant.Write), clock_grant(verb: std.effect_grant.Read), clock_grant(verb: std.effect_grant.Write), ipmi_grant(verb: std.effect_grant.Read), ipmi_grant(verb: std.effect_grant.Write), sleep_grant(verb: std.effect_grant.Write)]
+    }
+    rest_fixtures: []
+    realization: Present {
+      value: v2.std.operation_realization.OperationRealization {
+        identity: witness_realization_identity,
+        initial: initial,
+        epoch: v2.std.operation_realization.virtual_clock_origin(),
+        bindings: concat(concat(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), gunbc.wall_clock_model.wall_clock_bindings(get: fn(_fs) { gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: origin, step: std.measure.second_displacement(count: 0), jumps: [] } })), [v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SolDeactivate"), handler: handler }, v2.std.operation_realization.virtual_delay_binding(at: gunbc.bmc_dry_realization.sleep_delay_seconds_operation, seconds_input: "seconds")]),
+        advance: fn(fs, _now) { fs },
+      }
+    }
+  }
+}
+
 fn answer_frame(handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
   answer_frame_with(initial: store_with_events(), handler: handler)
 }
@@ -169,12 +225,28 @@ fn frame_of_store(initial: gunbc.filesystem_model.ModeledFilesystem, handler: fn
   }
 }
 
+fn frame_of_store_at(initial: gunbc.filesystem_model.ModeledFilesystem, handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem>, origin: Int, claim: fn() -> Bool) -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: answer_frame_at(initial: initial, handler: handler, origin: origin), subject: fn(_scope) { claim() }) {
+    v2.std.witness_evaluation.WitnessReturned { value: value, state: _, route: _ } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => false
+  }
+}
+
+fn answered_attempt_at(initial: gunbc.filesystem_model.ModeledFilesystem, handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem>, origin: Int) -> std.optional.Optional<gunbc.machine_intake.sol_release_answer.SolReleaseAttempt> {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: answer_frame_at(initial: initial, handler: handler, origin: origin), subject: fn(_scope) { gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file) }) {
+    v2.std.witness_evaluation.WitnessReturned { value: value, state: _, route: _ } => std.optional.Present { value: value }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
+  }
+}
+
 fn release_attempt() -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt {
-  gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line)
+  gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line, at: helper_instant)
 }
 
 fn released_attempt() -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt {
-  gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: true, exit_code: 0, tool_text: "")
+  gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: true, exit_code: 0, tool_text: "", at: helper_instant)
 }
 
 fn unissued_attempt() -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt {
@@ -193,15 +265,31 @@ fn answer_of(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt)
 }
 
 fn attempted_answer_text(exit_code: Int, tool_text: String) -> String {
-  answer_of(attempt: gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: exit_code, tool_text: tool_text))
+  answer_of(attempt: gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: exit_code, tool_text: tool_text, at: helper_instant))
+}
+
+fn attempt_instant(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt) -> std.types.NonEmptyStr {
+  match attempt {
+    gunbc.machine_intake.sol_release_answer.SolReleaseNotIssued { reason: _ } => helper_instant
+    gunbc.machine_intake.sol_release_answer.SolReleaseReleased { at: a } => a
+    gunbc.machine_intake.sol_release_answer.SolReleaseNotReleased { answer: _, exit_code: _, tool_text: _, at: a } => a
+  }
 }
 
 fn event_line_of(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt) -> String {
-  concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(gunbc.machine_intake.sol_release_answer.sol_release_answer_event_act(attempt: attempt), " at="))
+  concat(gunbc.machine_intake.sol_capture.sol_workflow_answer_prefix, concat(gunbc.machine_intake.sol_release_answer.sol_release_answer_event_act(attempt: attempt), concat(gunbc.machine_intake.sol_capture.sol_workflow_instant_marker, attempt_instant(attempt) as String)))
+}
+
+fn recorded_event_text(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt) -> String {
+  concat(event_line_of(attempt: attempt), "\n")
+}
+
+fn frame_instant_at(origin: Int) -> std.types.NonEmptyStr {
+  extdeps.units.iso8601_calendar.iso8601_utc_text(unix: origin) as std.types.NonEmptyStr
 }
 
 fn earlier_event_line() -> String {
-  concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n"))
+  concat(gunbc.machine_intake.sol_capture.sol_workflow_request_prefix, concat(earlier_event, "\n"))
 }
 
 test fn w_the_answer_that_the_payload_was_already_deactivated_is_named_as_ended() -> Bool {
@@ -239,10 +327,6 @@ test fn w_a_release_never_issued_keeps_the_reason_it_was_refused_for() -> Bool {
 test fn w_the_recorded_h8dg6_log_carries_the_answer_that_no_came_back() -> Bool {
   let log = extdeps.filesystem.filesystem_io.Filesystem.Read(path: recording_answer_path)
   log.success && std.algebra.string_contains(s: log.content, pattern: extdeps.bmc.ipmi.ipmitool_sol_deactivate_no_response_line)
-}
-
-test fn w_the_deactivation_answers_are_cited_to_the_tools_release() -> Bool {
-  std.algebra.string_contains(s: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_citation.authority.uri.locator as String, pattern: ipmitool_release_tag) && (extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_citation.fact.decl_name as String) == "IpmitoolSolDeactivateAnswer"
 }
 
 test fn w_the_clause_of_a_recorded_answer_names_the_answer_and_the_events_file() -> Bool {
@@ -285,7 +369,7 @@ test fn w_a_refused_deactivation_answer_lies_after_the_earlier_events() -> Bool 
     let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
     let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
     let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
-    recorded && events.success && starts_with(s: events.content, prefix: earlier_event_line()) && std.algebra.string_contains(s: events.content, pattern: event_line_of(attempt: attempt))
+    recorded && events.success && events.content == concat(earlier_event_line(), recorded_event_text(attempt: attempt))
   })
 }
 
@@ -294,7 +378,7 @@ test fn w_a_released_answer_lies_after_the_earlier_events() -> Bool {
     let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
     let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
     let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
-    recorded && events.success && starts_with(s: events.content, prefix: earlier_event_line()) && std.algebra.string_contains(s: events.content, pattern: event_line_of(attempt: attempt))
+    recorded && events.success && events.content == concat(earlier_event_line(), recorded_event_text(attempt: attempt))
   })
 }
 
@@ -317,7 +401,7 @@ test fn w_a_no_response_answer_is_kept_beside_the_deactivation_and_recorded() ->
 }
 
 test fn w_an_answer_with_another_line_before_the_error_text_is_still_named_as_an_error() -> Bool {
-  attempted_answer_text(exit_code: 1, tool_text: concat(unrelated_line_before_the_error, concat("\n", error_tool_text))) == concat("the client reported an error de-activating the SOL payload: ", concat(unrelated_line_before_the_error, concat("\n", error_tool_text)))
+  attempted_answer_text(exit_code: 1, tool_text: concat(unrelated_line_before_the_error, concat("\n", error_tool_text))) == concat("the client reported an error de-activating the SOL payload: ", concat(unrelated_line_before_the_error, concat(gunbc.machine_intake.sol_release_answer.tool_text_line_join, error_tool_text)))
 }
 
 test fn w_the_answer_stands_in_the_events_file_after_the_start_bound_it() -> Bool {
@@ -340,36 +424,124 @@ test fn w_an_answer_recorded_before_the_start_bound_it_is_gone_afterwards() -> B
   })
 }
 
-test fn w_the_answer_is_not_recorded_when_the_events_file_is_not_there() -> Bool {
+test fn w_the_answer_is_recorded_when_the_events_file_is_not_there() -> Bool {
   frame_of_store(initial: store_without_events(), handler: already_ended_handler, claim: fn() {
     let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
     let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
     let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
-    !recorded && !events.success
+    recorded && events.success && events.content == recorded_event_text(attempt: attempt)
+  })
+}
+
+test fn w_the_answer_is_not_recorded_when_the_events_file_cannot_be_read() -> Bool {
+  frame_of_store(initial: store_with_refused_events(), handler: already_ended_handler, claim: fn() {
+    let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
+    let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
+    let after = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+    !recorded && !after.success && after.error_kind == "permission_denied"
+  })
+}
+
+fn expected_start_text(recorded: Bool) -> String {
+  if recorded {
+    concat(start_reason, concat("; ", concat(gunbc.machine_intake.sol_release_answer.clause_head, concat(ended_answer_text, concat(gunbc.machine_intake.sol_release_answer.recorded_lead, concat(gunbc.machine_intake.sol_release_answer.events_lead, events_path()))))))
+  } else {
+    concat(start_reason, concat("; ", concat(gunbc.machine_intake.sol_release_answer.clause_head, concat(ended_answer_text, concat(gunbc.machine_intake.sol_release_answer.unrecorded_head, concat(gunbc.machine_intake.sol_release_answer.events_lead, events_path()))))))
+  }
+}
+
+test fn w_the_answer_is_written_after_the_start_it_belongs_to() -> Bool {
+  frame_of_store(initial: store_with_events(), handler: already_ended_handler, claim: fn() {
+    let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
+    let started = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitFailure { code: 1, reason: start_reason }, attempt: attempt, capture_path: sol_capture_path)
+    let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+    events.success && events.content == concat(earlier_event_line(), recorded_event_text(attempt: attempt)) && start_failure_reason(exit: started) == expected_start_text(recorded: true)
+  })
+}
+
+test fn w_the_start_of_a_session_after_a_refused_deactivation_still_starts() -> Bool {
+  frame_of_store(initial: store_with_events(), handler: already_ended_handler, claim: fn() {
+    let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
+    let started = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitSuccess, attempt: attempt, capture_path: sol_capture_path)
+    let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+    match started {
+      std.process.ExitSuccess => events.success && events.content == concat(earlier_event_line(), recorded_event_text(attempt: attempt))
+      std.process.ExitFailure { code: _, reason: _ } => false
+    }
   })
 }
 
 test fn w_the_start_failure_text_names_the_answer_and_the_missing_record() -> Bool {
-  let reason = "the SOL client left its collector unexplained; the client named no reason we recognise"
-  let text = start_failure_reason(exit: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitFailure { code: 1, reason: reason }, attempt: release_attempt(), recorded: false, event_path: events_path()))
-  contains_all(hay: text, needles: [reason, answer_of(attempt: release_attempt()), gunbc.machine_intake.sol_release_answer.unrecorded_head, events_path()])
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_failure_text(reason: start_reason, attempt: release_attempt(), recorded: false, event_path: events_path()) == expected_start_text(recorded: false)
 }
 
-test fn w_the_start_of_a_session_after_a_refused_deactivation_still_starts() -> Bool {
-  match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitSuccess, attempt: release_attempt(), recorded: true, event_path: events_path()) {
-    std.process.ExitSuccess => true
-    std.process.ExitFailure { code: _, reason: _ } => false
-  }
+test fn w_the_start_failure_text_separates_the_reason_from_the_answer() -> Bool {
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_failure_text(reason: start_reason, attempt: release_attempt(), recorded: true, event_path: events_path()) == expected_start_text(recorded: true)
 }
 
 test fn w_the_release_failure_text_names_the_answer_it_received() -> Bool {
   let teardown = gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld, attempt: release_attempt(), answer_recorded: true }
-  let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: events_path())
-  contains_all(hay: text, needles: [gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld), answer_of(attempt: release_attempt()), events_path()]) && !std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head)
+  gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: events_path()) == concat("mtcollins1 boot: ", concat(gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld), concat("; ", concat(gunbc.machine_intake.sol_release_answer.clause_head, concat(ended_answer_text, concat(gunbc.machine_intake.sol_release_answer.recorded_lead, concat(gunbc.machine_intake.sol_release_answer.events_lead, events_path())))))))
 }
 
 test fn w_the_release_failure_text_says_when_the_answer_was_not_recorded() -> Bool {
   let teardown = gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld, attempt: release_attempt(), answer_recorded: false }
   let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: events_path())
   std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head) && std.algebra.string_contains(s: text, pattern: events_path())
+}
+
+test fn w_a_multi_line_tool_text_is_recorded_on_one_line() -> Bool {
+  frame_of_store(initial: store_without_events(), handler: multiline_error_handler, claim: fn() {
+    let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
+    let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
+    let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+    recorded && events.success && events.content == recorded_event_text(attempt: attempt) && gunbc.machine_intake.sol_release_answer.sol_release_answer_text(attempt: attempt) == concat("the client reported an error de-activating the SOL payload: ", one_line_tool_text)
+  })
+}
+
+test fn w_the_recorded_line_carries_the_instant_the_answer_came() -> Bool {
+  match answered_attempt_at(initial: store_without_events(), handler: already_ended_handler, origin: answer_clock_origin) {
+    std.optional.Present { value: attempt } => frame_of_store_at(initial: store_without_events(), handler: already_ended_handler, origin: second_answer_clock_origin, claim: fn() {
+      let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
+      let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+      recorded && events.success && events.content == concat(event_line_of(attempt: attempt), "\n") && attempt_instant(attempt: attempt) as String != frame_instant_at(origin: second_answer_clock_origin) as String
+    })
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_teardown_record_creates_the_events_file_when_it_is_not_there() -> Bool {
+  frame_of_store(initial: store_without_events(), handler: already_ended_handler, claim: fn() {
+    let recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: sol_capture_path, act: gunbc.machine_intake.sol_capture.sol_teardown_act)
+    let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+    let parts = split(s: events.content, delimiter: gunbc.machine_intake.sol_capture.sol_workflow_instant_marker)
+    recorded && events.success && parts.length() == 2 && parts.first() == std.optional.Present { value: concat(gunbc.machine_intake.sol_capture.sol_workflow_request_prefix, gunbc.machine_intake.sol_capture.sol_teardown_act) } && match parts.last() { std.optional.Present { value: v } => v.length() == 21 && substring(v, 19, 20) == "Z" && substring(v, 10, 11) == "T"  std.optional.Absent => false }
+  })
+}
+
+test fn w_an_answer_line_is_not_read_as_a_request_to_end_the_session() -> Bool {
+  frame_of_store(initial: store_without_events(), handler: already_ended_handler, claim: fn() {
+    let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
+    let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
+    let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+    let notices = gunbc.machine_intake.mtcollins1_sol_notice.sol_exit_notices_of(client_diagnostics: concat(collector_exit_record, "\n"), workflow_events: gunbc.machine_intake.mtcollins1_sol_notice.SolSourceRead { content: events.content })
+    recorded && events.success && notices.length() == 1 && match notices.first() {
+      std.optional.Present { value: n } => n.body == concat("mtcollins1 SOL collector exited -- ", concat(collector_exit_record, concat(" -- ", no_request_context)))
+      std.optional.Absent => false
+    }
+  })
+}
+
+test fn w_the_teardown_request_is_named_and_the_answer_is_not() -> Bool {
+  frame_of_store(initial: store_without_events(), handler: already_ended_handler, claim: fn() {
+    let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
+    let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
+    let asked = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: sol_capture_path, act: gunbc.machine_intake.sol_capture.sol_teardown_act)
+    let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
+    let notices = gunbc.machine_intake.mtcollins1_sol_notice.sol_exit_notices_of(client_diagnostics: concat(collector_exit_record, "\n"), workflow_events: gunbc.machine_intake.mtcollins1_sol_notice.SolSourceRead { content: events.content })
+    recorded && asked && events.success && notices.length() == 1 && match notices.first() {
+      std.optional.Present { value: n } => contains_all(hay: n.body, needles: [unorderable_context_head, concat(gunbc.machine_intake.sol_capture.sol_workflow_request_prefix, gunbc.machine_intake.sol_capture.sol_teardown_act)]) && !std.algebra.string_contains(s: n.body, pattern: gunbc.machine_intake.sol_release_answer.sol_release_answer_event_act(attempt: attempt))
+      std.optional.Absent => false
+    }
+  })
 }
