@@ -21,6 +21,13 @@ fn one_element_source() -> String {
   )
 }
 
+fn accepted_head_source() -> String {
+  concat(
+    "module probe.empty_conformance_homes\n",
+    concat(test.claim.roadmap.conformance_homes_free_semigroup_wall.prelude(), "fn probe() -> FreeSemigroup<Int> { FreeSemigroup { head: 1, tail: Empty } }\n"),
+  )
+}
+
 test data a_one_element_free_semigroup_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: one_element_source())),
@@ -35,7 +42,7 @@ test data a_missing_head_free_semigroup_refuses_construction: gunbc.instruments.
       rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "head")],
     ),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: one_element_source())),
-      paths: ["src/probe_one_conformance_home.rs"],
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.roadmap.conformance_homes_free_semigroup_wall.accepted_head_source())),
+      paths: ["src/probe_empty_conformance_homes.rs"],
     ),
   ])
