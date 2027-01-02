@@ -9,11 +9,23 @@ data red_arity_zero_member_list_source: String = "module probe_arity_zero_import
 
 data green_one_member_source: String = "module probe_arity_one_import\nimport std.types { Int }\nfn answers() -> Int { 7 }\n"
 
+data arity_zero_member_list_accepted_source: String = "module probe_arity_zero_import\nimport std.types {\n  Int\n}\nfn answers() -> Int { 7 }\n"
+
 test data an_arity_zero_import_member_list_refuses_at_parse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arity_zero_import_refusal_witness.red_arity_zero_member_list_source)),
-    rendered_path: "src/probe_arity_zero_import.rs",
-    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "import of `std.types` binds no names: a member list of arity zero names a mod…")]
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arity_zero_import_refusal_witness.red_arity_zero_member_list_source)),
+          rendered_path: "src/probe_arity_zero_import.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "import of `std.types` binds no names: a member list of arity zero names a mod…")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.arity_zero_import_refusal_witness.arity_zero_member_list_accepted_source)),
+          emitted_file: "src/probe_arity_zero_import.rs",
+          includes: ["pub fn answers() -> i64 {\n    7\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
   )
 
 test data the_same_import_carrying_one_member_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
