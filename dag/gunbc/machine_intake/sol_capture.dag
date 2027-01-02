@@ -298,20 +298,27 @@ fn sol_is_held(pid_path: String) -> Bool {
   }
 }
 
+type SolReleaseReport {
+  outcome: SolWorkflowOutcome
+  attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt
+  answer_recorded: Bool
+}
+
 fn sol_release(
   subject: SolCaptureSubject,
   proof: gunbc.host.managed_host_unit_hold.UnitHoldProof,
   username: std.types.NonEmptyStr,
   password_file: std.types.NonEmptyStr,
   capture_path: String,
-) -> gunbc.machine_intake.sol_release_answer.SolReleaseAttempt
+) -> SolReleaseReport
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_release_sol"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "release_keeps_answer"),
   ]
 {
   match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: subject.host, label: concat(subject.label, " SOL release")) {
-    std.optional.Present { value: _ } => return gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: false, answer: std.optional.Absent, answer_recorded: true }
+    std.optional.Present { value: r } => return SolReleaseReport { outcome: SolWorkflowOutcomeFailed { reason: SolReleaseRefused }, attempt: gunbc.machine_intake.sol_release_answer.SolReleaseNotIssued { reason: r }, answer_recorded: false }
     std.optional.Absent => {}
   }
   dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
@@ -320,36 +327,19 @@ fn sol_release(
     password_file: password_file,
     retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
   )
-  if dropped.success {
-    return gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: true, answer: std.optional.Absent, answer_recorded: gunbc.machine_intake.sol_release_answer.sol_release_answer_released(capture_path: capture_path) }
-  }
-  let answer = gunbc.machine_intake.sol_release_answer.sol_release_answer_of(exit_code: dropped.exit_code, stderr_text: dropped.transport_stderr)
-  gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: true, answer: std.optional.Present { value: answer }, answer_recorded: gunbc.machine_intake.sol_release_answer.sol_release_answer_write(capture_path: capture_path, answer: answer) }
+  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: dropped.success, exit_code: dropped.exit_code, tool_text: dropped.transport_stderr)
+  SolReleaseReport { outcome: sol_workflow_outcome(success: dropped.success), attempt: attempt, answer_recorded: gunbc.machine_intake.sol_release_answer.sol_release_is_issued(attempt: attempt) && sol_release_answer_recorded(capture_path: capture_path, attempt: attempt) }
 }
 
-fn sol_release_answer_record(
-  outcome: SolReleaseOutcome,
-  attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt,
-  capture_path: String,
-) -> String {
-  concat(sol_workflow_event_prefix, concat(sol_release_outcome_text(outcome: outcome), gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: attempt, capture_path: capture_path)))
-}
-
-fn sol_release_answer_recorded(
-  capture_path: String,
-  outcome: SolReleaseOutcome,
-  attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt,
-) -> Bool {
-  let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)
-  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path, expect: gunbc.output_policy.OutcomeIsData)
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(sol_release_answer_record(outcome: outcome, attempt: attempt, capture_path: capture_path), "\n")), expect: gunbc.output_policy.ExpectSuccess).success
+fn sol_release_answer_recorded(capture_path: String, attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt) -> Bool {
+  sol_teardown_record(capture_path: capture_path, act: gunbc.machine_intake.sol_release_answer.sol_release_answer_text(attempt: attempt))
 }
 
 fn sol_bind_capture_to_attempt(capture_path: String) -> Bool {
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path), content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: capture_path), content: "").success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path), content: "").success
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: "", expect: gunbc.output_policy.ExpectSuccess).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_client_diagnostic_path(capture_path: capture_path), content: "", expect: gunbc.output_policy.ExpectSuccess).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_incident_path(capture_path: capture_path), content: "", expect: gunbc.output_policy.ExpectSuccess).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path), content: "", expect: gunbc.output_policy.ExpectSuccess).success
 }
 
 data sol_teardown_act: String = "SOL deactivate requested by this run's teardown"
@@ -362,8 +352,8 @@ fn sol_teardown_record(capture_path: String, act: String) -> Bool {
   let client = extdeps.filesystem.filesystem_io.Filesystem.Read(path: client_path)
   let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)
   let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path)
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture_path, sol_pre_teardown_suffix), content: if capture.success { capture.content } else { "" }).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(client_path, sol_pre_teardown_suffix), content: if client.success { client.content } else { "" }).success
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture_path, sol_pre_teardown_suffix), content: if capture.success { capture.content } else { "" }, expect: gunbc.output_policy.ExpectSuccess).success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(client_path, sol_pre_teardown_suffix), content: if client.success { client.content } else { "" }, expect: gunbc.output_policy.ExpectSuccess).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(act, concat(" at=", concat(gunbc.clock_read.clock_now_probed_at_or_unknown() as String, "\n")))))).success
 }
 

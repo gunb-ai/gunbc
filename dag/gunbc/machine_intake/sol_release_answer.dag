@@ -1,67 +1,79 @@
-module gunbc.machine_intake.sol_release_answer
+data sol_workflow_events_name: String = "sol-workflow-events.jsonl"
 
-data sol_release_answer_suffix: String = ".deactivate-answer"
+data events_lead: String = "events file "
 
-data sol_release_refused_head: String = "SOL deactivate refused: "
+data not_issued_head: String = "the deactivation was never issued: "
 
-data sol_release_unanswered_text: String = "SOL deactivate unanswered"
+data released_text: String = "the controller accepted the deactivation"
 
-data sol_release_released_text: String = "SOL deactivate released"
+data unrecognised_head: String = "the controller answered something we do not recognise (exit "
 
-type SolReleaseAnswer
-  = SolReleaseAnswerRefused { exit_code: Int, stderr_text: String }
-  | SolReleaseAnswerUnanswered
+data text_lead: String = ": "
 
-type SolReleaseAttempt {
-  issued: Bool,
-  answer: std.optional.Optional<SolReleaseAnswer>,
-  answer_recorded: Bool,
-}
+data clause_head: String = "the deactivation answer: "
 
-fn sol_release_answer_path(capture_path: String) -> String {
-  concat(capture_path, sol_release_answer_suffix)
-}
+data unissued_clause: String = "the deactivation was never issued, so there is no answer"
 
-fn sol_release_answer_of(exit_code: Int, stderr_text: String) -> SolReleaseAnswer {
-  if exit_code != 0 && stderr_text != "" {
-    SolReleaseAnswerRefused { exit_code: exit_code, stderr_text: stderr_text }
+data unrecorded_head: String = " and it could not be recorded in "
+
+type SolReleaseAttempt
+  = SolReleaseNotIssued { reason: String }
+  | SolReleaseReleased
+  | SolReleaseNotReleased { answer: std.optional.Optional<extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer>, exit_code: std.types.Int, tool_text: String }
+
+fn sol_release_attempt_of(success: Bool, exit_code: std.types.Int, tool_text: String) -> SolReleaseAttempt {
+  if success {
+    SolReleaseReleased
   } else {
-    SolReleaseAnswerUnanswered
+    match exit_code {
+      0 => SolReleaseReleased
+      _ => SolReleaseNotReleased { answer: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer(stderr_text: tool_text), exit_code: exit_code, tool_text: tool_text }
+    }
   }
 }
 
-fn sol_release_answer_text(answer: SolReleaseAnswer) -> String {
-  match answer {
-    SolReleaseAnswerRefused { exit_code: e, stderr_text: t } => concat(concat(concat(sol_release_refused_head, to_string(e)), " "), t)
-    SolReleaseAnswerUnanswered => sol_release_unanswered_text
+fn sol_release_is_issued(attempt: SolReleaseAttempt) -> Bool {
+  match attempt {
+    SolReleaseNotIssued { reason: _ } => false
+    _ => true
   }
 }
 
-fn sol_release_answer_write(capture_path: String, answer: SolReleaseAnswer) -> Bool {
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_release_answer_path(capture_path: capture_path), content: sol_release_answer_text(answer: answer), expect: gunbc.output_policy.ExpectSuccess).success
+fn sol_release_answer_is_recorded(attempt: SolReleaseAttempt) -> Bool {
+  match attempt {
+    SolReleaseNotIssued { reason: _ } => false
+    _ => true
+  }
 }
 
-fn sol_release_answer_released(capture_path: String) -> Bool {
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_release_answer_path(capture_path: capture_path), content: sol_release_released_text, expect: gunbc.output_policy.ExpectSuccess).success
+fn sol_release_answer_text(attempt: SolReleaseAttempt) -> String {
+  match attempt {
+    SolReleaseNotIssued { reason: r } => concat(not_issued_head, r)
+    SolReleaseReleased => released_text
+    SolReleaseNotReleased { answer: a, exit_code: e, tool_text: t } =>
+      match a {
+        std.optional.Present { value: v } => extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: v)
+        std.optional.Absent => concat(unrecognised_head, concat(to_string(e), concat(text_lead, t)))
+      }
+  }
 }
 
-fn sol_release_answer_clause(attempt: SolReleaseAttempt, capture_path: String) -> String {
-  if !attempt.issued {
+fn sol_release_answer_line(attempt: SolReleaseAttempt, event_path: String) -> String {
+  concat("deactivation: ", concat(sol_release_answer_text(attempt), concat(events_lead, event_path)))
+}
+
+fn sol_release_answer_clause(attempt: SolReleaseAttempt, event_path: String) -> String {
+  if sol_release_is_issued(attempt: attempt) {
+    concat(clause_head, concat(sol_release_answer_text(attempt), concat(events_lead, event_path)))
+  } else {
+    unissued_clause
+  }
+}
+
+fn sol_release_answer_record_note(attempt: SolReleaseAttempt, recorded: Bool, event_path: String) -> String {
+  if !sol_release_is_issued(attempt: attempt) || recorded {
     ""
   } else {
-    match attempt.answer {
-      std.optional.Absent =>
-        if attempt.answer_recorded {
-          ""
-        } else {
-          concat("; the release left no deactivation answer at ", sol_release_answer_path(capture_path: capture_path))
-        }
-      std.optional.Present { value: a } =>
-        if attempt.answer_recorded {
-          concat(concat("; the deactivation before it left this answer at ", sol_release_answer_path(capture_path: capture_path)), concat(": ", sol_release_answer_text(answer: a)))
-        } else {
-          concat(concat("; the deactivation before it left this answer, which could not be written at ", sol_release_answer_path(capture_path: capture_path)), concat(": ", sol_release_answer_text(answer: a)))
-        }
-    }
+    concat(unrecorded_head, event_path)
   }
 }

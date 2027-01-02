@@ -65,6 +65,61 @@ fn ipmitool_sol_activate_refusal_text(refusal: IpmitoolSolActivateRefusal) -> St
   }
 }
 
+data ipmitool_sol_deactivate_release_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/ipmitool/ipmitool/blob/ipmitool-1.8.19/src/ipmi_sol.c"
+  }
+}
+
+type IpmitoolSolDeactivateAnswer
+  = SolPayloadAlreadyDeactivated
+  | SolPayloadDeactivationDisabled
+  | SolPayloadDeactivationUnanswered
+  | SolPayloadDeactivationError
+  | SolPayloadDeactivationUnrecognised
+
+data ipmitool_sol_deactivate_already_ended_line: String = "Info: SOL payload already de-activated"
+
+data ipmitool_sol_deactivate_disabled_line: String = "Info: SOL payload type disabled"
+
+data ipmitool_sol_deactivate_no_response_line: String = "Error: No response de-activating SOL payload"
+
+data ipmitool_sol_deactivate_error_head: String = "Error de-activating SOL payload: "
+
+data ipmitool_sol_deactivate_answer_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.bmc.ipmi",
+    decl_name: "IpmitoolSolDeactivateAnswer",
+    field: std.decl_ref.WholeDeclaration
+  },
+  authority: ipmitool_sol_deactivate_release_anchor
+}
+
+fn ipmitool_sol_deactivate_answer(stderr_text: String) -> IpmitoolSolDeactivateAnswer {
+  if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_already_ended_line) {
+    SolPayloadAlreadyDeactivated
+  } else if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_disabled_line) {
+    SolPayloadDeactivationDisabled
+  } else if string_contains(s: stderr_text, pattern: ipmitool_sol_deactivate_no_response_line) {
+    SolPayloadDeactivationUnanswered
+  } else if starts_with(s: stderr_text, prefix: ipmitool_sol_deactivate_error_head) {
+    SolPayloadDeactivationError
+  } else {
+    SolPayloadDeactivationUnrecognised
+  }
+}
+
+fn ipmitool_sol_deactivate_answer_text(answer: IpmitoolSolDeactivateAnswer) -> String {
+  match answer {
+    SolPayloadAlreadyDeactivated => "the SOL payload was already de-activated, so no session was open"
+    SolPayloadDeactivationDisabled => "the SOL payload type is disabled on the BMC"
+    SolPayloadDeactivationUnanswered => "the BMC gave no answer to the deactivation, so whether the session ended is unknown"
+    SolPayloadDeactivationError => "the client reported an error de-activating the SOL payload"
+    SolPayloadDeactivationUnrecognised => "the client said something the deactivation answer doesn't recognise"
+  }
+}
+
 type IpmiAuthenticationAlgorithm
   = RakpNone
   | RakpHmacSha1
