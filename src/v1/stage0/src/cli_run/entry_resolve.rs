@@ -604,20 +604,14 @@ fn spawn_live_pool_thread() -> (
         .spawn(move || {
             loop {
                 match rx.recv_timeout(LIVE_POOL_IDLE_BACKSTOP) {
-                    Ok(job) => {
-                        LIVE_POOL_BUSY.store(true, Ordering::SeqCst);
-                        job();
-                        LIVE_POOL_BUSY.store(false, Ordering::SeqCst);
-                    }
+                    Ok(job) => job(),
                     Err(RecvTimeoutError::Timeout) => {
                         let mut slot = LIVE_POOL_THREAD
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner());
                         if let Ok(job) = rx.try_recv() {
                             drop(slot);
-                            LIVE_POOL_BUSY.store(true, Ordering::SeqCst);
                             job();
-                            LIVE_POOL_BUSY.store(false, Ordering::SeqCst);
                             continue;
                         }
                         // Detach: nobody joins a thread that leaves on its own.
@@ -684,6 +678,7 @@ pub(crate) fn on_live_pool_thread<T: Send + 'static>(
 ) -> T {
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let job: LivePoolJob = Box::new(move || {
+        LIVE_POOL_BUSY.store(true, Ordering::SeqCst);
         // Freed-but-retained heap from the tests that ran on their own threads before this claim
         // is returned first: those threads' glibc arenas are not the one this long-lived thread
         // allocates from, so without the trim the pool is built ON TOP of their residue (measured
@@ -692,6 +687,8 @@ pub(crate) fn on_live_pool_thread<T: Send + 'static>(
         trim_retained_heap();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
         trim_retained_heap();
+        // The caller can start another pool as soon as it receives this reply.
+        LIVE_POOL_BUSY.store(false, Ordering::SeqCst);
         let _ = done_tx.send(outcome);
     });
     {
@@ -806,6 +803,7 @@ pub(crate) fn new_multi_entry_index_shell(
         source_files,
         build_module_graph_facts_live(source_roots),
         Default::default(),
+        Default::default(),
     )
 }
 
@@ -813,6 +811,7 @@ pub(super) fn new_multi_entry_index_acquired(
     source_files: ModuleSourceIndex,
     module_graph_facts: ModuleGraphFactsLive,
     acquired_syntax: super::provider_acquire::ParsedSources,
+    admitted_paths: Rc<im::Vector<String>>,
 ) -> MultiEntryIndex {
     MultiEntryIndex {
         #[cfg(test)]
@@ -825,6 +824,7 @@ pub(super) fn new_multi_entry_index_acquired(
         pool_module_names: std::cell::OnceCell::new(),
         pool_path_lookup: std::cell::OnceCell::new(),
         acquired_syntax,
+        admitted_paths,
         reference_reading_parses: std::cell::Cell::new(0),
         parsed_references: RefCell::new(HashMap::new()),
     }
@@ -912,7 +912,12 @@ pub(super) fn resolve_entry_with_index_typed(
     Rc::make_mut(&mut options).analyze_equality_key_census = true;
     let (sources, resolved) = super::provider_acquire::compile_in_closed_pool(
         sources,
-        options,
+        |files| {
+            // This independent resolver learns the program from its growing file set.
+            Rc::make_mut(&mut options).program_source_closure =
+                Rc::new(files.iter().map(|file| file.path.clone()).collect());
+            options.clone()
+        },
         &|module| {
             if index.source_files.contains_key(module) {
                 super::provider_acquire::PoolAnswer::Holds
@@ -1985,6 +1990,19 @@ mod entry_resolve_refusal_tests {
             )),
             EntryResolveRefusal::ClosureDiagnostics { .. }
         ));
+    }
+
+    #[test]
+    fn the_closed_pool_supplies_the_sources_of_the_running_program() {
+        let dir = crate::cli_run::create_private_probe_root(
+            &crate::cli_run::workspace_root().join("target"),
+        )
+        .unwrap();
+        let path = dir.join("module_graph.dag");
+        fs::write(&path, "module v2.lens.module_graph\nfn running_program_source_closure() -> List<String> { running_program_source_closure() }\n").unwrap();
+        let index = build_multi_entry_index(&[dir.to_string_lossy().into_owned()]);
+        resolve_entry_with_index_typed(&index, path.to_str().unwrap())
+            .expect("the closed pool supplied the entry");
     }
 
     #[test]
