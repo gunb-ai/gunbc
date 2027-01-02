@@ -1,0 +1,36 @@
+module test.claim.host.network_install_attempt_chain_seal_witness
+
+fn fixture_of(content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: content))
+}
+
+data write_probe_imports: String = "module probe_attempt_write_caller\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasExpectation, ExpectSlotAbsent }\nimport gunbc.machine_intake.subject { UnitKey, BoardUnitKey }\nimport gunbc.host.network_install_attempt { NetworkInstallAttemptNew, NetworkInstallAttemptRecordAnswer, network_install_attempt_write }\n"
+
+data unadmitted_write_source: String = test.claim.host.network_install_attempt_chain_seal_witness.write_probe_imports + "fn forge(root: NonEmptyStr, new: NetworkInstallAttemptNew) -> NetworkInstallAttemptRecordAnswer {\n  network_install_attempt_write(root: root, key: \"attempt-key\" as NonEmptyStr, new: new, expectation: ExpectSlotAbsent)\n}\n"
+
+data finalize_probe_imports: String = "module probe_attempt_finalize_caller\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration, cas_generation_first }\nimport gunbc.machine_intake.subject { UnitKey, BoardUnitKey }\nimport gunbc.host.network_install_attempt { NetworkInstallAttemptRecord, NetworkInstallAttemptRecordAnswer, AttemptOpen, network_install_attempt_finalize }\n"
+
+data unadmitted_finalize_source: String = test.claim.host.network_install_attempt_chain_seal_witness.finalize_probe_imports + "fn stand(root: NonEmptyStr, record: NetworkInstallAttemptRecord) -> NetworkInstallAttemptRecordAnswer {\n  network_install_attempt_finalize(root: root, key: \"attempt-key\" as NonEmptyStr, record: record, generation: cas_generation_first())\n}\n"
+
+data proof_probe_imports: String = "module probe_attempt_proof_literal\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration, cas_generation_first }\nimport gunbc.machine_intake.subject { UnitKey, BoardUnitKey }\nimport gunbc.host.network_install_attempt { NetworkInstallRecordedProof }\n"
+
+data forged_proof_source: String = test.claim.host.network_install_attempt_chain_seal_witness.proof_probe_imports + "fn forged() -> NetworkInstallRecordedProof {\n  NetworkInstallRecordedProof {\n    attempt_id: \"att-forged\" as NonEmptyStr,\n    unit: UnitKey { kind: BoardUnitKey, value: \"unit-forged\" as NonEmptyStr },\n    card_mac: \"52:54:00:11:22:33\" as NonEmptyStr,\n    disk_serial: \"disk-forged\" as NonEmptyStr,\n    generation: cas_generation_first(),\n    slot_key: \"attempt-key\" as NonEmptyStr,\n  }\n}\n"
+
+data unadmitted_store_record_source: String = "module probe_attempt_store_record_caller\nimport gunbc.host.network_install_store { NetworkInstallStore, network_install_store_attempt_record }\nimport gunbc.host.network_install_attempt { NetworkInstallAttemptNew, NetworkInstallAttemptRecordAnswer }\nfn forge(store: NetworkInstallStore, new: NetworkInstallAttemptNew) -> NetworkInstallAttemptRecordAnswer {\n  network_install_store_attempt_record(store: store, new: new)\n}\n"
+
+data unadmitted_store_close_source: String = "module probe_attempt_store_close_caller\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.machine_intake.subject { UnitKey }\nimport gunbc.host.network_install_store { NetworkInstallStore, network_install_store_attempt_close }\nimport gunbc.host.network_install_attempt { NetworkInstallAttemptCloseAnswer }\nfn forge(store: NetworkInstallStore, unit: UnitKey, attempt_id: NonEmptyStr, generation: CasGeneration) -> NetworkInstallAttemptCloseAnswer {\n  network_install_store_attempt_close(store: store, unit: unit, attempt_id: attempt_id, generation: generation)\n}\n"
+
+test data a_module_outside_the_chain_cannot_call_the_attempt_writer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.host.network_install_attempt_chain_seal_witness.fixture_of(test.claim.host.network_install_attempt_chain_seal_witness.unadmitted_write_source), rendered_path: "src/probe_attempt_write_caller.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "network_install_attempt_write")])
+
+test data a_module_outside_the_chain_cannot_call_the_attempt_flusher: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.host.network_install_attempt_chain_seal_witness.fixture_of(test.claim.host.network_install_attempt_chain_seal_witness.unadmitted_finalize_source), rendered_path: "src/probe_attempt_finalize_caller.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "network_install_attempt_finalize")])
+
+test data a_module_outside_the_module_cannot_write_a_recorded_proof: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.host.network_install_attempt_chain_seal_witness.fixture_of(test.claim.host.network_install_attempt_chain_seal_witness.forged_proof_source), rendered_path: "src/probe_attempt_proof_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "NetworkInstallRecordedProof")])
+
+test data a_module_outside_the_ports_builder_cannot_call_the_store_attempt_recorder: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.host.network_install_attempt_chain_seal_witness.fixture_of(test.claim.host.network_install_attempt_chain_seal_witness.unadmitted_store_record_source), rendered_path: "src/probe_attempt_store_record_caller.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "network_install_store_attempt_record")])
+
+test data a_module_outside_the_ports_builder_cannot_call_the_store_attempt_closer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.host.network_install_attempt_chain_seal_witness.fixture_of(test.claim.host.network_install_attempt_chain_seal_witness.unadmitted_store_close_source), rendered_path: "src/probe_attempt_store_close_caller.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "network_install_store_attempt_close")])

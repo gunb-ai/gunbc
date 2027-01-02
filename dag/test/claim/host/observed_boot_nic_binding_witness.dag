@@ -447,43 +447,8 @@ fn unparseable_client_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdg
   }
 }
 
-fn failing_stage_port() -> gunbc.host.network_install.NetworkInstallStagingPort {
-  gunbc.host.network_install.NetworkInstallStagingPort {
-    stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED", path: "UNEXPECTED-STAGE" },
-  }
-}
 
-test fn w_a_staging_request_for_another_port_is_refused_before_the_stage_binding_port() -> Bool {
-  match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: mismatch_request()) {
-    gunbc.host.network_install.StagingRefused { cause: cause } =>
-      ! std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "UNEXPECTED-STAGE")
-    gunbc.host.network_install.Staged { binding: _ } => false
-  }
-}
 
-test fn w_a_matching_staging_request_reaches_the_stage_binding_port() -> Bool {
-  match gunbc.host.network_install.network_install_request_for(host: bobo_host) {
-    std.optional.Present { value: request } =>
-      match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: bobo_host, readings: gunbc.host.network_install.boot_nic_readings_for(host: bobo_host), carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: request) {
-        gunbc.host.network_install.Staged { binding: binding } =>
-          match binding {
-            gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: path } => (path as String) == "UNEXPECTED-STAGE"
-            _ => false
-          }
-        gunbc.host.network_install.StagingRefused { cause: _ } => false
-      }
-    std.optional.Absent => false
-  }
-}
-
-test fn w_a_carrier_port_read_from_another_host_is_refused_before_the_stage_binding_port() -> Bool {
-  match gunbc.host.network_install.network_install_staging_decision(port: failing_stage_port(), host: installed_host, readings: [], carrier: gunbc.host.network_install.boot_nic_carrier(host: bobo_host), request: mismatch_request()) {
-    gunbc.host.network_install.StagingRefused { cause: cause } =>
-      std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "a different host's board carrier reading")
-        && ! std.algebra.string_contains(s: gunbc.host.network_install.network_install_refusal_text(cause: cause), pattern: "UNEXPECTED-STAGE")
-    gunbc.host.network_install.Staged { binding: _ } => false
-  }
-}
 
 test fn w_a_request_with_no_observed_port_is_refused_before_staging() -> Bool {
   match gunbc.host.network_install.network_install_boot_nic_request_refusal(host: unread_host, readings: [], carrier: boot_nic_no_carrier(host: unread_host), request: mismatch_request()) {
