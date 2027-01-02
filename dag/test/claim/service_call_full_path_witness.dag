@@ -29,22 +29,6 @@ fn sc_accepts_right(fixture: gunbc.instruments.multi_module_compile_fixture.Runn
   ])
 }
 
-fn sc_refuses(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject_substring: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: fixture,
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
-        class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "UnresolvedQualifiedReference"),
-        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: subject_substring),
-        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: fixture,
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
-}
-
 test data own_dotted_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.s.E.Get(name: \"x\")"), "s_e", ["pub async fn run(s_e: &S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = s_e.get(\"x\".to_string()).await?;\nOk(r.clone())\n}"])
 
@@ -74,7 +58,11 @@ fn sc_wrong_consumer() -> String {
 }
 
 test data wrong_module_full_path_refused_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  test.claim.service_call_full_path_witness.sc_refuses(test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_wrong_consumer()), "p.wrong.s.E")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_wrong_consumer()), rendered_path: "src/q.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedQualifiedReference", subject: "p.wrong.s.E.Get")]),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_right_body("p.s.E"))),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_right_body("p.s.E")), emitted_file: "src/q.rs", includes: ["pub async fn run(s_e: &crate::p::S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = s_e.get(\"x\".to_string()).await?;\nOk(r.clone())\n}"], excludes: ["compile_error!("]),
+  ])
 
 fn sc_probe(source: String, rendered_path: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
