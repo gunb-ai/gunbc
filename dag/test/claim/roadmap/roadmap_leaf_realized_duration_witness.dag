@@ -120,7 +120,7 @@ fn order_text(leaves: std.types.List<gunbc.roadmap.roadmap_schedule.ScheduledLea
   join(map(leaves, l => join([gunbc.roadmap.roadmap_schedule.path_key(p: l.path), "@lane", to_string(l.lane)], "")), ",")
 }
 
-fn first_slice_folds_one_items_completed_leaves_into_its_schedule_and_prints_per_leaf_whether_the_realized_value_or_the_prior_was_used() -> Bool {
+test fn first_slice_folds_one_items_completed_leaves_into_its_schedule_and_prints_per_leaf_whether_the_realized_value_or_the_prior_was_used() -> Bool {
   match completed_fold() {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
@@ -148,7 +148,7 @@ fn first_slice_folds_one_items_completed_leaves_into_its_schedule_and_prints_per
   }
 }
 
-fn red_control_an_accepted_leaf_with_no_claim_has_no_realized_duration_and_never_reads_as_zero_days() -> Bool {
+test fn red_control_an_accepted_leaf_with_no_claim_has_no_realized_duration_and_never_reads_as_zero_days() -> Bool {
   match completed_fold() {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
@@ -171,7 +171,7 @@ fn red_control_an_accepted_leaf_with_no_claim_has_no_realized_duration_and_never
   }
 }
 
-fn red_control_an_accepted_leaf_with_no_claim_does_not_fall_back_to_the_prior_silently() -> Bool {
+test fn red_control_an_accepted_leaf_with_no_claim_does_not_fall_back_to_the_prior_silently() -> Bool {
   match completed_fold() {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: accepted } => match fold_lines(lines: []) {
@@ -194,7 +194,7 @@ fn red_control_an_accepted_leaf_with_no_claim_does_not_fall_back_to_the_prior_si
   }
 }
 
-fn the_handback_outputs_are_the_realized_row_the_no_claim_row_and_the_diff() -> Bool {
+test fn the_handback_outputs_are_the_realized_row_the_no_claim_row_and_the_diff() -> Bool {
   match completed_fold() {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
@@ -218,7 +218,7 @@ fn the_handback_outputs_are_the_realized_row_the_no_claim_row_and_the_diff() -> 
   }
 }
 
-fn the_realized_value_replaces_only_the_day_count_and_leaves_the_schedulers_order_untouched() -> Bool {
+test fn the_realized_value_replaces_only_the_day_count_and_leaves_the_schedulers_order_untouched() -> Bool {
   match completed_fold() {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
@@ -241,7 +241,7 @@ fn the_realized_value_replaces_only_the_day_count_and_leaves_the_schedulers_orde
   }
 }
 
-fn the_carriers_prior_is_never_overwritten_by_a_realized_value() -> Bool {
+test fn the_carriers_prior_is_never_overwritten_by_a_realized_value() -> Bool {
   match completed_fold() {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: fold } =>
@@ -262,7 +262,7 @@ fn the_carriers_prior_is_never_overwritten_by_a_realized_value() -> Bool {
   }
 }
 
-fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bool {
+test fn a_leaf_with_no_prior_is_refused_by_name_and_never_priced_at_zero_days() -> Bool {
   let the_carrier = carrier()
   let the_wide_carrier = wide_carrier()
   let refused = gunbc.roadmap.roadmap_leaf_realized_duration.realized_duration_fold(
@@ -330,7 +330,7 @@ fn fourth_leaf_realized_lines() -> std.types.List<String> {
   wire(envs: [first, third, fourth, accepted])
 }
 
-fn a_pathless_claim_names_no_leaf_yields_no_realized_value_and_is_counted_visibly() -> Bool {
+test fn a_pathless_claim_names_no_leaf_yields_no_realized_value_and_is_counted_visibly() -> Bool {
   let first = claim_env(path: none, at: "2026-11-16T09:00:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
     parent: std.optional.Present { value: first.id })
@@ -349,7 +349,7 @@ fn a_pathless_claim_names_no_leaf_yields_no_realized_value_and_is_counted_visibl
   }
 }
 
-fn a_claim_recorded_after_the_item_was_retired_starts_no_clock_and_is_counted_visibly() -> Bool {
+test fn a_claim_recorded_after_the_item_was_retired_starts_no_clock_and_is_counted_visibly() -> Bool {
   let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
   let retired = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: item(), author: author(), parent: std.optional.Present { value: first.id },
@@ -378,7 +378,7 @@ fn a_claim_recorded_after_the_item_was_retired_starts_no_clock_and_is_counted_vi
   }
 }
 
-fn a_claim_whose_recorded_at_is_not_the_instant_its_producers_write_refuses_that_leaf_with_a_typed_cause_naming_the_event() -> Bool {
+test fn a_claim_whose_recorded_at_is_not_the_instant_its_producers_write_refuses_that_leaf_with_a_typed_cause_naming_the_event() -> Bool {
   let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "t3", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
     parent: std.optional.Present { value: first.id })
@@ -407,7 +407,7 @@ fn a_claim_whose_recorded_at_is_not_the_instant_its_producers_write_refuses_that
   }
 }
 
-fn an_empty_stamped_claim_blanks_one_leaf_and_no_other() -> Bool {
+test fn an_empty_stamped_claim_blanks_one_leaf_and_no_other() -> Bool {
   let blank = claim_env(path: std.optional.Present { value: leaf_first() }, at: "", parent: none)
   let third = claim_env(path: std.optional.Present { value: leaf_third() }, at: "2026-11-17T09:00:00Z",
     parent: std.optional.Present { value: blank.id })
@@ -432,7 +432,7 @@ fn an_empty_stamped_claim_blanks_one_leaf_and_no_other() -> Bool {
   }
 }
 
-fn a_later_readable_claim_does_not_rescue_a_leaf_whose_first_stamp_was_unreadable() -> Bool {
+test fn a_later_readable_claim_does_not_rescue_a_leaf_whose_first_stamp_was_unreadable() -> Bool {
   let blank = claim_env(path: std.optional.Present { value: leaf_first() }, at: "", parent: none)
   let tidier = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z",
     parent: std.optional.Present { value: blank.id })
@@ -453,7 +453,7 @@ fn a_later_readable_claim_does_not_rescue_a_leaf_whose_first_stamp_was_unreadabl
   }
 }
 
-fn a_log_that_will_not_order_itself_refuses_the_fold_rather_than_inventing_a_first_claim() -> Bool {
+test fn a_log_that_will_not_order_itself_refuses_the_fold_rather_than_inventing_a_first_claim() -> Bool {
   let fork_a = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
   let fork_b = claim_env(path: std.optional.Present { value: leaf_second() }, at: "2026-11-16T10:00:00Z", parent: none)
   let accepted_after_fork = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
@@ -487,7 +487,7 @@ fn a_log_that_will_not_order_itself_refuses_the_fold_rather_than_inventing_a_fir
   refused_fork && refused_dangling && folds_when_chained
 }
 
-fn an_undecodable_line_refuses_the_whole_fold_naming_the_line_number() -> Bool {
+test fn an_undecodable_line_refuses_the_whole_fold_naming_the_line_number() -> Bool {
   let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
     parent: std.optional.Present { value: first.id })
@@ -505,7 +505,7 @@ fn an_undecodable_line_refuses_the_whole_fold_naming_the_line_number() -> Bool {
   }
 }
 
-fn a_revoked_acceptance_is_no_acceptance_and_no_realized_span_is_read_from_it() -> Bool {
+test fn a_revoked_acceptance_is_no_acceptance_and_no_realized_span_is_read_from_it() -> Bool {
   let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T09:00:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-20", at: "2026-11-20T17:00:00Z",
     parent: std.optional.Present { value: first.id })
@@ -534,7 +534,7 @@ fn a_revoked_acceptance_is_no_acceptance_and_no_realized_span_is_read_from_it() 
   }
 }
 
-fn the_working_day_count_is_the_calendar_s_rule_and_crosses_a_weekend_by_five_days_not_seven() -> Bool {
+test fn the_working_day_count_is_the_calendar_s_rule_and_crosses_a_weekend_by_five_days_not_seven() -> Bool {
   let first = claim_env(path: std.optional.Present { value: leaf_first() }, at: "2026-11-16T23:30:00Z", parent: none)
   let accepted = acceptance_env(day: "2026-11-23", at: "2026-11-23T00:05:00Z",
     parent: std.optional.Present { value: first.id })
@@ -561,7 +561,7 @@ fn the_working_day_count_is_the_calendar_s_rule_and_crosses_a_weekend_by_five_da
   }
 }
 
-fn the_fold_is_computed_on_read_from_the_same_lines_and_is_never_authoritative_between_reads() -> Bool {
+test fn the_fold_is_computed_on_read_from_the_same_lines_and_is_never_authoritative_between_reads() -> Bool {
   let same_twice = match completed_fold() {
     gunbc.roadmap.roadmap_leaf_realized_duration.Refused { refusal: _ } => false
     gunbc.roadmap.roadmap_leaf_realized_duration.Folded { fold: a } => match fold_lines(lines: completed_lines()) {
