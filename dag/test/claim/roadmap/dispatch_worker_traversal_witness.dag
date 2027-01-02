@@ -221,6 +221,7 @@ test fn both_source_roots_are_in_the_set_the_argv_and_the_judged_chain() -> Bool
     alignment_chain_fingerprint: "f",
     supervision_prompt: "p",
     supervision_dir: "/s",
+    worker_unit_ordinal: "1",
   )
   count(roots) == 2
     && any(fixture_set(), e => e.path == join([repo, "/dag"], ""))
@@ -368,4 +369,35 @@ test fn load_credential_renders_id_colon_path_and_refuses_what_systemd_would_mis
       extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: extdeps.systemd.systemd_run.CredentialSourceNotOneAbsolutePath } => true
       _ => false
     })
+}
+
+test fn the_spawn_argv_names_the_unit_slot_the_worker_must_answer_for() -> Bool {
+  let repo = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance().repo_root as String
+  let argv_third = gunbc.roadmap.dispatch_worker_run_argv.dispatch_harness_worker_argv_for_attempt(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    attempt_key: "feedfacefeedface",
+    run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal: 3 },
+    gunbc_program: "/bin/gunbc",
+    repo_root: repo,
+    worktree_path: "/wt",
+    brief: "b",
+    alignment_chain_fingerprint: "f",
+    supervision_prompt: "p",
+  )
+  let argv_first = gunbc.roadmap.dispatch_worker_run_argv.dispatch_harness_worker_argv_for_attempt(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    node_id: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    attempt_key: "feedfacefeedface",
+    run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst,
+    gunbc_program: "/bin/gunbc",
+    repo_root: repo,
+    worktree_path: "/wt",
+    brief: "b",
+    alignment_chain_fingerprint: "f",
+    supervision_prompt: "p",
+  )
+  any(argv_third, w => w == "worker_unit_ordinal=3")
+    && any(argv_first, w => w == "worker_unit_ordinal=0")
+    && !any(argv_first, w => w == "worker_unit_ordinal=3")
 }

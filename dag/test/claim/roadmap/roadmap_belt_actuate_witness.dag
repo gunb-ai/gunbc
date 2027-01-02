@@ -960,12 +960,11 @@ fn completed_attempt_progress(node_id: String) -> gunbc.roadmap.roadmap_workflow
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
     spawn_failure_present: false,
-    spawn_failure: "",
     provider_events_readable: true,
     provider_events: "{\"type\":\"turn.completed\",\"usage\":\{\}\}\n",
     provider_events_error: "",
     session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
-    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
+    run: gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" } },
     validation_summary: "gunbc test",
     verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObserved {
       subject: fixture_verification_subject(node_id: node_id),
@@ -997,6 +996,7 @@ fn completed_attempt_progress(node_id: String) -> gunbc.roadmap.roadmap_workflow
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   })
 }
 
@@ -1054,12 +1054,11 @@ test fn agent_incomplete_attempt_defers_verification() -> Bool {
       admission_receipt_readable: true,
       admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
       spawn_failure_present: false,
-      spawn_failure: "",
       provider_events_readable: true,
       provider_events: "",
       provider_events_error: "",
       session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
-      process: (gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" }),
+      run: gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: (gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" }) },
       validation_summary: "gunbc test",
       verification_subject: (gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectUnobserved {
         reason: "fixture verification subject not established",
@@ -1088,6 +1087,7 @@ test fn agent_incomplete_attempt_defers_verification() -> Bool {
       integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
       goal_audit: [],
       session_placement: (gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" }),
+      spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
     })),
     mode: gunbc.roadmap.roadmap_belt_actuate.VerifyAsBelt,
   ) {
@@ -2784,11 +2784,13 @@ fn unit_name_overlong_node() -> String {
 }
 
 fn belt_unit_process(node_id: String) -> gunbc.worker_lifecycle.WorkerProcessEvidence {
-  gunbc.roadmap.roadmap_belt_actuate.attempt_process_for_node(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
-    panes: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesObserved { panes: [] },
-    node_id: node_id,
-    attempt_key: "k",
+  gunbc.roadmap.roadmap_workflow_progress.worker_run_process(
+    run: gunbc.roadmap.roadmap_belt_actuate.belt_worker_run_observe(
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+      panes: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesObserved { panes: [] },
+      node_id: node_id,
+      attempt_key: "k",
+    ),
   )
 }
 
@@ -2809,6 +2811,29 @@ test fn an_overlong_node_id_is_an_unreadable_worker_process_observation() -> Boo
     gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => false
     gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } => false
     gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } => false
+  }
+}
+
+fn belt_unit_run_refused(node_id: String) -> gunbc.roadmap.roadmap_workflow_progress.WorkerRunEvidence {
+  gunbc.roadmap.roadmap_belt_actuate.belt_worker_run_observe(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    panes: gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesRefused { reason: "fixture: the pane list is refused in this row" },
+    node_id: node_id,
+    attempt_key: "k",
+  )
+}
+
+test fn an_empty_node_id_refuses_its_run_before_the_slot_list_is_read() -> Bool {
+  match test.claim.roadmap.roadmap_belt_actuate_witness.belt_unit_run_refused(node_id: "") {
+    gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } => std.algebra.string_contains(s: detail, pattern: "empty")
+    _ => false
+  }
+}
+
+test fn an_overlong_node_id_refuses_its_run_before_the_slot_list_is_read() -> Bool {
+  match test.claim.roadmap.roadmap_belt_actuate_witness.belt_unit_run_refused(node_id: test.claim.roadmap.roadmap_belt_actuate_witness.unit_name_overlong_node()) {
+    gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } => std.algebra.string_contains(s: detail, pattern: "255")
+    _ => false
   }
 }
 
@@ -2967,11 +2992,17 @@ test fn a_tick_with_an_unreadable_retry_ledger_spawns_nothing_loudly() -> Bool {
 }
 
 test fn a_refused_pane_listing_reads_the_worker_unobserved_never_absent() -> Bool {
-  match gunbc.roadmap.roadmap_belt_actuate.attempt_process_for_node(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
-    panes: (gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesRefused { reason: "tmux server unavailable: connection refused" }),
-    node_id: "legacy-stale-reconcile-test",
-    attempt_key: "0000000000000000",
+  match gunbc.roadmap.roadmap_workflow_progress.worker_run_process(
+    run: gunbc.roadmap.roadmap_belt_actuate.belt_worker_run_observe(
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+      panes: (gunbc.roadmap.roadmap_belt_actuate.BeltAttemptPanesRefused { reason: "tmux server unavailable: connection refused" }),
+      node_id: "legacy-stale-reconcile-test",
+      attempt_key: "0000000000000000",
+      workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow {
+        plan: gunbc.roadmap.roadmap_belt_actuate.WorkflowPlanObserved { nodes: empty_map() },
+        slots: gunbc.roadmap.roadmap_session_placement.SessionSlotsAbsent,
+      },
+    ),
   ) {
     gunbc.worker_lifecycle.WorkerProcessUnobserved { reason } => string_contains(s: reason as String, pattern: "tmux server unavailable")
     gunbc.worker_lifecycle.WorkerProcessAbsent => false
@@ -3249,4 +3280,41 @@ test fn a_seen_live_slot_outranks_a_slot_whose_liveness_was_unreadable() -> Bool
   (match live_and_unreadable { std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => true _ => false })
     && (match only_unreadable { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: _ } => true _ => false })
     && (match none_seen { std.durable_exclusive_hold.HolderObservedDead { evidence: _ } => true _ => false })
+}
+
+test fn a_refused_start_record_read_says_unreadable_with_its_cause() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "EIO: input/output error" },
+  ) {
+    gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail } => detail == "EIO: input/output error"
+    _ => false
+  }
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "EIO: input/output error" },
+    )
+}
+
+test fn a_missing_start_record_file_says_there_is_none() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "open /log/worker-spawn-failure: No such file or directory" },
+  ) {
+    gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence } => evidence == ""
+    _ => false
+  }
+    && !gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "open /log/worker-spawn-failure: No such file or directory" },
+    )
+}
+
+test fn a_written_start_record_read_still_parses_to_the_record_it_names() -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_record_of_read(
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{\"worker_slot\":1,\"evidence\":\"container create: the runtime refused the unit\"}" },
+  ) {
+    gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal, evidence } =>
+      ordinal == 1 && evidence == "container create: the runtime refused the unit"
+    _ => false
+  }
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_failure_evidence_present_of_read(
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{\"worker_slot\":1,\"evidence\":\"container create: the runtime refused the unit\"}" },
+    )
 }

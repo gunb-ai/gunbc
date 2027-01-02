@@ -21,8 +21,9 @@ fn worker_supervision() -> gunbc.harness.harness_turn.HarnessSupervision {
   }
 }
 
-fn worker_configuration(backend: gunbc.harness.harness_cli.HarnessBoundBackend) -> gunbc.harness.harness_turn.HarnessTurnConfig {
+fn worker_configuration(backend: gunbc.harness.harness_cli.HarnessBoundBackend, worker_unit_ordinal: Int?) -> gunbc.harness.harness_turn.HarnessTurnConfig {
   gunbc.harness.harness_cli.harness_dispatched_worker_config(
+    worker_unit_ordinal: worker_unit_ordinal,
     worktree: "/worker/worktree" as std.types.FilePath,
     timeout_program: "timeout" as std.types.FilePath,
     request_scratch_path: "/worker/scratch/request.json" as std.types.FilePath,
@@ -40,10 +41,29 @@ fn quoted_validate_worktree_name() -> String {
 test fn the_worker_configuration_offers_the_routed_validation_tool_in_its_contract() -> Bool {
   match gunbc.harness.harness_cli.harness_binding_answer(binding: worker_binding()) {
     gunbc.harness.harness_cli.BindingReady { backend } => {
-      let config = worker_configuration(backend: backend)
+      let config = test.claim.roadmap.worker_configuration_route_witness.worker_configuration(backend: backend, worker_unit_ordinal: std.optional.Absent)
       let contract = gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: config.environment.validation)
       contract == gunbc.harness.harness_turn.harness_tool_contract_wire(shape: config.wire_shape, validation: gunbc.harness.harness_tool.ValidationRoutedRemote)
         && contract.contains(quoted_validate_worktree_name())
+    }
+    gunbc.harness.harness_cli.BindingRefused { detail: _ } => false
+    gunbc.harness.harness_cli.BindingPending { detail: _ } => false
+  }
+}
+
+test fn the_dispatched_config_carries_the_slot_the_spawner_named() -> Bool {
+  match gunbc.harness.harness_cli.harness_binding_answer(binding: test.claim.roadmap.worker_configuration_route_witness.worker_binding()) {
+    gunbc.harness.harness_cli.BindingReady { backend } => {
+      let one = test.claim.roadmap.worker_configuration_route_witness.worker_configuration(backend: backend, worker_unit_ordinal: std.optional.Present { value: 1 })
+      let zero = test.claim.roadmap.worker_configuration_route_witness.worker_configuration(backend: backend, worker_unit_ordinal: std.optional.Present { value: 0 })
+      match one.unit_ordinal {
+        std.optional.Present { value: n } => n == 1
+        _ => false
+      }
+        && match zero.unit_ordinal {
+          std.optional.Present { value: n } => n == 0
+          _ => false
+        }
     }
     gunbc.harness.harness_cli.BindingRefused { detail: _ } => false
     gunbc.harness.harness_cli.BindingPending { detail: _ } => false

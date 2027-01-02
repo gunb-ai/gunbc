@@ -147,6 +147,7 @@ type HarnessTurnConfig {
   environment: gunbc.harness.harness_tool.HarnessToolEnvironment
   completion: HarnessTurnCompletion
   backend_access: gunbc.harness.harness_hosted_route.HarnessBackendAccess
+  unit_ordinal: Int?
 }
 
 fn harness_context_exhausted(input_tokens: std.measure.TokenCount, budget: std.measure.TokenCount) -> Bool {
@@ -796,6 +797,7 @@ fn harness_turn_config_with_environment(config: HarnessTurnConfig, environment: 
     environment: environment,
     completion: config.completion,
     backend_access: config.backend_access,
+    unit_ordinal: config.unit_ordinal,
   }
 }
 
@@ -1717,13 +1719,13 @@ fn harness_resume_turn(config: HarnessTurnConfig, step_budget: Int) -> HarnessTu
       gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: wakes, last_delivery_at: _, resumable: _, interrupted_calls: interrupted, resume_round: round } =>
         match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
           Absent => TurnResumeRefused { cause: "the clock could not be read as epoch seconds, so this re-delivery of the pending round could not be stamped; the request still stands pending" }
-          Present { value: now } => harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: wakes + 1, round: round, at: now))
+          std.optional.Present { value: now } => gunbc.harness.harness_turn.harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: wakes + 1, round: round, at: now, unit_ordinal: config.unit_ordinal))
         }
       gunbc.harness.harness_session_recovery.SessionRecoveryPending { causes: causes, resumes_made: made, wakes_made: wakes, interrupted_calls: interrupted, resume_round: round } =>
         if made >= gunbc.harness.harness_session_recovery.session_resume_bound {
           TurnResumeRefused { cause: join(["the session has already been resumed ", to_string(value: made), " times, the bound; causes: ", join(causes, " | ")], "") }
         } else {
-          harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: wakes + 1, round: round, cause: join(causes, " | ")))
+          gunbc.harness.harness_turn.harness_resume_from_round(config: config, step_budget: step_budget, prior_content: prior.content, round: round, interrupted: interrupted, resumed_event: gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: wakes + 1, round: round, cause: join(causes, " | "), unit_ordinal: config.unit_ordinal))
         }
     }
   }
@@ -1859,6 +1861,7 @@ fn harness_supervision_nested_config(
       name: harness_supervision_verdict_name(kind: kind, steps_taken: steps_taken),
     },
     backend_access: config.backend_access,
+    unit_ordinal: config.unit_ordinal,
   }
 }
 

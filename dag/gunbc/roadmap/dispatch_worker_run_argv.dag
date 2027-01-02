@@ -36,6 +36,7 @@ fn gunbc_harness_spawn_argv(
   alignment_chain_fingerprint: String,
   supervision_prompt: String,
   supervision_dir: String,
+  worker_unit_ordinal: String,
 ) -> std.types.List<String> {
   concat(
     [gunbc_program, "run"],
@@ -55,6 +56,7 @@ fn gunbc_harness_spawn_argv(
         "--arg", join(["alignment_chain_fingerprint=", alignment_chain_fingerprint], ""),
         "--arg", join(["supervision_prompt=", supervision_prompt], ""),
         "--arg", join(["supervision_dir=", supervision_dir], ""),
+        "--arg", join(["worker_unit_ordinal=", worker_unit_ordinal], ""),
       ],
     ),
   )
@@ -85,5 +87,17 @@ fn dispatch_harness_worker_argv_for_attempt(
     alignment_chain_fingerprint: alignment_chain_fingerprint,
     supervision_prompt: supervision_prompt,
     supervision_dir: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker),
+    worker_unit_ordinal: match gunbc.roadmap.dispatch_worker_run_argv.dispatch_worker_run_placement_ordinal(run: run) {
+      std.optional.Present { value: n } => to_string(value: n)
+      std.optional.Absent => ""
+    },
   )
+}
+
+fn dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun) -> Int? {
+  match run {
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerResumed { ordinal } => if ordinal >= 1 { std.optional.Present { value: ordinal } } else { std.optional.Absent }
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerFirst => std.optional.Present { value: 0 }
+    gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerContinuedFrom { branch: _ } => std.optional.Present { value: 0 }
+  }
 }

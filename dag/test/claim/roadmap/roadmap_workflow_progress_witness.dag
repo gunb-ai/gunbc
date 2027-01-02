@@ -36,12 +36,11 @@ fn fixture_evidence(
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
     spawn_failure_present: false,
-    spawn_failure: "",
     provider_events_readable: true,
     provider_events: events,
     provider_events_error: "",
     session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
-    process: process,
+    run: gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: process },
     validation_summary: "gunbc test",
     verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObserved {
       subject: fixture_verification_subject(),
@@ -70,6 +69,7 @@ fn fixture_evidence(
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   }
 }
 
@@ -88,12 +88,11 @@ fn fixture_evidence_with_standing(
     admission_receipt_readable: base.admission_receipt_readable,
     admission_receipt: base.admission_receipt,
     spawn_failure_present: base.spawn_failure_present,
-    spawn_failure: base.spawn_failure,
     provider_events_readable: base.provider_events_readable,
     provider_events: base.provider_events,
     provider_events_error: base.provider_events_error,
     session_recovery: base.session_recovery,
-    process: base.process,
+    run: base.run,
     validation_summary: base.validation_summary,
     verification_subject: base.verification_subject,
     verification_selection: base.verification_selection,
@@ -105,6 +104,7 @@ fn fixture_evidence_with_standing(
     integration: base.integration,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   }
 }
 
@@ -381,12 +381,11 @@ test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
     admission_receipt_readable: base.admission_receipt_readable,
     admission_receipt: nested_admitted_forgery(),
     spawn_failure_present: base.spawn_failure_present,
-    spawn_failure: base.spawn_failure,
     provider_events_readable: base.provider_events_readable,
     provider_events: base.provider_events,
     provider_events_error: base.provider_events_error,
     session_recovery: base.session_recovery,
-    process: base.process,
+    run: base.run,
     validation_summary: base.validation_summary,
     verification_subject: base.verification_subject,
     verification_selection: base.verification_selection,
@@ -398,6 +397,7 @@ test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   }
   let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: forged)
   segment_state(progress.segments, "environment") != "" 
@@ -418,12 +418,11 @@ test fn persisted_staging_failure_precedes_empty_event_stream() -> Bool {
     admission_receipt_readable: base.admission_receipt_readable,
     admission_receipt: base.admission_receipt,
     spawn_failure_present: true,
-    spawn_failure: "tmux-event-pipe: permission denied",
     provider_events_readable: base.provider_events_readable,
     provider_events: base.provider_events,
     provider_events_error: base.provider_events_error,
     session_recovery: base.session_recovery,
-    process: base.process,
+    run: base.run,
     validation_summary: base.validation_summary,
     verification_subject: base.verification_subject,
     verification_selection: base.verification_selection,
@@ -435,6 +434,7 @@ test fn persisted_staging_failure_precedes_empty_event_stream() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "tmux-event-pipe: permission denied" },
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail } =>
@@ -453,12 +453,11 @@ fn legacy_attempt_progress() -> gunbc.roadmap.roadmap_workflow_progress.Workflow
     admission_receipt_readable: false,
     admission_receipt: "",
     spawn_failure_present: false,
-    spawn_failure: "",
     provider_events_readable: false,
     provider_events: "",
     provider_events_error: "not found",
     session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
-    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
+    run: gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: gunbc.worker_lifecycle.WorkerProcessAbsent },
     validation_summary: "",
     verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectUnobserved {
       reason: "legacy attempt has no modeled verification subject",
@@ -487,6 +486,7 @@ fn legacy_attempt_progress() -> gunbc.roadmap.roadmap_workflow_progress.Workflow
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   })
 }
 
@@ -517,12 +517,11 @@ test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"refused\"}",
     spawn_failure_present: base.spawn_failure_present,
-    spawn_failure: base.spawn_failure,
     provider_events_readable: base.provider_events_readable,
     provider_events: base.provider_events,
     provider_events_error: base.provider_events_error,
     session_recovery: base.session_recovery,
-    process: base.process,
+    run: base.run,
     validation_summary: base.validation_summary,
     verification_subject: base.verification_subject,
     verification_selection: base.verification_selection,
@@ -534,6 +533,7 @@ test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   })
   match progress.provider {
     gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "environment admission refused", detail: _ } =>
@@ -651,12 +651,11 @@ fn publication_segment_of(
     admission_receipt_readable: base.admission_receipt_readable,
     admission_receipt: base.admission_receipt,
     spawn_failure_present: base.spawn_failure_present,
-    spawn_failure: base.spawn_failure,
     provider_events_readable: base.provider_events_readable,
     provider_events: base.provider_events,
     provider_events_error: base.provider_events_error,
     session_recovery: base.session_recovery,
-    process: base.process,
+    run: base.run,
     validation_summary: base.validation_summary,
     verification_subject: base.verification_subject,
     verification_selection: base.verification_selection,
@@ -668,6 +667,7 @@ fn publication_segment_of(
     integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: base.session_placement,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   })
   fold(progress.segments, init: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
     kind: gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment,
@@ -803,12 +803,11 @@ fn evidence_with_worktree(base: gunbc.roadmap.roadmap_workflow_progress.Workflow
     admission_receipt_readable: base.admission_receipt_readable,
     admission_receipt: base.admission_receipt,
     spawn_failure_present: base.spawn_failure_present,
-    spawn_failure: base.spawn_failure,
     provider_events_readable: base.provider_events_readable,
     provider_events: base.provider_events,
     provider_events_error: base.provider_events_error,
     session_recovery: base.session_recovery,
-    process: base.process,
+    run: base.run,
     validation_summary: base.validation_summary,
     verification_subject: base.verification_subject,
     verification_selection: base.verification_selection,
@@ -820,6 +819,7 @@ fn evidence_with_worktree(base: gunbc.roadmap.roadmap_workflow_progress.Workflow
     review: base.review,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   }
 }
 
@@ -883,12 +883,11 @@ fn evidence_with_capture(base: gunbc.roadmap.roadmap_workflow_progress.WorkflowA
     admission_receipt_readable: base.admission_receipt_readable,
     admission_receipt: base.admission_receipt,
     spawn_failure_present: base.spawn_failure_present,
-    spawn_failure: base.spawn_failure,
     provider_events_readable: base.provider_events_readable,
     provider_events: base.provider_events,
     provider_events_error: base.provider_events_error,
     session_recovery: base.session_recovery,
-    process: base.process,
+    run: base.run,
     validation_summary: base.validation_summary,
     verification_subject: base.verification_subject,
     verification_selection: base.verification_selection,
@@ -900,6 +899,7 @@ fn evidence_with_capture(base: gunbc.roadmap.roadmap_workflow_progress.WorkflowA
     review: base.review,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
+    spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: "" },
   }
 }
 

@@ -152,7 +152,7 @@ test fn s3_claim_4_nothing_handed_in_and_no_refusal_still_ends_the_lineage() -> 
 
 test fn s3_claim_5_past_the_resume_bound_the_lineage_ends_with_every_cause() -> Bool {
   let needed = recovery_lines(request: validated_request(), rounds: 38)
-  let resumed = [gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 38, cause: "c")]
+  let resumed = [gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 38, cause: "c", unit_ordinal: std.optional.Absent)]
   let lines = concat(concat(concat(needed, resumed), concat(concat(needed, resumed), concat(needed, resumed))), needed)
   gunbc.harness.harness_session_recovery.session_resume_bound == 3
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: (std.optional.Present { value: prior_with(recovery: gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: lines)) })) {
@@ -253,7 +253,7 @@ fn wake_lines(n: Int, at_every: Int, acc: std.types.List<String>) -> std.types.L
   if n <= 0 {
     acc
   } else {
-    wake_lines(n: n - 1, at_every: at_every, acc: concat(acc, [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: n, round: 12, at: 1000 + n * at_every)]))
+    test.claim.harness_session_recovery_witness.wake_lines(n: n - 1, at_every: at_every, acc: concat(acc, [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: n, round: 12, at: 1000 + n * at_every, unit_ordinal: std.optional.Absent)]))
   }
 }
 
@@ -278,7 +278,7 @@ test fn patient_claim_ten_days_pending_never_ends_the_request() -> Bool {
 
 test fn patient_claim_a_re_pend_keeps_the_windows_opening_instant() -> Bool {
   let first = pending_lines(request: validated_request(), round: 12, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1000)
-  let after_a_wake = concat(concat(first, [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 12, at: 1500)]), pending_lines(request: validated_request(), round: 12, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 5000))
+  let after_a_wake = concat(concat(first, [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 12, at: 1500, unit_ordinal: std.optional.Absent)]), test.claim.harness_session_recovery_witness.pending_lines(request: test.claim.harness_session_recovery_witness.validated_request(), round: 12, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 5000))
   gunbc.harness.harness_session_recovery.session_request_pending_since_of(lines: first, round: 12, now: 5000) == 1000
     && gunbc.harness.harness_session_recovery.session_request_pending_since_of(lines: first, round: 13, now: 5000) == 5000
     && gunbc.harness.harness_session_recovery.session_request_redeliveries_of(lines: after_a_wake, round: 12) == 1
@@ -303,7 +303,7 @@ test fn patient_claim_interrupted_calls_hold_even_when_due() -> Bool {
 
 test fn patient_claim_only_a_completed_round_clears_a_standing_request() -> Bool {
   let lines = pending_lines(request: validated_request(), round: 12, cause: gunbc.harness.harness_session_recovery.PendingNoResponse, since: 1000)
-  let woken = concat(lines, [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 12, at: 1200)])
+  let woken = concat(lines, [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 12, at: 1200, unit_ordinal: std.optional.Absent)])
   let answered = concat(woken, ["\{\"type\":\"turn.completed\"}"])
   (match pending_recovery(lines: woken) {
     gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: _, since: _, re_deliveries, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } => re_deliveries == 1
@@ -316,8 +316,8 @@ test fn patient_claim_only_a_completed_round_clears_a_standing_request() -> Bool
 
 test fn patient_claim_pending_rounds_never_move_the_s3_bound() -> Bool {
   let needed = recovery_lines(request: validated_request(), rounds: 38)
-  let resumed = [gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 38, cause: "c")]
-  let waited = concat(pending_lines(request: validated_request(), round: 40, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1), [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 40, at: 2)])
+  let resumed = [gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 38, cause: "c", unit_ordinal: std.optional.Absent)]
+  let waited = concat(test.claim.harness_session_recovery_witness.pending_lines(request: test.claim.harness_session_recovery_witness.validated_request(), round: 40, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1), [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 40, at: 2, unit_ordinal: std.optional.Absent)])
   let lines = concat(concat(concat(needed, resumed), waited), concat(concat(concat(needed, resumed), waited), concat(concat(needed, resumed), concat(waited, needed))))
   match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: (std.optional.Present { value: prior_with(recovery: gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: lines)) })) {
     gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason, from_branch: _ } => reason.contains("every recorded cause") && reason.contains("bound of 3")
@@ -354,7 +354,7 @@ fn prior_without_a_clock(recovery: gunbc.harness.harness_session_recovery.Sessio
 
 test fn patient_claim_a_pending_event_is_its_own_kind() -> Bool {
   let pending = pending_lines(request: validated_request(), round: 12, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1000)
-  (match gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: concat(pending, [gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 12, cause: "c")])) {
+  (match gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: concat(pending, [gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 12, cause: "c", unit_ordinal: std.optional.Absent)])) {
     gunbc.harness.harness_session_recovery.SessionRecoveryNone => false
     _ => true
   })
@@ -370,16 +370,16 @@ fn needed_line(round: Int) -> String {
 fn mixed_lines() -> std.types.List<String> {
   let s3_lines = [
     needed_line(round: 4),
-    gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 4, cause: "c1"),
+    gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 4, cause: "c1", unit_ordinal: std.optional.Absent),
     needed_line(round: 5),
-    gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 2, round: 5, cause: "c2"),
+    gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 2, round: 5, cause: "c2", unit_ordinal: std.optional.Absent),
     needed_line(round: 6),
   ]
-  concat(concat(s3_lines, [gunbc.harness.harness_session_recovery.session_event_request_pending(round: 6, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1000, validation: validation_of(request: validated_request()))]), [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 3, round: 6, at: 1015)])
+  concat(concat(s3_lines, [gunbc.harness.harness_session_recovery.session_event_request_pending(round: 6, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1000, validation: test.claim.harness_session_recovery_witness.validation_of(request: test.claim.harness_session_recovery_witness.validated_request()))]), [gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 3, round: 6, at: 1015, unit_ordinal: std.optional.Absent)])
 }
 
 test fn patient_claim_the_wake_ordinals_are_one_sequence_across_both_kinds() -> Bool {
-  (match gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: [needed_line(round: 4), gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 4, cause: "c1"), needed_line(round: 5), gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 2, round: 5, cause: "c2"), needed_line(round: 6)]) {
+  (match gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: [test.claim.harness_session_recovery_witness.needed_line(round: 4), gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 4, cause: "c1", unit_ordinal: std.optional.Absent), test.claim.harness_session_recovery_witness.needed_line(round: 5), gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 2, round: 5, cause: "c2", unit_ordinal: std.optional.Absent), test.claim.harness_session_recovery_witness.needed_line(round: 6)]) {
     gunbc.harness.harness_session_recovery.SessionRecoveryPending { resumes_made, wakes_made, interrupted_calls: _, causes: _, resume_round: _ } => resumes_made == 2 && wakes_made == 2
     _ => false
   }) && (match pending_recovery(lines: mixed_lines()) {
@@ -510,9 +510,9 @@ test fn legacy_claim_request_pending_round_number_is_not_read_as_capacity_status
 fn witness_lifecycle_line(t: gunbc.harness.harness_session_recovery.SessionLifecycleEventType) -> String {
   match t {
     gunbc.harness.harness_session_recovery.LifecycleRecoveryNeeded => needed_line(round: 3)
-    gunbc.harness.harness_session_recovery.LifecycleResumed => gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 3, cause: "engine refused")
+    gunbc.harness.harness_session_recovery.LifecycleResumed => gunbc.harness.harness_session_recovery.session_event_resumed(ordinal: 1, round: 3, cause: "engine refused", unit_ordinal: std.optional.Absent)
     gunbc.harness.harness_session_recovery.LifecycleRequestPending => gunbc.harness.harness_session_recovery.session_event_request_pending(round: 46, cause: gunbc.harness.harness_session_recovery.PendingUpstreamBusy, since: 1795993189, validation: gunbc.harness.harness_session_recovery.SessionValidated)
-    gunbc.harness.harness_session_recovery.LifecycleRequestRedelivered => gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 46, at: 1796041279)
+    gunbc.harness.harness_session_recovery.LifecycleRequestRedelivered => gunbc.harness.harness_session_recovery.session_event_request_redelivered(ordinal: 1, round: 46, at: 1796041279, unit_ordinal: std.optional.Absent)
   }
 }
 
@@ -534,11 +534,18 @@ fn witness_lifecycle_event_word(event: gunbc.harness.harness_session_recovery.Se
 
 fn lifecycle_variant_is_read(t: gunbc.harness.harness_session_recovery.SessionLifecycleEventType) -> Bool {
   let line = witness_lifecycle_line(t: t)
-  let classified = match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: line) {
-    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.HarnessSessionRecoveryNotice } => true
-    _ => false
+  let kind_label = match gunbc.roadmap.roadmap_provider_events.classify_provider_event_line(raw: line) {
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.RunResumed } => "run boundary: resumed"
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.RunRedelivered } => "run boundary: redelivered"
+    gunbc.roadmap.roadmap_provider_events.ProviderEventObserved { kind: gunbc.roadmap.roadmap_provider_events.HarnessSessionRecoveryNotice } => "recovery notice"
+    _ => "not a lifecycle line"
   }
-  classified && witness_lifecycle_event_word(event: gunbc.harness.harness_session_recovery.session_recovery_event_of_line(line: line)) == gunbc.harness.harness_session_recovery.session_lifecycle_event_type_word(t: t)
+  let expected_label = match t {
+    gunbc.harness.harness_session_recovery.LifecycleResumed => "run boundary: resumed"
+    gunbc.harness.harness_session_recovery.LifecycleRequestRedelivered => "run boundary: redelivered"
+    _ => "recovery notice"
+  }
+  kind_label == expected_label && test.claim.harness_session_recovery_witness.witness_lifecycle_event_word(event: gunbc.harness.harness_session_recovery.session_recovery_event_of_line(line: line)) == gunbc.harness.harness_session_recovery.session_lifecycle_event_type_word(t: t)
 }
 
 test fn every_listed_lifecycle_variant_is_written_and_read_through_the_one_decoder() -> Bool {

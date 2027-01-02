@@ -129,28 +129,41 @@ fn session_current_worker_ordinal_in_store(stores: SessionPlacementStores, host:
   )
 }
 
-fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, start_of: fn(Int) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding) -> Int? {
+fn session_newest_started_worker_ordinal_over(
+  reading: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalReading,
+  start_of: fn(Int) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding,
+) -> Int? {
   match reading {
-    SessionWorkerOrdinalsUnobservable { detail: _ } => Absent
-    SessionWorkerOrdinals { ordinals } => {
-      let started = fold(reverse(sort_by(ordinals, o => o)), init: none, f: fn(acc, o) {
+    gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: _ } => std.optional.Absent
+    gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals } =>
+      fold(reverse(sort_by(ordinals, o => o)), init: std.optional.Absent, f: fn(acc, o) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
-            match start_of(o) {
-              gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted => none
-              gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded => Present { value: o }
-              gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: _ } => Present { value: o }
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
+            if o >= 0 {
+              match start_of(o) {
+                gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted => acc
+                gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartRecorded => std.optional.Present { value: o }
+                gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartUnread { reason: _ } => std.optional.Present { value: o }
+              }
+            } else {
+              acc
             }
         }
       })
-      match started {
-        Present { value: _ } => started
-        Absent => session_worker_ordinal_max(reading: reading)
-      }
+  }
+}
+
+fn session_current_worker_ordinal_over(reading: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalReading, start_of: fn(Int) -> gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitStartStanding) -> Int? {
+  match gunbc.roadmap.roadmap_session_placement.session_newest_started_worker_ordinal_over(reading: reading, start_of: start_of) {
+    std.optional.Present { value: n } => std.optional.Present { value: n }
+    std.optional.Absent => match reading {
+      gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinalsUnobservable { detail: _ } => std.optional.Absent
+      gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: _ } => gunbc.roadmap.roadmap_session_placement.session_worker_ordinal_max(reading: reading)
     }
   }
 }
+
 type SessionAttemptName {
   node_id: gunbc.planning.piece.MintedIdentity
   attempt_key: String

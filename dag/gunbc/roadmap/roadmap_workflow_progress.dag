@@ -26,12 +26,12 @@ type WorkflowAttemptEvidence {
   admission_receipt_readable: Bool
   admission_receipt: String
   spawn_failure_present: Bool
-  spawn_failure: String
+  spawn_failure_record: gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord
   provider_events_readable: Bool
   provider_events: String
   provider_events_error: String
   session_recovery: gunbc.harness.harness_session_recovery.SessionRecovery
-  process: gunbc.worker_lifecycle.WorkerProcessEvidence
+  run: gunbc.roadmap.roadmap_workflow_progress.WorkerRunEvidence
   validation_summary: String
   verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObservation
   verification_selection: gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation
@@ -43,6 +43,63 @@ type WorkflowAttemptEvidence {
   review: gunbc.roadmap.roadmap_review_function.ReviewReport
   goal_audit: std.types.List<gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence>
   session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation
+}
+
+type SpawnFailureRecord
+  = StartNoNumber { evidence: String }
+  | StartSlot { ordinal: Int, evidence: String }
+  | StartUnreadable { detail: String }
+
+type WorkerRunEvidence
+  = RunNumbered { slot: Int, process: gunbc.worker_lifecycle.WorkerProcessEvidence }
+  | RunUnnumbered { process: gunbc.worker_lifecycle.WorkerProcessEvidence }
+  | RunUnread { detail: String }
+
+data worker_run_unread_activity: String = "which run wrote this can't be read"
+
+data worker_run_unread_detail: String = "the newest boundary line names no run, so its conclusion cannot be attributed"
+
+data worker_run_stale_process_reason: String = "the provider log names a later run than the worker slot list, so no older run's process judges it"
+
+fn worker_run_process(run: gunbc.roadmap.roadmap_workflow_progress.WorkerRunEvidence) -> gunbc.worker_lifecycle.WorkerProcessEvidence {
+  match run {
+    gunbc.roadmap.roadmap_workflow_progress.RunNumbered { slot: _, process: p } => p
+    gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: p } => p
+    gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } =>
+      gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: detail as std.types.NonEmptyStr }
+  }
+}
+
+type WorkflowRunJudgement {
+  provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence
+}
+
+fn spawn_failure_record_read(content: String) -> gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord {
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => {
+      let evidence = match extdeps.languages.json.parse.json_field_string(obj: doc, key: "evidence") {
+        extdeps.languages.json.parse.FieldRead { value: e } => e
+        extdeps.languages.json.parse.FieldAbsent => ""
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => ""
+      }
+      match extdeps.languages.json.parse.json_field_int(obj: doc, key: "worker_slot") {
+        extdeps.languages.json.parse.FieldRead { value: n } => gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal: n, evidence: evidence }
+        extdeps.languages.json.parse.FieldAbsent => gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: evidence }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: c }
+      }
+    }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      match std.host_text.string_split_on(s: content, delimiter: "{") {
+        std.algebra.Empty => gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: std.algebra.trim(s: content) }
+        std.algebra.Cons { head: first, tail: _ } =>
+          if first == "" {
+            gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail: extdeps.languages.json.parse.json_document_gap_text(gap: gap) }
+          } else {
+            gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence: std.algebra.trim(s: content) }
+          }
+      }
+  }
 }
 
 type WorkflowAttemptProgress {
@@ -85,6 +142,14 @@ fn admission_receipt_refusal(receipt: String) -> gunbc.roadmap.roadmap_provider_
   }
 }
 
+data provider_starting_activity_nothing_written: String = "started, nothing written yet"
+
+data provider_starting_activity_waiting_first_event: String = "waiting for first provider event"
+
+data provider_process_activity: String = "provider process exited"
+
+data provider_process_detail_exit0_no_conclusion: String = "provider process exited 0 without turn.completed, turn.failed, or error"
+
 fn provider_execution_process_forced_outcome(process: gunbc.worker_lifecycle.WorkerProcessEvidence) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState? {
   match process {
     gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => none
@@ -92,12 +157,12 @@ fn provider_execution_process_forced_outcome(process: gunbc.worker_lifecycle.Wor
       Present {
         value: if exit_code == 0 {
           gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
-            activity: "provider process exited",
-            detail: "provider process exited 0 without turn.completed, turn.failed, or error",
+            activity: gunbc.roadmap.roadmap_workflow_progress.provider_process_activity,
+            detail: gunbc.roadmap.roadmap_workflow_progress.provider_process_detail_exit0_no_conclusion,
           }
         } else {
           gunbc.roadmap.roadmap_provider_events.ProviderFailed {
-            activity: "provider process exited",
+            activity: gunbc.roadmap.roadmap_workflow_progress.provider_process_activity,
             detail: join([
               "provider process exited ",
               to_string(exit_code),
@@ -190,7 +255,7 @@ fn provider_execution_reconcile_process(
     TerminalityNotStarted =>
       match provider_execution_process_forced_outcome(process: process) {
         Present { value: forced } => forced
-        none => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "waiting for first provider event" }
+        none => gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: gunbc.roadmap.roadmap_workflow_progress.provider_starting_activity_waiting_first_event }
       }
     TerminalityWorking =>
       match provider_execution_process_forced_outcome(process: process) {
@@ -200,56 +265,233 @@ fn provider_execution_reconcile_process(
   }
 }
 
-fn workflow_provider_from_evidence(
-  evidence: WorkflowAttemptEvidence,
-) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState {
-  match evidence.modeled_state {
-    gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateUnreadable { cause } =>
-      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
-        activity: "attempt standing unknown",
-        detail: join(["this attempt's current-attempt-key pointer could not be read, so whether it predates modeled admission is unknown and supersession is refused: ", cause], ""),
-      }
-    gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateAbsent =>
-      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
-        activity: gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_label,
-        detail: gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_detail,
-      }
-    gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved => workflow_provider_from_observed(evidence: evidence)
+fn workflow_log_newest_run(facts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts) -> Int? {
+  if facts.stream_refused {
+    std.optional.Absent
+  } else if facts.boundary_lines == 0 {
+    std.optional.Present { value: 0 }
+  } else {
+    facts.newest_named_unit
   }
 }
 
-fn workflow_provider_from_observed(
+fn workflow_log_proven_newest_run(facts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts) -> Int? {
+  if facts.events_read <= 0 {
+    std.optional.Absent
+  } else {
+    match facts.newest_named_unit {
+      std.optional.Present { value: named } => std.optional.Present { value: named }
+      std.optional.Absent => std.optional.Present { value: 0 }
+    }
+  }
+}
+
+fn workflow_start_record_verdict(
+  run: gunbc.roadmap.roadmap_workflow_progress.WorkerRunEvidence,
+  record: gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord,
+  events_readable: Bool,
+  facts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts,
+) -> std.optional.Optional<gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement> {
+  match record {
+    gunbc.roadmap.roadmap_workflow_progress.StartUnreadable { detail } =>
+      std.optional.Present { value: gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+        provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "dispatch start record unreadable", detail: detail },
+        process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: run),
+      } }
+    gunbc.roadmap.roadmap_workflow_progress.StartNoNumber { evidence } =>
+      std.optional.Present { value: gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+        provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail: evidence },
+        process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: run),
+      } }
+    gunbc.roadmap.roadmap_workflow_progress.StartSlot { ordinal: n, evidence } => match run {
+      gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail: _ } =>
+        std.optional.Present { value: gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+          provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "dispatch start record unreadable", detail: "the start record names a slot and the slot set cannot be read beside it" },
+          process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: run),
+        } }
+      gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: p } =>
+        std.optional.Present { value: gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+          provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail: evidence },
+          process: p,
+        } }
+      gunbc.roadmap.roadmap_workflow_progress.RunNumbered { slot: s, process: p } => {
+        let log_newest = if events_readable {
+          gunbc.roadmap.roadmap_workflow_progress.workflow_log_proven_newest_run(facts: facts)
+        } else {
+          std.optional.Absent
+        }
+        let failure_over = match log_newest {
+          std.optional.Present { value: l } => l >= n
+          std.optional.Absent => false
+        }
+        if failure_over {
+          std.optional.Absent
+        } else if n > s {
+          std.optional.Present { value: gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+            provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail: evidence },
+            process: p,
+          } }
+        } else if n < s {
+          std.optional.Absent
+        } else {
+          match p {
+            gunbc.worker_lifecycle.WorkerProcessRunning { command: _ } => std.optional.Absent
+            gunbc.worker_lifecycle.WorkerProcessExited { exit_code: _, last_command: _ } => std.optional.Absent
+            gunbc.worker_lifecycle.WorkerProcessSignaled { signal: _, last_command: _ } => std.optional.Absent
+            gunbc.worker_lifecycle.WorkerProcessAbsent =>
+              std.optional.Present { value: gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+                provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail: evidence },
+                process: p,
+              } }
+            gunbc.worker_lifecycle.WorkerProcessUnobserved { reason } =>
+              std.optional.Present { value: gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+                provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+                  activity: "dispatch start record unreadable",
+                  detail: join(["the start record names a slot and the process of that slot was not seen: not seen does not prove it did not start, so the record cannot be judged: ", reason as String], ""),
+                },
+                process: p,
+              } }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn workflow_worker_run_judgement(
+  run: gunbc.roadmap.roadmap_workflow_progress.WorkerRunEvidence,
+  events_readable: Bool,
+  events_error: String,
+  folded: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
+  facts: gunbc.roadmap.roadmap_provider_events.ProviderRunBoundaryFacts,
+  recovery: gunbc.harness.harness_session_recovery.SessionRecovery,
+  start_record: std.optional.Optional<gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord>,
+) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+  let standing = fn(parsed, process) {
+    gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+      provider: gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: parsed, recovery: recovery, process: process),
+      process: process,
+    }
+  }
+  let record_verdict = match start_record {
+    std.optional.Present { value: r } => gunbc.roadmap.roadmap_workflow_progress.workflow_start_record_verdict(run: run, record: r, events_readable: events_readable, facts: facts)
+    std.optional.Absent => std.optional.Absent
+  }
+  match record_verdict {
+    std.optional.Present { value: v } => v
+    std.optional.Absent =>
+      if !events_readable {
+        gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+          provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+            activity: "event capture refused",
+            detail: join(["initialized provider event stream is unreadable: ", events_error], ""),
+          },
+          process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: run),
+        }
+      } else {
+        match run {
+          gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail } => gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+            provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+              activity: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_activity,
+              detail: detail,
+            },
+            process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: run),
+          }
+          gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: p } => standing(folded, p)
+          gunbc.roadmap.roadmap_workflow_progress.RunNumbered { slot: s, process: p } => match gunbc.roadmap.roadmap_workflow_progress.workflow_log_newest_run(facts: facts) {
+            std.optional.Present { value: l } =>
+              if l < s {
+                standing(gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: gunbc.roadmap.roadmap_workflow_progress.provider_starting_activity_nothing_written }, p)
+              } else if l == s {
+                standing(folded, p)
+              } else {
+                standing(folded, gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason as std.types.NonEmptyStr })
+              }
+            std.optional.Absent =>
+              if s == 0 {
+                standing(folded, p)
+              } else if facts.stream_refused {
+                match facts.newest_named_unit {
+                  std.optional.Present { value: pre } =>
+                    if pre > s {
+                      standing(folded, gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason as std.types.NonEmptyStr })
+                    } else {
+                      standing(folded, p)
+                    }
+                  std.optional.Absent => standing(folded, p)
+                }
+              } else {
+                gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+                  provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+                    activity: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_activity,
+                    detail: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_detail,
+                  },
+                  process: p,
+                }
+              }
+          }
+        }
+      }
+  }
+}
+
+fn workflow_worker_run_judgement_from_evidence(
+  evidence: WorkflowAttemptEvidence,
+) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+  match evidence.modeled_state {
+    gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateUnreadable { cause } =>
+      gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+        provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+          activity: "attempt standing unknown",
+          detail: join(["this attempt's current-attempt-key pointer could not be read, so whether it predates modeled admission is unknown and supersession is refused: ", cause], ""),
+        },
+        process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: evidence.run),
+      }
+    gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateAbsent =>
+      gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+        provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+          activity: gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_label,
+          detail: gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_detail,
+        },
+        process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: evidence.run),
+      }
+    gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved =>
+      if !evidence.admission_receipt_readable {
+        gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+          provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+            activity: "attempt state refused",
+            detail: "current attempt pointer exists but its admission receipt is unreadable",
+          },
+          process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: evidence.run),
+        }
+      } else if !gunbc.roadmap.roadmap_workflow_progress.receipt_records_admission(receipt: evidence.admission_receipt) {
+        gunbc.roadmap.roadmap_workflow_progress.WorkflowRunJudgement {
+          provider: gunbc.roadmap.roadmap_workflow_progress.admission_receipt_refusal(receipt: evidence.admission_receipt),
+          process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: evidence.run),
+        }
+      } else {
+        let parsed = gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: evidence.provider_events)
+        gunbc.roadmap.roadmap_workflow_progress.workflow_worker_run_judgement(
+          run: evidence.run,
+          events_readable: evidence.provider_events_readable,
+          events_error: evidence.provider_events_error,
+          folded: gunbc.roadmap.roadmap_provider_events.provider_execution_state(parsed: parsed),
+          facts: gunbc.roadmap.roadmap_provider_events.provider_run_boundary_facts(parsed: parsed),
+          recovery: evidence.session_recovery,
+          start_record: if evidence.spawn_failure_present {
+            std.optional.Present { value: evidence.spawn_failure_record }
+          } else {
+            std.optional.Absent
+          },
+        )
+      }
+  }
+}
+
+fn workflow_provider_from_evidence(
   evidence: WorkflowAttemptEvidence,
 ) -> gunbc.roadmap.roadmap_provider_events.ProviderExecutionState {
-  if !evidence.admission_receipt_readable {
-    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
-      activity: "attempt state refused",
-      detail: "current attempt pointer exists but its admission receipt is unreadable",
-    }
-  } else if !receipt_records_admission(receipt: evidence.admission_receipt) {
-    admission_receipt_refusal(receipt: evidence.admission_receipt)
-  } else if evidence.spawn_failure_present {
-    gunbc.roadmap.roadmap_provider_events.ProviderFailed {
-      activity: "dispatch staging failed",
-      detail: evidence.spawn_failure,
-    }
-  } else if !evidence.provider_events_readable {
-    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
-      activity: "event capture refused",
-      detail: join([
-        "initialized provider event stream is unreadable: ",
-        evidence.provider_events_error,
-      ], ""),
-    }
-  } else {
-    provider_execution_with_session_standing(
-      parsed: gunbc.roadmap.roadmap_provider_events.provider_execution_state(
-        parsed: gunbc.roadmap.roadmap_provider_events.parse_codex_jsonl(text: evidence.provider_events),
-      ),
-      recovery: evidence.session_recovery,
-      process: evidence.process,
-    )
-  }
+  gunbc.roadmap.roadmap_workflow_progress.workflow_worker_run_judgement_from_evidence(evidence: evidence).provider
 }
 
 fn provider_execution_with_session_standing(
@@ -1190,7 +1432,8 @@ fn workflow_attempt_round_ledger(evidence: WorkflowAttemptEvidence) -> gunbc.har
 fn workflow_attempt_progress(
   evidence: WorkflowAttemptEvidence,
 ) -> WorkflowAttemptProgress {
-  let provider = workflow_provider_from_evidence(evidence: evidence)
+  let judgement = gunbc.roadmap.roadmap_workflow_progress.workflow_worker_run_judgement_from_evidence(evidence: evidence)
+  let provider = judgement.provider
   let admitted = evidence.modeled_state == gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved
     && evidence.admission_receipt_readable
     && receipt_records_admission(receipt: evidence.admission_receipt)
@@ -1209,7 +1452,7 @@ fn workflow_attempt_progress(
     branch: evidence.branch,
     admission_receipt: evidence.admission_receipt,
     provider: provider,
-    process: evidence.process,
+    process: judgement.process,
     validation_summary: evidence.validation_summary,
     segments: segments,
     reconciliation: workflow_attempt_reconciliation(

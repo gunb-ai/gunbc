@@ -335,19 +335,21 @@ fn session_event_request_pending(round: Int, cause: RequestPendingCause, since: 
   ]))
 }
 
-fn session_event_request_redelivered(ordinal: Int, round: Int, at: std.types.EpochSecs) -> String {
+fn session_event_request_redelivered(ordinal: Int, round: Int, at: std.types.EpochSecs, unit_ordinal: Int?) -> String {
   extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
     extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: session_lifecycle_event_type_word(t: LifecycleRequestRedelivered))),
     extdeps.languages.json.emit.json_kv(key: "ordinal", value: extdeps.languages.json.emit.json_int(n: ordinal)),
+    extdeps.languages.json.emit.json_kv(key: "unit_ordinal", value: match unit_ordinal { std.optional.Present { value: n } => extdeps.languages.json.emit.json_int(n: n)  std.optional.Absent => extdeps.languages.json.emit.json_null() }),
     extdeps.languages.json.emit.json_kv(key: "round", value: extdeps.languages.json.emit.json_int(n: round)),
     extdeps.languages.json.emit.json_kv(key: "at_epoch_seconds", value: extdeps.languages.json.emit.json_int(n: at)),
   ]))
 }
 
-fn session_event_resumed(ordinal: Int, round: Int, cause: String) -> String {
+fn session_event_resumed(ordinal: Int, round: Int, cause: String, unit_ordinal: Int?) -> String {
   extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
     extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: session_lifecycle_event_type_word(t: LifecycleResumed))),
     extdeps.languages.json.emit.json_kv(key: "ordinal", value: extdeps.languages.json.emit.json_int(n: ordinal)),
+    extdeps.languages.json.emit.json_kv(key: "unit_ordinal", value: match unit_ordinal { std.optional.Present { value: n } => extdeps.languages.json.emit.json_int(n: n)  std.optional.Absent => extdeps.languages.json.emit.json_null() }),
     extdeps.languages.json.emit.json_kv(key: "round", value: extdeps.languages.json.emit.json_int(n: round)),
     extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause)),
   ]))
