@@ -1032,9 +1032,10 @@ test fn demand_canonical_encoding_is_injective_and_c1_lossy_collapses() -> Bool 
     subject: std.judgment_contract.identity_structural_component(digest: std.content_hash.content_hash_atom(value: "subj")),
     declared_inputs: [std.judgment_contract.DeclaredInput { ref: "a:/ %\n1111deadbeef12", component: std.judgment_contract.identity_structural_component(digest: h1) }]
   }
-  let decoded_a = std.judgment_contract.demand_identity_decode(encoded: std.judgment_contract.demand_identity_canonical(demand: a) as String)
+  let a_canonical = std.judgment_contract.demand_identity_canonical(demand: a)
+  let decoded_a = std.judgment_contract.demand_identity_decode(encoded: a_canonical as String)
   let decoded_hostile = std.judgment_contract.demand_identity_decode(encoded: std.judgment_contract.demand_identity_canonical(demand: hostile) as String)
-  ((std.judgment_contract.demand_identity_canonical(demand: a) as String) == (std.judgment_contract.demand_identity_canonical(demand: b) as String)) == false
+  ((a_canonical as String) == (std.judgment_contract.demand_identity_canonical(demand: b) as String)) == false
     && (demand_identity_canonical_c1_lossy(demand: a) as String) == (demand_identity_canonical_c1_lossy(demand: b) as String)
     && match decoded_a {
       Absent => false

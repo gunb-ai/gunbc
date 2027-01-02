@@ -166,12 +166,14 @@ fn the_handback_outputs_are_the_one_read_the_weekend_read_and_the_one_week_later
 fn a_cached_dated_answer_is_recomputed_on_read_and_is_never_authoritative_between_reads() -> Bool {
   let sched = calendar_week_schedule()
   let fresh_mon = gunbc.roadmap.roadmap_schedule_calendar.bind_critical_path(schedule: sched, read_date: read_monday())
+  let fresh_outcome = gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: fresh_mon)
   let held_from_last_week = gunbc.roadmap.roadmap_schedule_calendar.bind_critical_path(schedule: sched, read_date: read_one_week_later())
   let reread_with_stale = gunbc.roadmap.roadmap_schedule_calendar.bind_critical_path_read(schedule: sched, read_date: read_monday(), cached: std.optional.Present { value: held_from_last_week })
-  let stale_not_served = gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: reread_with_stale) == gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: fresh_mon)
-    && gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: reread_with_stale) != gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: held_from_last_week)
+  let stale_outcome = gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: reread_with_stale)
+  let stale_not_served = stale_outcome == fresh_outcome
+    && stale_outcome != gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: held_from_last_week)
   let reread_with_current = gunbc.roadmap.roadmap_schedule_calendar.bind_critical_path_read(schedule: sched, read_date: read_monday(), cached: std.optional.Present { value: fresh_mon })
-  let current_served = gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: reread_with_current) == gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: fresh_mon)
+  let current_served = gunbc.roadmap.roadmap_schedule_calendar.dated_output(bound: reread_with_current) == fresh_outcome
   let currency = gunbc.roadmap.roadmap_schedule_calendar.dated_is_current(prior: fresh_mon, fresh: fresh_mon) && !gunbc.roadmap.roadmap_schedule_calendar.dated_is_current(prior: held_from_last_week, fresh: fresh_mon)
   stale_not_served && current_served && currency
 }

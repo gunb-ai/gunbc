@@ -153,12 +153,13 @@ fn named_open_prs(body: String) -> std.types.List<gunbc.roadmap.piece_snapshot.P
 
 test fn the_listing_comparison_answers_same_and_differ() -> Bool {
   let p1_pulls = test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Piece: p1")
+  let p1_listing = gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: p1_pulls)
   gunbc.roadmap.piece_snapshot.decision_listing_compare(
-    before: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: p1_pulls),
-    after: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: p1_pulls))
+    before: p1_listing,
+    after: p1_listing)
     == gunbc.roadmap.piece_snapshot.ComparisonSame {}
     && gunbc.roadmap.piece_snapshot.decision_listing_compare(
-      before: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: p1_pulls),
+      before: p1_listing,
       after: gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: test.claim.roadmap.piece_decision_facts_witness.named_open_prs(body: "Piece: p2")))
       == gunbc.roadmap.piece_snapshot.ComparisonDiffer {}
 }

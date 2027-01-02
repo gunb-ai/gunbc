@@ -309,20 +309,19 @@ fn wide_subjects(entries: std.types.List<String>, per_entry: Int) -> std.types.L
   fold(xs: entries, init: [], f: (acc, e) => concat(acc, subjects_for_entry(entry: e, per_entry: per_entry)))
 }
 
-fn the_number_of(i: Int) -> String { gunbc.instruments.known_red_derivation.known_red_int_text(n: i) }
-
 fn subjects_for_entry(entry: String, per_entry: Int) -> std.types.List<gunbc.instruments.known_red_derivation.KnownRedSubject> {
   fold(
     xs: counted_up_to(n: per_entry),
     init: [],
     f: (acc, i) =>
+      let the_number = gunbc.instruments.known_red_derivation.known_red_int_text(n: i)
       concat(
         acc,
         [
           gunbc.instruments.known_red_derivation.KnownRedSubject {
-            identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: known_red_module_of_path(path: entry), function: concat("f", the_number_of(i: i)) },
+            identity: v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: known_red_module_of_path(path: entry), function: concat("f", the_number) },
             entry: gunbc.instruments.known_red_derivation.Placed { path: entry },
-            function: concat("f", the_number_of(i: i)),
+            function: concat("f", the_number),
             origin: gunbc.instruments.known_red_derivation.WetLane
           }
         ]

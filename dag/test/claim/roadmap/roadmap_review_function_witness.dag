@@ -54,6 +54,7 @@ fn all_approved(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan) -> std.t
 
 test fn the_roster_is_derived_with_unique_identities_and_a_content_revision() -> Bool {
   let the_subject = subject()
+  let full_revision = gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria)
   gunbc.roadmap.roadmap_review_criteria.review_criterion_identities_are_unique()
     && count(gunbc.roadmap.roadmap_review_criteria.review_criteria) >= 6
     && (match gunbc.roadmap.roadmap_review_criteria.review_criterion_by_key(key: "conformance-extdeps") {
@@ -61,12 +62,12 @@ test fn the_roster_is_derived_with_unique_identities_and_a_content_revision() ->
       std.optional.Absent => false
     })
     && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) == gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria)
-    && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: filter(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key != "fail-closed"))
-    && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => match c.ground {
+    && full_revision != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: filter(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key != "fail-closed"))
+    && full_revision != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => match c.ground {
       gunbc.roadmap.roadmap_review_criteria.GroundedOnDesignProposition { proposition_id } => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, answer: c.answer, question: c.question, tells: c.tells, proposition_id: proposition_id)
       gunbc.roadmap.roadmap_review_criteria.GroundedOnTheNodeContract => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, answer: c.answer, question: c.question, tells: c.tells, proposition_id: "node-contract")
     }))
-    && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria).length() == 16
+    && full_revision.length() == 16
 }
 
 test fn the_how_to_work_criterion_carries_the_transactional_tells() -> Bool {
