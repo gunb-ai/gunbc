@@ -70,6 +70,8 @@ fn clean_caller_program(carrier: String) -> String {
   concat(test.claim.rest_result_carrier_declaration_witness.restrefusal_block_source, carrier, "\n", test.claim.rest_result_carrier_declaration_witness.service_block_source)
 }
 
+data http_semantics_stub_source: String = "module extdeps.ietf.http_semantics\n\ntype HttpMethod\n  = GET\n"
+
 data std_types_stub: String = "module std.types\n\ntype HttpStatus = Int\n\ntype NonEmptyStr = String"
 
 data std_access_stub: String = "module std.access\n\ntype AccessRefusal = AccessNotAdmitted {\n  detail: String\n}"
@@ -79,6 +81,7 @@ fn clean_single_manifest(carrier: String) -> gunbc.instruments.multi_module_comp
     modules: [
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: test.claim.rest_result_carrier_declaration_witness.std_types_stub),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: test.claim.rest_result_carrier_declaration_witness.std_access_stub),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/ietf/http_semantics.dag", content: test.claim.rest_result_carrier_declaration_witness.http_semantics_stub_source),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: carrier))
     ],
     entry: "extdeps/transports/rest.dag"
@@ -90,6 +93,7 @@ fn clean_pair_manifest(carrier: String) -> gunbc.instruments.multi_module_compil
     modules: [
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: test.claim.rest_result_carrier_declaration_witness.std_types_stub),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: test.claim.rest_result_carrier_declaration_witness.std_access_stub),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/ietf/http_semantics.dag", content: test.claim.rest_result_carrier_declaration_witness.http_semantics_stub_source),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: carrier)),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a.dag", content: test.claim.rest_result_carrier_declaration_witness.foreign_restresult_source)
     ],
