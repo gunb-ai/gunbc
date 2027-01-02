@@ -1,0 +1,18 @@
+Read 2027-01-01 about 22:30Z on the three H11SSL-i machines, without changing anything.
+
+machine,firmware,all 64 cores mW,package mW,remainder mW (15 s, MSR C001_029A per core and C001_029B),threads out of C2 on average (20 s),fewest threads below 99 % C2 in any half second of 30 s
+john,2.0a 08/08/2019,2000,75100,73100,12.28,24
+ken,2.0a 08/08/2019,900,58200,57300,6.83,35
+dan,3.7 04/29/2026,13100,84100,71000,53.87,51
+
+MSR C001_0292 = 0x40a0012 and C001_0296 = 0x484848 on all 128 threads of each machine. ZenStates-Linux, a community tool, reads bit 32 of the first as package C6 and bits 22, 14 and 6 of the second as core C6. By that reading package C6 is off and core C6 is on. AMD's own register reference for this family was not read.
+The firmware keeps AMD's menu choices in the EFI variable AmdSetupSSP. john's and ken's copies look the same. Its bytes were not decoded: that needs the menu layout of the firmware image.
+Busiest wakers on john: strata-host 732 and 595 per second, tailscaled 422. On ken: tailscaled 126, rcu_preempt 103, and the helper 11.
+
+The published measurement (arXiv 2108.00808, a Rome system, at the wall): 99.1 W with every thread in C2, 180.3 W as soon as one core is in C1. It states that all threads of all packages must be in the deepest state for the package to sleep. It also finds that AMD's energy counters are modeled, not measured.
+
+Correction: john was serving requests during the readings above, and ken was not confirmed idle. They are not draws at rest.
+Watched again 2027-01-01 about 23:10Z, 200 windows of 3 s per machine. A window counts when every NVIDIA card was at 0 % and Strata used under 2 % of a core. Other work on the processor was not excluded.
+john: 2 windows, package 70.5 W in both, 215 thread wakeups and 320 timer interrupts per second. Strata 50 wakeups per second, tailscaled 32.
+ken: 13 windows, package 63.3 to 66.1 W. Not idle: rustc ran and there were 8891 timer interrupts per second.
+dan: none.

@@ -12,12 +12,13 @@ test fn an_acceptance_recorded_again_can_be_withdrawn_again_and_the_four_steps_r
     after: first_withdrawal, receipt: receipt, at: "2026-12-27T03:00:00Z")
   let envelopes = [accepted, first_withdrawal, accepted_again]
   let three_steps = [recorded, withdrawn, recorded]
+  let three_step_state = gunbc.roadmap.roadmap_model.replay_acceptance_history(events: three_steps)
   let four_steps = [recorded, withdrawn, recorded, withdrawn]
-  let the_recorded_again_acceptance_is_live = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: three_steps) {
+  let the_recorded_again_acceptance_is_live = match three_step_state {
     std.optional.Present { value: s } => count(s.live) == 1 && count(s.revoked) == 1
     std.optional.Absent => false
   }
-  let the_second_withdrawal_replays_its_own_step = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: three_steps) {
+  let the_second_withdrawal_replays_its_own_step = match three_step_state {
     std.optional.Present { value: s } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: s, event: withdrawn) {
       std.optional.Present { value: after } => count(after.live) == 0 && count(after.revoked) == 2
       std.optional.Absent => false
@@ -55,11 +56,12 @@ test fn a_withdrawal_right_after_a_withdrawal_is_refused() -> Bool {
     after: accepted, receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier)
   let envelopes = [accepted, first_withdrawal]
   let two_steps = [recorded, withdrawn]
-  let the_first_withdrawal_leaves_nothing_live = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: two_steps) {
+  let two_step_state = gunbc.roadmap.roadmap_model.replay_acceptance_history(events: two_steps)
+  let the_first_withdrawal_leaves_nothing_live = match two_step_state {
     std.optional.Present { value: s } => count(s.live) == 0 && count(s.revoked) == 1
     std.optional.Absent => false
   }
-  let the_second_withdrawal_refuses_its_own_step = match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: two_steps) {
+  let the_second_withdrawal_refuses_its_own_step = match two_step_state {
     std.optional.Present { value: s } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: s, event: withdrawn) {
       std.optional.Absent => true
       std.optional.Present { value: _ } => false

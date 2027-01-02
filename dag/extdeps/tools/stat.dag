@@ -41,6 +41,8 @@ fn stat_owner_user_name_command(path: String) -> extdeps.exec.command.ArgvComman
 
 data stat_regular_file_type: String = "regular file"
 
+data stat_symbolic_link_type: String = "symbolic link"
+
 fn stat_file_type_command(path: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%F", "--", path])
 }
@@ -51,6 +53,10 @@ fn stat_default_report_command(path: String) -> extdeps.exec.command.ArgvCommand
 
 fn stat_inode_command(path: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%i", "--", path])
+}
+
+fn stat_dereferenced_owner_mode_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-L", "-c", "%U %a", "--", path])
 }
 
 fn stat_dereferenced_inode_command(path: String) -> extdeps.exec.command.ArgvCommand {

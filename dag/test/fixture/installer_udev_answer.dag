@@ -1,0 +1,154 @@
+module test.fixture.installer_udev_answer
+
+fn property_line(key: String, stated: std.optional.Optional<String>) -> String {
+  match stated {
+    std.optional.Absent => ""
+    std.optional.Present { value: value } => join([key, "=", value, "\n"], "")
+  }
+}
+
+fn device_path_for(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr =
+  (join(["/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/", device as String], "") as std.types.NonEmptyStr)
+
+fn underscores_for_spaces(text: String) -> String = join(split(s: text, delimiter: " "), "_")
+
+fn composed_namespace_serial(model: String, sn: String) -> String =
+  join([underscores_for_spaces(text: model), underscores_for_spaces(text: sn), "1"], "_")
+
+fn disk_answer_head(device: std.types.NonEmptyStr) -> std.types.NonEmptyStr =
+  (join(["DEVPATH=", device_path_for(device: device) as String, "\nDEVNAME=/dev/", device as String, "\nDEVTYPE=disk\n"], "") as std.types.NonEmptyStr)
+
+fn answer_stating(
+  device: std.types.NonEmptyStr,
+  devpath: std.types.NonEmptyStr,
+  device_type: std.optional.Optional<String>,
+  id_serial: std.optional.Optional<String>,
+  id_serial_short: std.optional.Optional<String>,
+  id_model: std.optional.Optional<String>,
+  id_nsid: std.optional.Optional<String>,
+  udev_version: std.types.NonEmptyStr,
+) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+  extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+    text: (join([
+      "DEVPATH=", devpath as String, "\n",
+      "DEVNAME=/dev/", device as String, "\n",
+      property_line(key: "DEVTYPE", stated: device_type),
+      property_line(key: "ID_SERIAL", stated: id_serial),
+      property_line(key: "ID_SERIAL_SHORT", stated: id_serial_short),
+      property_line(key: "ID_NSID", stated: id_nsid),
+      property_line(key: "ID_MODEL", stated: id_model),
+      udev_version as String,
+    ], "") as std.types.NonEmptyStr),
+  }
+}
+
+fn answer_of(
+  device: std.types.NonEmptyStr,
+  devpath: std.types.NonEmptyStr,
+  device_type: std.optional.Optional<String>,
+  id_serial: std.optional.Optional<String>,
+  id_serial_short: std.optional.Optional<String>,
+  id_model: std.optional.Optional<String>,
+  udev_version: std.types.NonEmptyStr,
+) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture =
+  answer_stating(
+    device: device,
+    devpath: devpath,
+    device_type: device_type,
+    id_serial: id_serial,
+    id_serial_short: id_serial_short,
+    id_model: id_model,
+    id_nsid: std.optional.Absent,
+    udev_version: udev_version,
+  )
+
+fn digits_only(text: String) -> Bool {
+  let pieces = filter(split(s: text, delimiter: ""), piece => piece != "")
+  std.algebra.length(xs: pieces) > 0
+    && std.algebra.count_where(xs: pieces, predicate: piece => std.algebra.string_contains(s: "0123456789", pattern: piece)) == std.algebra.length(xs: pieces)
+}
+
+fn recorded_namespace_id(device: std.types.NonEmptyStr) -> std.optional.Optional<String> {
+  let name = device as String
+  if !starts_with(s: name, prefix: "nvme") {
+    std.optional.Absent
+  } else {
+    let parts = filter(split(s: substring(s: name, start: 4, end: string_length(s: name as String)), delimiter: "n"), piece => piece != "")
+    let both_digits = std.algebra.length(xs: parts) == 2
+      && match std.algebra.list_at_optional(xs: parts, index: 0) {
+        std.optional.Present { value: head } => digits_only(text: head)
+        std.optional.Absent => false
+      }
+      && match std.algebra.list_at_optional(xs: parts, index: 1) {
+        std.optional.Present { value: tail } => digits_only(text: tail)
+        std.optional.Absent => false
+      }
+    if !both_digits {
+      std.optional.Absent
+    } else {
+      match std.algebra.list_at_optional(xs: parts, index: 1) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: tail } => std.optional.Present { value: tail }
+      }
+    }
+  }
+}
+
+fn recorded_answer(
+  device: std.types.NonEmptyStr,
+  id_serial: std.optional.Optional<String>,
+  id_serial_short: std.optional.Optional<String>,
+  id_model: std.optional.Optional<String>,
+  udev_version: std.types.NonEmptyStr,
+) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture =
+  answer_stating(
+    device: device,
+    devpath: device_path_for(device: device),
+    device_type: std.optional.Present { value: "disk" },
+    id_serial: id_serial,
+    id_serial_short: id_serial_short,
+    id_model: id_model,
+    id_nsid: recorded_namespace_id(device: device),
+    udev_version: udev_version,
+  )
+
+fn answer_of_two_disks(
+  device: std.types.NonEmptyStr,
+  other_device: std.types.NonEmptyStr,
+  id_serial: String,
+  id_serial_short: String,
+  id_model: std.optional.Optional<String>,
+  udev_version: std.types.NonEmptyStr,
+) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+  extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+    text: (join([
+      "DEVPATH=", device_path_for(device: device) as String, "\n",
+      "DEVNAME=/dev/", device as String, "\n",
+      "DEVTYPE=disk\n",
+      "ID_SERIAL=", id_serial, "\n",
+      "ID_SERIAL_SHORT=", id_serial_short, "\n",
+      "DEVPATH=", device_path_for(device: other_device) as String, "\n",
+      "DEVTYPE=disk\n",
+      property_line(key: "ID_MODEL", stated: id_model),
+      udev_version as String,
+    ], "") as std.types.NonEmptyStr),
+  }
+}
+
+data foreign_namespace_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n2\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123\nID_NSID=2\nID_SERIAL=MODEL_ABC123_2\n255.4-1ubuntu8.10"
+
+data namespace_answer_carrying_another_short: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123\nID_NSID=2\nID_SERIAL=MODEL_XABC123_2\n255.4-1ubuntu8.10"
+
+data namespace_number_that_is_not_a_number_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123\nID_NSID=X_2\nID_SERIAL=MODEL_ABC123_X_2\n255.4-1ubuntu8.10"
+
+data namespace_of_the_numbered_disk_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123_X\nID_NSID=2\nID_SERIAL=MODEL_ABC123_X_2\n255.4-1ubuntu8.10"
+
+data namespace_number_unrecorded_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123_2\nID_SERIAL=MODEL_ABC123_2\n255.4-1ubuntu8.10"
+
+data its_own_namespace_answer: String = "DEVPATH=/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n1\nDEVNAME=/dev/nvme0n1\nDEVTYPE=disk\nID_MODEL=MODEL\nID_SERIAL_SHORT=ABC123\nID_NSID=2\nID_SERIAL=MODEL_ABC123_2\n255.4-1ubuntu8.10"
+
+fn written_answer(text: std.types.NonEmptyStr) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+  extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+    text: text,
+  }
+}
