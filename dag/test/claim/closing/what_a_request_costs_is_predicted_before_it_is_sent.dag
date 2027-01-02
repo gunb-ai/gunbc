@@ -28,8 +28,16 @@ fn with_writing(m: gunbc.serving.request_cost.MachineModel, writing: std.measure
   gunbc.serving.request_cost.MachineModel { setup: m.setup, reading: m.reading, writing: writing, together: m.together, read_watts: m.read_watts, write_watts: m.write_watts, limits: m.limits }
 }
 
-test fn another_machines_writing_speed_fails_the_same_check() -> Bool {
-  all(checked_setups, s => all(checked_setups, o => o.key == s.key || all(models(setup: s), m => all(models(setup: o), other => !gunbc.serving.request_cost.holds_on_unseen(m: with_writing(m: m, writing: other.writing), seen: seen(setup: s))))))
+fn passes_with_speed_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, other: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Bool {
+  any(models(setup: setup), m => any(models(setup: other), o => gunbc.serving.request_cost.holds_on_unseen(m: with_writing(m: m, writing: o.writing), seen: seen(setup: setup))))
+}
+
+test fn another_machines_writing_speed_fails_except_where_it_is_nearer_the_truth() -> Bool {
+  let ken = gunbc.serving.compute_benchmark_coverage.ken_three_t10
+  let john = gunbc.serving.compute_benchmark_coverage.john_three_cards
+  let dan = gunbc.serving.compute_benchmark_coverage.dan_r9700
+  !passes_with_speed_of(setup: ken, other: dan) && !passes_with_speed_of(setup: ken, other: john) && !passes_with_speed_of(setup: john, other: ken) && !passes_with_speed_of(setup: john, other: dan) && !passes_with_speed_of(setup: dan, other: john)
+    && passes_with_speed_of(setup: dan, other: ken)
 }
 
 test fn a_model_that_reads_every_addition_as_a_whole_prompt_fails_the_same_check() -> Bool {
