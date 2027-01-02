@@ -167,6 +167,16 @@ fn work_and_uses(goal: String, change: String, work: gunbc.roadmap.piece_reading
   }
 }
 
+fn whole_reading(work: gunbc.roadmap.piece_reading.Work, part_limit: Int, added: fn() -> AddedCode, ask: fn(String) -> gunbc.roadmap.piece_reading.Answer, model: String) -> gunbc.roadmap.piece_reading.Reading {
+  match gunbc.roadmap.piece_parts.shown(work: work, limit: part_limit, ask: ask, model: model) {
+    gunbc.roadmap.piece_parts.ChangeUnread { reading } => reading
+    gunbc.roadmap.piece_parts.ChangeShown { change } => {
+      let read = gunbc.roadmap.piece_reading.Work { goal: work.goal, output: work.output, tests: work.tests, change: change, proof: work.proof }
+      gunbc.roadmap.piece_judgement.work_and_uses(goal: work.goal, change: change, ask: ask, model: model, added: added, work: gunbc.roadmap.piece_reading.conclude(work: read, ask: ask, model: model))
+    }
+  }
+}
+
 fn read_verdict(request: Request, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, reading: gunbc.roadmap.piece_reading.Reading, red_at: String, base: String) -> extdeps.languages.json.emit.JsonValue {
   match reading {
     gunbc.roadmap.piece_reading.Rejects { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at, base: base)
@@ -197,9 +207,10 @@ fn judge(
         gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.Proven { tests, moved } => match gunbc.roadmap.piece_judgement.tests_still_ask(moved: moved, edits: gunbc.roadmap.piece_judgement.test_edits(moved: moved, current: current, kept: kept, base: base, main: request.main), ask: ask, model: model) {
-          gunbc.roadmap.piece_reading.Accepts => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_judgement.work_and_uses(goal: request.goal, change: change, ask: ask, model: model,
-            added: fn() { gunbc.roadmap.piece_judgement.added_code(rule: gunbc.roadmap.piece_judgement.bound_by_the_rule(source: places.source, merges: request.merges), uses: fn() { gunbc.roadmap.piece_use.read(dir: with_work, main: request.main, with_work: base, without_work: red_at, paths: places.paths) }) },
-            work: gunbc.roadmap.piece_reading.conclude(work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: with_work) }, ask: ask, model: model)))
+          gunbc.roadmap.piece_reading.Accepts => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_judgement.whole_reading(
+            work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: with_work) },
+            part_limit: gunbc.roadmap.piece_parts.part_limit, ask: ask, model: model,
+            added: fn() { gunbc.roadmap.piece_judgement.added_code(rule: gunbc.roadmap.piece_judgement.bound_by_the_rule(source: places.source, merges: request.merges), uses: fn() { gunbc.roadmap.piece_use.read(dir: with_work, main: request.main, with_work: base, without_work: red_at, paths: places.paths) }) }))
           unsettled => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: unsettled)
         }
       }
