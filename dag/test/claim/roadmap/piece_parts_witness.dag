@@ -1,0 +1,117 @@
+module test.claim.roadmap.piece_parts_witness
+
+
+data first: String = "diff --git a/one b/one\n+alpha\n diff --git is only text here"
+
+data second: String = "diff --git a/two b/two\n+beta"
+
+data third: String = "diff --git a/three b/three\n+gamma"
+
+fn whole() -> String { join([first, second, third], "\n") }
+
+test fn a_change_is_split_at_its_files_and_only_there() -> Bool {
+  gunbc.roadmap.piece_parts.files(change: whole()) == [first, second, third] && gunbc.roadmap.piece_parts.files(change: first) == [first]
+}
+
+fn weight(text: String) -> Int { gunbc.roadmap.piece_parts.weight(text: text) }
+
+test fn small_files_share_a_part_and_nothing_is_lost() -> Bool {
+  let two = weight(text: first) + weight(text: second)
+  weight(text: join([first, second], "\n")) == two && weight(text: "a\\\"") == 7
+    && gunbc.roadmap.piece_parts.parts(change: whole(), limit: two) == [join([first, second], "\n"), third]
+    && gunbc.roadmap.piece_parts.parts(change: whole(), limit: two - 1) == [first, join([second, third], "\n")]
+    && join(gunbc.roadmap.piece_parts.parts(change: whole(), limit: two), "\n") == whole()
+}
+
+test fn a_large_file_is_cut_between_lines_and_every_piece_names_it() -> Bool {
+  let head = "diff --git a/f b/f"
+  let named = concat(head, " (in pieces)")
+  let file = join([head, "+the first", "-the other", "+the third", " unchanged"], "\n")
+  gunbc.roadmap.piece_parts.cut(file: file, limit: weight(text: file)) == [file]
+    && gunbc.roadmap.piece_parts.cut(file: file, limit: weight(text: named) + weight(text: "+the first\n-the other"))
+      == [join([named, "+the first", "-the other"], "\n"), join([named, "+the third", " unchanged"], "\n")]
+}
+
+fn bodies(pieces: std.types.List<String>) -> std.types.List<String> { flat_map(pieces, p => split(s: p, delimiter: "\n").skip(n: 1)) }
+
+test fn every_piece_of_a_line_too_long_keeps_its_direction() -> Bool {
+  let added = gunbc.roadmap.piece_parts.cut(file: concat("diff --git a/f b/f\n+", repeated(text: "gate", doublings: 6)), limit: 120)
+  let removed = gunbc.roadmap.piece_parts.cut(file: concat("diff --git a/f b/f\n-", repeated(text: "gate", doublings: 6)), limit: 120)
+  count(added) > 2 && all(added, p => weight(text: p) <= 120) && all(bodies(pieces: added), l => starts_with(s: l, prefix: "+")) && all(bodies(pieces: removed), l => starts_with(s: l, prefix: "-"))
+}
+
+fn notes(text: String) -> String {
+  match gunbc.roadmap.piece_parts.read(text: text) {
+    gunbc.roadmap.piece_parts.NotesRead { notes: found } => concat("notes ", join(found, ","))
+    gunbc.roadmap.piece_parts.NotesUnread { reading: _ } => "unread"
+  }
+}
+
+test fn only_a_list_of_texts_counts_as_notes() -> Bool {
+  map(["\{\"notes\":[\"a\",\"b\"]\}", "\{\"notes\":[]\}", "\{\"notes\":[\" \"]\}", "```json\n\{\"notes\":[\"a\"]\}\n```", "\{\"notes\":[1]\}", "\{\"notes\":\"a\"\}", "\{\}", "a"], t => notes(text: t))
+    == ["notes a,b", "unread", "unread", "notes a", "unread", "unread", "unread", "unread"]
+}
+
+fn repeated(text: String, doublings: Int) -> String {
+  fold(std.nat.nat_range_inclusive(lo: 1, hi: doublings), init: text, f: (acc, _) => concat(acc, acc))
+}
+
+fn large_change() -> String {
+  join(["diff --git a/one b/one\n+alpha ", repeated(text: "x", doublings: 18), "\ndiff --git a/two b/two\n+beta ", repeated(text: "x", doublings: 18)], "")
+}
+
+fn work(change: String) -> gunbc.roadmap.piece_reading.Work {
+  gunbc.roadmap.piece_reading.Work { goal: "the goal", output: "product", tests: ["seed test.claim.a::b"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: "the proof" }] }
+}
+
+fn has(text: String, part: String) -> Bool { std.algebra.string_contains(s: text, pattern: part) }
+
+fn reader(about_beta: gunbc.roadmap.piece_reading.Answer) -> fn(String) -> gunbc.roadmap.piece_reading.Answer {
+  fn(sent) {
+    if has(text: sent, part: "you read one part of it and take notes") {
+      if has(text: sent, part: "+beta") { about_beta } else if has(text: sent, part: "+alpha") { gunbc.roadmap.piece_reading.Answered { text: "\{\"notes\":[\"alpha is done\"]\}" } } else { gunbc.roadmap.piece_reading.NotAnswered { why: "no known part" } }
+    }
+    else if has(text: sent, part: "alpha is done") && has(text: sent, part: "beta is done") && has(text: sent, part: "the proof") || has(text: sent, part: "+small") {
+      gunbc.roadmap.piece_reading.Answered { text: "\{\"verdict\":\"accept\",\"missing\":[]\}" }
+    }
+    else { gunbc.roadmap.piece_reading.Answered { text: "\{\"verdict\":\"reject\",\"missing\":[\"a note is missing\"]\}" } }
+  }
+}
+
+fn judged(change: String, about_beta: gunbc.roadmap.piece_reading.Answer) -> String {
+  match gunbc.roadmap.piece_judgement.whole_reading(work: work(change: change), part_limit: 270000, added: fn() { gunbc.roadmap.piece_judgement.AddedBeforeTheRule }, ask: reader(about_beta: about_beta), model: "m") {
+    gunbc.roadmap.piece_reading.Accepts => "accept"
+    gunbc.roadmap.piece_reading.Rejects { missing } => concat("reject ", join(missing, ","))
+    gunbc.roadmap.piece_reading.CannotTell { missing } => concat("cannot_tell ", join(missing, ","))
+    gunbc.roadmap.piece_reading.NoReading { why } => concat("no_reading ", why)
+  }
+}
+
+test fn a_change_too_large_to_show_is_decided_from_the_notes_of_every_part() -> Bool {
+  judged(change: large_change(), about_beta: gunbc.roadmap.piece_reading.Answered { text: "\{\"notes\":[\"beta is done\"]\}" }) == "accept"
+    && judged(change: large_change(), about_beta: gunbc.roadmap.piece_reading.Answered { text: "\{\"notes\":[\"nothing here\"]\}" }) == "reject a note is missing"
+}
+
+test fn a_part_without_usable_notes_never_ends_in_an_acceptance() -> Bool {
+  judged(change: large_change(), about_beta: gunbc.roadmap.piece_reading.NotAnswered { why: "down" }) == "no_reading The reading model did not answer: down"
+    && judged(change: large_change(), about_beta: gunbc.roadmap.piece_reading.Answered { text: "fine" }) == "cannot_tell The reading model gave no usable answer"
+    && judged(change: large_change(), about_beta: gunbc.roadmap.piece_reading.Answered { text: "\{\"notes\":[]\}" }) == "cannot_tell The reading model gave no usable answer"
+}
+
+fn beside_tests(change: String, spare: Int) -> gunbc.roadmap.piece_reading.Reading {
+  let work = proof => gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: ["t"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: proof }] }
+  let parts = count(gunbc.roadmap.piece_parts.parts(change: change, limit: 270000))
+  let least = gunbc.roadmap.piece_parts.notes_text(notes: map(std.nat.nat_range_inclusive(lo: 1, hi: parts), _ => "x"), parts: parts)
+  let taken = string_length(s: gunbc.roadmap.piece_reading.question(work: gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: ["t"], change: least, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: "" }] }))
+  let proof = substring(s: repeated(text: "x", doublings: 19), start: 0, end: gunbc.roadmap.piece_reading.size_limit - taken - spare)
+  gunbc.roadmap.piece_judgement.whole_reading(work: work(proof), part_limit: 270000, added: fn() { gunbc.roadmap.piece_judgement.AddedBeforeTheRule }, ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "down" } }, model: "m")
+}
+
+test fn tests_too_large_to_show_are_noticed_before_any_part_is_read() -> Bool {
+  beside_tests(change: large_change(), spare: -1) == gunbc.roadmap.piece_reading.CannotTell { missing: ["The change or its tests are empty, or too large for the reading model"] }
+    && beside_tests(change: large_change(), spare: 0) == gunbc.roadmap.piece_reading.NoReading { why: "The reading model did not answer: down" }
+}
+
+test fn a_change_that_fits_is_shown_as_it_is() -> Bool {
+  judged(change: "+small", about_beta: gunbc.roadmap.piece_reading.NotAnswered { why: "asked about a part" }) == "accept"
+}

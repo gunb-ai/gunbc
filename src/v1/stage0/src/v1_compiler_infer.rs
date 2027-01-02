@@ -34357,135 +34357,7 @@ pub fn build_type_env(
             },
         );
         let intern_table = seed_kernel_intern_table(intern_table.clone());
-        let kernel_bindings_base = Rc::new(v1_rt::map_keys(&crate::std_types::kernel_type_set()))
-            .iter()
-            .cloned()
-            .fold(
-                v1_rt::rc_empty_map::<i64, Rc<TypeBinding>>(),
-                |acc: Rc<HashMap<i64, Rc<TypeBinding>>>, name: String| {
-                    v1_rt::rc_map_insert(
-                        acc,
-                        crate::v1_std_core::intern(intern_table.clone(), name.clone())
-                            .id
-                            .clone(),
-                        plain_type_binding(
-                            name.clone(),
-                            crate::v1_std_core::make_kernel_node(
-                                name.clone(),
-                                kernel_span(name.clone()),
-                                Rc::new(vec![]),
-                                std::option::Option::None,
-                            ),
-                        ),
-                    )
-                },
-            );
-        let unit_span = kernel_span("Unit".to_string());
-        let kernel_bindings = v1_rt::rc_map_insert(
-            kernel_bindings_base.clone(),
-            crate::v1_std_core::intern(intern_table.clone(), "Unit".to_string())
-                .id
-                .clone(),
-            plain_type_binding(
-                "Unit".to_string(),
-                Rc::new(crate::v1_std_core::Node {
-                    ident: std::option::Option::None,
-                    occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                    name: "Unit".to_string(),
-                    span: unit_span.clone(),
-                    ident_span: Some(unit_span.clone()),
-                    children: Rc::new(vec![]),
-                    connective: Connective::Conj,
-                    params: Rc::new(vec![]),
-                    inferred: std::option::Option::None,
-                    return_cardinality: crate::v1_std_core::Cardinality::Required,
-                    uses: Rc::new(vec![]),
-                    body: std::option::Option::None,
-                    transport: std::option::Option::None,
-                    properties: Rc::new(vec![]),
-                    type_annotation: std::option::Option::None,
-                    is_self_recursive: false,
-                    has_non_tail_self_call: false,
-                    match_pattern: std::option::Option::None,
-                    module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                    declaration_marker: DeclarationMarker::Unmarked,
-                    declaration: std::option::Option::None,
-                    expr_data: Rc::new(ExprData::NoExprData),
-                }),
-            ),
-        );
-        let kernel_optional = kernel_optional_type_node();
-        let kernel_bindings = v1_rt::rc_map_insert(
-            kernel_bindings.clone(),
-            crate::v1_std_core::intern(intern_table.clone(), "Optional".to_string())
-                .id
-                .clone(),
-            plain_type_binding("Optional".to_string(), kernel_optional),
-        );
-        let kernel_bindings = v1_rt::rc_map_insert(
-            kernel_bindings.clone(),
-            crate::v1_std_core::intern(intern_table.clone(), "Bool".to_string())
-                .id
-                .clone(),
-            plain_type_binding("Bool".to_string(), kernel_bool_type_node()),
-        );
-        let node_fields = crate::v1_compiler_infer_env::inductive_fields_list_to_map(
-            crate::std_node::compiler_inductive_fields(),
-        );
-        let kernel_recursive_types = Rc::new(
-            Rc::new(v1_rt::map_keys(&crate::std_node::compiler_recursive_types()))
-                .iter()
-                .cloned()
-                .map(|name| {
-                    crate::v1_std_core::intern(intern_table.clone(), name.clone())
-                        .id
-                        .clone()
-                })
-                .collect::<Vec<_>>(),
-        );
-        let kernel_recursive_type_set =
-            Rc::new(v1_rt::map_keys(&crate::std_node::compiler_recursive_types()))
-                .iter()
-                .cloned()
-                .fold(
-                    v1_rt::rc_empty_map::<i64, bool>(),
-                    |acc: Rc<HashMap<i64, bool>>, name: String| {
-                        v1_rt::rc_map_insert(
-                            acc,
-                            crate::v1_std_core::intern(intern_table.clone(), name.clone())
-                                .id
-                                .clone(),
-                            true,
-                        )
-                    },
-                );
-        let kernel_str_bindings =
-            crate::v1_compiler_infer_env::str_bindings_from_bindings(kernel_bindings.clone());
-        let kernel = Rc::new(crate::v1_compiler_infer_env::TypeEnv {
-            module_path: "".to_string(),
-            bindings: kernel_bindings.clone(),
-            str_bindings: kernel_str_bindings.clone(),
-            ancestry_str_bindings: v1_rt::rc_empty_map::<
-                String,
-                Rc<crate::v1_compiler_infer_env::TypeBinding>,
-            >(),
-            parents: Rc::new(vec![]),
-            recursive_types: kernel_recursive_types.clone(),
-            recursive_type_set: kernel_recursive_type_set.clone(),
-            inductive_fields: node_fields.clone(),
-            source_indices: source_indices.clone(),
-            intern_table: intern_table.clone(),
-            source_visible_names: v1_rt::rc_empty_map::<String, bool>(),
-            authored_import_names: v1_rt::rc_empty_map::<String, bool>(),
-            symbol_index: crate::v1_compiler_infer_env::empty_symbol_index(),
-            unit_variant_index: crate::v1_compiler_infer_env::build_unit_variant_index(
-                kernel_str_bindings.clone(),
-                Rc::new(vec![]),
-                source_indices.clone(),
-            ),
-            unit_variant_index_observed: true,
-            equality_by_target: v1_rt::rc_empty_map::<String, bool>(),
-        });
+        let kernel = compiler_kernel_type_env(source_indices.clone(), intern_table.clone());
         let module_name_str =
             crate::v1_std_core::authored_name_at(source_indices.clone(), module.module.clone());
         let import_parents = Rc::new(
@@ -34683,7 +34555,7 @@ pub fn build_type_env(
         let all_local_bindings =
             v1_rt::rc_map_merge(local_bindings.clone(), param_bindings.clone());
         let kernel_cache = type_env_cache_from_bindings(
-            kernel_bindings.clone(),
+            kernel.bindings.clone(),
             source_indices.clone(),
             compiler_recursive_name_set(),
         );
@@ -40900,13 +40772,11 @@ pub fn resolve_env_bindings(
             .collect::<Vec<_>>(),
         );
         topo_resolve_types(
-            remaining.clone(),
+            remaining,
             env.clone(),
             module_name,
             Rc::new(vec![]),
-            local_names.clone(),
             deps_map,
-            (remaining.clone().len() as i64),
         )
     }
 }
@@ -40916,9 +40786,7 @@ pub fn topo_resolve_types(
     mut __tco_loop_env: Rc<TypeEnv>,
     mut __tco_loop_module_name: String,
     mut __tco_loop_diagnostics: Rc<Vec<Rc<ErrorNode>>>,
-    mut __tco_loop_local_names: Rc<HashMap<i64, bool>>,
     mut __tco_loop_deps_map: Rc<HashMap<String, Rc<Vec<String>>>>,
-    mut __tco_loop_fuel: i64,
 ) -> Rc<EnvResolveResult> {
     {
         loop {
@@ -40926,9 +40794,7 @@ pub fn topo_resolve_types(
             let env = __tco_loop_env;
             let module_name = __tco_loop_module_name;
             let diagnostics = __tco_loop_diagnostics;
-            let local_names = __tco_loop_local_names;
             let deps_map = __tco_loop_deps_map;
-            let fuel = __tco_loop_fuel;
             if ((remaining.clone().len() as i64) == 0) {
                 return Rc::new(EnvResolveResult {
                     env: env.clone(),
@@ -40966,46 +40832,12 @@ pub fn topo_resolve_types(
                     })
                     .collect::<Vec<_>>(),
             );
-            if ((ready.clone().len() as i64) == 0) {
-                {
-                    let stuck_accum = remaining.iter().cloned().fold(Rc::new(BindingsAccum {
-    bindings: env.bindings.clone(),
-    str_bindings: env.str_bindings.clone(),
-    unit_variant_index: env.unit_variant_index.clone(),
-    diagnostics: Rc::new(vec![]),
-}), |acc: Rc<BindingsAccum>, name: String| {
-                    let ident = crate::v1_std_core::intern(env.intern_table.clone(), name.clone()).id.clone();
-match v1_rt::map_get(&env.bindings.clone(), ident.clone()) {
-    Some(binding) => {
-                        let pre = binding.resolved.clone();
-let result = crate::v1_compiler_infer_resolve::resolve_node_bounded(pre.clone(), env.clone(), module_name.clone(), 0, true, pre.params.clone());
-let resolved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(pre.clone(), result.resolved.clone(), binding.name.clone(), env.source_indices.clone(), env.clone());
-let updated_binding = Rc::new(crate::v1_compiler_infer_env::TypeBinding {
-    name: name.clone(),
-    resolved: resolved.clone(),
-    provenance: Rc::new(SubValueRelation::SubValueUnknown),
-    alias_rhs: alias_rhs_reference(pre.clone(), env.clone()),
-});
-bindings_accum_insert(acc.clone(), ident.clone(), updated_binding.clone(), env.parents.clone(), env.source_indices.clone(), result.diagnostics.clone())
-},
-    std::option::Option::None => acc.clone(),
-}
-});
-                    return Rc::new(EnvResolveResult {
-                        env: Rc::new(TypeEnv {
-                            bindings: stuck_accum.bindings.clone(),
-                            str_bindings: stuck_accum.str_bindings.clone(),
-                            unit_variant_index: stuck_accum.unit_variant_index.clone(),
-                            ..(*env).clone()
-                        }),
-                        diagnostics: v1_rt::concat(
-                            diagnostics.clone(),
-                            stuck_accum.diagnostics.clone(),
-                        ),
-                    });
-                }
+            let batch = if ((ready.clone().len() as i64) == 0) {
+                remaining.clone()
+            } else {
+                ready.clone()
             };
-            let ready_accum = ready.iter().cloned().fold(
+            let resolved_batch = batch.iter().cloned().fold(
                 Rc::new(BindingsAccum {
                     bindings: env.bindings.clone(),
                     str_bindings: env.str_bindings.clone(),
@@ -41055,53 +40887,53 @@ bindings_accum_insert(acc.clone(), ident.clone(), updated_binding.clone(), env.p
                     }
                 },
             );
-            let ready_set = ready.iter().cloned().fold(
-                v1_rt::rc_empty_map::<String, bool>(),
-                |acc: Rc<HashMap<String, bool>>, name: String| {
-                    v1_rt::rc_map_insert(acc, name.clone(), true)
-                },
-            );
-            let next_remaining = Rc::new(
-                remaining
+            let updated = Rc::new(TypeEnv {
+                bindings: resolved_batch.bindings.clone(),
+                str_bindings: resolved_batch.str_bindings.clone(),
+                unit_variant_index: resolved_batch.unit_variant_index.clone(),
+                ..(*env).clone()
+            });
+            let reported = v1_rt::concat(diagnostics.clone(), resolved_batch.diagnostics.clone());
+            if ((batch.clone().len() as i64) == (remaining.clone().len() as i64)) {
+                break Rc::new(EnvResolveResult {
+                    env: updated.clone(),
+                    diagnostics: reported.clone(),
+                });
+            } else {
+                let done = batch
                     .iter()
                     .cloned()
-                    .filter_map(|name| {
-                        if (crate::v1_compiler_infer_types::emit_map_has(
-                            ready_set.clone(),
-                            name.clone(),
-                        ) == false)
-                        {
-                            std::option::Option::Some(name)
-                        } else {
-                            std::option::Option::None
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            );
-            {
-                (
-                    __tco_loop_remaining,
-                    __tco_loop_env,
-                    __tco_loop_module_name,
-                    __tco_loop_diagnostics,
-                    __tco_loop_local_names,
-                    __tco_loop_deps_map,
-                    __tco_loop_fuel,
-                ) = (
-                    next_remaining,
-                    Rc::new(TypeEnv {
-                        bindings: ready_accum.bindings.clone(),
-                        str_bindings: ready_accum.str_bindings.clone(),
-                        unit_variant_index: ready_accum.unit_variant_index.clone(),
-                        ..(*env).clone()
-                    }),
-                    module_name,
-                    v1_rt::concat(diagnostics, ready_accum.diagnostics.clone()),
-                    local_names,
-                    deps_map,
-                    v1_rt::int_sub(fuel, 1),
-                );
-                continue;
+                    .fold(v1_rt::rc_empty_set::<_>(), |acc: _, name: String| {
+                        v1_rt::rc_set_insert(acc, name.clone())
+                    });
+                {
+                    (
+                        __tco_loop_remaining,
+                        __tco_loop_env,
+                        __tco_loop_module_name,
+                        __tco_loop_diagnostics,
+                        __tco_loop_deps_map,
+                    ) = (
+                        Rc::new(
+                            remaining
+                                .iter()
+                                .cloned()
+                                .filter_map(|name| {
+                                    if !v1_rt::set_contains(&done, name.clone()) {
+                                        std::option::Option::Some(name)
+                                    } else {
+                                        std::option::Option::None
+                                    }
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                        updated.clone(),
+                        module_name,
+                        reported.clone(),
+                        deps_map,
+                    );
+                    continue;
+                }
             }
         }
     }

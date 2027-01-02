@@ -1741,226 +1741,25 @@ pub fn classify_parser_scc_recursion_pattern(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CallPathTarget {
+    CountSelfCalls { name: String },
+    CountMemberCalls { members: Rc<HashMap<String, bool>> },
+}
+
 pub fn max_path_self_calls(
     body: Rc<Node>,
     func_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> i64 {
-    max_path_self_calls_with_cont(body, func_name, 0, si)
-}
-
-pub fn max_path_self_calls_with_cont(
-    body: Rc<Node>,
-    func_name: String,
-    continue_calls: i64,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> i64 {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(body.expr_data) {
-        crate::v1_std_core::ExprData::ExprCall { .. } => {
-            let f = crate::v1_std_core::expr_call_func_at(body.clone(), si.clone());
-            let own = if (f.clone() == func_name.clone()) {
-                1
-            } else {
-                0
-            };
-            let arg_calls = body.children.clone().iter().cloned().fold(
-                0,
-                |acc: i64, child: Rc<crate::v1_std_core::Node>| {
-                    let val = crate::v1_std_core::arg_value(child.clone());
-                    match *(val.expr_data) {
-                        crate::v1_std_core::ExprData::ExprLambda => v1_rt::int_add(
-                            acc.clone(),
-                            max_path_self_calls_with_cont(
-                                crate::v1_std_core::lambda_body(val.clone()),
-                                func_name.clone(),
-                                0,
-                                si.clone(),
-                            ),
-                        ),
-                        _ => v1_rt::int_add(
-                            acc.clone(),
-                            max_path_self_calls_with_cont(
-                                val.clone(),
-                                func_name.clone(),
-                                0,
-                                si.clone(),
-                            ),
-                        ),
-                    }
-                },
-            );
-            v1_rt::int_add(
-                v1_rt::int_add(own.clone(), arg_calls.clone()),
-                continue_calls.clone(),
-            )
-        }
-        crate::v1_std_core::ExprData::ExprMatch => {
-            let scrut_calls = max_path_self_calls_with_cont(
-                crate::v1_std_core::match_scrutinee(body.clone()),
-                func_name.clone(),
-                0,
-                si.clone(),
-            );
-            let max_arm = crate::v1_std_core::match_arm_nodes(body.clone())
-                .iter()
-                .cloned()
-                .fold(continue_calls.clone(), |acc: i64, arm_node: Rc<Node>| {
-                    let arm_calls = max_path_self_calls_with_cont(
-                        crate::v1_std_core::arm_body(arm_node.clone()),
-                        func_name.clone(),
-                        continue_calls.clone(),
-                        si.clone(),
-                    );
-                    if (arm_calls.clone() > acc.clone()) {
-                        arm_calls.clone()
-                    } else {
-                        acc.clone()
-                    }
-                });
-            v1_rt::int_add(scrut_calls.clone(), max_arm.clone())
-        }
-        crate::v1_std_core::ExprData::ExprIf => {
-            let cond_calls = max_path_self_calls_with_cont(
-                crate::v1_std_core::if_condition(body.clone()),
-                func_name.clone(),
-                0,
-                si.clone(),
-            );
-            let then_calls = max_path_self_calls_with_cont(
-                crate::v1_std_core::if_then_branch(body.clone()),
-                func_name.clone(),
-                continue_calls.clone(),
-                si.clone(),
-            );
-            let else_calls = match crate::v1_std_core::if_else_branch(body.clone()) {
-                Some(eb) => max_path_self_calls_with_cont(
-                    eb.clone(),
-                    func_name.clone(),
-                    continue_calls.clone(),
-                    si.clone(),
-                ),
-                std::option::Option::None => continue_calls.clone(),
-            };
-            let branch_max = if (then_calls.clone() > else_calls.clone()) {
-                then_calls.clone()
-            } else {
-                else_calls.clone()
-            };
-            v1_rt::int_add(cond_calls.clone(), branch_max.clone())
-        }
-        crate::v1_std_core::ExprData::ExprForEach => v1_rt::int_add(
-            max_path_self_calls_with_cont(
-                crate::v1_std_core::foreach_collection(body.clone()),
-                func_name.clone(),
-                0,
-                si.clone(),
-            ),
-            continue_calls.clone(),
-        ),
-        crate::v1_std_core::ExprData::ExprLet => {
-            let val_calls = max_path_self_calls_with_cont(
-                crate::v1_std_core::let_value(body.clone()),
-                func_name.clone(),
-                0,
-                si.clone(),
-            );
-            let body_calls = match crate::v1_std_core::let_body(body.clone()) {
-                Some(b) => max_path_self_calls_with_cont(
-                    b.clone(),
-                    func_name.clone(),
-                    continue_calls.clone(),
-                    si.clone(),
-                ),
-                std::option::Option::None => continue_calls.clone(),
-            };
-            v1_rt::int_add(val_calls.clone(), body_calls.clone())
-        }
-        crate::v1_std_core::ExprData::ExprBlock => {
-            v1_rt::reverse(body.children.clone()).iter().cloned().fold(
-                continue_calls.clone(),
-                |acc: i64, stmt: Rc<crate::v1_std_core::Node>| {
-                    max_path_self_calls_with_cont(stmt.clone(), func_name.clone(), acc, si.clone())
-                },
-            )
-        }
-        crate::v1_std_core::ExprData::ExprMethodCall {
-            method_semantics: _,
-            ..
-        } => {
-            let recv_calls = max_path_self_calls_with_cont(
-                crate::v1_std_core::method_receiver(body.clone()),
-                func_name.clone(),
-                0,
-                si.clone(),
-            );
-            let arg_calls = crate::v1_std_core::method_arg_nodes(body.clone())
-                .iter()
-                .cloned()
-                .fold(0, |acc: i64, arg_node: Rc<Node>| {
-                    let val = crate::v1_std_core::arg_value(arg_node.clone());
-                    match *(val.expr_data) {
-                        crate::v1_std_core::ExprData::ExprLambda => v1_rt::int_add(
-                            acc.clone(),
-                            max_path_self_calls_with_cont(
-                                crate::v1_std_core::lambda_body(val.clone()),
-                                func_name.clone(),
-                                0,
-                                si.clone(),
-                            ),
-                        ),
-                        _ => v1_rt::int_add(
-                            acc.clone(),
-                            max_path_self_calls_with_cont(
-                                val.clone(),
-                                func_name.clone(),
-                                0,
-                                si.clone(),
-                            ),
-                        ),
-                    }
-                });
-            v1_rt::int_add(
-                v1_rt::int_add(recv_calls.clone(), arg_calls.clone()),
-                continue_calls.clone(),
-            )
-        }
-        crate::v1_std_core::ExprData::ExprReturn => max_path_self_calls_with_cont(
-            crate::v1_std_core::return_value(body.clone()),
-            func_name.clone(),
-            0,
-            si.clone(),
-        ),
-        _ => v1_rt::int_add(
-            body.children.clone().iter().cloned().fold(
-                0,
-                |acc: i64, child: Rc<crate::v1_std_core::Node>| {
-                    v1_rt::int_add(
-                        acc,
-                        max_path_self_calls_with_cont(
-                            child.clone(),
-                            func_name.clone(),
-                            0,
-                            si.clone(),
-                        ),
-                    )
-                },
-            ),
-            continue_calls.clone(),
-        ),
-    })
-}
-
-pub fn max_path_self_calls_block(
-    stmts: Rc<Vec<Rc<Node>>>,
-    func_name: String,
-    continue_calls: i64,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> i64 {
-    v1_rt::reverse(stmts.clone()).iter().cloned().fold(
-        continue_calls.clone(),
-        |acc: i64, stmt: Rc<Node>| {
-            max_path_self_calls_with_cont(stmt.clone(), func_name.clone(), acc, si.clone())
-        },
+    max_path_calls_with_cont(
+        body,
+        Rc::new(CallPathTarget::CountSelfCalls {
+            name: func_name.clone(),
+        }),
+        0,
+        si,
     )
 }
 
@@ -1969,30 +1768,58 @@ pub fn max_path_target_calls(
     target_set: Rc<HashMap<String, bool>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> i64 {
-    max_path_target_calls_with_cont(body, target_set, 0, si)
+    max_path_calls_with_cont(
+        body,
+        Rc::new(CallPathTarget::CountMemberCalls {
+            members: target_set.clone(),
+        }),
+        0,
+        si,
+    )
 }
 
-pub fn max_path_target_calls_with_cont(
+pub fn max_path_calls_with_cont(
     body: Rc<Node>,
-    target_set: Rc<HashMap<String, bool>>,
+    target: Rc<CallPathTarget>,
     continue_calls: i64,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> i64 {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(body.expr_data) {
         crate::v1_std_core::ExprData::ExprCall { .. } => {
             let f = crate::v1_std_core::expr_call_func_at(body.clone(), si.clone());
-            let own = if set_has(target_set.clone(), f) { 1 } else { 0 };
+            let counted = match (*target.as_ref()).clone() {
+                crate::v1_compiler_complexity::CallPathTarget::CountSelfCalls {
+                    name: name,
+                    ..
+                } => (f.clone() == name.clone()),
+                crate::v1_compiler_complexity::CallPathTarget::CountMemberCalls {
+                    members: members,
+                    ..
+                } => set_has(members.clone(), f.clone()),
+            };
+            let own = if counted.clone() { 1 } else { 0 };
             let arg_calls = body.children.clone().iter().cloned().fold(
                 0,
                 |acc: i64, child: Rc<crate::v1_std_core::Node>| {
+                    let val = crate::v1_std_core::arg_value(child.clone());
+                    let arg = match *(target.as_ref()) {
+                        crate::v1_compiler_complexity::CallPathTarget::CountSelfCalls {
+                            name: _,
+                            ..
+                        } => match *(val.expr_data) {
+                            crate::v1_std_core::ExprData::ExprLambda => {
+                                crate::v1_std_core::lambda_body(val.clone())
+                            }
+                            _ => val.clone(),
+                        },
+                        crate::v1_compiler_complexity::CallPathTarget::CountMemberCalls {
+                            members: _,
+                            ..
+                        } => val.clone(),
+                    };
                     v1_rt::int_add(
                         acc,
-                        max_path_target_calls_with_cont(
-                            crate::v1_std_core::arg_value(child.clone()),
-                            target_set.clone(),
-                            0,
-                            si.clone(),
-                        ),
+                        max_path_calls_with_cont(arg.clone(), target.clone(), 0, si.clone()),
                     )
                 },
             );
@@ -2002,9 +1829,9 @@ pub fn max_path_target_calls_with_cont(
             )
         }
         crate::v1_std_core::ExprData::ExprMatch => {
-            let scrut_calls = max_path_target_calls_with_cont(
+            let scrut_calls = max_path_calls_with_cont(
                 crate::v1_std_core::match_scrutinee(body.clone()),
-                target_set.clone(),
+                target.clone(),
                 0,
                 si.clone(),
             );
@@ -2012,9 +1839,9 @@ pub fn max_path_target_calls_with_cont(
                 .iter()
                 .cloned()
                 .fold(continue_calls.clone(), |acc: i64, arm_node: Rc<Node>| {
-                    let arm_calls = max_path_target_calls_with_cont(
+                    let arm_calls = max_path_calls_with_cont(
                         crate::v1_std_core::arm_body(arm_node.clone()),
-                        target_set.clone(),
+                        target.clone(),
                         continue_calls.clone(),
                         si.clone(),
                     );
@@ -2027,22 +1854,22 @@ pub fn max_path_target_calls_with_cont(
             v1_rt::int_add(scrut_calls.clone(), max_arm.clone())
         }
         crate::v1_std_core::ExprData::ExprIf => {
-            let cond_calls = max_path_target_calls_with_cont(
+            let cond_calls = max_path_calls_with_cont(
                 crate::v1_std_core::if_condition(body.clone()),
-                target_set.clone(),
+                target.clone(),
                 0,
                 si.clone(),
             );
-            let then_calls = max_path_target_calls_with_cont(
+            let then_calls = max_path_calls_with_cont(
                 crate::v1_std_core::if_then_branch(body.clone()),
-                target_set.clone(),
+                target.clone(),
                 continue_calls.clone(),
                 si.clone(),
             );
             let else_calls = match crate::v1_std_core::if_else_branch(body.clone()) {
-                Some(eb) => max_path_target_calls_with_cont(
+                Some(eb) => max_path_calls_with_cont(
                     eb.clone(),
-                    target_set.clone(),
+                    target.clone(),
                     continue_calls.clone(),
                     si.clone(),
                 ),
@@ -2056,25 +1883,25 @@ pub fn max_path_target_calls_with_cont(
             v1_rt::int_add(cond_calls.clone(), branch_max.clone())
         }
         crate::v1_std_core::ExprData::ExprForEach => v1_rt::int_add(
-            max_path_target_calls_with_cont(
+            max_path_calls_with_cont(
                 crate::v1_std_core::foreach_collection(body.clone()),
-                target_set.clone(),
+                target.clone(),
                 0,
                 si.clone(),
             ),
             continue_calls.clone(),
         ),
         crate::v1_std_core::ExprData::ExprLet => {
-            let val_calls = max_path_target_calls_with_cont(
+            let val_calls = max_path_calls_with_cont(
                 crate::v1_std_core::let_value(body.clone()),
-                target_set.clone(),
+                target.clone(),
                 0,
                 si.clone(),
             );
             let body_calls = match crate::v1_std_core::let_body(body.clone()) {
-                Some(b) => max_path_target_calls_with_cont(
+                Some(b) => max_path_calls_with_cont(
                     b.clone(),
-                    target_set.clone(),
+                    target.clone(),
                     continue_calls.clone(),
                     si.clone(),
                 ),
@@ -2086,12 +1913,7 @@ pub fn max_path_target_calls_with_cont(
             v1_rt::reverse(body.children.clone()).iter().cloned().fold(
                 continue_calls.clone(),
                 |acc: i64, stmt: Rc<crate::v1_std_core::Node>| {
-                    max_path_target_calls_with_cont(
-                        stmt.clone(),
-                        target_set.clone(),
-                        acc,
-                        si.clone(),
-                    )
+                    max_path_calls_with_cont(stmt.clone(), target.clone(), acc, si.clone())
                 },
             )
         }
@@ -2099,9 +1921,9 @@ pub fn max_path_target_calls_with_cont(
             method_semantics: _,
             ..
         } => {
-            let recv_calls = max_path_target_calls_with_cont(
+            let recv_calls = max_path_calls_with_cont(
                 crate::v1_std_core::method_receiver(body.clone()),
-                target_set.clone(),
+                target.clone(),
                 0,
                 si.clone(),
             );
@@ -2113,21 +1935,16 @@ pub fn max_path_target_calls_with_cont(
                     match *(val.expr_data) {
                         crate::v1_std_core::ExprData::ExprLambda => v1_rt::int_add(
                             acc.clone(),
-                            max_path_target_calls_with_cont(
+                            max_path_calls_with_cont(
                                 crate::v1_std_core::lambda_body(val.clone()),
-                                target_set.clone(),
+                                target.clone(),
                                 0,
                                 si.clone(),
                             ),
                         ),
                         _ => v1_rt::int_add(
                             acc.clone(),
-                            max_path_target_calls_with_cont(
-                                val.clone(),
-                                target_set.clone(),
-                                0,
-                                si.clone(),
-                            ),
+                            max_path_calls_with_cont(val.clone(), target.clone(), 0, si.clone()),
                         ),
                     }
                 });
@@ -2136,9 +1953,9 @@ pub fn max_path_target_calls_with_cont(
                 continue_calls.clone(),
             )
         }
-        crate::v1_std_core::ExprData::ExprReturn => max_path_target_calls_with_cont(
+        crate::v1_std_core::ExprData::ExprReturn => max_path_calls_with_cont(
             crate::v1_std_core::return_value(body.clone()),
-            target_set.clone(),
+            target.clone(),
             0,
             si.clone(),
         ),
@@ -2147,12 +1964,7 @@ pub fn max_path_target_calls_with_cont(
             |acc: i64, child: Rc<crate::v1_std_core::Node>| {
                 v1_rt::int_add(
                     acc,
-                    max_path_target_calls_with_cont(
-                        child.clone(),
-                        target_set.clone(),
-                        0,
-                        si.clone(),
-                    ),
+                    max_path_calls_with_cont(child.clone(), target.clone(), 0, si.clone()),
                 )
             },
         ),

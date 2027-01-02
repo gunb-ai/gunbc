@@ -13074,7 +13074,14 @@ pub fn parse_expr_bp(
             return r;
         }
         let lhs = r.expr.clone();
-        parse_expr_loop(r.tokens.clone(), r.ctx.clone(), lhs, tokens.clone(), min_bp)
+        parse_expr_loop(
+            r.tokens.clone(),
+            r.ctx.clone(),
+            lhs,
+            tokens.clone(),
+            min_bp,
+            false,
+        )
     }
 }
 
@@ -13084,6 +13091,7 @@ pub fn parse_expr_loop(
     mut __tco_loop_lhs: Rc<Node>,
     mut __tco_loop_lhs_from: Rc<TokenStream>,
     mut __tco_loop_min_bp: i64,
+    mut __tco_loop_before_branch: bool,
 ) -> Rc<ExprResult> {
     {
         loop {
@@ -13092,7 +13100,9 @@ pub fn parse_expr_loop(
             let lhs = __tco_loop_lhs;
             let lhs_from = __tco_loop_lhs_from;
             let min_bp = __tco_loop_min_bp;
-            if tok_is_eof(token_stream_first(tokens.clone())) {
+            let before_branch = __tco_loop_before_branch;
+            let tok = token_stream_first(tokens.clone());
+            if (tok_is_eof(tok.clone()) || (before_branch.clone() && tok_is_lbrace(tok.clone()))) {
                 break Rc::new(ExprResult {
                     expr: lhs.clone(),
                     tokens: tokens.clone(),
@@ -13100,7 +13110,7 @@ pub fn parse_expr_loop(
                     err: std::option::Option::None,
                 });
             } else {
-                let loop_span = token_span(token_stream_first(tokens.clone()));
+                let loop_span = token_span(tok.clone());
                 if is_ambiguous_prefix_infix_newline_boundary(tokens.clone()) {
                     {
                         let operator_span =
@@ -13125,10 +13135,11 @@ pub fn parse_expr_loop(
                     lhs.clone(),
                     lhs_from.clone(),
                     min_bp.clone(),
+                    before_branch.clone(),
                 );
                 if has_err(post.err.clone()) {
                     break Rc::new(ExprResult {
-                        expr: lhs.clone(),
+                        expr: post.expr.clone(),
                         tokens: post.tokens.clone(),
                         ctx: post.ctx.clone(),
                         err: post.err.clone(),
@@ -13142,12 +13153,14 @@ pub fn parse_expr_loop(
                                 __tco_loop_lhs,
                                 __tco_loop_lhs_from,
                                 __tco_loop_min_bp,
+                                __tco_loop_before_branch,
                             ) = (
                                 post.tokens.clone(),
                                 post.ctx.clone(),
                                 post.expr.clone(),
                                 lhs_from,
                                 min_bp,
+                                before_branch,
                             );
                             continue;
                         }
@@ -13206,12 +13219,14 @@ pub fn parse_expr_loop(
                                                         __tco_loop_lhs,
                                                         __tco_loop_lhs_from,
                                                         __tco_loop_min_bp,
+                                                        __tco_loop_before_branch,
                                                     ) = (
                                                         r.tokens.clone(),
                                                         minted.ctx.clone(),
                                                         new_lhs.clone(),
                                                         lhs_from,
                                                         min_bp,
+                                                        before_branch,
                                                     );
                                                     continue;
                                                 }
@@ -13235,22 +13250,32 @@ pub fn parse_expr_loop(
                                                             __tco_loop_lhs,
                                                             __tco_loop_lhs_from,
                                                             __tco_loop_min_bp,
+                                                            __tco_loop_before_branch,
                                                         ) = (
                                                             r.tokens.clone(),
                                                             r.ctx.clone(),
                                                             r.expr.clone(),
                                                             lhs_from,
                                                             min_bp,
+                                                            before_branch,
                                                         );
                                                         continue;
                                                     }
                                                 } else {
                                                     let tokens = skip_newlines(rest.clone());
-                                                    let r = parse_expr_bp(
-                                                        tokens.clone(),
-                                                        ctx.clone(),
-                                                        bps.right.clone(),
-                                                    );
+                                                    let r = if before_branch.clone() {
+                                                        parse_expr_bp_no_brace(
+                                                            tokens.clone(),
+                                                            ctx.clone(),
+                                                            bps.right.clone(),
+                                                        )
+                                                    } else {
+                                                        parse_expr_bp(
+                                                            tokens.clone(),
+                                                            ctx.clone(),
+                                                            bps.right.clone(),
+                                                        )
+                                                    };
                                                     if has_err(r.err.clone()) {
                                                         return r.clone();
                                                     };
@@ -13279,12 +13304,14 @@ pub fn parse_expr_loop(
                                                                     __tco_loop_lhs,
                                                                     __tco_loop_lhs_from,
                                                                     __tco_loop_min_bp,
+                                                                    __tco_loop_before_branch,
                                                                 ) = (
                                                                     r.tokens.clone(),
                                                                     minted.ctx.clone(),
                                                                     new_lhs.clone(),
                                                                     lhs_from,
                                                                     min_bp,
+                                                                    before_branch,
                                                                 );
                                                                 continue;
                                                             }
@@ -14227,9 +14254,14 @@ pub fn try_postfix(
     lhs: Rc<Node>,
     lhs_from: Rc<TokenStream>,
     min_bp: i64,
+    before_branch: bool,
 ) -> Rc<PostfixResult> {
     {
         let tok = token_stream_first(tokens.clone());
+        if ((before_branch.clone() && !tok_is_lparen(tok.clone())) && !tok_is_lbracket(tok.clone()))
+        {
+            return unchanged_postfix(lhs.clone(), tokens.clone(), ctx.clone());
+        }
         let sh = match tok.clone() {
             Some(t) => Some(t.shape.clone()),
             std::option::Option::None => std::option::Option::None,
@@ -14346,7 +14378,7 @@ pub fn try_postfix(
                 ) {
                     unchanged_postfix(lhs.clone(), tokens.clone(), ctx.clone())
                 } else {
-                    if is_constraint_bracket(tokens.clone()) {
+                    if (!before_branch.clone() && is_constraint_bracket(tokens.clone())) {
                         unchanged_postfix(lhs.clone(), tokens.clone(), ctx.clone())
                     } else {
                         {
@@ -14358,12 +14390,19 @@ pub fn try_postfix(
                                 span.clone(),
                             );
                             if has_err(r.err.clone()) {
-                                return postfix_failure(
-                                    lhs.clone(),
-                                    r.tokens.clone(),
-                                    r.ctx.clone(),
-                                    r.err.clone(),
-                                );
+                                {
+                                    let recovery = if before_branch.clone() {
+                                        r.expr.clone()
+                                    } else {
+                                        lhs.clone()
+                                    };
+                                    return postfix_failure(
+                                        recovery,
+                                        r.tokens.clone(),
+                                        r.ctx.clone(),
+                                        r.err.clone(),
+                                    );
+                                }
                             }
                             Rc::new(PostfixResult {
                                 expr: r.expr.clone(),
@@ -15084,12 +15123,13 @@ pub fn parse_expr_bp_no_brace(
                 return r;
             }
         }
-        let parsed = parse_expr_loop_no_brace(
+        let parsed = parse_expr_loop(
             r.tokens.clone(),
             r.ctx.clone(),
             r.expr.clone(),
             tokens.clone(),
             min_bp.clone(),
+            true,
         );
         let stopped_at_infix = match infix_bp(parsed.tokens.clone(), ctx.env.clone()) {
             Some(_) => true,
@@ -15129,323 +15169,14 @@ pub fn parse_ident_before_branch_brace(
             span.clone(),
             span.clone(),
         );
-        parse_expr_loop_no_brace(
+        parse_expr_loop(
             token_stream_advance(tokens.clone(), 1),
             minted.ctx.clone(),
             lhs,
             tokens.clone(),
             min_bp,
+            true,
         )
-    }
-}
-
-pub fn parse_expr_loop_no_brace(
-    mut __tco_loop_tokens: Rc<TokenStream>,
-    mut __tco_loop_ctx: Rc<ParseContext>,
-    mut __tco_loop_lhs: Rc<Node>,
-    mut __tco_loop_lhs_from: Rc<TokenStream>,
-    mut __tco_loop_min_bp: i64,
-) -> Rc<ExprResult> {
-    {
-        loop {
-            let tokens = __tco_loop_tokens;
-            let ctx = __tco_loop_ctx;
-            let lhs = __tco_loop_lhs;
-            let lhs_from = __tco_loop_lhs_from;
-            let min_bp = __tco_loop_min_bp;
-            let tok = token_stream_first(tokens.clone());
-            if (tok_is_eof(tok.clone()) || tok_is_lbrace(tok.clone())) {
-                break Rc::new(ExprResult {
-                    expr: lhs.clone(),
-                    tokens: tokens.clone(),
-                    ctx: ctx.clone(),
-                    err: std::option::Option::None,
-                });
-            } else {
-                let loop_span = token_span(tok.clone());
-                if is_ambiguous_prefix_infix_newline_boundary(tokens.clone()) {
-                    {
-                        let operator_span =
-                            token_span(token_stream_first(skip_newlines(tokens.clone())));
-                        let ambiguity_span = crate::v1_std_core::make_file_span(
-                            lhs.span.file.clone(),
-                            lhs.span.start.clone(),
-                            operator_span.end.clone(),
-                        );
-                        return Rc::new(ExprResult {
-    expr: lhs.clone(),
-    tokens: tokens.clone(),
-    ctx: ctx.clone(),
-    err: Some(parse_error("ambiguous newline before prefix/infix operator '-': move the infix operator before the newline or parenthesize the unary expression".to_string(), ambiguity_span)),
-});
-                    }
-                };
-                let tokens = skip_continuation_newlines(tokens.clone(), ctx.env.clone());
-                if (tok_is_lparen(token_stream_first(tokens.clone()))
-                    && declared_postfix_gate_admits(
-                        ctx.env.syntax_spec.postfix_operators.clone(),
-                        "(".to_string(),
-                        min_bp.clone(),
-                    ))
-                {
-                    let r = parse_call_args(tokens.clone(), ctx.clone());
-                    if has_err(r.err.clone()) {
-                        return Rc::new(ExprResult {
-                            expr: lhs.clone(),
-                            tokens: r.tokens.clone(),
-                            ctx: r.ctx.clone(),
-                            err: r.err.clone(),
-                        });
-                    };
-                    let span = token_span(token_stream_first(tokens.clone()));
-                    let minted = mint_parsed_node_identity(
-                        r.ctx.clone(),
-                        token_window_extent(lhs_from.clone(), r.tokens.clone()),
-                    );
-                    let new_lhs = make_call_expr(
-                        minted.identity.clone(),
-                        lhs.clone(),
-                        r.args.clone(),
-                        span.clone(),
-                        ctx.source_indices.clone(),
-                    );
-                    {
-                        (
-                            __tco_loop_tokens,
-                            __tco_loop_ctx,
-                            __tco_loop_lhs,
-                            __tco_loop_lhs_from,
-                            __tco_loop_min_bp,
-                        ) = (
-                            r.tokens.clone(),
-                            parse_context_record_absorbed(
-                                minted.ctx.clone(),
-                                lhs,
-                                minted.identity.clone(),
-                            ),
-                            new_lhs.clone(),
-                            lhs_from,
-                            min_bp,
-                        );
-                        continue;
-                    }
-                } else {
-                    if (tok_is_lbracket(token_stream_first(tokens.clone()))
-                        && declared_postfix_gate_admits(
-                            ctx.env.syntax_spec.postfix_operators.clone(),
-                            "[".to_string(),
-                            min_bp.clone(),
-                        ))
-                    {
-                        let span = token_span(token_stream_first(tokens.clone()));
-                        let r = parse_index_or_slice(
-                            tokens.clone(),
-                            ctx.clone(),
-                            lhs.clone(),
-                            lhs_from.clone(),
-                            span.clone(),
-                        );
-                        if has_err(r.err.clone()) {
-                            return r.clone();
-                        };
-                        {
-                            (
-                                __tco_loop_tokens,
-                                __tco_loop_ctx,
-                                __tco_loop_lhs,
-                                __tco_loop_lhs_from,
-                                __tco_loop_min_bp,
-                            ) = (
-                                r.tokens.clone(),
-                                r.ctx.clone(),
-                                r.expr.clone(),
-                                lhs_from,
-                                min_bp,
-                            );
-                            continue;
-                        }
-                    } else {
-                        let bp = infix_bp(tokens.clone(), ctx.env.clone());
-                        match bp.clone() {
-                            Some(bps) => {
-                                if (bps.left.clone() < min_bp.clone()) {
-                                    break Rc::new(ExprResult {
-                                        expr: lhs.clone(),
-                                        tokens: tokens.clone(),
-                                        ctx: ctx.clone(),
-                                        err: std::option::Option::None,
-                                    });
-                                } else {
-                                    match (*advance(tokens.clone())).clone() {
-                                        crate::v1_compiler_parse::AdvanceResult::AdvanceOk {
-                                            token: op_tok,
-                                            tokens: rest,
-                                            ..
-                                        } => {
-                                            let op_shape = op_tok.shape.clone();
-                                            if is_dot_shape(op_shape.clone()) {
-                                                let r = expect_name(rest.clone(), ctx.env.clone());
-                                                if has_err(r.err.clone()) {
-                                                    return Rc::new(ExprResult {
-                                                        expr: lhs.clone(),
-                                                        tokens: r.tokens.clone(),
-                                                        ctx: ctx.clone(),
-                                                        err: r.err.clone(),
-                                                    });
-                                                };
-                                                let minted = mint_parsed_node_identity(
-                                                    ctx.clone(),
-                                                    token_window_extent(
-                                                        lhs_from.clone(),
-                                                        r.tokens.clone(),
-                                                    ),
-                                                );
-                                                let new_lhs =
-                                                    crate::v1_std_core::make_named_expr_node(
-                                                        minted.identity.clone(),
-                                                        r.name.clone(),
-                                                        Rc::new(ExprData::ExprFieldAccess {
-                                                            summary: std::option::Option::None,
-                                                        }),
-                                                        Rc::new(vec![lhs.clone()]),
-                                                        std::option::Option::None,
-                                                        loop_span.clone(),
-                                                        r.span.clone(),
-                                                    );
-                                                {
-                                                    (
-                                                        __tco_loop_tokens,
-                                                        __tco_loop_ctx,
-                                                        __tco_loop_lhs,
-                                                        __tco_loop_lhs_from,
-                                                        __tco_loop_min_bp,
-                                                    ) = (
-                                                        r.tokens.clone(),
-                                                        minted.ctx.clone(),
-                                                        new_lhs.clone(),
-                                                        lhs_from,
-                                                        min_bp,
-                                                    );
-                                                    continue;
-                                                }
-                                            } else {
-                                                if is_pipe_arrow_shape(op_shape.clone()) {
-                                                    let r = parse_pipe_rhs(
-                                                        rest.clone(),
-                                                        ctx.clone(),
-                                                        lhs.clone(),
-                                                        lhs_from.clone(),
-                                                        tokens.clone(),
-                                                        loop_span.clone(),
-                                                    );
-                                                    if has_err(r.err.clone()) {
-                                                        return r.clone();
-                                                    };
-                                                    {
-                                                        (
-                                                            __tco_loop_tokens,
-                                                            __tco_loop_ctx,
-                                                            __tco_loop_lhs,
-                                                            __tco_loop_lhs_from,
-                                                            __tco_loop_min_bp,
-                                                        ) = (
-                                                            r.tokens.clone(),
-                                                            r.ctx.clone(),
-                                                            r.expr.clone(),
-                                                            lhs_from,
-                                                            min_bp,
-                                                        );
-                                                        continue;
-                                                    }
-                                                } else {
-                                                    let tokens = skip_newlines(rest.clone());
-                                                    let r = parse_expr_bp_no_brace(
-                                                        tokens.clone(),
-                                                        ctx.clone(),
-                                                        bps.right.clone(),
-                                                    );
-                                                    if has_err(r.err.clone()) {
-                                                        return r.clone();
-                                                    };
-                                                    let binop_opt = find_operator_binop(
-                                                        ctx.env.syntax_spec.operators.clone(),
-                                                        op_tok.text.clone(),
-                                                    );
-                                                    match binop_opt.clone() {
-                                                        Some(binop) => {
-                                                            let minted = mint_parsed_node_identity(
-                                                                r.ctx.clone(),
-                                                                token_window_extent(
-                                                                    lhs_from.clone(),
-                                                                    r.tokens.clone(),
-                                                                ),
-                                                            );
-                                                            let new_lhs = crate::v1_std_core::make_expr_node(minted.identity.clone(), Rc::new(ExprData::ExprBinOp {
-    op: binop.clone(),
-    algebra_field: std::option::Option::None,
-    operand: std::option::Option::None,
-}), Rc::new(vec![lhs.clone(), r.expr.clone()]), std::option::Option::None, loop_span.clone());
-                                                            {
-                                                                (
-                                                                    __tco_loop_tokens,
-                                                                    __tco_loop_ctx,
-                                                                    __tco_loop_lhs,
-                                                                    __tco_loop_lhs_from,
-                                                                    __tco_loop_min_bp,
-                                                                ) = (
-                                                                    r.tokens.clone(),
-                                                                    minted.ctx.clone(),
-                                                                    new_lhs.clone(),
-                                                                    lhs_from,
-                                                                    min_bp,
-                                                                );
-                                                                continue;
-                                                            }
-                                                        }
-                                                        std::option::Option::None => {
-                                                            break Rc::new(ExprResult {
-                                                                expr: lhs.clone(),
-                                                                tokens: r.tokens.clone(),
-                                                                ctx: r.ctx.clone(),
-                                                                err: Some(parse_error(
-                                                                    [
-                                                                        "unknown binary operator: ",
-                                                                        (op_tok.text.clone())
-                                                                            .as_str(),
-                                                                    ]
-                                                                    .concat(),
-                                                                    loop_span.clone(),
-                                                                )),
-                                                            });
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        crate::v1_compiler_parse::AdvanceResult::AdvanceEof => {
-                                            break Rc::new(ExprResult {
-                                                expr: lhs.clone(),
-                                                tokens: tokens.clone(),
-                                                ctx: ctx.clone(),
-                                                err: std::option::Option::None,
-                                            });
-                                        }
-                                    }
-                                }
-                            }
-                            std::option::Option::None => {
-                                break Rc::new(ExprResult {
-                                    expr: lhs.clone(),
-                                    tokens: tokens.clone(),
-                                    ctx: ctx.clone(),
-                                    err: std::option::Option::None,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

@@ -658,7 +658,7 @@ pub fn v1_item_header_bound_spellings(
     }
 }
 
-pub fn v1_freemonoid_impl_type_params(
+pub fn v1_supplemental_impl_type_params(
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
     fm_params: Rc<Vec<String>>,
@@ -1027,7 +1027,7 @@ pub fn v1_set_serde_bound_attr_for_traits(
     }
 }
 
-pub fn v1_freemonoid_struct_debug_impl(
+pub fn v1_supplemental_struct_debug_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1038,7 +1038,7 @@ pub fn v1_freemonoid_struct_debug_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
@@ -1073,7 +1073,7 @@ pub fn v1_freemonoid_struct_debug_impl(
     }
 }
 
-pub fn v1_freemonoid_struct_partial_eq_impl(
+pub fn v1_supplemental_struct_partial_eq_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1084,7 +1084,7 @@ pub fn v1_freemonoid_struct_partial_eq_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
@@ -1127,7 +1127,7 @@ pub fn v1_freemonoid_struct_partial_eq_impl(
     }
 }
 
-pub fn v1_freemonoid_enum_debug_impl(
+pub fn v1_supplemental_enum_debug_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1138,7 +1138,7 @@ pub fn v1_freemonoid_enum_debug_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
@@ -1221,7 +1221,7 @@ pub fn v1_freemonoid_enum_debug_impl(
     }
 }
 
-pub fn v1_freemonoid_enum_partial_eq_impl(
+pub fn v1_supplemental_enum_partial_eq_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1232,290 +1232,11 @@ pub fn v1_freemonoid_enum_partial_eq_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
             ord_params,
-            field_type_exprs,
-            "PartialEq".to_string(),
-            RustCapability::RustPartialEq,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let arms = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|variant| {
-                    let vname = crate::v1_compiler_emit_core_support::to_pascal(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            variant.clone(),
-                        ),
-                    );
-                    if ((variant.children.clone().len() as i64) == 0) {
-                        [
-                            "            (Self::",
-                            (vname).as_str(),
-                            ", Self::",
-                            (vname).as_str(),
-                            ") => true,",
-                        ]
-                        .concat()
-                    } else {
-                        {
-                            let fields = Rc::new(
-                                variant
-                                    .children
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .map(|f| {
-                                        crate::v1_compiler_emit_core_support::emit_ident(
-                                            crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                f.clone(),
-                                            ),
-                                            RenderTarget::Rust,
-                                        )
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
-                            let a_bindings = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| [(fi).as_str(), ": a_", (fi).as_str()].concat())
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&", ".to_string());
-                            let b_bindings = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| [(fi).as_str(), ": b_", (fi).as_str()].concat())
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&", ".to_string());
-                            let comparisons = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| {
-                                        ["a_", (fi).as_str(), " == b_", (fi).as_str()].concat()
-                                    })
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&" && ".to_string());
-                            [
-                                "            (Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (a_bindings).as_str(),
-                                " }, Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (b_bindings).as_str(),
-                                " }) => ",
-                                (comparisons).as_str(),
-                                ",",
-                            ]
-                            .concat()
-                        }
-                    }
-                })
-                .collect::<Vec<_>>(),
-        );
-        let catchall = if ((children.clone().len() as i64) > 1) {
-            "\n            _ => false,".to_string()
-        } else {
-            "".to_string()
-        };
-        [
-            "impl",
-            (tp).as_str(),
-            " PartialEq for ",
-            (name).as_str(),
-            (args).as_str(),
-            " {\n    fn eq(&self, other: &Self) -> bool {\n        match (self, other) {\n",
-            (arms.clone().join(&"\n".to_string())).as_str(),
-            (catchall).as_str(),
-            "\n        }\n    }\n}",
-        ]
-        .concat()
-    }
-}
-
-pub fn v1_set_impl_type_params(
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    structural_spelling: String,
-    derive_trait: RustCapability,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    if ((generic_param_names.clone().len() as i64) == 0) {
-        "".to_string()
-    } else {
-        {
-            let entries = Rc::new(
-                generic_param_names
-                    .iter()
-                    .cloned()
-                    .map(|p| {
-                        let pascal = crate::v1_compiler_emit_core_support::to_pascal(p.clone());
-                        let header = v1_item_header_bound_spellings(
-                            p.clone(),
-                            header_clone_param_names.clone(),
-                        );
-                        let supplemental =
-                            if set_params.iter().cloned().any(|f| (f.clone() == p.clone())) {
-                                Rc::new(vec![v1_set_supplemental_bound_spelling_for(
-                                    derive_trait.clone(),
-                                )])
-                            } else {
-                                Rc::new(vec![])
-                            };
-                        let structural = if v1_freemonoid_param_in_fields(
-                            p.clone(),
-                            field_type_exprs.clone(),
-                            source_indices.clone(),
-                        ) {
-                            Rc::new(vec![structural_spelling.clone()])
-                        } else {
-                            Rc::new(vec![])
-                        };
-                        let parts =
-                            crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
-                                header.clone(),
-                                v1_rt::concat(supplemental.clone(), structural.clone()),
-                            ));
-                        if ((parts.clone().len() as i64) == 0) {
-                            pascal.clone()
-                        } else {
-                            [
-                                (pascal).as_str(),
-                                ": ",
-                                (parts.clone().join(&" + ".to_string())).as_str(),
-                            ]
-                            .concat()
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            );
-            ["<", (entries.clone().join(&", ".to_string())).as_str(), ">"].concat()
-        }
-    }
-}
-
-pub fn v1_set_enum_debug_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
-            field_type_exprs,
-            "std::fmt::Debug".to_string(),
-            RustCapability::RustDebug,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let arms = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|variant| {
-                    let vname = crate::v1_compiler_emit_core_support::to_pascal(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            variant.clone(),
-                        ),
-                    );
-                    if ((variant.children.clone().len() as i64) == 0) {
-                        [
-                            "            Self::",
-                            (vname).as_str(),
-                            " => f.write_str(\"",
-                            (vname).as_str(),
-                            "\"),",
-                        ]
-                        .concat()
-                    } else {
-                        {
-                            let fields = Rc::new(
-                                variant
-                                    .children
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .map(|f| {
-                                        crate::v1_compiler_emit_core_support::emit_ident(
-                                            crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                f.clone(),
-                                            ),
-                                            RenderTarget::Rust,
-                                        )
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
-                            let bindings = fields.clone().join(&", ".to_string());
-                            let field_calls = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| {
-                                        [".field(\"", (fi).as_str(), "\", ", (fi).as_str(), ")"]
-                                            .concat()
-                                    })
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&"".to_string());
-                            [
-                                "            Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (bindings).as_str(),
-                                " } => f.debug_struct(\"",
-                                (vname).as_str(),
-                                "\")",
-                                (field_calls).as_str(),
-                                ".finish(),",
-                            ]
-                            .concat()
-                        }
-                    }
-                })
-                .collect::<Vec<_>>(),
-        );
-        ["impl", (tp).as_str(), " std::fmt::Debug for ", (name).as_str(), (args).as_str(), " {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        match self {\n", (arms.clone().join(&"\n".to_string())).as_str(), "\n        }\n    }\n}"].concat()
-    }
-}
-
-pub fn v1_set_enum_partial_eq_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
             field_type_exprs,
             "PartialEq".to_string(),
             RustCapability::RustPartialEq,
@@ -1761,102 +1482,6 @@ pub fn v1_fn_signature_set_element_param_names(
                 })
                 .collect::<Vec<_>>(),
         )
-    }
-}
-
-pub fn v1_set_struct_debug_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
-            field_type_exprs,
-            "std::fmt::Debug".to_string(),
-            RustCapability::RustDebug,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let field_calls = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|f| {
-                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                        RenderTarget::Rust,
-                    );
-                    [
-                        ".field(\"",
-                        (ident).as_str(),
-                        "\", &self.",
-                        (ident).as_str(),
-                        ")",
-                    ]
-                    .concat()
-                })
-                .collect::<Vec<_>>(),
-        );
-        ["impl", (tp).as_str(), " std::fmt::Debug for ", (name).as_str(), (args).as_str(), " {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.debug_struct(\"", (name).as_str(), "\")", (field_calls.clone().join(&"".to_string())).as_str(), ".finish()\n    }\n}"].concat()
-    }
-}
-
-pub fn v1_set_struct_partial_eq_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
-            field_type_exprs,
-            "PartialEq".to_string(),
-            RustCapability::RustPartialEq,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let comparisons = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|f| {
-                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                        RenderTarget::Rust,
-                    );
-                    ["self.", (ident).as_str(), " == other.", (ident).as_str()].concat()
-                })
-                .collect::<Vec<_>>(),
-        );
-        let body = if ((comparisons.clone().len() as i64) == 0) {
-            "true".to_string()
-        } else {
-            comparisons.clone().join(&" && ".to_string())
-        };
-        [
-            "impl",
-            (tp).as_str(),
-            " PartialEq for ",
-            (name).as_str(),
-            (args).as_str(),
-            " {\n    fn eq(&self, other: &Self) -> bool {\n        ",
-            (body).as_str(),
-            "\n    }\n}",
-        ]
-        .concat()
     }
 }
 
@@ -3813,7 +3438,7 @@ pub fn v1_emit_struct_from_capability_table(
                 .map(|f| crate::v1_compiler_infer_types::child_type_node(f.clone()))
                 .collect::<Vec<_>>(),
         );
-        let fm_params = if (((has_fn_fields.clone() || map_key_required.clone())
+        let skip_supplemental = (((has_fn_fields.clone() || map_key_required.clone())
             || rust_symbol_wrapped_ord_carrier_shape_eligible(
                 children.clone(),
                 source_indices.clone(),
@@ -3821,7 +3446,8 @@ pub fn v1_emit_struct_from_capability_table(
             || crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(
                 module_path.clone(),
                 name.clone(),
-            )) {
+            ));
+        let fm_params = if skip_supplemental.clone() {
             Rc::new(vec![])
         } else {
             v1_freemonoid_element_params(
@@ -3832,15 +3458,7 @@ pub fn v1_emit_struct_from_capability_table(
                 source_indices.clone(),
             )
         };
-        let ord_params = if (((has_fn_fields.clone() || map_key_required.clone())
-            || rust_symbol_wrapped_ord_carrier_shape_eligible(
-                children.clone(),
-                source_indices.clone(),
-            ))
-            || crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(
-                module_path.clone(),
-                name.clone(),
-            )) {
+        let ord_params = if skip_supplemental.clone() {
             Rc::new(vec![])
         } else {
             crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
@@ -3857,26 +3475,47 @@ pub fn v1_emit_struct_from_capability_table(
                 ),
             ))
         };
-        if ((fm_params.clone().len() as i64) > 0) {
+        if (((fm_params.clone().len() as i64) > 0) || ((ord_params.clone().len() as i64) > 0)) {
             {
                 let base = if declared_shared.clone() {
                     v1_record_derive_traits_heap_for_construction(deserialize_forbidden.clone())
                 } else {
                     v1_record_derive_traits_copy_for_construction(deserialize_forbidden.clone())
                 };
+                let supplemental = if ((fm_params.clone().len() as i64) > 0) {
+                    [
+                        (v1_freemonoid_unroutable_row_refusal()).as_str(),
+                        (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
+                            v1_freemonoid_filter_hand_written(base.clone()),
+                        ))
+                        .as_str(),
+                        "\n",
+                        (v1_freemonoid_serde_bound_attr(
+                            generic_param_names.clone(),
+                            fm_params.clone(),
+                            ord_params.clone(),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat()
+                } else {
+                    [
+                        (v1_set_unroutable_row_refusal()).as_str(),
+                        (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
+                            v1_set_filter_hand_written(base.clone()),
+                        ))
+                        .as_str(),
+                        (v1_set_serde_bound_attr_for_traits(
+                            base.clone(),
+                            generic_param_names.clone(),
+                            ord_params.clone(),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat()
+                };
                 let derive_attr = [
-                    (v1_freemonoid_unroutable_row_refusal()).as_str(),
-                    (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                        v1_freemonoid_filter_hand_written(base.clone()),
-                    ))
-                    .as_str(),
-                    "\n",
-                    (v1_freemonoid_serde_bound_attr(
-                        generic_param_names.clone(),
-                        fm_params.clone(),
-                        ord_params.clone(),
-                    ))
-                    .as_str(),
+                    (supplemental).as_str(),
                     (trait_derive_emit_emitted_record_closedness_attr(
                         module_path.clone(),
                         name.clone(),
@@ -3887,7 +3526,7 @@ pub fn v1_emit_struct_from_capability_table(
                 .concat();
                 let impl_bodies = [
                     "\n\n",
-                    (v1_freemonoid_struct_debug_impl(
+                    (v1_supplemental_struct_debug_impl(
                         name.clone(),
                         generic_param_names.clone(),
                         header_clone_param_names.clone(),
@@ -3899,7 +3538,7 @@ pub fn v1_emit_struct_from_capability_table(
                     ))
                     .as_str(),
                     "\n\n",
-                    (v1_freemonoid_struct_partial_eq_impl(
+                    (v1_supplemental_struct_partial_eq_impl(
                         name.clone(),
                         generic_param_names.clone(),
                         header_clone_param_names.clone(),
@@ -3918,96 +3557,35 @@ pub fn v1_emit_struct_from_capability_table(
                 })
             }
         } else {
-            if ((ord_params.clone().len() as i64) > 0) {
-                {
-                    let base = if declared_shared.clone() {
-                        v1_record_derive_traits_heap_for_construction(deserialize_forbidden.clone())
-                    } else {
-                        v1_record_derive_traits_copy_for_construction(deserialize_forbidden.clone())
-                    };
-                    let set_row_refusal = v1_set_unroutable_row_refusal();
-                    let derived_traits = v1_set_filter_hand_written(base.clone());
-                    let derive_attr = [
-                        (set_row_refusal).as_str(),
-                        (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                            derived_traits,
-                        ))
-                        .as_str(),
-                        (v1_set_serde_bound_attr_for_traits(
-                            base.clone(),
-                            generic_param_names.clone(),
-                            ord_params.clone(),
-                        ))
-                        .as_str(),
-                        (trait_derive_emit_emitted_record_closedness_attr(
-                            module_path.clone(),
-                            name.clone(),
-                            deserialize_forbidden.clone(),
-                        ))
-                        .as_str(),
-                    ]
-                    .concat();
-                    let impl_bodies = [
-                        "\n\n",
-                        (v1_set_struct_debug_impl(
-                            name.clone(),
-                            generic_param_names.clone(),
-                            header_clone_param_names.clone(),
-                            ord_params.clone(),
-                            children.clone(),
-                            field_type_exprs.clone(),
-                            source_indices.clone(),
-                        ))
-                        .as_str(),
-                        "\n\n",
-                        (v1_set_struct_partial_eq_impl(
-                            name.clone(),
-                            generic_param_names.clone(),
-                            header_clone_param_names.clone(),
-                            ord_params.clone(),
-                            children.clone(),
-                            field_type_exprs.clone(),
-                            source_indices.clone(),
-                        ))
-                        .as_str(),
-                    ]
-                    .concat();
-                    Rc::new(StructCapabilityEmit {
-                        derive_attr: derive_attr.clone(),
-                        impl_bodies: impl_bodies.clone(),
-                    })
-                }
-            } else {
-                {
-                    let derive_attr = [
-                        (v1_emit_struct_derives(
-                            name.clone(),
-                            children.clone(),
-                            declared_shared.clone(),
-                            has_fn_fields.clone(),
-                            map_key_required.clone(),
-                            deserialize_forbidden.clone(),
-                            source_indices.clone(),
-                        ))
-                        .as_str(),
-                        (trait_derive_emit_emitted_record_closedness_attr(
-                            module_path.clone(),
-                            name.clone(),
-                            deserialize_forbidden.clone(),
-                        ))
-                        .as_str(),
-                    ]
-                    .concat();
-                    let impl_bodies = if (crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(module_path.clone(), name.clone()) && crate::std_trait_derive_shape::repr_grounding_derive_completeness_predicate(crate::extdeps_languages_rust_capabilities::rust_capability_shape_table(), crate::extdeps_languages_rust_capabilities::kernel_int_arithmetic_traits(), ReprGroundingDeriveElemShape::ReprDeriveElemKernelInt)) {
-                        crate::extdeps_languages_rust_emit::rust_supplemental_impls_group_completion(((header_clone_param_names.clone().len() as i64) > 0))
-                    } else {
-                        "".to_string()
-                    };
-                    Rc::new(StructCapabilityEmit {
-                        derive_attr: derive_attr.clone(),
-                        impl_bodies: impl_bodies.clone(),
-                    })
-                }
+            {
+                let derive_attr = [
+                    (v1_emit_struct_derives(
+                        name.clone(),
+                        children.clone(),
+                        declared_shared.clone(),
+                        has_fn_fields.clone(),
+                        map_key_required.clone(),
+                        deserialize_forbidden.clone(),
+                        source_indices.clone(),
+                    ))
+                    .as_str(),
+                    (trait_derive_emit_emitted_record_closedness_attr(
+                        module_path.clone(),
+                        name.clone(),
+                        deserialize_forbidden.clone(),
+                    ))
+                    .as_str(),
+                ]
+                .concat();
+                let impl_bodies = if (crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(module_path.clone(), name.clone()) && crate::std_trait_derive_shape::repr_grounding_derive_completeness_predicate(crate::extdeps_languages_rust_capabilities::rust_capability_shape_table(), crate::extdeps_languages_rust_capabilities::kernel_int_arithmetic_traits(), ReprGroundingDeriveElemShape::ReprDeriveElemKernelInt)) {
+                    crate::extdeps_languages_rust_emit::rust_supplemental_impls_group_completion(((header_clone_param_names.clone().len() as i64) > 0))
+                } else {
+                    "".to_string()
+                };
+                Rc::new(StructCapabilityEmit {
+                    derive_attr: derive_attr.clone(),
+                    impl_bodies: impl_bodies.clone(),
+                })
             }
         }
     }
@@ -4053,16 +3631,15 @@ pub fn v1_emit_enum_supplemental_impls(
             type_decl_items,
             source_indices.clone(),
         );
-        let set_params = v1_set_element_params(
+        let ord_params = v1_set_element_params(
             generic_param_names.clone(),
             field_type_exprs.clone(),
             source_indices.clone(),
         );
-        let ord_params = set_params.clone();
-        if ((fm_params.clone().len() as i64) > 0) {
+        if (((fm_params.clone().len() as i64) > 0) || ((ord_params.clone().len() as i64) > 0)) {
             [
                 "\n\n",
-                (v1_freemonoid_enum_debug_impl(
+                (v1_supplemental_enum_debug_impl(
                     name.clone(),
                     generic_param_names.clone(),
                     header_clone_param_names.clone(),
@@ -4074,7 +3651,7 @@ pub fn v1_emit_enum_supplemental_impls(
                 ))
                 .as_str(),
                 "\n\n",
-                (v1_freemonoid_enum_partial_eq_impl(
+                (v1_supplemental_enum_partial_eq_impl(
                     name.clone(),
                     generic_param_names.clone(),
                     header_clone_param_names.clone(),
@@ -4088,35 +3665,7 @@ pub fn v1_emit_enum_supplemental_impls(
             ]
             .concat()
         } else {
-            if ((set_params.clone().len() as i64) > 0) {
-                [
-                    "\n\n",
-                    (v1_set_enum_debug_impl(
-                        name.clone(),
-                        generic_param_names.clone(),
-                        header_clone_param_names.clone(),
-                        set_params.clone(),
-                        children.clone(),
-                        field_type_exprs.clone(),
-                        source_indices.clone(),
-                    ))
-                    .as_str(),
-                    "\n\n",
-                    (v1_set_enum_partial_eq_impl(
-                        name.clone(),
-                        generic_param_names.clone(),
-                        header_clone_param_names.clone(),
-                        set_params.clone(),
-                        children.clone(),
-                        field_type_exprs.clone(),
-                        source_indices.clone(),
-                    ))
-                    .as_str(),
-                ]
-                .concat()
-            } else {
-                "".to_string()
-            }
+            "".to_string()
         }
     }
 }

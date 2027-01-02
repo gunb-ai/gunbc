@@ -36,6 +36,46 @@ test data one_declared_entry_is_the_sole_root_beside_an_effect: gunbc.instrument
 test data two_declared_entries_refuse_as_ambiguous: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_two_entries_source)), "src/main.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CompilerPipelineEntryAmbiguous", subject: "ea_two_entries, ea_two_entries")])
 
+data ea_driver_source: String =
+  "module ea_driver\ntype CompilerEntryDriver = DirectIngestDriver | NativeCliDriver\n"
+
+data ea_left_source: String =
+  "module ea_left\ndata left_entry: ea_driver.CompilerEntryDriver = ea_driver.DirectIngestDriver\nfn left_value() -> Int { 1 }\n"
+
+data ea_peer_body: String =
+  "module ea_peer\nfn peer_value() -> Int { ea_left.left_value() }\n"
+
+fn ea_driver_and_left() -> List<gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule> {
+  [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ea_driver.dag", ea_driver_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ea_left.dag", ea_left_source)
+  ]
+}
+
+fn ea_with_peer(peer_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  let peer = gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ea_peer.dag", peer_source)
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(concat(ea_driver_and_left(), [peer]), "ea_peer.dag")
+}
+
+test data entries_in_two_modules_refuse_with_both_owners: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    ea_with_peer(ea_peer_body + "data peer_entry: ea_driver.CompilerEntryDriver = ea_driver.NativeCliDriver\n"),
+    "src/main.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "CompilerPipelineEntryAmbiguous", subject: "ea_left, ea_peer"
+    )]
+  )
+
+test data the_same_three_modules_with_only_one_entry_emit_that_entry: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    ea_with_peer(ea_peer_body), "src/main.rs", ["compile_dag_source_to_target_text"], [ea_absent_entry_marker, "Subcommand"]
+  )
+
+test data the_manifest_without_the_peer_emits_the_original_entry: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.manifest_fixture(ea_driver_and_left(), "ea_left.dag"), "src/main.rs", ["compile_dag_source_to_target_text"], [ea_absent_entry_marker, "Subcommand"]
+  )
+
 test data an_unmodeled_entry_driver_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_unknown_driver_source)), "src/main.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CompilerPipelineEntryDriverUnrecognised", subject: "ea_unknown_driver: UnmodeledEntryDriver")])
 
