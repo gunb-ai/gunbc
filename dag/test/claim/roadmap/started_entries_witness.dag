@@ -23,8 +23,8 @@ fn values_of(words: std.types.List<String>, flag: String) -> std.types.List<Stri
 
 fn repository_path(path: String) -> String {
   match split(s: path, delimiter: "/dag/") |> reverse() |> first() {
-    Present { value: tail } => if tail == path { path } else { concat("dag/", tail) }
-    Absent => path
+    std.optional.Present { value: tail } => if tail == path { path } else { concat("dag/", tail) }
+    std.optional.Absent => path
   }
 }
 
@@ -71,8 +71,8 @@ fn required_type_name(node: v2.std.node.Node) -> String {
 
 fn type_name(node: v2.std.node.Node) -> String {
   match v2.std.optional_layers.type_node_occupancy_child(n: node) {
-    Present { value: payload } => concat(test.claim.roadmap.started_entries_witness.required_type_name(node: payload), "?")
-    Absent => test.claim.roadmap.started_entries_witness.required_type_name(node: node)
+    std.optional.Present { value: payload } => concat(test.claim.roadmap.started_entries_witness.required_type_name(node: payload), "?")
+    std.optional.Absent => test.claim.roadmap.started_entries_witness.required_type_name(node: node)
   }
 }
 
@@ -84,14 +84,14 @@ fn parameters(declaration: v2.std.node.Node) -> std.types.List<test.claim.roadma
     v2.std.node.FirstPositionalFound { target: domain } =>
       domain.children |> flat_map(e => match e.label {
         v2.std.node.Authored { name } => match v2.std.node_query.binder_node_parts(n: e.target) {
-          Present { value: parts } => [
+          std.optional.Present { value: parts } => [
             test.claim.roadmap.started_entries_witness.Parameter {
               name: v2.std.node.symbol_lexeme(sym: name),
               declared_type: test.claim.roadmap.started_entries_witness.type_name(node: parts.type_node),
-              has_default: match parts.default { Present { value: _ } => true  Absent => false },
+              has_default: match parts.default { std.optional.Present { value: _ } => true  std.optional.Absent => false },
             },
           ]
-          Absent => [
+          std.optional.Absent => [
             test.claim.roadmap.started_entries_witness.Parameter { name: v2.std.node.symbol_lexeme(sym: name), declared_type: test.claim.roadmap.started_entries_witness.type_name(node: e.target), has_default: false },
           ]
         }
@@ -138,8 +138,8 @@ fn function_findings(source: v2.compiler.module_file_read.HomeModuleCensusRead, 
     v2.compiler.module_file_read.HomeModuleCensusUnread { home: _, file, cause } => [join([file, " could not be read: ", cause], "")]
     v2.compiler.module_file_read.HomeModuleCensusParsed { home: _, file, root, tree: _ } =>
       match v2.compiler.lexical_scope.module_root_bindings(root: root) |> filter(b => v2.std.node.symbol_lexeme(sym: b.name) == function) |> first() {
-        Absent => [join([file, " declares no ", function], "")]
-        Present { value: member } => test.claim.roadmap.started_entries_witness.parameter_findings(function: function, arguments: arguments, params: test.claim.roadmap.started_entries_witness.parameters(declaration: member.declaration))
+        std.optional.Absent => [join([file, " declares no ", function], "")]
+        std.optional.Present { value: member } => test.claim.roadmap.started_entries_witness.parameter_findings(function: function, arguments: arguments, params: test.claim.roadmap.started_entries_witness.parameters(declaration: member.declaration))
       }
   }
 }
@@ -148,8 +148,8 @@ fn start_findings(entry: String, text: String, start: test.claim.roadmap.started
   if start.entry != entry { [join(["a start line names the entry '", start.entry, "', not ", entry], "")] }
   else if count(start.functions) != 1 { [concat("a start line names not exactly one function of ", entry)] }
   else { start.functions |> flat_map(f => match test.claim.roadmap.started_entries_witness.declaration_text(text: text, function: f) {
-    Absent => [join([entry, " does not declare exactly one ", f], "")]
-    Present { value: declaration } => test.claim.roadmap.started_entries_witness.function_findings(source: test.claim.roadmap.started_entries_witness.source(entry: entry, declaration: declaration), function: f, arguments: start.arguments)
+    std.optional.Absent => [join([entry, " does not declare exactly one ", f], "")]
+    std.optional.Present { value: declaration } => test.claim.roadmap.started_entries_witness.function_findings(source: test.claim.roadmap.started_entries_witness.source(entry: entry, declaration: declaration), function: f, arguments: start.arguments)
   }) }
 }
 
