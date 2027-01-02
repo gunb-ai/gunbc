@@ -160,7 +160,7 @@ fn srv15_wet_live_instant_late() -> gunbc.clock_read.ObserverClockInstant {
   gunbc.machine_intake.prior_life_boundary.dry_prior_life_instant(millis: 1762486400000)
 }
 
-fn host_021171_wet_live_facts(read_back: std.optional.Optional<std.types.NonEmptyStr>) -> gunbc.machine_intake.arrival_run.ArrivalLivePriorLife {
+fn host_021171_wet_live_facts(read_back: gunbc.machine_intake.prior_life_boundary.LiveArchiveStoreWrite) -> gunbc.machine_intake.arrival_run.ArrivalLivePriorLife {
   let at = srv15_wet_live_instant()
   let caps = host_021171_wet_carrier_captures()
   let plan = gunbc.machine_intake.prior_life_boundary.live_prior_life_archive_plan(subject: host_021171_wet_intake_subject(), captures: caps, read_at: at)
@@ -177,14 +177,61 @@ fn host_021171_wet_live_facts(read_back: std.optional.Optional<std.types.NonEmpt
   }
 }
 
-fn host_021171_wet_live_read_back() -> std.optional.Optional<std.types.NonEmptyStr> {
-  std.optional.Present {
-    value: gunbc.machine_intake.prior_life_boundary.live_prior_life_archive_plan(
+fn host_021171_wet_live_read_back() -> gunbc.machine_intake.prior_life_boundary.LiveArchiveStoreWrite {
+  gunbc.machine_intake.prior_life_boundary.BytesCommittedToStore {
+    text: gunbc.machine_intake.prior_life_boundary.live_prior_life_archive_plan(
       subject: host_021171_wet_intake_subject(),
       captures: host_021171_wet_carrier_captures(),
       read_at: srv15_wet_live_instant(),
     ).body,
   }
+}
+
+fn wet_witness_archive_store_write(
+  retention: gunbc.provider_wire_evidence.PrivateEvidenceBytesRetention,
+  read_back: gunbc.provider_wire_evidence.PrivateEvidenceReadBack,
+) -> gunbc.machine_intake.prior_life_boundary.LiveArchiveStoreWrite {
+  gunbc.machine_intake.prior_life_boundary.live_archive_store_write(retention: retention, read_back: read_back)
+}
+
+fn wet_witness_retained() -> gunbc.provider_wire_evidence.PrivateEvidenceBytesRetention {
+  gunbc.provider_wire_evidence.PrivateEvidenceBytesRetained {
+    ref: gunbc.provider_wire_evidence.PrivateEvidenceRef {
+      root: "/witness/arrival-evidence" as std.types.FilePath,
+      content_address_hex: "witnessarchive0000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr,
+    },
+    content_digest: std.content_hash.content_hash_of_value(value: "witness archive body" as std.types.NonEmptyStr),
+    byte_count: std.measure.byte_size(20),
+  }
+}
+
+fn wet_witness_archive_not_committed() -> gunbc.machine_intake.prior_life_boundary.LiveArchiveStoreWrite {
+  wet_witness_archive_store_write(
+    retention: gunbc.provider_wire_evidence.PrivateEvidenceBytesRetentionRefused {
+      cause: "witness: the store refused the archive object" as std.types.NonEmptyStr,
+    },
+    read_back: gunbc.provider_wire_evidence.PrivateEvidenceReadBackUnreadable {
+      detail: "witness: no object was written" as std.types.NonEmptyStr,
+    },
+  )
+}
+
+fn wet_witness_archive_unreadable() -> gunbc.machine_intake.prior_life_boundary.LiveArchiveStoreWrite {
+  wet_witness_archive_store_write(
+    retention: wet_witness_retained(),
+    read_back: gunbc.provider_wire_evidence.PrivateEvidenceReadBackUnreadable {
+      detail: "witness: the stored object could not be read" as std.types.NonEmptyStr,
+    },
+  )
+}
+
+fn wet_witness_archive_substituted() -> gunbc.machine_intake.prior_life_boundary.LiveArchiveStoreWrite {
+  wet_witness_archive_store_write(
+    retention: wet_witness_retained(),
+    read_back: gunbc.provider_wire_evidence.PrivateEvidenceReadBackSubstituted {
+      detail: "witness: the stored object is not the bytes committed" as std.types.NonEmptyStr,
+    },
+  )
 }
 
 fn host_021171_wet_live_stopped() -> gunbc.machine_intake.arrival_run.ArrivalLivePriorLife {
@@ -234,7 +281,7 @@ fn host_021171_wet_captures_with_lan_print(lan_print: String, manager_body: Stri
     password_file: "arrival-witness/managed-password" as std.types.NonEmptyStr,
     netrc_file: "arrival-witness/netrc" as std.types.NonEmptyStr,
     observation_time: 1762400000000,
-    attempt: "arrival-witness-attempt" as std.scoped_authorization.AttemptIdentity,
+    attempt: (gunbc.machine_intake.arrival_converge.intake_attempt_of_run(run: host_021171_wet_run_wire as gunbc.fleet.convergence_fold.ConvergenceRunId) as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity,
     credential_epoch: 1,
     observation_subject: host_021171_wet_intake_subject(),
     census_channel: 1,
@@ -1169,15 +1216,15 @@ fn wet_run_verdict(run_wire: std.types.NonEmptyStr) -> gunbc.machine_intake.arri
 
 test fn the_healthy_wet_run_converges_and_says_the_controller_was_read_and_nothing_written() -> Bool {
   match wet_run_verdict(run_wire: host_021171_wet_run_wire) {
-    std.optional.Present { value: verdict } => gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: verdict) == "ARRIVAL CONVERGED: the controller was read and the evidence stored; nothing was written to the controller; every step of the prefix converged" as std.types.NonEmptyStr
+    std.optional.Present { value: verdict } => gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: verdict, carried: wet_witness_carried_none()) == "ARRIVAL CONVERGED: the controller was read and the evidence stored; nothing was written to the controller; every step of the prefix converged" as std.types.NonEmptyStr
     std.optional.Absent => false
   }
 }
 
 test fn the_healthy_wet_run_exits_without_failure_naming_its_sentence() -> Bool {
   match wet_run_verdict(run_wire: host_021171_wet_run_wire) {
-    std.optional.Present { value: verdict } => match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: verdict) {
-      std.process.ExitSuccess => gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: verdict) == "ARRIVAL CONVERGED: the controller was read and the evidence stored; nothing was written to the controller; every step of the prefix converged" as std.types.NonEmptyStr
+    std.optional.Present { value: verdict } => match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: verdict, carried: wet_witness_carried_none()) {
+      std.process.ExitSuccess => gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: verdict, carried: wet_witness_carried_none()) == "ARRIVAL CONVERGED: the controller was read and the evidence stored; nothing was written to the controller; every step of the prefix converged" as std.types.NonEmptyStr
       std.process.ExitFailure { code: _code, reason: _reason } => false
     }
     std.optional.Absent => false
@@ -1197,16 +1244,49 @@ fn wet_witness_h11ssl_policy_key() -> gunbc.machine_intake.bmc_credential_policy
   }
 }
 
+fn wet_witness_carried_none() -> gunbc.machine_intake.arrival_run.ArrivalWetCarriedWrites {
+  gunbc.machine_intake.arrival_run.arrival_wet_carried_writes(forced: none, bmc: none)
+}
+
+fn wet_witness_plan_refused_verdict() -> gunbc.machine_intake.arrival_converge.ArrivalPrefixVerdict {
+  gunbc.machine_intake.arrival_converge.fold_arrival_prefix(
+    steps: [],
+    run: "o1c1-wet-plan-witness" as gunbc.fleet.convergence_fold.ConvergenceRunId,
+    subject: "o1c1-wet-plan-subject" as gunbc.fleet.convergence_fold.StepSubjectKey,
+    outcomes: [],
+    discharges: [],
+  )
+}
+
+fn wet_witness_unstepped_verdict() -> gunbc.machine_intake.arrival_converge.ArrivalPrefixVerdict {
+  match gunbc.machine_intake.arrival_converge.arrival_prefix_steps(phases: [gunbc.machine_intake.phase.Provisioning { phase: gunbc.machine_intake.phase.OsInstalled }]) {
+    gunbc.machine_intake.arrival_converge.ArrivalPrefixPhaseUnstepped { phase: p } => gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: p }
+    gunbc.machine_intake.arrival_converge.ArrivalPrefixStepped { steps: _ } => gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: gunbc.machine_intake.phase.Provisioning { phase: gunbc.machine_intake.phase.OsInstalled } }
+  }
+}
+
+test fn the_prefix_stepper_refuses_to_step_a_provisioning_phase() -> Bool {
+  match gunbc.machine_intake.arrival_converge.arrival_prefix_steps(phases: [gunbc.machine_intake.phase.Provisioning { phase: gunbc.machine_intake.phase.OsInstalled }]) {
+    gunbc.machine_intake.arrival_converge.ArrivalPrefixPhaseUnstepped { phase: p } => match p {
+      gunbc.machine_intake.phase.Provisioning { phase: gunbc.machine_intake.phase.OsInstalled } => true
+      _ => false
+    }
+    gunbc.machine_intake.arrival_converge.ArrivalPrefixStepped { steps: _ } => false
+  }
+}
+
 test fn the_unstepped_prefix_sentence_names_the_read_and_the_absence_of_writes() -> Bool {
-  gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(
-    verdict: gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: gunbc.machine_intake.phase.BmcSecure }
-  ) == "ARRIVAL PREFIX NOT STEPPED: the controller was read and the evidence stored; nothing was written to the controller; the step BmcSecure was not stepped" as std.types.NonEmptyStr
+  gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: wet_witness_unstepped_verdict(), carried: wet_witness_carried_none()) == "ARRIVAL PREFIX NOT STEPPED: the controller was read and the evidence stored; nothing was written to the controller; the step os-installed was not stepped" as std.types.NonEmptyStr
 }
 
 test fn the_plan_refusal_sentence_names_the_read_and_the_plans_own_cause() -> Bool {
-  gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(
-    verdict: gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: gunbc.machine_intake.prior_life_boundary.PriorLifeSatisfiedWithoutEvidence }
-  ) == "ARRIVAL PLAN REFUSED: the controller was read and the evidence stored; nothing was written to the controller; the prior-life step reported satisfied without evidence" as std.types.NonEmptyStr
+  match wet_witness_plan_refused_verdict() {
+    gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: gunbc.fleet.convergence_fold.PlanHasNoSteps } => gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(
+      verdict: wet_witness_plan_refused_verdict(),
+      carried: wet_witness_carried_none(),
+    ) == "ARRIVAL PLAN REFUSED: the controller was read and the evidence stored; nothing was written to the controller; the plan has no steps" as std.types.NonEmptyStr
+    _ => false
+  }
 }
 
 test fn the_forced_row_refusal_sentence_names_the_read_and_the_row() -> Bool {
@@ -1216,18 +1296,18 @@ test fn the_forced_row_refusal_sentence_names_the_read_and_the_row() -> Bool {
 }
 
 test fn the_three_refusals_exit_with_failure_naming_their_own_sentences() -> Bool {
-  let unstepped = gunbc.machine_intake.arrival_converge.ArrivalPrefixUnstepped { phase: gunbc.machine_intake.phase.BmcSecure }
-  let plan_refused = gunbc.machine_intake.arrival_converge.ArrivalPlanRefused { cause: gunbc.machine_intake.prior_life_boundary.PriorLifeSatisfiedWithoutEvidence }
+  let unstepped = wet_witness_unstepped_verdict()
+  let plan_refused = wet_witness_plan_refused_verdict()
   let forced_row = gunbc.machine_intake.arrival_converge.ArrivalForcedRowNotAdmitted { key: wet_witness_h11ssl_policy_key() }
-  match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: unstepped) {
+  match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: unstepped, carried: wet_witness_carried_none()) {
     std.process.ExitFailure { code: _code_a, reason: reason_a } =>
-      reason_a == (gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: unstepped) as String)
-        && match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: plan_refused) {
+      reason_a == (gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: unstepped, carried: wet_witness_carried_none()) as String)
+        && match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: plan_refused, carried: wet_witness_carried_none()) {
              std.process.ExitFailure { code: _code_b, reason: reason_b } =>
-               reason_b == (gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: plan_refused) as String)
-                 && match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: forced_row) {
+               reason_b == (gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: plan_refused, carried: wet_witness_carried_none()) as String)
+                 && match gunbc.machine_intake.arrival_run.arrival_wet_exit_of(verdict: forced_row, carried: wet_witness_carried_none()) {
                       std.process.ExitFailure { code: _code_c, reason: reason_c } =>
-                        reason_c == (gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: forced_row) as String)
+                        reason_c == (gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: forced_row, carried: wet_witness_carried_none()) as String)
                       std.process.ExitSuccess => false
                     }
              std.process.ExitSuccess => false
@@ -1269,7 +1349,7 @@ test fn the_netrc_residue_after_a_stopped_run_names_both_the_verdict_and_the_pas
 test fn the_netrc_residue_after_a_converged_run_still_ends_in_failure_naming_both() -> Bool {
   match gunbc.machine_intake.arrival_run.arrival_wet_netrc_exit(outcome: gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: std.process.ExitSuccess }) {
     std.process.ExitFailure { code: _, reason: reason } =>
-      std.algebra.string_contains(s: reason as String, pattern: "the arrival reached its own verdict")
+      std.algebra.string_contains(s: reason as String, pattern: "the visit's result stands in the step summary")
         && std.algebra.string_contains(s: reason as String, pattern: "password file may still lie in the private secret directory")
     std.process.ExitSuccess => false
   }
@@ -1298,7 +1378,7 @@ test fn the_netrc_not_entered_with_residue_names_both_the_cause_and_the_password
 test fn the_credential_bracket_residue_names_its_own_cause_beside_the_verdict() -> Bool {
   match gunbc.machine_intake.arrival_run.arrival_run_credential_residue(outcome: std.process.ExitSuccess, cause: "witness cause: the projected secret file could not be removed" as std.types.NonEmptyStr) {
     std.process.ExitFailure { code: _, reason: reason } =>
-      std.algebra.string_contains(s: reason as String, pattern: "the arrival reached its own verdict")
+      std.algebra.string_contains(s: reason as String, pattern: "the visit's result stands in the step summary")
         && std.algebra.string_contains(s: reason as String, pattern: "witness cause: the projected secret file could not be removed")
     std.process.ExitSuccess => false
   }
@@ -1335,7 +1415,7 @@ fn host_021171_wet_live_facts_under(subject: gunbc.machine_intake.subject.Machin
       write: gunbc.machine_intake.prior_life_boundary.LiveArchiveWriteFacts {
         write_started_at: at,
         write_returned_at: at,
-        store_read_back: std.optional.Present { value: body },
+        store_read_back: gunbc.machine_intake.prior_life_boundary.BytesCommittedToStore { text: body },
       },
     },
   }
@@ -1444,7 +1524,7 @@ fn host_021171_wet_live_facts_write_late() -> gunbc.machine_intake.arrival_run.A
       write: gunbc.machine_intake.prior_life_boundary.LiveArchiveWriteFacts {
         write_started_at: at,
         write_returned_at: late,
-        store_read_back: std.optional.Present { value: body },
+        store_read_back: gunbc.machine_intake.prior_life_boundary.BytesCommittedToStore { text: body },
       },
     },
   }
@@ -1458,8 +1538,8 @@ test fn the_incomplete_archive_write_leg_names_the_write_not_finishing() -> Bool
     prior_life: host_021171_wet_live_facts_write_late(),
   )) {
     std.optional.Present { value: folded } =>
-      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) as String, pattern: "the prior-life archive write did not finish inside its deadline")
-        && !std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) as String, pattern: "the prior-life boundary is incomplete")
+      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "the prior-life archive write did not finish inside its deadline")
+        && !std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "the prior-life boundary is incomplete")
     std.optional.Absent => false
   }
 }
@@ -1469,10 +1549,10 @@ test fn the_archive_written_but_not_read_back_names_the_missing_read_back() -> B
     manager_body: host_021171_manager_stand_in,
     census_text: host_021171_census_stand_in,
     account_bodies: [host_021171_wet_root_account_body],
-    prior_life: host_021171_wet_live_facts(read_back: std.optional.Absent),
+    prior_life: host_021171_wet_live_facts(read_back: wet_witness_archive_unreadable()),
   )) {
     std.optional.Present { value: folded } =>
-      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) as String, pattern: "the prior-life archive was written but did not read back from the store")
+      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "the prior-life archive was written but did not read back from the store")
     std.optional.Absent => false
   }
 }
@@ -1485,7 +1565,36 @@ test fn the_archive_read_back_differing_names_the_difference() -> Bool {
     prior_life: host_021171_wet_live_facts_under(subject: host_021171_wet_subject_with_unit(value: "witness-another-unit" as std.types.NonEmptyStr)),
   )) {
     std.optional.Present { value: folded } =>
-      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded) as String, pattern: "the prior-life archive read back differs from what was written")
+      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "the prior-life archive read back differs from what was written")
+    std.optional.Absent => false
+  }
+}
+
+test fn the_archive_bytes_not_committed_names_the_missing_write() -> Bool {
+  match wet_verdict_of_captures(captures: host_021171_wet_captures_accounts(
+    manager_body: host_021171_manager_stand_in,
+    census_text: host_021171_census_stand_in,
+    account_bodies: [host_021171_wet_root_account_body],
+    prior_life: host_021171_wet_live_facts(read_back: wet_witness_archive_not_committed()),
+  )) {
+    std.optional.Present { value: folded } =>
+      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "the prior-life archive was not written to the store")
+        && !std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "did not read back")
+        && !std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "read back differs")
+    std.optional.Absent => false
+  }
+}
+
+test fn the_archive_bytes_substituted_at_the_store_name_the_difference() -> Bool {
+  match wet_verdict_of_captures(captures: host_021171_wet_captures_accounts(
+    manager_body: host_021171_manager_stand_in,
+    census_text: host_021171_census_stand_in,
+    account_bodies: [host_021171_wet_root_account_body],
+    prior_life: host_021171_wet_live_facts(read_back: wet_witness_archive_substituted()),
+  )) {
+    std.optional.Present { value: folded } =>
+      std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "the prior-life archive read back differs from what was written")
+        && !std.algebra.string_contains(s: gunbc.machine_intake.arrival_run.arrival_wet_verdict_sentence(verdict: folded, carried: wet_witness_carried_none()) as String, pattern: "was not written to the store")
     std.optional.Absent => false
   }
 }
