@@ -88,19 +88,42 @@ type SeenRequests {
   requests: std.nat.Nat
   sent: Request
   written: std.measure.TokenCount
-  took_ms: std.nat.Nat
+  read_ms: std.nat.Nat
+  wrote_ms: std.nat.Nat
 }
 
-data most_total_error_percent: std.nat.Nat = 25
-
-fn predicted_total(m: MachineModel, seen: std.types.List<SeenRequests>) -> std.nat.Nat { gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests * total_ms(c: cost_with(m: m, r: s.sent, written: s.written)))) }
-
-fn actual_total(seen: std.types.List<SeenRequests>) -> std.nat.Nat { gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests * s.took_ms)) }
-
-fn total_error_percent(m: MachineModel, seen: std.types.List<SeenRequests>) -> std.nat.Nat {
-  let predicted = predicted_total(m: m, seen: seen)
-  let actual = actual_total(seen: seen)
-  (std.nat.nat_saturating_sub(a: predicted, b: actual) + std.nat.nat_saturating_sub(a: actual, b: predicted)) * 100 / std.nat.nat_max(a: actual, b: 1)
+type Totals {
+  predicted: std.nat.Nat
+  actual: std.nat.Nat
 }
 
-fn holds_on_unseen(m: MachineModel, seen: std.types.List<SeenRequests>) -> Bool { count(seen) > 0 && total_error_percent(m: m, seen: seen) <= most_total_error_percent }
+type UnseenCheck {
+  before_sending: Totals
+  reading: Totals
+  writing: Totals
+}
+
+fn totals(seen: std.types.List<SeenRequests>, predicted: fn(SeenRequests) -> std.nat.Nat, actual: fn(SeenRequests) -> std.nat.Nat) -> Totals {
+  Totals { predicted: gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests * predicted(s))), actual: gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests * actual(s))) }
+}
+
+fn checked(m: MachineModel, seen: std.types.List<SeenRequests>) -> UnseenCheck {
+  UnseenCheck {
+    before_sending: totals(seen: seen, predicted: s => total_ms(c: before_sending(m: m, r: s.sent)), actual: s => s.read_ms + s.wrote_ms),
+    reading: totals(seen: seen, predicted: s => reading_ms(m: m, r: s.sent), actual: s => s.read_ms),
+    writing: totals(seen: seen, predicted: s => rate_ms(tokens: size(t: s.written), rate: m.writing), actual: s => s.wrote_ms),
+  }
+}
+
+fn apart(t: Totals) -> std.nat.Nat { std.nat.nat_saturating_sub(a: t.predicted, b: t.actual) + std.nat.nat_saturating_sub(a: t.actual, b: t.predicted) }
+
+fn within(t: Totals, percent: std.nat.Nat) -> Bool { t.actual > 0 && apart(t: t) * 100 <= t.actual * percent }
+
+data most_total_error: std.nat.Nat = 25
+data most_reading_error: std.nat.Nat = 30
+data most_writing_error: std.nat.Nat = 20
+
+fn holds_on_unseen(m: MachineModel, seen: std.types.List<SeenRequests>) -> Bool {
+  let c = checked(m: m, seen: seen)
+  within(t: c.before_sending, percent: most_total_error) && within(t: c.reading, percent: most_reading_error) && within(t: c.writing, percent: most_writing_error)
+}

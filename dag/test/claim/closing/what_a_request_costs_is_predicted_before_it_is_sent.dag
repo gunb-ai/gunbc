@@ -16,16 +16,28 @@ test fn every_card_that_takes_traffic_has_a_cost_before_the_request_is_sent() ->
   }))
 }
 
+data checked_setups: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup> = [gunbc.serving.compute_benchmark_coverage.ken_three_t10, gunbc.serving.compute_benchmark_coverage.john_three_cards, gunbc.serving.compute_benchmark_coverage.dan_r9700]
+
+fn seen(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.request_cost.SeenRequests> { filter(gunbc.serving.seen_requests_20270101.rows, r => r.setup.key == setup.key) }
+
 test fn the_prediction_holds_on_real_requests_the_benchmark_never_saw() -> Bool {
-  let setups = [gunbc.serving.compute_benchmark_coverage.ken_three_t10, gunbc.serving.compute_benchmark_coverage.john_three_cards, gunbc.serving.compute_benchmark_coverage.dan_r9700]
-  all(setups, s => any(models(setup: s), m => gunbc.serving.request_cost.holds_on_unseen(m: m, seen: filter(gunbc.serving.seen_requests_20270101.rows, r => r.setup.key == s.key))))
+  all(checked_setups, s => any(models(setup: s), m => gunbc.serving.request_cost.holds_on_unseen(m: m, seen: seen(setup: s))))
+}
+
+fn with_writing(m: gunbc.serving.request_cost.MachineModel, writing: std.measure.MilliTokensPerSecond) -> gunbc.serving.request_cost.MachineModel {
+  gunbc.serving.request_cost.MachineModel { setup: m.setup, reading: m.reading, writing: writing, together: m.together, read_watts: m.read_watts, write_watts: m.write_watts, limits: m.limits }
+}
+
+test fn another_machines_writing_speed_fails_the_same_check() -> Bool {
+  all(checked_setups, s => all(checked_setups, o => o.key == s.key || all(models(setup: s), m => all(models(setup: o), other => !gunbc.serving.request_cost.holds_on_unseen(m: with_writing(m: m, writing: other.writing), seen: seen(setup: s))))))
 }
 
 test fn a_model_that_reads_every_addition_as_a_whole_prompt_fails_the_same_check() -> Bool {
-  let s = gunbc.serving.compute_benchmark_coverage.ken_three_t10
-  let lost = map(filter(gunbc.serving.seen_requests_20270101.rows, r => r.setup.key == s.key), r => gunbc.serving.request_cost.SeenRequests {
-    setup: r.setup, requests: r.requests, written: r.written, took_ms: r.took_ms,
-    sent: gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: 0), added: std.measure.token_count(count: std.measure.token_count_value(t: r.sent.kept) + std.measure.token_count_value(t: r.sent.added)) },
+  all(checked_setups, s => {
+    let lost = map(seen(setup: s), r => gunbc.serving.request_cost.SeenRequests {
+      setup: r.setup, requests: r.requests, written: r.written, read_ms: r.read_ms, wrote_ms: r.wrote_ms,
+      sent: gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: 0), added: std.measure.token_count(count: std.measure.token_count_value(t: r.sent.kept) + std.measure.token_count_value(t: r.sent.added)) },
+    })
+    all(models(setup: s), m => !gunbc.serving.request_cost.holds_on_unseen(m: m, seen: lost))
   })
-  all(models(setup: s), m => !gunbc.serving.request_cost.holds_on_unseen(m: m, seen: lost))
 }

@@ -42,12 +42,25 @@ test fn a_prediction_says_when_its_speed_may_not_last() -> Bool {
     && holds([unknown, gunbc.serving.phase_limit.HeatLimit { held: 50 }]) == gunbc.serving.request_cost.SlowsWithHeat
 }
 
-fn off_by(took_ms: std.nat.Nat) -> Bool {
+fn judged(read_ms: std.nat.Nat, wrote_ms: std.nat.Nat, written: std.nat.Nat) -> Bool {
   let m = model(together: 1, limits: [])
-  gunbc.serving.request_cost.holds_on_unseen(m: m, seen: [gunbc.serving.request_cost.SeenRequests { setup: m.setup, requests: 10, sent: request(kept: 50000, added: 600), written: std.measure.token_count(count: 30), took_ms: took_ms }])
+  gunbc.serving.request_cost.holds_on_unseen(m: m, seen: [gunbc.serving.request_cost.SeenRequests { setup: m.setup, requests: 10, sent: request(kept: 50000, added: 600), written: std.measure.token_count(count: written), read_ms: read_ms, wrote_ms: wrote_ms }])
 }
 
-test fn a_total_more_than_a_quarter_off_is_refused_on_either_side() -> Bool {
-  off_by(took_ms: 5000) && off_by(took_ms: 4000) && off_by(took_ms: 6600) && !off_by(took_ms: 3900) && !off_by(took_ms: 6800)
-    && !gunbc.serving.request_cost.holds_on_unseen(m: model(together: 1, limits: []), seen: [])
+fn usual() -> std.nat.Nat { std.measure.token_count_value(t: gunbc.serving.request_cost.usual_reply(m: model(together: 1, limits: []))) }
+
+test fn a_phase_predicted_too_far_off_is_refused_on_either_side() -> Bool {
+  let wrote = usual() * 100
+  judged(read_ms: 2000, wrote_ms: wrote, written: usual()) && judged(read_ms: 1539, wrote_ms: wrote, written: usual()) && !judged(read_ms: 1538, wrote_ms: wrote, written: usual()) && !judged(read_ms: 2900, wrote_ms: wrote, written: usual())
+    && !judged(read_ms: 2000, wrote_ms: wrote * 126 / 100, written: usual()) && !judged(read_ms: 2000, wrote_ms: wrote * 83 / 100, written: usual())
+}
+
+test fn replies_unlike_the_usual_one_count_against_the_prediction_made_before_sending() -> Bool {
+  !judged(read_ms: 2000, wrote_ms: usual() * 200, written: usual() * 2)
+}
+
+test fn no_requests_seen_is_not_a_pass() -> Bool { !gunbc.serving.request_cost.holds_on_unseen(m: model(together: 1, limits: []), seen: []) }
+
+test fn an_error_just_past_the_mark_is_not_rounded_into_it() -> Bool {
+  gunbc.serving.request_cost.within(t: gunbc.serving.request_cost.Totals { predicted: 5000, actual: 4000 }, percent: 25) && !gunbc.serving.request_cost.within(t: gunbc.serving.request_cost.Totals { predicted: 5000, actual: 3980 }, percent: 25)
 }

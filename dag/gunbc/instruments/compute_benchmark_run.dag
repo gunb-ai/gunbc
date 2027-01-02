@@ -938,20 +938,27 @@ fn publish_results(date: String, raw_runs: String, sha256: String) -> std.proces
   } }
 }
 
+fn board_limits(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.phase_records.BoardLimit> {
+  let boards = match first(filter(benches, b => b.setup.key == setup.key)) { std.optional.Present { value: b } => map(b.boards, k => k.board), std.optional.Absent => [] }
+  let at = fn(i) { match get(xs: boards, index: i) { std.optional.Present { value: b } => b, std.optional.Absent => "" } }
+  fold(setup.power_limits, init: [] as std.types.List<gunbc.serving.phase_records.BoardLimit>, f: (acc, w) => concat(acc, [gunbc.serving.phase_records.BoardLimit { board: at(count(acc)), watts: w }]))
+}
+
 fn telemetry_at(path: String) -> gunbc.serving.phase_records.SavedTelemetry? {
   let name = match last_part(path: path) { std.optional.Present { value: n } => n, std.optional.Absent => "" }
   let text = fn(suffix) { extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, suffix)) }
-  first(flat_map(measured_setups(), s => {
-    let prefix = concat(gunbc.serving.compute_benchmark_records.slug(setup: s), "-p")
-    if !starts_with(s: name, prefix: prefix) { [] } else {
-      let sizes = split(s: replace(s: replace(s: replace(s: name, from: prefix, to: ""), from: "-n", to: "-"), from: ".jsonl", to: ""), delimiter: "-")
-      let dmon = text(".gpu.txt")
-      let heat = text(".heat.txt")
-      if !dmon.success { [] } else { [gunbc.serving.phase_records.SavedTelemetry {
+  first(flat_map(filter(measured_setups(), s => starts_with(s: name, prefix: concat(gunbc.serving.compute_benchmark_records.slug(setup: s), "-p"))), s => {
+    let sizes = split(s: replace(s: replace(s: replace(s: name, from: concat(gunbc.serving.compute_benchmark_records.slug(setup: s), "-p"), to: ""), from: "-n", to: "-"), from: ".jsonl", to: ""), delimiter: "-")
+    let dmon = text(".gpu.txt")
+    let heat = text(".heat.txt")
+    let records = text("")
+    if !dmon.success || !records.success { [] } else { match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: records.content) {
+      extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
+      extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => [gunbc.serving.phase_records.SavedTelemetry {
         setup: s, prompt: gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 0), width: gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 1),
-        run: name, records: text("").content, dmon: dmon.content, heat: if heat.success { heat.content } else { "" },
-      }] }
-    }
+        run: name, limits: board_limits(setup: s), requests: rs, dmon: dmon.content, heat: if heat.success { heat.content } else { "" },
+      }]
+    } }
   }))
 }
 
@@ -961,8 +968,10 @@ fn publish_phases(date: String, runs: String) -> std.process.ProcessExit {
   let listed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: runs)
   let paths = filter(split(s: listed.content, delimiter: "\n"), l => l != "")
   let found = flat_map(paths, p => match telemetry_at(path: p) { std.optional.Present { value: s } => [s], std.optional.Absent => [] })
-  if !listed.success || count(found) != count(paths) { std.process.exit_failure(reason: join(["read ", to_string(count(found)), " of ", to_string(count(paths)), " runs; nothing was written"], "")) } else {
-    exit_of(o: save(path: join(["dag/gunbc/serving/phase_readings_", date, ".dag"], ""), content: gunbc.serving.phase_records.rows_module(date: date, rows: flat_map(found, s => gunbc.serving.phase_records.measured_phases(s: s)))))
+  let read = map(found, s => gunbc.serving.phase_records.measured_phases(s: s))
+  let silent = count(filter(read, rs => count(rs) == 0))
+  if !listed.success || count(paths) == 0 || count(found) != count(paths) || silent > 0 { std.process.exit_failure(reason: join(["read ", to_string(count(found)), " of ", to_string(count(paths)), " runs, and ", to_string(silent), " of those gave no phase; nothing was written"], "")) } else {
+    exit_of(o: save(path: join(["dag/gunbc/serving/phase_readings_", date, ".dag"], ""), content: gunbc.serving.phase_records.rows_module(date: date, rows: flat_map(read, rs => rs))))
   }
 }
 

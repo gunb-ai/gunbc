@@ -1,26 +1,30 @@
 module gunbc.serving.seen_requests_20270101
 
 
-data read_from: std.types.NonEmptyStr = "the engine logs of ken, john and both dan cards, 2026-12-29 to 2027-01-01, requests that ran alone, as the mean of each group" as std.types.NonEmptyStr
+data read_from: std.types.NonEmptyStr = "the engine logs of ken, john and both dan cards, 2026-12-29 to 2027-01-01, requests that ran alone, as the mean of each group; writing time is the reply over the speed the engine logged, reading the rest" as std.types.NonEmptyStr
 
-fn seen(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, requests: std.nat.Nat, kept: std.nat.Nat, added: std.nat.Nat, written: std.nat.Nat, took_ms: std.nat.Nat) -> gunbc.serving.request_cost.SeenRequests {
+fn seen(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, requests: std.nat.Nat, kept: std.nat.Nat, added: std.nat.Nat, written: std.nat.Nat, read_ms: std.nat.Nat, wrote_ms: std.nat.Nat) -> gunbc.serving.request_cost.SeenRequests {
   gunbc.serving.request_cost.SeenRequests {
-    setup: setup, requests: requests, written: std.measure.token_count(count: written), took_ms: took_ms,
+    setup: setup, requests: requests, written: std.measure.token_count(count: written), read_ms: read_ms, wrote_ms: wrote_ms,
     sent: gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: kept), added: std.measure.token_count(count: added) },
   }
 }
 
 data rows: std.types.List<gunbc.serving.request_cost.SeenRequests> = [
-  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 3638, kept: 100000, added: 722, written: 651, took_ms: 26598),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 263, kept: 100000, added: 11320, written: 782, took_ms: 92091),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 99, kept: 0, added: 51107, written: 2015, took_ms: 167424),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 6219, kept: 100000, added: 720, written: 626, took_ms: 15794),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 618, kept: 100000, added: 11172, written: 720, took_ms: 40291),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 170, kept: 0, added: 57512, written: 1159, took_ms: 64982),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 5655, kept: 100000, added: 687, written: 592, took_ms: 23594),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 339, kept: 100000, added: 19757, written: 1185, took_ms: 75407),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 139, kept: 0, added: 50901, written: 1320, took_ms: 82122),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 5800, kept: 100000, added: 721, written: 588, took_ms: 22389),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 296, kept: 100000, added: 20140, written: 959, took_ms: 69466),
-  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 144, kept: 0, added: 57068, written: 1588, took_ms: 98284),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 12, kept: 100000, added: 20, written: 407, read_ms: 4781, wrote_ms: 18886),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 3675, kept: 100000, added: 743, written: 647, read_ms: 6306, wrote_ms: 20230),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 214, kept: 100000, added: 13441, written: 900, read_ms: 76976, wrote_ms: 31355),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 99, kept: 0, added: 51107, written: 2016, read_ms: 109118, wrote_ms: 58307),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 15, kept: 100000, added: 18, written: 938, read_ms: 6111, wrote_ms: 19022),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 6349, kept: 100000, added: 752, written: 616, read_ms: 4255, wrote_ms: 11384),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 473, kept: 100000, added: 13965, written: 882, read_ms: 32037, wrote_ms: 17555),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 170, kept: 0, added: 57513, written: 1160, read_ms: 43580, wrote_ms: 21402),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 28, kept: 100000, added: 30, written: 381, read_ms: 12751, wrote_ms: 11106),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 5669, kept: 100000, added: 701, written: 594, read_ms: 6801, wrote_ms: 16779),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 297, kept: 100000, added: 22262, written: 1269, read_ms: 49369, wrote_ms: 33624),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 139, kept: 0, added: 50902, written: 1320, read_ms: 46289, wrote_ms: 35834),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 26, kept: 100000, added: 28, written: 464, read_ms: 7205, wrote_ms: 14602),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 5810, kept: 100000, added: 733, written: 589, read_ms: 5817, wrote_ms: 16588),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 260, kept: 100000, added: 22647, written: 1001, read_ms: 47905, wrote_ms: 27807),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 144, kept: 0, added: 57068, written: 1589, read_ms: 56349, wrote_ms: 41936),
 ]

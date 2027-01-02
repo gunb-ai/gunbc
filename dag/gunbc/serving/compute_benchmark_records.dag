@@ -92,18 +92,26 @@ fn natural(n: Int) -> std.nat.Nat {
   match std.checked_arithmetic.checked_int_to_nat(n: n) { std.optional.Present { value: v } => v, std.optional.Absent => 0 }
 }
 
-fn phase_windows(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>, phase: extdeps.gpu_bench.request_v2.GpuBenchPhase, keep: fn(std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>) -> std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>, from: fn(gunbc.serving.compute_benchmark.PhaseRequest) -> std.nat.Nat, to: fn(gunbc.serving.compute_benchmark.PhaseRequest) -> std.nat.Nat) -> std.types.List<Window> {
+fn round_windows(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>, phase: extdeps.gpu_bench.request_v2.GpuBenchPhase, keep: fn(std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>) -> std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>, window: fn(std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>) -> Window) -> std.types.List<Window> {
   match gunbc.serving.serving_benchmark_run_receipt.earliest_start(requests: requests) {
     std.optional.Absent => []
     std.optional.Present { value: origin } => {
       let base = match gunbc.serving.compute_benchmark.since(origin: std.decimal.ExactDecimal { units: 0, fraction_digits: 0 }, t: origin) { std.optional.Present { value: m } => m, std.optional.Absent => 0 }
       let own = keep(gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: requests, phase: phase)))
       map(gunbc.serving.compute_benchmark.distinct(xs: map(own, q => q.round)), n => {
-        let round = filter(own, q => q.round == n)
-        Window { from: base + gunbc.serving.compute_benchmark.at_percent(values: map(round, q => from(q)), percent: 0), to: base + gunbc.serving.compute_benchmark.at_percent(values: map(round, q => to(q)), percent: 100) }
+        let w = window(filter(own, q => q.round == n))
+        Window { from: base + w.from, to: base + w.to }
       })
     }
   }
+}
+
+fn earliest(round: std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>, of: fn(gunbc.serving.compute_benchmark.PhaseRequest) -> std.nat.Nat) -> std.nat.Nat { gunbc.serving.compute_benchmark.at_percent(values: map(round, q => of(q)), percent: 0) }
+
+fn latest(round: std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>, of: fn(gunbc.serving.compute_benchmark.PhaseRequest) -> std.nat.Nat) -> std.nat.Nat { gunbc.serving.compute_benchmark.at_percent(values: map(round, q => of(q)), percent: 100) }
+
+fn phase_windows(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>, phase: extdeps.gpu_bench.request_v2.GpuBenchPhase, keep: fn(std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>) -> std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>, from: fn(gunbc.serving.compute_benchmark.PhaseRequest) -> std.nat.Nat, to: fn(gunbc.serving.compute_benchmark.PhaseRequest) -> std.nat.Nat) -> std.types.List<Window> {
+  round_windows(requests: requests, phase: phase, keep: keep, window: round => Window { from: earliest(round: round, of: from), to: latest(round: round, of: to) })
 }
 
 fn row_micros(row: std.types.List<String>) -> std.nat.Nat {

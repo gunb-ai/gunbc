@@ -13,27 +13,23 @@ fn limit_table(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.Co
   join(concat(["| Setup | Prompt | Requests | Reading limited by | Writing limited by |", "| --- | --- | --- | --- | --- |"], map(measured, c => limit_line(c: c))), "\n")
 }
 
-fn clocked(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, prompt: std.measure.TokenCount, phase: gunbc.serving.phase_limit.Phase) -> gunbc.serving.phase_limit.ClockedRun? {
-  let held = filter(rows, r => r.setup == setup.key && r.prompt == std.measure.token_count_value(t: prompt) && r.width == 1 && r.phase == phase)
-  match first(filter(gunbc.serving.request_count.published_cells(setup: setup), c => c.prompt == prompt && c.width == 1)) {
-    std.optional.Present { value: gunbc.serving.request_count.Measured { prompt: _, width: _, standing: gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: d, returned: _, card: _ } } } =>
-      match last_of(rows: held) { std.optional.Present { value: h } => std.optional.Present { value: gunbc.serving.phase_limit.ClockedRun { megahertz: h.reading.megahertz, rate: if phase == gunbc.serving.phase_limit.Reading { r } else { d.every_round } } }, std.optional.Absent => std.optional.Absent }
-    _ => std.optional.Absent
-  }
+type ClockShare {
+  workload: String
+  phase: gunbc.serving.phase_limit.Phase
+  share: std.measure.Permille
 }
 
-fn last_of(rows: std.types.List<gunbc.serving.phase_limit.MeasuredPhase>) -> gunbc.serving.phase_limit.MeasuredPhase? { fold(rows, init: first(rows), f: (_, r) => std.optional.Present { value: r }) }
+fn workload(r: gunbc.serving.phase_limit.MeasuredPhase) -> String { replace(s: r.run as String, from: concat(replace(s: r.setup as String, from: " ", to: "-"), "-"), to: "") }
 
-fn clock_share(faster: gunbc.serving.compute_benchmark_coverage.ServingSetup, slower: gunbc.serving.compute_benchmark_coverage.ServingSetup, prompt: std.measure.TokenCount, phase: gunbc.serving.phase_limit.Phase) -> std.measure.Permille? {
-  match clocked(setup: faster, prompt: prompt, phase: phase) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: f } => match clocked(setup: slower, prompt: prompt, phase: phase) { std.optional.Present { value: s } => gunbc.serving.phase_limit.time_following_clock(faster: f, slower: s), std.optional.Absent => std.optional.Absent }
-  }
+fn clocked(r: gunbc.serving.phase_limit.MeasuredPhase) -> gunbc.serving.phase_limit.ClockedRun { gunbc.serving.phase_limit.ClockedRun { megahertz: r.reading.megahertz, rate: r.rate } }
+
+fn clock_shares(rows: std.types.List<gunbc.serving.phase_limit.MeasuredPhase>, faster: gunbc.serving.compute_benchmark_coverage.ServingSetup, slower: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<ClockShare> {
+  flat_map(filter(rows, r => r.setup == faster.key && r.width == 1), f => flat_map(filter(rows, s => s.setup == slower.key && s.phase == f.phase && workload(r: s) == workload(r: f)), s =>
+    match gunbc.serving.phase_limit.time_following_clock(faster: clocked(r: f), slower: clocked(r: s)) { std.optional.Present { value: p } => [ClockShare { workload: workload(r: f), phase: f.phase, share: p }], std.optional.Absent => [] }))
 }
 
 fn clock_lines() -> String {
-  let text = fn(prompt, phase) { match clock_share(faster: gunbc.serving.compute_benchmark_coverage.srv3_ada, slower: gunbc.serving.compute_benchmark_coverage.srv4_ada, prompt: prompt, phase: phase) { std.optional.Present { value: p } => concat(to_string(std.measure.permille_count(p: p) / 10), "%"), std.optional.Absent => "not measured" } }
-  let prompts = [std.measure.token_count(count: 6300), std.measure.token_count(count: 100400)]
-  join(concat(["", "", "| One card type at two power limits | Prompt | Reading time that follows the clock | Writing time that follows the clock |", "| --- | --- | --- | --- |"],
-    map(prompts, p => join(["| RTX 2000 Ada, srv3 and srv4 | ", to_string(std.measure.token_count_value(t: p)), " | ", text(p, gunbc.serving.phase_limit.Reading), " | ", text(p, gunbc.serving.phase_limit.Writing), " |"], ""))), "\n")
+  let name = fn(phase) { if phase == gunbc.serving.phase_limit.Reading { "reading" } else { "writing" } }
+  join(concat(["", "", "| One card type at two power limits, srv3 and srv4 | Phase | Time that follows the clock |", "| --- | --- | --- |"],
+    map(clock_shares(rows: rows, faster: gunbc.serving.compute_benchmark_coverage.srv3_ada, slower: gunbc.serving.compute_benchmark_coverage.srv4_ada), c => join(["| ", c.workload, " | ", name(c.phase), " | ", to_string(std.measure.permille_count(p: c.share) / 10), "% |"], ""))), "\n")
 }

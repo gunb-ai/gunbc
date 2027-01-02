@@ -25,9 +25,12 @@ fn memory_text(m: gunbc.serving.setup_memory.MemoryFit) -> String {
   }
 }
 
+fn off(t: gunbc.serving.request_cost.Totals) -> String { join([to_string(gunbc.serving.request_cost.apart(t: t) * 100 / std.nat.nat_max(a: t.actual, b: 1)), if t.predicted < t.actual { "% low" } else { "% high" }], "") }
+
 fn checked_text(m: gunbc.serving.request_cost.MachineModel) -> String {
   let seen = filter(gunbc.serving.seen_requests_20270101.rows, s => s.setup.key == m.setup.key)
-  if count(seen) == 0 { "not checked" } else { join([to_string(gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests))), " requests, total off by ", to_string(gunbc.serving.request_cost.total_error_percent(m: m, seen: seen)), "%"], "") }
+  let c = gunbc.serving.request_cost.checked(m: m, seen: seen)
+  if count(seen) == 0 { "not checked" } else { join([to_string(gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests))), " requests: in all ", off(t: c.before_sending), ", reading ", off(t: c.reading), ", writing ", off(t: c.writing)], "") }
 }
 
 fn cost_line(name: String, m: gunbc.serving.request_cost.MachineModel) -> String {
