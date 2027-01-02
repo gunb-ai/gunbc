@@ -111,17 +111,15 @@ fn row_declaration(entry: String, function: String) -> String {
   concat(entry, "\t", function)
 }
 
-fn base_old() -> gunbc.instruments.layout_witness_join.Observation {
-  observation(lines: [
-    file_line(path: "dag/a/x.dag"),
-    file_line(path: "dag/a/y.dag"),
-    row_line(entry: "dag/a/x.dag", function: "f1"),
-    row_line(entry: "dag/a/x.dag", function: "f2")
-  ])
-}
+data base_old: gunbc.instruments.layout_witness_join.Observation = test.claim.layout_witness_join_witness.observation(lines: [
+  test.claim.layout_witness_join_witness.file_line(path: "dag/a/x.dag"),
+  test.claim.layout_witness_join_witness.file_line(path: "dag/a/y.dag"),
+  test.claim.layout_witness_join_witness.row_line(entry: "dag/a/x.dag", function: "f1"),
+  test.claim.layout_witness_join_witness.row_line(entry: "dag/a/x.dag", function: "f2")
+])
 
 test fn an_unchanged_set_is_equal() -> Bool {
-  reds(old: base_old(), new: base_old(), edges: no_plan(), removals: []) == ""
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []) == ""
 }
 
 test fn a_set_carried_through_the_plan_is_equal() -> Bool {
@@ -131,7 +129,7 @@ test fn a_set_carried_through_the_plan_is_equal() -> Bool {
     row_line(entry: "dag/b/x.dag", function: "f1"),
     row_line(entry: "dag/b/x.dag", function: "f2")
   ])
-  reds(old: base_old(), new: moved, edges: plan(edges: [edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")]), removals: []) == ""
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: moved, edges: test.claim.layout_witness_join_witness.plan(edges: [test.claim.layout_witness_join_witness.edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")]), removals: []) == ""
 }
 
 test fn a_carried_set_reports_nothing_beyond_preservation() -> Bool {
@@ -141,7 +139,7 @@ test fn a_carried_set_reports_nothing_beyond_preservation() -> Bool {
     row_line(entry: "dag/b/x.dag", function: "f1"),
     row_line(entry: "dag/b/x.dag", function: "f2")
   ])
-  infos(old: base_old(), new: moved, edges: plan(edges: [edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")]), removals: []) == ""
+  test.claim.layout_witness_join_witness.infos(old: test.claim.layout_witness_join_witness.base_old, new: moved, edges: test.claim.layout_witness_join_witness.plan(edges: [test.claim.layout_witness_join_witness.edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")]), removals: []) == ""
 }
 
 fn line_at_is(lines: std.types.List<String>, index: Int, want: String) -> Bool {
@@ -153,20 +151,20 @@ fn line_at_is(lines: std.types.List<String>, index: Int, want: String) -> Bool {
 }
 
 test fn an_equal_join_says_equal_in_its_summary() -> Bool {
-  let findings = gunbc.instruments.layout_witness_join.witness_set_join(old: base_old(), new: base_old(), plan: no_plan(), declared_removals: [], declared_row_removals: [], declared_row_additions: [], declared_row_changes: [], declared_unread: [])
+  let findings = gunbc.instruments.layout_witness_join.witness_set_join(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, plan: test.claim.layout_witness_join_witness.no_plan(), declared_removals: [], declared_row_removals: [], declared_row_additions: [], declared_row_changes: [], declared_unread: [])
   gunbc.instruments.layout_witness_join.join_result_line(findings: findings) == "RESULT\tEQUAL"
 }
 
 test fn a_red_finding_says_not_equal_in_its_summary() -> Bool {
   let fewer = observation(lines: [file_line(path: "dag/a/x.dag"), file_line(path: "dag/a/y.dag"), row_line(entry: "dag/a/x.dag", function: "f1")])
-  let findings = gunbc.instruments.layout_witness_join.witness_set_join(old: base_old(), new: fewer, plan: no_plan(), declared_removals: [], declared_row_removals: [], declared_row_additions: [], declared_row_changes: [], declared_unread: [])
+  let findings = gunbc.instruments.layout_witness_join.witness_set_join(old: test.claim.layout_witness_join_witness.base_old, new: fewer, plan: test.claim.layout_witness_join_witness.no_plan(), declared_removals: [], declared_row_removals: [], declared_row_additions: [], declared_row_changes: [], declared_unread: [])
   gunbc.instruments.layout_witness_join.join_result_line(findings: findings) == "RESULT\tNOT_EQUAL"
-    && line_at_is(lines: gunbc.instruments.layout_witness_join.join_summary_lines(old: base_old(), new: fewer, findings: findings), index: 4, want: "red findings: 1")
+    && test.claim.layout_witness_join_witness.line_at_is(lines: gunbc.instruments.layout_witness_join.join_summary_lines(old: test.claim.layout_witness_join_witness.base_old, new: fewer, findings: findings), index: 4, want: "red findings: 1")
 }
 
 test fn the_summary_counts_the_files_the_channel_could_not_read() -> Bool {
-  let findings = gunbc.instruments.layout_witness_join.witness_set_join(old: base_old(), new: base_old(), plan: no_plan(), declared_removals: [], declared_row_removals: [], declared_row_additions: [], declared_row_changes: [], declared_unread: [])
-  line_at_is(lines: gunbc.instruments.layout_witness_join.join_summary_lines(old: base_old(), new: unread_x(cause: "parse_g0_tokens_remain"), findings: findings), index: 2, want: "unread files: 1")
+  let findings = gunbc.instruments.layout_witness_join.witness_set_join(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, plan: test.claim.layout_witness_join_witness.no_plan(), declared_removals: [], declared_row_removals: [], declared_row_additions: [], declared_row_changes: [], declared_unread: [])
+  test.claim.layout_witness_join_witness.line_at_is(lines: gunbc.instruments.layout_witness_join.join_summary_lines(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.unread_x(cause: "parse_g0_tokens_remain"), findings: findings), index: 2, want: "unread files: 1")
 }
 
 test fn a_lost_row_is_red() -> Bool {
@@ -175,7 +173,7 @@ test fn a_lost_row_is_red() -> Bool {
     file_line(path: "dag/a/y.dag"),
     row_line(entry: "dag/a/x.dag", function: "f1")
   ])
-  reds(old: base_old(), new: fewer, edges: no_plan(), removals: []) == "RED\tROW_LOST\tdag/a/x.dag\tf2"
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: fewer, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []) == "RED\tROW_LOST\tdag/a/x.dag\tf2"
 }
 
 test fn a_gained_row_in_a_retained_file_is_red() -> Bool {
@@ -186,7 +184,7 @@ test fn a_gained_row_in_a_retained_file_is_red() -> Bool {
     row_line(entry: "dag/a/x.dag", function: "f2"),
     row_line(entry: "dag/a/x.dag", function: "f3")
   ])
-  reds(old: base_old(), new: more, edges: no_plan(), removals: []) == "RED\tROW_GAINED\tdag/a/x.dag\tf3"
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: more, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []) == "RED\tROW_GAINED\tdag/a/x.dag\tf3"
 }
 
 test fn an_altered_label_is_red() -> Bool {
@@ -196,7 +194,7 @@ test fn an_altered_label_is_red() -> Bool {
     row_line(entry: "dag/a/x.dag", function: "f1"),
     row_line_labelled(entry: "dag/a/x.dag", function: "f2", label: "another_label")
   ])
-  string_contains(s: reds(old: base_old(), new: relabelled, edges: no_plan(), removals: []), pattern: "RED\tROW_ALTERED\tdag/a/x.dag\tf2")
+  string_contains(s: test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: relabelled, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []), pattern: "RED\tROW_ALTERED\tdag/a/x.dag\tf2")
 }
 
 test fn an_altered_live_tree_disposition_is_red() -> Bool {
@@ -206,7 +204,7 @@ test fn an_altered_live_tree_disposition_is_red() -> Bool {
     row_line(entry: "dag/a/x.dag", function: "f1"),
     row_line_live(entry: "dag/a/x.dag", function: "f2")
   ])
-  string_contains(s: reds(old: base_old(), new: live, edges: no_plan(), removals: []), pattern: "RED\tROW_ALTERED\tdag/a/x.dag\tf2")
+  string_contains(s: test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: live, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []), pattern: "RED\tROW_ALTERED\tdag/a/x.dag\tf2")
 }
 
 test fn a_moved_file_whose_declarations_lost_their_marker_is_red() -> Bool {
@@ -214,7 +212,7 @@ test fn a_moved_file_whose_declarations_lost_their_marker_is_red() -> Bool {
     file_line(path: "dag/b/x.dag"),
     file_line(path: "dag/a/y.dag")
   ])
-  let found = reds(old: base_old(), new: unmarked, edges: plan(edges: [edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")]), removals: [])
+  let found = test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: unmarked, edges: test.claim.layout_witness_join_witness.plan(edges: [test.claim.layout_witness_join_witness.edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")]), removals: [])
   string_contains(s: found, pattern: "RED\tROW_LOST\tdag/a/x.dag\tf1")
     && string_contains(s: found, pattern: "RED\tROW_LOST\tdag/a/x.dag\tf2")
 }
@@ -226,29 +224,29 @@ test fn a_rename_the_plan_does_not_name_is_red() -> Bool {
     row_line(entry: "dag/b/x.dag", function: "f1"),
     row_line(entry: "dag/b/x.dag", function: "f2")
   ])
-  string_contains(s: reds(old: base_old(), new: renamed, edges: no_plan(), removals: []), pattern: "RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf1")
+  string_contains(s: test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: renamed, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []), pattern: "RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf1")
 }
 
 test fn an_undeclared_removal_of_a_file_holding_rows_is_red_row_by_row() -> Bool {
   let without = observation(lines: [file_line(path: "dag/a/y.dag")])
-  reds(old: base_old(), new: without, edges: no_plan(), removals: []) == "RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf1|RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf2"
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: without, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []) == "RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf1|RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf2"
 }
 
 test fn a_declared_removal_of_a_file_holding_rows_is_not_red() -> Bool {
   let without = observation(lines: [file_line(path: "dag/a/y.dag")])
-  reds(old: base_old(), new: without, edges: no_plan(), removals: ["dag/a/x.dag"]) == ""
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: without, edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/x.dag"]) == ""
 }
 
 test fn a_declared_removal_is_still_reported_row_by_row() -> Bool {
   let without = observation(lines: [file_line(path: "dag/a/y.dag")])
-  let found = infos(old: base_old(), new: without, edges: no_plan(), removals: ["dag/a/x.dag"])
+  let found = test.claim.layout_witness_join_witness.infos(old: test.claim.layout_witness_join_witness.base_old, new: without, edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/x.dag"])
   string_contains(s: found, pattern: "INFO\tROW_IN_REMOVED_FILE_DECLARED\tdag/a/x.dag\tf1")
     && string_contains(s: found, pattern: "INFO\tROW_IN_REMOVED_FILE_DECLARED\tdag/a/x.dag\tf2")
 }
 
 test fn a_declaration_for_another_path_does_not_excuse_a_removal() -> Bool {
   let without = observation(lines: [file_line(path: "dag/a/y.dag")])
-  reds(old: base_old(), new: without, edges: no_plan(), removals: ["dag/a/y.dag"])
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: without, edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/y.dag"])
     == "RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf1|RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf2|RED\tDECLARATION_UNUSED\tfile_removals\tdag/a/y.dag"
 }
 
@@ -267,20 +265,20 @@ fn with_f3() -> gunbc.instruments.layout_witness_join.Observation {
 }
 
 test fn a_lost_row_the_caller_declares_removed_is_not_red() -> Bool {
-  reds_rows(old: base_old(), new: without_f2(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: []) == ""
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_f2(), row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: []) == ""
 }
 
 test fn a_declared_lost_row_is_still_reported() -> Bool {
-  infos_rows(old: base_old(), new: without_f2(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: []) == "INFO\tROW_LOST_DECLARED\tdag/a/x.dag\tf2"
+  test.claim.layout_witness_join_witness.infos_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_f2(), row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: []) == "INFO\tROW_LOST_DECLARED\tdag/a/x.dag\tf2"
 }
 
 test fn a_declaration_for_another_row_does_not_excuse_a_lost_row() -> Bool {
-  reds_rows(old: base_old(), new: without_f2(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: [])
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_f2(), row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: [])
     == "RED\tROW_LOST\tdag/a/x.dag\tf2|RED\tDECLARATION_UNUSED\trow_removals\tdag/a/x.dag\tf1"
 }
 
 test fn a_declaration_for_the_function_in_another_file_does_not_excuse_a_lost_row() -> Bool {
-  reds_rows(old: base_old(), new: without_f2(), row_removals: [row_declaration(entry: "dag/a/y.dag", function: "f2")], row_additions: [])
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_f2(), row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/y.dag", function: "f2")], row_additions: [])
     == "RED\tROW_LOST\tdag/a/x.dag\tf2|RED\tDECLARATION_UNUSED\trow_removals\tdag/a/y.dag\tf2"
 }
 
@@ -291,28 +289,28 @@ test fn a_removal_is_declared_against_the_path_the_old_tree_had() -> Bool {
     row_line(entry: "dag/b/x.dag", function: "f1")
   ])
   let edges = plan(edges: [edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")])
-  reds_declared(old: base_old(), new: moved_without_f2, edges: edges, removals: [], row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [], row_changes: [], declared_unread: []) == ""
-    && reds_declared(old: base_old(), new: moved_without_f2, edges: edges, removals: [], row_removals: [row_declaration(entry: "dag/b/x.dag", function: "f2")], row_additions: [], row_changes: [], declared_unread: [])
+  test.claim.layout_witness_join_witness.reds_declared(old: test.claim.layout_witness_join_witness.base_old, new: moved_without_f2, edges: edges, removals: [], row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [], row_changes: [], declared_unread: []) == ""
+    && test.claim.layout_witness_join_witness.reds_declared(old: test.claim.layout_witness_join_witness.base_old, new: moved_without_f2, edges: edges, removals: [], row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/b/x.dag", function: "f2")], row_additions: [], row_changes: [], declared_unread: [])
       == "RED\tROW_LOST\tdag/a/x.dag\tf2|RED\tDECLARATION_UNUSED\trow_removals\tdag/b/x.dag\tf2"
 }
 
 test fn a_gained_row_the_caller_declares_added_is_not_red() -> Bool {
-  reds_rows(old: base_old(), new: with_f3(), row_removals: [], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f3")]) == ""
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.with_f3(), row_removals: [], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f3")]) == ""
 }
 
 test fn a_declared_gained_row_is_still_reported() -> Bool {
-  infos_rows(old: base_old(), new: with_f3(), row_removals: [], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f3")]) == "INFO\tROW_GAINED_DECLARED\tdag/a/x.dag\tf3"
+  test.claim.layout_witness_join_witness.infos_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.with_f3(), row_removals: [], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f3")]) == "INFO\tROW_GAINED_DECLARED\tdag/a/x.dag\tf3"
 }
 
 test fn a_declaration_for_another_row_does_not_excuse_a_gained_row() -> Bool {
-  reds_rows(old: base_old(), new: with_f3(), row_removals: [], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f4")])
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.with_f3(), row_removals: [], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f4")])
     == "RED\tROW_GAINED\tdag/a/x.dag\tf3|RED\tDECLARATION_UNUSED\trow_additions\tdag/a/x.dag\tf4"
 }
 
 test fn a_removal_declaration_does_not_excuse_a_gained_row_nor_the_converse() -> Bool {
-  reds_rows(old: base_old(), new: with_f3(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f3")], row_additions: [])
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.with_f3(), row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f3")], row_additions: [])
     == "RED\tROW_GAINED\tdag/a/x.dag\tf3|RED\tDECLARATION_UNUSED\trow_removals\tdag/a/x.dag\tf3"
-    && reds_rows(old: base_old(), new: without_f2(), row_removals: [], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f2")])
+    && test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_f2(), row_removals: [], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")])
       == "RED\tROW_LOST\tdag/a/x.dag\tf2|RED\tDECLARATION_UNUSED\trow_additions\tdag/a/x.dag\tf2"
 }
 
@@ -324,30 +322,30 @@ test fn a_row_declaration_does_not_excuse_an_altered_row() -> Bool {
     row_line_labelled(entry: "dag/a/x.dag", function: "f2", label: "another_label")
   ])
   string_contains(
-    s: reds_rows(old: base_old(), new: relabelled, row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f2")]),
+    s: test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: relabelled, row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")]),
     pattern: "RED\tROW_ALTERED\tdag/a/x.dag\tf2"
   )
 }
 
 test fn a_row_declaration_does_not_excuse_a_row_in_an_undeclared_removed_file() -> Bool {
   let without = observation(lines: [file_line(path: "dag/a/y.dag")])
-  reds_rows(old: base_old(), new: without, row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f1"), row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [])
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: without, row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f1"), test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [])
     == "RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf1|RED\tROW_IN_REMOVED_FILE\tdag/a/x.dag\tf2|RED\tDECLARATION_UNUSED\trow_removals\tdag/a/x.dag\tf1|RED\tDECLARATION_UNUSED\trow_removals\tdag/a/x.dag\tf2"
 }
 
 test fn a_declaration_for_a_row_that_is_preserved_is_red_as_unused() -> Bool {
-  reds_rows(old: base_old(), new: base_old(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f2")])
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")])
     == "RED\tDECLARATION_UNUSED\trow_removals\tdag/a/x.dag\tf1|RED\tDECLARATION_UNUSED\trow_additions\tdag/a/x.dag\tf2"
-    && !string_contains(s: infos_rows(old: base_old(), new: base_old(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f2")]), pattern: "INFO")
+    && !string_contains(s: test.claim.layout_witness_join_witness.infos_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")]), pattern: "INFO")
 }
 
 test fn a_malformed_row_declaration_is_red() -> Bool {
-  string_contains(s: reds_rows(old: base_old(), new: base_old(), row_removals: ["dag/a/x.dag"], row_additions: []), pattern: "RED\tINPUT_MALFORMED\trow_removals\tdag/a/x.dag")
-    && string_contains(s: reds_rows(old: base_old(), new: base_old(), row_removals: [], row_additions: ["dag/a/x.dag\tf3\textra"]), pattern: "RED\tINPUT_MALFORMED\trow_additions")
+  string_contains(s: test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, row_removals: ["dag/a/x.dag"], row_additions: []), pattern: "RED\tINPUT_MALFORMED\trow_removals\tdag/a/x.dag")
+    && string_contains(s: test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, row_removals: [], row_additions: ["dag/a/x.dag\tf3\textra"]), pattern: "RED\tINPUT_MALFORMED\trow_additions")
 }
 
 test fn a_plan_edge_for_a_file_the_old_tree_lacks_is_red() -> Bool {
-  reds(old: base_old(), new: base_old(), edges: plan(edges: [edge(old_path: "dag/a/gone.dag", new_path: "dag/b/gone.dag")]), removals: []) == "RED\tPLAN_STALE\tdag/a/gone.dag"
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, edges: test.claim.layout_witness_join_witness.plan(edges: [test.claim.layout_witness_join_witness.edge(old_path: "dag/a/gone.dag", new_path: "dag/b/gone.dag")]), removals: []) == "RED\tPLAN_STALE\tdag/a/gone.dag"
 }
 
 test fn two_files_carried_to_one_path_are_red() -> Bool {
@@ -366,7 +364,7 @@ test fn a_malformed_observation_line_is_red() -> Bool {
 
 test fn a_malformed_plan_line_is_red() -> Bool {
   let bad = gunbc.instruments.layout_witness_join.plan_edges_of(text: "dag/a/x.dag\tdag/b/x.dag")
-  string_contains(s: reds(old: base_old(), new: base_old(), edges: bad, removals: []), pattern: "RED\tINPUT_MALFORMED\tplan")
+  string_contains(s: test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, edges: bad, removals: []), pattern: "RED\tINPUT_MALFORMED\tplan")
 }
 
 fn body_pin(entry: String, function: String, was: String, now: String) -> String {
@@ -383,26 +381,26 @@ fn f2_bodied(body: String) -> gunbc.instruments.layout_witness_join.Observation 
 }
 
 test fn a_row_whose_content_is_unchanged_is_preserved_with_no_report() -> Bool {
-  reds_changes(old: base_old(), new: f2_bodied(body: "body_f2"), row_changes: []) == ""
-    && infos_changes(old: base_old(), new: f2_bodied(body: "body_f2"), row_changes: []) == ""
+  test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "body_f2"), row_changes: []) == ""
+    && test.claim.layout_witness_join_witness.infos_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "body_f2"), row_changes: []) == ""
 }
 
 test fn a_claim_edited_under_the_same_name_is_red() -> Bool {
-  reds_changes(old: base_old(), new: f2_bodied(body: "edited"), row_changes: [])
+  test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "edited"), row_changes: [])
     == "RED\tROW_BODY_CHANGED\tdag/a/x.dag\tf2\tbody_f2\tedited"
 }
 
 test fn a_claim_edited_with_its_change_declared_is_reported_and_not_red() -> Bool {
   let pin = [body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited")]
-  reds_changes(old: base_old(), new: f2_bodied(body: "edited"), row_changes: pin) == ""
-    && infos_changes(old: base_old(), new: f2_bodied(body: "edited"), row_changes: pin)
+  test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "edited"), row_changes: pin) == ""
+    && test.claim.layout_witness_join_witness.infos_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "edited"), row_changes: pin)
       == "INFO\tROW_BODY_CHANGED_DECLARED\tdag/a/x.dag\tf2\tbody_f2\tedited"
 }
 
 test fn a_declaration_binds_the_content_it_became_so_a_second_edit_is_red() -> Bool {
   let pin = [body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited")]
   string_contains(
-    s: reds_changes(old: base_old(), new: f2_bodied(body: "edited_again"), row_changes: pin),
+    s: test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "edited_again"), row_changes: pin),
     pattern: "RED\tROW_BODY_CHANGED\tdag/a/x.dag\tf2\tbody_f2\tedited_again"
   )
 }
@@ -410,7 +408,7 @@ test fn a_declaration_binds_the_content_it_became_so_a_second_edit_is_red() -> B
 test fn a_declaration_binds_the_content_it_was_so_another_origin_is_red() -> Bool {
   let pin = [body_pin(entry: "dag/a/x.dag", function: "f2", was: "some_other_body", now: "edited")]
   string_contains(
-    s: reds_changes(old: base_old(), new: f2_bodied(body: "edited"), row_changes: pin),
+    s: test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "edited"), row_changes: pin),
     pattern: "RED\tROW_BODY_CHANGED\tdag/a/x.dag\tf2\tbody_f2\tedited"
   )
 }
@@ -418,13 +416,13 @@ test fn a_declaration_binds_the_content_it_was_so_another_origin_is_red() -> Boo
 test fn a_declaration_for_another_row_does_not_excuse_an_edited_claim() -> Bool {
   let pin = [body_pin(entry: "dag/a/x.dag", function: "f1", was: "body_f2", now: "edited"), body_pin(entry: "dag/a/y.dag", function: "f2", was: "body_f2", now: "edited")]
   string_contains(
-    s: reds_changes(old: base_old(), new: f2_bodied(body: "edited"), row_changes: pin),
+    s: test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.f2_bodied(body: "edited"), row_changes: pin),
     pattern: "RED\tROW_BODY_CHANGED\tdag/a/x.dag\tf2\tbody_f2\tedited"
   )
 }
 
 test fn a_declaration_excusing_no_changed_claim_is_red() -> Bool {
-  reds_changes(old: base_old(), new: base_old(), row_changes: [body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited")])
+  test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, row_changes: [test.claim.layout_witness_join_witness.body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited")])
     == "RED\tROW_BODY_PIN_UNUSED\tdag/a/x.dag\tf2"
 }
 
@@ -436,9 +434,9 @@ test fn a_declaration_is_keyed_by_the_path_the_old_tree_had() -> Bool {
     row_line_bodied(entry: "dag/b/x.dag", function: "f2", body: "edited")
   ])
   let edges = plan(edges: [edge(old_path: "dag/a/x.dag", new_path: "dag/b/x.dag")])
-  reds_declared(old: base_old(), new: moved, edges: edges, removals: [], row_removals: [], row_additions: [], row_changes: [body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited")], declared_unread: []) == ""
+  test.claim.layout_witness_join_witness.reds_declared(old: test.claim.layout_witness_join_witness.base_old, new: moved, edges: edges, removals: [], row_removals: [], row_additions: [], row_changes: [test.claim.layout_witness_join_witness.body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited")], declared_unread: []) == ""
     && string_contains(
-      s: reds_declared(old: base_old(), new: moved, edges: edges, removals: [], row_removals: [], row_additions: [], row_changes: [body_pin(entry: "dag/b/x.dag", function: "f2", was: "body_f2", now: "edited")], declared_unread: []),
+      s: test.claim.layout_witness_join_witness.reds_declared(old: test.claim.layout_witness_join_witness.base_old, new: moved, edges: edges, removals: [], row_removals: [], row_additions: [], row_changes: [test.claim.layout_witness_join_witness.body_pin(entry: "dag/b/x.dag", function: "f2", was: "body_f2", now: "edited")], declared_unread: []),
       pattern: "RED\tROW_BODY_CHANGED\tdag/a/x.dag\tf2"
     )
 }
@@ -451,13 +449,13 @@ test fn a_declaration_does_not_excuse_an_altered_label() -> Bool {
     row_line_labelled(entry: "dag/a/x.dag", function: "f2", label: "another_label")
   ])
   string_contains(
-    s: reds_changes(old: base_old(), new: relabelled, row_changes: [body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "body_f2")]),
+    s: test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: relabelled, row_changes: [test.claim.layout_witness_join_witness.body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "body_f2")]),
     pattern: "RED\tROW_ALTERED\tdag/a/x.dag\tf2"
   )
 }
 
 test fn a_malformed_content_declaration_is_red() -> Bool {
-  string_contains(s: reds_changes(old: base_old(), new: base_old(), row_changes: ["dag/a/x.dag\tf2\tonly_one_digest"]), pattern: "RED\tINPUT_MALFORMED\trow_changes")
+  string_contains(s: test.claim.layout_witness_join_witness.reds_changes(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, row_changes: ["dag/a/x.dag\tf2\tonly_one_digest"]), pattern: "RED\tINPUT_MALFORMED\trow_changes")
 }
 
 test fn a_row_line_without_content_is_malformed() -> Bool {
@@ -474,21 +472,21 @@ fn unread_x(cause: String) -> gunbc.instruments.layout_witness_join.Observation 
 }
 
 test fn rows_of_a_file_the_channel_could_not_read_are_red_unless_declared() -> Bool {
-  reds(old: base_old(), new: unread_x(cause: "parse_g0_tokens_remain"), edges: no_plan(), removals: [])
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.unread_x(cause: "parse_g0_tokens_remain"), edges: test.claim.layout_witness_join_witness.no_plan(), removals: [])
     == "RED\tROW_UNREAD\tdag/a/x.dag\tf1|RED\tROW_UNREAD\tdag/a/x.dag\tf2"
 }
 
 test fn rows_of_a_declared_unreadable_file_are_reported_and_not_red() -> Bool {
   let covered = ["dag/a/x.dag"]
-  reds_unread(old: base_old(), new: unread_x(cause: "parse_g0_tokens_remain"), edges: no_plan(), removals: [], declared_unread: covered) == ""
+  test.claim.layout_witness_join_witness.reds_unread(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.unread_x(cause: "parse_g0_tokens_remain"), edges: test.claim.layout_witness_join_witness.no_plan(), removals: [], declared_unread: covered) == ""
     && string_contains(
-      s: infos_unread(old: base_old(), new: unread_x(cause: "parse_g0_tokens_remain"), edges: no_plan(), removals: [], declared_unread: covered),
+      s: test.claim.layout_witness_join_witness.infos_unread(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.unread_x(cause: "parse_g0_tokens_remain"), edges: test.claim.layout_witness_join_witness.no_plan(), removals: [], declared_unread: covered),
       pattern: "INFO\tROW_UNREAD_DECLARED\tdag/a/x.dag\tf2"
     )
 }
 
 test fn a_declaration_for_another_file_does_not_excuse_an_unread_file() -> Bool {
-  reds_unread(old: base_old(), new: unread_x(cause: "parse_g0_tokens_remain"), edges: no_plan(), removals: [], declared_unread: ["dag/a/y.dag"])
+  test.claim.layout_witness_join_witness.reds_unread(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.unread_x(cause: "parse_g0_tokens_remain"), edges: test.claim.layout_witness_join_witness.no_plan(), removals: [], declared_unread: ["dag/a/y.dag"])
     == "RED\tROW_UNREAD\tdag/a/x.dag\tf1|RED\tROW_UNREAD\tdag/a/x.dag\tf2|RED\tDECLARATION_UNUSED\tunread\tdag/a/y.dag"
 }
 
@@ -552,39 +550,39 @@ fn without_x() -> gunbc.instruments.layout_witness_join.Observation {
 }
 
 test fn a_declared_removal_of_a_file_still_present_is_red() -> Bool {
-  reds(old: base_old(), new: base_old(), edges: no_plan(), removals: ["dag/a/x.dag"]) == "RED\tDECLARATION_UNUSED\tfile_removals\tdag/a/x.dag"
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/x.dag"]) == "RED\tDECLARATION_UNUSED\tfile_removals\tdag/a/x.dag"
 }
 
 test fn a_declared_removal_of_a_file_the_old_tree_never_had_is_red() -> Bool {
-  reds(old: base_old(), new: without_x(), edges: no_plan(), removals: ["dag/a/x.dag", "dag/a/never.dag"])
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_x(), edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/x.dag", "dag/a/never.dag"])
     == "RED\tDECLARATION_UNUSED\tfile_removals\tdag/a/never.dag"
 }
 
 test fn a_declared_removal_of_a_removed_file_holding_no_rows_is_red() -> Bool {
   let without_y = observation(lines: [file_line(path: "dag/a/x.dag"), row_line(entry: "dag/a/x.dag", function: "f1"), row_line(entry: "dag/a/x.dag", function: "f2")])
-  reds(old: base_old(), new: without_y, edges: no_plan(), removals: ["dag/a/y.dag"]) == "RED\tDECLARATION_UNUSED\tfile_removals\tdag/a/y.dag"
-    && string_contains(s: infos(old: base_old(), new: without_y, edges: no_plan(), removals: ["dag/a/y.dag"]), pattern: "INFO\tFILE_REMOVED\tdag/a/y.dag")
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: without_y, edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/y.dag"]) == "RED\tDECLARATION_UNUSED\tfile_removals\tdag/a/y.dag"
+    && string_contains(s: test.claim.layout_witness_join_witness.infos(old: test.claim.layout_witness_join_witness.base_old, new: without_y, edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/y.dag"]), pattern: "INFO\tFILE_REMOVED\tdag/a/y.dag")
 }
 
 test fn a_declared_row_removal_of_a_row_the_new_tree_still_has_is_red() -> Bool {
-  reds_rows(old: base_old(), new: base_old(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [])
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [])
     == "RED\tDECLARATION_UNUSED\trow_removals\tdag/a/x.dag\tf2"
 }
 
 test fn a_declared_unread_file_the_channel_read_is_red() -> Bool {
-  reds_unread(old: base_old(), new: base_old(), edges: no_plan(), removals: [], declared_unread: ["dag/a/x.dag"]) == "RED\tDECLARATION_UNUSED\tunread\tdag/a/x.dag"
+  test.claim.layout_witness_join_witness.reds_unread(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.base_old, edges: test.claim.layout_witness_join_witness.no_plan(), removals: [], declared_unread: ["dag/a/x.dag"]) == "RED\tDECLARATION_UNUSED\tunread\tdag/a/x.dag"
 }
 
 test fn a_declaration_stated_twice_is_red_once() -> Bool {
-  reds(old: base_old(), new: without_x(), edges: no_plan(), removals: ["dag/a/x.dag", "dag/a/x.dag", "dag/a/x.dag"]) == "RED\tDECLARATION_DUPLICATED\tfile_removals\tdag/a/x.dag"
-    && reds_rows(old: base_old(), new: without_f2(), row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f2"), row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [])
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_x(), edges: test.claim.layout_witness_join_witness.no_plan(), removals: ["dag/a/x.dag", "dag/a/x.dag", "dag/a/x.dag"]) == "RED\tDECLARATION_DUPLICATED\tfile_removals\tdag/a/x.dag"
+    && test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.without_f2(), row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2"), test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f2")], row_additions: [])
       == "RED\tDECLARATION_DUPLICATED\trow_removals\tdag/a/x.dag\tf2"
-    && reds_rows(old: base_old(), new: with_f3(), row_removals: [], row_additions: [row_declaration(entry: "dag/a/x.dag", function: "f3"), row_declaration(entry: "dag/a/x.dag", function: "f3")])
+    && test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.with_f3(), row_removals: [], row_additions: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f3"), test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f3")])
       == "RED\tDECLARATION_DUPLICATED\trow_additions\tdag/a/x.dag\tf3"
-    && reds_unread(old: base_old(), new: unread_x(cause: "parse_g0_tokens_remain"), edges: no_plan(), removals: [], declared_unread: ["dag/a/x.dag", "dag/a/x.dag"])
+    && test.claim.layout_witness_join_witness.reds_unread(old: test.claim.layout_witness_join_witness.base_old, new: test.claim.layout_witness_join_witness.unread_x(cause: "parse_g0_tokens_remain"), edges: test.claim.layout_witness_join_witness.no_plan(), removals: [], declared_unread: ["dag/a/x.dag", "dag/a/x.dag"])
       == "RED\tDECLARATION_DUPLICATED\tunread\tdag/a/x.dag"
     && reds_changes(
-      old: base_old(),
+      old: test.claim.layout_witness_join_witness.base_old,
       new: f2_bodied(body: "edited"),
       row_changes: [body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited"), body_pin(entry: "dag/a/x.dag", function: "f2", was: "body_f2", now: "edited")]
     ) == "RED\tDECLARATION_DUPLICATED\trow_changes\tdag/a/x.dag\tf2"
@@ -592,8 +590,8 @@ test fn a_declaration_stated_twice_is_red_once() -> Bool {
 
 test fn a_declaration_excuses_only_the_row_it_names() -> Bool {
   let neither = observation(lines: [file_line(path: "dag/a/x.dag"), file_line(path: "dag/a/y.dag")])
-  reds_rows(old: base_old(), new: neither, row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: []) == "RED\tROW_LOST\tdag/a/x.dag\tf2"
-    && infos_rows(old: base_old(), new: neither, row_removals: [row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: []) == "INFO\tROW_LOST_DECLARED\tdag/a/x.dag\tf1|RED\tROW_LOST\tdag/a/x.dag\tf2"
+  test.claim.layout_witness_join_witness.reds_rows(old: test.claim.layout_witness_join_witness.base_old, new: neither, row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: []) == "RED\tROW_LOST\tdag/a/x.dag\tf2"
+    && test.claim.layout_witness_join_witness.infos_rows(old: test.claim.layout_witness_join_witness.base_old, new: neither, row_removals: [test.claim.layout_witness_join_witness.row_declaration(entry: "dag/a/x.dag", function: "f1")], row_additions: []) == "INFO\tROW_LOST_DECLARED\tdag/a/x.dag\tf1|RED\tROW_LOST\tdag/a/x.dag\tf2"
 }
 
 fn six_old() -> gunbc.instruments.layout_witness_join.Observation {
@@ -661,8 +659,8 @@ test fn rows_in_an_added_file_are_introduced_not_red() -> Bool {
     row_line(entry: "dag/a/x.dag", function: "f2"),
     row_line(entry: "dag/c/z.dag", function: "g1")
   ])
-  reds(old: base_old(), new: added, edges: no_plan(), removals: []) == ""
-    && string_contains(s: infos(old: base_old(), new: added, edges: no_plan(), removals: []), pattern: "INFO\tROW_INTRODUCED\tdag/c/z.dag\tg1")
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: added, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []) == ""
+    && string_contains(s: test.claim.layout_witness_join_witness.infos(old: test.claim.layout_witness_join_witness.base_old, new: added, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []), pattern: "INFO\tROW_INTRODUCED\tdag/c/z.dag\tg1")
 }
 
 test fn removing_a_file_holding_no_rows_is_reported_not_red() -> Bool {
@@ -671,8 +669,8 @@ test fn removing_a_file_holding_no_rows_is_reported_not_red() -> Bool {
     row_line(entry: "dag/a/x.dag", function: "f1"),
     row_line(entry: "dag/a/x.dag", function: "f2")
   ])
-  reds(old: base_old(), new: without, edges: no_plan(), removals: []) == ""
-    && string_contains(s: infos(old: base_old(), new: without, edges: no_plan(), removals: []), pattern: "INFO\tFILE_REMOVED\tdag/a/y.dag")
+  test.claim.layout_witness_join_witness.reds(old: test.claim.layout_witness_join_witness.base_old, new: without, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []) == ""
+    && string_contains(s: test.claim.layout_witness_join_witness.infos(old: test.claim.layout_witness_join_witness.base_old, new: without, edges: test.claim.layout_witness_join_witness.no_plan(), removals: []), pattern: "INFO\tFILE_REMOVED\tdag/a/y.dag")
 }
 
 test fn the_line_the_observer_writes_for_a_discovery_row_is_the_row_the_join_reads() -> Bool {

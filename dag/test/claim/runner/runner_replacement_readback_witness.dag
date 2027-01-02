@@ -637,13 +637,14 @@ test fn the_drain_leg_drains_the_retirees_once_the_kept_slots_have_run_a_job() -
     std.optional.Absent => false
     std.optional.Present { value: subject } =>
       let incoming = gunbc.runner.runner_replacement_readback.replacement_incoming_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+      let wanted = test.claim.runner.runner_replacement_readback_witness.wanted_units(subject: subject, incoming: incoming)
       match incoming {
         gunbc.runner.runner_replacement_readback.IncomingUnresolved { cause: _ } => false
         _ =>
           drain_leg_drains_everything(
             subject: subject,
-            live: wanted_units(subject: subject, incoming: incoming),
-            proven_units: wanted_units(subject: subject, incoming: incoming),
+            live: wanted,
+            proven_units: wanted,
           )
       }
   }

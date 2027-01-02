@@ -1,36 +1,45 @@
 module test.claim.fabric.fabric_storage_seal_witness
 
-fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn probe_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
+}
+
+fn refusal_row(source: String, rendered: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.fabric.fabric_storage_seal_witness.probe_fixture(source),
+    rendered_path: rendered,
+    rows: rows,
   )
 }
 
-fn seal_row(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
-      gunbc.instruments.multi_module_compile_fixture.class_is("SoleConstructorViolation"),
-      gunbc.instruments.multi_module_compile_fixture.subject_is(subject),
-      gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    ),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+fn emitted_row(source: String, rendered: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: test.claim.fabric.fabric_storage_seal_witness.probe_fixture(source),
+    emitted_file: rendered,
+    includes: [join(["fn f", "("], "")],
+    excludes: [],
   )
 }
 
-fn blocking_delta_row(hostile: String, safe: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hostile)),
-    source_b: safe,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: cmp, k: k),
-  )
+fn missing_export(name: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic {
+  gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: name)
 }
+
+fn seal_violation(type_name: String) -> gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic {
+  gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: type_name)
+}
+
+fn value_passed_source(name: String, type_path: String) -> String {
+  join(["module ", name, "\nfn f(store: ", type_path, ") -> ", type_path, " {\n  store\n}\n"], "")
+}
+
+data file_root_path_mint_mended_source: String = "module probe_file_root_path_mint\nfn f(n: std.types.NonEmptyStr) -> std.types.NonEmptyStr {\n  n\n}\n"
+
+data put_fold_mended_source: String = "module probe_put_fold_import\nfn f() -> Int {\n  1\n}\n"
+
+data local_files_mended_source: String = "module probe_local_files_store_path\nfn f(ops: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations) -> gunbc.fabric.fabric_storage_client.FabricStorageBinding {\n  gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }\n}\n"
 
 data workspace_allocation_literal: String = "module probe_workspace_allocation_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> WorkspaceAllocationStore {\n  WorkspaceAllocationStore { binding: b }\n}\n"
 
@@ -38,15 +47,11 @@ data workspace_allocation_cast: String = "module probe_workspace_allocation_cast
 
 data workspace_allocation_lawful: String = "module probe_workspace_allocation_lawful\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f(b: FabricStorageBinding) -> WorkspaceAllocationStore {\n  workspace_allocation_store(binding: b)\n}\n"
 
-data workspace_allocation_baseline: String = "module probe_workspace_allocation_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-
 data workspace_metrics_literal: String = "module probe_workspace_metrics_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_metrics { WorkspaceMetricsStore, workspace_metrics_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> WorkspaceMetricsStore {\n  WorkspaceMetricsStore { binding: b, member: m }\n}\n"
 
 data workspace_metrics_cast: String = "module probe_workspace_metrics_cast\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_metrics { WorkspaceMetricsStore, workspace_metrics_store }\nfn f(r: NonEmptyStr) -> WorkspaceMetricsStore {\n  r as WorkspaceMetricsStore\n}\n"
 
 data workspace_metrics_lawful: String = "module probe_workspace_metrics_lawful\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_metrics { WorkspaceMetricsStore, workspace_metrics_store }\nfn f(b: FabricStorageBinding) -> WorkspaceMetricsStore {\n  workspace_metrics_store(binding: b)\n}\n"
-
-data workspace_metrics_baseline: String = "module probe_workspace_metrics_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_metrics { WorkspaceMetricsStore, workspace_metrics_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
 data workspace_milestone_literal: String = "module probe_workspace_milestone_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_milestones { WorkspaceMilestoneStore, workspace_milestone_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> WorkspaceMilestoneStore {\n  WorkspaceMilestoneStore { binding: b, member: m }\n}\n"
 
@@ -54,15 +59,11 @@ data workspace_milestone_cast: String = "module probe_workspace_milestone_cast\n
 
 data workspace_milestone_lawful: String = "module probe_workspace_milestone_lawful\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_milestones { WorkspaceMilestoneStore, workspace_milestone_store }\nfn f(b: FabricStorageBinding) -> WorkspaceMilestoneStore {\n  workspace_milestone_store(binding: b)\n}\n"
 
-data workspace_milestone_baseline: String = "module probe_workspace_milestone_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_milestones { WorkspaceMilestoneStore, workspace_milestone_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-
 data workspace_release_literal: String = "module probe_workspace_release_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_release { WorkspaceReleaseStore, workspace_release_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> WorkspaceReleaseStore {\n  WorkspaceReleaseStore { binding: b, member: m }\n}\n"
 
 data workspace_release_cast: String = "module probe_workspace_release_cast\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_release { WorkspaceReleaseStore, workspace_release_store }\nfn f(r: NonEmptyStr) -> WorkspaceReleaseStore {\n  r as WorkspaceReleaseStore\n}\n"
 
 data workspace_release_lawful: String = "module probe_workspace_release_lawful\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_release { WorkspaceReleaseStore, workspace_release_store }\nfn f(b: FabricStorageBinding) -> WorkspaceReleaseStore {\n  workspace_release_store(binding: b)\n}\n"
-
-data workspace_release_baseline: String = "module probe_workspace_release_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_allocation_release { WorkspaceReleaseStore, workspace_release_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
 data workspace_acquisition_literal: String = "module probe_workspace_acquisition_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_acquisition_invocation { WorkspaceAcquisitionStore, workspace_acquisition_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> WorkspaceAcquisitionStore {\n  WorkspaceAcquisitionStore { binding: b, actor_member: m, protocol_member: m }\n}\n"
 
@@ -70,23 +71,17 @@ data workspace_acquisition_cast: String = "module probe_workspace_acquisition_ca
 
 data workspace_acquisition_lawful: String = "module probe_workspace_acquisition_lawful\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_acquisition_invocation { WorkspaceAcquisitionStore, workspace_acquisition_store }\nfn f(b: FabricStorageBinding) -> WorkspaceAcquisitionStore {\n  workspace_acquisition_store(binding: b)\n}\n"
 
-data workspace_acquisition_baseline: String = "module probe_workspace_acquisition_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_acquisition_invocation { WorkspaceAcquisitionStore, workspace_acquisition_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-
 data workspace_gateway_literal: String = "module probe_workspace_gateway_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_gateway_store { WorkspaceGatewayStore, workspace_gateway_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> WorkspaceGatewayStore {\n  WorkspaceGatewayStore { binding: b, member: m }\n}\n"
 
 data workspace_gateway_cast: String = "module probe_workspace_gateway_cast\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_gateway_store { WorkspaceGatewayStore, workspace_gateway_store }\nfn f(r: NonEmptyStr) -> WorkspaceGatewayStore {\n  r as WorkspaceGatewayStore\n}\n"
 
 data workspace_gateway_lawful: String = "module probe_workspace_gateway_lawful\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_gateway_store { WorkspaceGatewayStore, workspace_gateway_store }\nfn f(b: FabricStorageBinding) -> WorkspaceGatewayStore {\n  workspace_gateway_store(binding: b)\n}\n"
 
-data workspace_gateway_baseline: String = "module probe_workspace_gateway_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.workspace_gateway_store { WorkspaceGatewayStore, workspace_gateway_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-
 data tailnet_door_cutover_literal: String = "module probe_tailnet_door_cutover_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.live_deploy.tailnet_door_cutover_host { TailnetDoorCutoverStore, tailnet_door_cutover_store }\nfn f(b: FabricStorageBinding, m: NonEmptyStr) -> TailnetDoorCutoverStore {\n  TailnetDoorCutoverStore { binding: b, member: m }\n}\n"
 
 data tailnet_door_cutover_cast: String = "module probe_tailnet_door_cutover_cast\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.live_deploy.tailnet_door_cutover_host { TailnetDoorCutoverStore, tailnet_door_cutover_store }\nfn f(r: NonEmptyStr) -> TailnetDoorCutoverStore {\n  r as TailnetDoorCutoverStore\n}\n"
 
 data tailnet_door_cutover_lawful: String = "module probe_tailnet_door_cutover_lawful\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.live_deploy.tailnet_door_cutover_host { TailnetDoorCutoverStore, tailnet_door_cutover_store }\nfn f(b: FabricStorageBinding) -> TailnetDoorCutoverStore {\n  tailnet_door_cutover_store(binding: b)\n}\n"
-
-data tailnet_door_cutover_baseline: String = "module probe_tailnet_door_cutover_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageBinding }\nimport gunbc.live_deploy.tailnet_door_cutover_host { TailnetDoorCutoverStore, tailnet_door_cutover_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
 data file_root_literal: String = "module probe_file_root_literal\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_file_store { FabricStorageOperations }\nfn f(r: NonEmptyStr) -> FabricStorageOperations {\n  FabricStorageOperations { objects: r, heads: r, entry_mode: none }\n}\n"
 
@@ -96,122 +91,126 @@ data file_root_path_mint: String = "module probe_file_root_path_mint\nimport std
 
 data file_root_lawful_mint: String = "module probe_file_root_lawful_mint\nimport std.types { String }\nimport gunbc.fabric.fabric_storage_file_store { fabric_store_open, fabric_storage_slots, FabricStoreReady, FabricStoreUnready }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nfn f(i: HostDashboardInstance) -> String {\n  match fabric_store_open(members: fabric_storage_slots, instance: i, entry_mode: none) {\n    FabricStoreReady { store: _ } => \"lawful\"\n    FabricStoreUnready { area: a, detail: _ } => a\n  }\n}\n"
 
-data file_root_baseline: String = "module probe_file_root_baseline\nimport std.types { String }\nimport gunbc.fabric.fabric_storage_file_store { fabric_store_open, fabric_storage_slots, FabricStoreReady, FabricStoreUnready }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nfn f(i: HostDashboardInstance) -> String {\n  \"lawful route: the one mint over a declared chain and a business key\"\n}\n"
-
 data file_root_unsealed_analogue: String = "module probe_file_root_unsealed_analogue\nimport std.types { NonEmptyStr }\nimport extdeps.access.posix { FileMode }\ntype OpsAnalogue {\n  objects: NonEmptyStr\n  heads: NonEmptyStr\n  entry_mode: FileMode?\n}\nfn f(r: NonEmptyStr) -> OpsAnalogue {\n  OpsAnalogue { objects: r, heads: r, entry_mode: none }\n}\n"
 
-data local_files_store_path: String = "module probe_local_files_store_path\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_root }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f() -> WorkspaceAllocationStore {\n  workspace_allocation_store(binding: FabricStorageLocalFiles { root: fabric_storage_file_root(root: \"/any/literal\") })\n}\n"
-
-data local_files_baseline: String = "module probe_local_files_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_root }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-
-test data a_forged_workspace_allocation_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_allocation_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAllocationStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_workspace_allocation_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_allocation_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAllocationStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_workspace_allocation_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: workspace_allocation_lawful, safe: workspace_allocation_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    seal_row(source: workspace_allocation_lawful, subject: "WorkspaceAllocationStore", k: 0),
-  ])
-
-test data a_forged_workspace_metrics_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_metrics_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMetricsStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_workspace_metrics_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_metrics_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMetricsStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_workspace_metrics_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: workspace_metrics_lawful, safe: workspace_metrics_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    seal_row(source: workspace_metrics_lawful, subject: "WorkspaceMetricsStore", k: 0),
-  ])
-
-test data a_forged_workspace_milestone_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_milestone_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMilestoneStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_workspace_milestone_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_milestone_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMilestoneStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_workspace_milestone_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: workspace_milestone_lawful, safe: workspace_milestone_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    seal_row(source: workspace_milestone_lawful, subject: "WorkspaceMilestoneStore", k: 0),
-  ])
-
-test data a_forged_workspace_release_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_release_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceReleaseStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_workspace_release_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_release_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceReleaseStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_workspace_release_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: workspace_release_lawful, safe: workspace_release_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    seal_row(source: workspace_release_lawful, subject: "WorkspaceReleaseStore", k: 0),
-  ])
-
-test data a_forged_workspace_acquisition_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_acquisition_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAcquisitionStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_workspace_acquisition_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_acquisition_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAcquisitionStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_workspace_acquisition_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: workspace_acquisition_lawful, safe: workspace_acquisition_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    seal_row(source: workspace_acquisition_lawful, subject: "WorkspaceAcquisitionStore", k: 0),
-  ])
-
-test data a_forged_workspace_gateway_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_gateway_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceGatewayStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_workspace_gateway_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: workspace_gateway_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceGatewayStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_workspace_gateway_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: workspace_gateway_lawful, safe: workspace_gateway_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    seal_row(source: workspace_gateway_lawful, subject: "WorkspaceGatewayStore", k: 0),
-  ])
-
-test data a_forged_tailnet_door_cutover_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: tailnet_door_cutover_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "TailnetDoorCutoverStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_tailnet_door_cutover_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: tailnet_door_cutover_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "TailnetDoorCutoverStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_tailnet_door_cutover_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: tailnet_door_cutover_lawful, safe: tailnet_door_cutover_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-    seal_row(source: tailnet_door_cutover_lawful, subject: "TailnetDoorCutoverStore", k: 0),
-  ])
-
-test data the_same_record_without_the_seal_is_constructed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: file_root_unsealed_analogue, diagnostic_class: "SoleConstructorViolation", subject_name: "OpsAnalogue", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
-
-test data a_forged_file_root_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: file_root_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "FabricStorageOperations", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data a_forged_file_root_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: file_root_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "FabricStorageOperations", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_deleted_path_mint_is_no_longer_reachable_from_any_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: file_root_path_mint, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_root", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
-test data the_lawful_fabric_store_mint_is_reachable: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  blocking_delta_row(hostile: file_root_lawful_mint, safe: file_root_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
-
-test data the_local_files_binding_no_longer_takes_a_path_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: local_files_store_path, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_root", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
+data local_files_store_path: String = "module probe_local_files_store_path\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_root }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f() -> WorkspaceAllocationStore {\n  workspace_allocation_store(binding: FabricStorageLocalFiles { operations: fabric_storage_file_root(root: \"/any/literal\") })\n}\n"
 
 data put_fold_import: String = "module probe_put_fold_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_put_from_create }\nfn f() -> Int {\n  1\n}\n"
 
 data put_lawful_import: String = "module probe_put_lawful_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_put }\nfn f() -> Int {\n  1\n}\n"
 
+test data a_forged_workspace_allocation_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_allocation_literal, rendered: "src/probe_workspace_allocation_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceAllocationStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_allocation_literal", type_path: "gunbc.workspace_allocation_store.WorkspaceAllocationStore"), rendered: "src/probe_workspace_allocation_literal.rs"),
+  ])
+test data a_forged_workspace_allocation_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_allocation_cast, rendered: "src/probe_workspace_allocation_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceAllocationStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_allocation_cast", type_path: "gunbc.workspace_allocation_store.WorkspaceAllocationStore"), rendered: "src/probe_workspace_allocation_cast.rs"),
+  ])
+test data the_lawful_workspace_allocation_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_allocation_lawful, rendered: "src/probe_workspace_allocation_lawful.rs")
+test data a_forged_workspace_metrics_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_metrics_literal, rendered: "src/probe_workspace_metrics_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceMetricsStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_metrics_literal", type_path: "gunbc.workspace_allocation_metrics.WorkspaceMetricsStore"), rendered: "src/probe_workspace_metrics_literal.rs"),
+  ])
+test data a_forged_workspace_metrics_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_metrics_cast, rendered: "src/probe_workspace_metrics_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceMetricsStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_metrics_cast", type_path: "gunbc.workspace_allocation_metrics.WorkspaceMetricsStore"), rendered: "src/probe_workspace_metrics_cast.rs"),
+  ])
+test data the_lawful_workspace_metrics_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_metrics_lawful, rendered: "src/probe_workspace_metrics_lawful.rs")
+test data a_forged_workspace_milestone_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_milestone_literal, rendered: "src/probe_workspace_milestone_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceMilestoneStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_milestone_literal", type_path: "gunbc.workspace_allocation_milestones.WorkspaceMilestoneStore"), rendered: "src/probe_workspace_milestone_literal.rs"),
+  ])
+test data a_forged_workspace_milestone_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_milestone_cast, rendered: "src/probe_workspace_milestone_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceMilestoneStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_milestone_cast", type_path: "gunbc.workspace_allocation_milestones.WorkspaceMilestoneStore"), rendered: "src/probe_workspace_milestone_cast.rs"),
+  ])
+test data the_lawful_workspace_milestone_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_milestone_lawful, rendered: "src/probe_workspace_milestone_lawful.rs")
+test data a_forged_workspace_release_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_release_literal, rendered: "src/probe_workspace_release_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceReleaseStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_release_literal", type_path: "gunbc.workspace_allocation_release.WorkspaceReleaseStore"), rendered: "src/probe_workspace_release_literal.rs"),
+  ])
+test data a_forged_workspace_release_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_release_cast, rendered: "src/probe_workspace_release_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceReleaseStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_release_cast", type_path: "gunbc.workspace_allocation_release.WorkspaceReleaseStore"), rendered: "src/probe_workspace_release_cast.rs"),
+  ])
+test data the_lawful_workspace_release_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_release_lawful, rendered: "src/probe_workspace_release_lawful.rs")
+test data a_forged_workspace_acquisition_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_acquisition_literal, rendered: "src/probe_workspace_acquisition_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceAcquisitionStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_acquisition_literal", type_path: "gunbc.workspace_acquisition_invocation.WorkspaceAcquisitionStore"), rendered: "src/probe_workspace_acquisition_literal.rs"),
+  ])
+test data a_forged_workspace_acquisition_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_acquisition_cast, rendered: "src/probe_workspace_acquisition_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceAcquisitionStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_acquisition_cast", type_path: "gunbc.workspace_acquisition_invocation.WorkspaceAcquisitionStore"), rendered: "src/probe_workspace_acquisition_cast.rs"),
+  ])
+test data the_lawful_workspace_acquisition_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_acquisition_lawful, rendered: "src/probe_workspace_acquisition_lawful.rs")
+test data a_forged_workspace_gateway_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_gateway_literal, rendered: "src/probe_workspace_gateway_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceGatewayStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_gateway_literal", type_path: "gunbc.workspace_gateway_store.WorkspaceGatewayStore"), rendered: "src/probe_workspace_gateway_literal.rs"),
+  ])
+test data a_forged_workspace_gateway_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_gateway_cast, rendered: "src/probe_workspace_gateway_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("WorkspaceGatewayStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_workspace_gateway_cast", type_path: "gunbc.workspace_gateway_store.WorkspaceGatewayStore"), rendered: "src/probe_workspace_gateway_cast.rs"),
+  ])
+test data the_lawful_workspace_gateway_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.workspace_gateway_lawful, rendered: "src/probe_workspace_gateway_lawful.rs")
+test data a_forged_tailnet_door_cutover_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.tailnet_door_cutover_literal, rendered: "src/probe_tailnet_door_cutover_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("TailnetDoorCutoverStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_tailnet_door_cutover_literal", type_path: "gunbc.live_deploy.tailnet_door_cutover_host.TailnetDoorCutoverStore"), rendered: "src/probe_tailnet_door_cutover_literal.rs"),
+  ])
+test data a_forged_tailnet_door_cutover_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.tailnet_door_cutover_cast, rendered: "src/probe_tailnet_door_cutover_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("TailnetDoorCutoverStore")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_tailnet_door_cutover_cast", type_path: "gunbc.live_deploy.tailnet_door_cutover_host.TailnetDoorCutoverStore"), rendered: "src/probe_tailnet_door_cutover_cast.rs"),
+  ])
+test data the_lawful_tailnet_door_cutover_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.tailnet_door_cutover_lawful, rendered: "src/probe_tailnet_door_cutover_lawful.rs")
+test data the_same_record_without_the_seal_is_constructed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.file_root_unsealed_analogue, rendered: "src/probe_file_root_unsealed_analogue.rs")
+test data a_forged_file_root_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.file_root_literal, rendered: "src/probe_file_root_literal.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("FabricStorageOperations")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_file_root_literal", type_path: "gunbc.fabric.fabric_storage_file_store.FabricStorageOperations"), rendered: "src/probe_file_root_literal.rs"),
+  ])
+test data a_forged_file_root_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.file_root_cast, rendered: "src/probe_file_root_cast.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.seal_violation("FabricStorageOperations")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.value_passed_source(name: "probe_file_root_cast", type_path: "gunbc.fabric.fabric_storage_file_store.FabricStorageOperations"), rendered: "src/probe_file_root_cast.rs"),
+  ])
+test data the_deleted_path_mint_is_no_longer_reachable_from_any_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.file_root_path_mint, rendered: "src/probe_file_root_path_mint.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.missing_export("fabric_storage_file_root")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.file_root_path_mint_mended_source, rendered: "src/probe_file_root_path_mint.rs"),
+  ])
+test data the_lawful_fabric_store_mint_is_reachable: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.file_root_lawful_mint, rendered: "src/probe_file_root_lawful_mint.rs")
+test data the_local_files_binding_no_longer_takes_a_path_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.local_files_store_path, rendered: "src/probe_local_files_store_path.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "fabric_storage_file_root"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:fabric_storage_file_root"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'fabric_storage_file_root' in probe_local_…")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.local_files_mended_source, rendered: "src/probe_local_files_store_path.rs"),
+  ])
 test data the_outcome_taking_put_fold_is_not_exported: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: put_fold_import, diagnostic_class: "MissingExport", subject_name: "fabric_storage_put_from_create", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
-
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.fabric.fabric_storage_seal_witness.refusal_row(source: test.claim.fabric.fabric_storage_seal_witness.put_fold_import, rendered: "src/probe_put_fold_import.rs", rows: [test.claim.fabric.fabric_storage_seal_witness.missing_export("fabric_storage_put_from_create")]),
+    test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.put_fold_mended_source, rendered: "src/probe_put_fold_import.rs"),
+  ])
 test data the_lawful_put_is_exported: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: put_lawful_import, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_put", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
+  test.claim.fabric.fabric_storage_seal_witness.emitted_row(source: test.claim.fabric.fabric_storage_seal_witness.put_lawful_import, rendered: "src/probe_put_lawful_import.rs")

@@ -647,20 +647,16 @@ pub(crate) fn compile_to_provider_fixed_point(
     pool: &dyn Fn(&str) -> PoolAnswer,
     closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
 ) -> Result<Rc<ResolvedPipelineResult>, String> {
-    compile_in_closed_pool(
-        sources,
-        compile::default_compile_pipeline_options(),
-        pool,
-        closure_of,
-    )
-    .map(|(_, resolved)| resolved)
-    .map_err(ResolveFailure::into_message)
+    let options = compile::default_compile_pipeline_options();
+    compile_in_closed_pool(sources, |_| options.clone(), pool, closure_of)
+        .map(|(_, resolved)| resolved)
+        .map_err(ResolveFailure::into_message)
 }
 
 #[allow(clippy::type_complexity)]
 pub(super) fn compile_in_closed_pool(
     sources: Vec<Rc<SourceFile>>,
-    options: Rc<CompilePipelineOptions>,
+    mut options: impl FnMut(&[Rc<SourceFile>]) -> Rc<CompilePipelineOptions>,
     pool: &dyn Fn(&str) -> PoolAnswer,
     closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
 ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
@@ -669,7 +665,7 @@ pub(super) fn compile_in_closed_pool(
         |sources| {
             compile::compile_to_resolved_with_options(
                 Rc::new(sources.iter().cloned().collect()),
-                options.clone(),
+                options(sources),
             )
         },
         |_, _| Ok(None),

@@ -63,26 +63,26 @@ fn workspace_transcript_rate_root_command(root: gunbc.fabric.workspace_source.Wo
   extdeps.tools.findutils.find_regular_file_size_mtime_command(root: root.path as String)
 }
 
-fn workspace_transcript_rate_root_reading(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, run: extdeps.shell.exec.ProcessRunOutcome) -> TranscriptRootReading {
+fn workspace_transcript_rate_root_reading(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, run: extdeps.shell.exec.ProcessRunOutcome) -> gunbc.fabric.workspace_transcript_rate.TranscriptRootReading {
   match run {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => TranscriptRootRefused { root: root, detail: join([p as String, " did not run: ", c as String], "") }
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: root, detail: "the program could not be started" }
     extdeps.shell.exec.ProcessRan { observation: o } =>
       if o.exit_code != 0 {
-        TranscriptRootRefused { root: root, detail: join(["find exited ", to_string(o.exit_code), " reading ", root.path as String, ": ", o.stderr], "") }
+        gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: root, detail: join(["find exited ", to_string(o.exit_code), " reading ", root.path as String], "") }
       } else {
-        workspace_transcript_rate_lines(root: root, lines: filter(split(o.stdout, separator: "\n"), l => l != ""), files: [])
+        gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_lines(root: root, lines: filter(split(o.stdout, separator: "\n"), l => l != ""), files: [], number: 1)
       }
   }
 }
 
-fn workspace_transcript_rate_lines(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, lines: std.types.List<String>, files: std.types.List<TranscriptFileStat>) -> TranscriptRootReading {
+fn workspace_transcript_rate_lines(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, lines: std.types.List<String>, files: std.types.List<gunbc.fabric.workspace_transcript_rate.TranscriptFileStat>, number: Int) -> gunbc.fabric.workspace_transcript_rate.TranscriptRootReading {
   match lines {
     std.algebra.Empty => TranscriptRootRead { files: files }
     std.algebra.Cons { head: l, tail: rest } =>
       match workspace_transcript_rate_line(root: root, line: l) {
-        TranscriptLineUnparsed { line: bad } => TranscriptRootRefused { root: root, detail: concat("find printed a line that is not a size, mtime and path record: ", bad) }
-        TranscriptLineOther => workspace_transcript_rate_lines(root: root, lines: rest, files: files)
-        TranscriptLineFile { stat: s } => workspace_transcript_rate_lines(root: root, lines: rest, files: std.algebra.Cons { head: s, tail: files })
+        gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {} => gunbc.fabric.workspace_transcript_rate.TranscriptRootRefused { root: root, detail: join(["find printed a line that is not a size, mtime and path record at line ", to_string(number)], "") }
+        gunbc.fabric.workspace_transcript_rate.TranscriptLineOther => gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_lines(root: root, lines: rest, files: files, number: number + 1)
+        gunbc.fabric.workspace_transcript_rate.TranscriptLineFile { stat: s } => gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_lines(root: root, lines: rest, files: std.algebra.Cons { head: s, tail: files }, number: number + 1)
       }
   }
 }
@@ -90,29 +90,29 @@ fn workspace_transcript_rate_lines(root: gunbc.fabric.workspace_source.Workspace
 type TranscriptLine
   = TranscriptLineFile { stat: TranscriptFileStat }
   | TranscriptLineOther
-  | TranscriptLineUnparsed { line: String }
+  | TranscriptLineUnparsed {}
 
 fn workspace_transcript_rate_line(root: gunbc.fabric.workspace_source.WorkspaceSourceRoot, line: String) -> TranscriptLine {
   match split(line, separator: "\t") {
     std.algebra.Cons { head: size_text, tail: std.algebra.Cons { head: mtime_text, tail: std.algebra.Cons { head: first, tail: more } } } => {
       let relative = join(std.algebra.Cons { head: first, tail: more }, "\t")
       match parse_int(s: size_text) {
-        std.optional.Absent => TranscriptLineUnparsed { line: line }
+        std.optional.Absent => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
         std.optional.Present { value: n } =>
           match workspace_transcript_rate_mtime(text: mtime_text) {
-            std.optional.Absent => TranscriptLineUnparsed { line: line }
+            std.optional.Absent => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
             std.optional.Present { value: t } =>
               if n < 0 || relative == "" {
-                TranscriptLineUnparsed { line: line }
+                gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
               } else {
                 workspace_transcript_rate_classify(stat: TranscriptFileStat { member: gunbc.fabric.workspace_source.workspace_root_member(root: root, relative: relative) as std.types.NonEmptyStr, size: std.measure.byte_size(count: n), mtime: t })
               }
           }
       }
     }
-    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Empty } } => TranscriptLineUnparsed { line: line }
-    std.algebra.Cons { head: _, tail: std.algebra.Empty } => TranscriptLineUnparsed { line: line }
-    std.algebra.Empty => TranscriptLineUnparsed { line: line }
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Empty } } => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
+    std.algebra.Cons { head: _, tail: std.algebra.Empty } => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
+    std.algebra.Empty => gunbc.fabric.workspace_transcript_rate.TranscriptLineUnparsed {}
   }
 }
 
@@ -357,7 +357,7 @@ fn workspace_transcript_rate_row_line(index: Int, r: TranscriptAppendInterval) -
     " files_removed=", to_string(r.files_removed),
     " files_rewritten_same_size=", to_string(r.files_rewritten_same_size),
     " truncations=", to_string(length(r.truncations)),
-    join(map(r.truncations, t => join([" truncated=", t.member as String, ":", to_string(std.measure.measure_count(m: t.from)), "->", to_string(std.measure.measure_count(m: t.to))], "")), ""),
+    join(map(r.truncations, t => join([" truncated=", to_string(std.measure.measure_count(m: t.from)), "->", to_string(std.measure.measure_count(m: t.to))], "")), ""),
     " active_writers=", to_string(r.active_writers),
   ], "")
 }
@@ -415,15 +415,6 @@ fn workspace_transcript_rate_receipt(head: String, observation: TranscriptRateOb
   }
 }
 
-fn workspace_transcript_rate_finish(receipt: String, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
-  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: workspace_transcript_rate_receipt_path, content: receipt)
-  if w.success == false {
-    std.process.exit_failure(reason: join(["workspace_transcript_rate_observe: receipt write failed: ", w.error, "\n", receipt], ""))
-  } else {
-    outcome
-  }
-}
-
 fn workspace_transcript_rate_observe_wet() -> std.process.ProcessExit {
   let host = match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
     gunbc.hostname_read.HostnameShortCaptured { value: v } => v
@@ -443,7 +434,7 @@ fn workspace_transcript_rate_observe_on(host: String) -> std.process.ProcessExit
     let slot_line = concat(gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: slot), "\n")
     match workspace_transcript_rate_roots(slot: slot, fixed: workspace_transcript_rate_select_roots(labels: workspace_transcript_rate_fixed_root_labels, declared: gunbc.fabric.workspace_source.workspace_source_fixed_roots)) {
       TranscriptRateRootUndeclared { label: l } => std.process.exit_failure(reason: join(["workspace_transcript_rate_observe: no fixed workspace source root is labelled '", l as String, "'"], ""))
-      TranscriptRateSlotRefused { slot: _ } => workspace_transcript_rate_finish(receipt: join(["workspace_transcript_rate_observe host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", slot_line)))
+      gunbc.fabric.workspace_transcript_rate.TranscriptRateSlotRefused { slot: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: join(["workspace_transcript_rate_observe host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", slot_line)))
       TranscriptRateRootsSelected { roots: roots } => {
         let head = concat(workspace_transcript_rate_receipt_head(roots: roots), slot_line)
         let observation = workspace_transcript_rate_window_of(
@@ -455,9 +446,9 @@ fn workspace_transcript_rate_observe_on(host: String) -> std.process.ProcessExit
         )
         let receipt = workspace_transcript_rate_receipt(head: head, observation: observation)
         match observation {
-          TranscriptRateObserved { rate: _ } => workspace_transcript_rate_finish(receipt: receipt, outcome: std.process.ExitSuccess)
-          TranscriptRateRefused { reason: why, rows: _ } => workspace_transcript_rate_finish(receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", why)))
-          TranscriptRateClockUndefined { from: _, to: _, order: o, rows: _ } => workspace_transcript_rate_finish(receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", workspace_transcript_rate_order_words(order: o))))
+          gunbc.fabric.workspace_transcript_rate.TranscriptRateObserved { rate: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.ExitSuccess)
+          gunbc.fabric.workspace_transcript_rate.TranscriptRateRefused { reason: why, rows: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", why)))
+          gunbc.fabric.workspace_transcript_rate.TranscriptRateClockUndefined { from: _, to: _, order: o, rows: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_order_words(order: o))))
         }
       }
     }
