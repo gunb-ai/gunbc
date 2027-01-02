@@ -1,0 +1,347 @@
+module test.claim.host.bringup_evidence_witness
+
+data backing_answer: String = "/cdrom/casper/filesystem.squashfs\n"
+
+data ram_marker_content: String = concat(gunbc.host.host_image_manifest.host_image_marker_line(marker: test.claim.host.bringup_run_expectation_witness.john_shape_identity) as String, "\n")
+
+fn fleet_transport_to(host: product.host_identity.HostIdentity) -> gunbc.host.host_effect.HostEffectTransport? admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.host.bringup_evidence_witness", decl_name: "witness_bound"),
+] {
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => none
+    std.optional.Present { value: ctx } =>
+      match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: host) {
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => none
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => std.optional.Present { value: gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: t, context: ctx } }
+      }
+  }
+}
+
+fn witness_bound() -> gunbc.host.host_bound_transport.HostBoundTransport? admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.host.bringup_evidence_witness", decl_name: "bound_fixture"),
+] {
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
+    std.optional.Absent => none
+    std.optional.Present { value: t } =>
+      match gunbc.host.host_bound_transport.host_bound_transport_of(transport: t) {
+        gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: _ } => none
+        gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: b } => std.optional.Present { value: b }
+      }
+  }
+}
+
+fn bound_fixture(on_result: fn(gunbc.host.host_bound_transport.HostBoundTransport) -> Bool) -> Bool {
+  match witness_bound() {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => on_result(b)
+  }
+}
+
+fn ram_claim(on_result: fn(gunbc.host.bringup_run_expectation.BringupMode) -> Bool) -> Bool {
+  match test.claim.host.bringup_run_expectation_witness.mode_ram() {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => on_result(m)
+  }
+}
+
+fn disk_claim(on_result: fn(gunbc.host.bringup_run_expectation.BringupMode) -> Bool) -> Bool {
+  match test.claim.host.bringup_run_expectation_witness.mode_disk() {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => on_result(m)
+  }
+}
+
+data per_boot_anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  address: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address,
+  key_type: "ssh-ed25519",
+  public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERPLACEHOLDERPLACEHOLDER0",
+  sha256_fingerprint: "SHA256:PLACEHOLDERPLACEHOLDERPLACEHOLDER0",
+  provenance: gunbc.fleet.fleet_host_keys.ConsolePerBoot { boot_id: "11111111-2222-4333-8444-555555555555" as std.types.NonEmptyStr, channel: "fixture: serial console capture" as std.types.NonEmptyStr },
+}
+
+data install_anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  address: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address,
+  key_type: "ssh-ed25519",
+  public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERPLACEHOLDERPLACEHOLDER0",
+  sha256_fingerprint: "SHA256:PLACEHOLDERPLACEHOLDERPLACEHOLDER0",
+  provenance: gunbc.fleet.fleet_host_keys.ProvisionedInstall { install_client_mac: extdeps.network.mac.mac_address(octet1: 2, octet2: 17, octet3: 113, octet4: 0, octet5: 0, octet6: 1), install_attempt: "fixture-attempt-1" as std.types.NonEmptyStr, authority: "fixture: console capture plus receipt" as std.types.NonEmptyStr },
+}
+
+data first_contact_anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow = gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  host: gunbc.fleet.fleet_host_identity.operator_host_4a10df,
+  address: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address,
+  key_type: "ssh-ed25519",
+  public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERPLACEHOLDERPLACEHOLDER0",
+  sha256_fingerprint: "SHA256:PLACEHOLDERPLACEHOLDERPLACEHOLDER0",
+  provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "fixture: a scan never admitted for a bring-up read" as std.types.NonEmptyStr },
+}
+
+fn bound_binding(bound: gunbc.host.host_bound_transport.HostBoundTransport, anchor: gunbc.fleet.fleet_host_keys.KnownHostKeyRow) -> gunbc.host.anchored_host_transport.AnchoredHostBinding {
+  gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: bound, anchor: anchor }
+}
+
+fn answering_ports(bound: gunbc.host.host_bound_transport.HostBoundTransport, table: String, backing: String, presence_exit: Int, content: String) -> gunbc.host.bringup_evidence.BringupEvidencePorts {
+  gunbc.host.bringup_evidence.BringupEvidencePorts {
+    dispatch: fn(b, command) {
+      if b != bound {
+        gunbc.host_command_binding.LegNotDispatched { reason: "the leg was not handed the transport bound to this boot" }
+      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command) {
+        gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: table, stderr: "" }
+      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: "loop0" as std.types.NonEmptyStr)) {
+        gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: backing, stderr: "" }
+      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command) {
+        gunbc.host_command_binding.LegAnswered { exit_code: presence_exit, stdout: "", stderr: "" }
+      } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_command) {
+        gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: content, stderr: "" }
+      } else {
+        gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked for a command the fixture did not supply" }
+      }
+    },
+  }
+}
+
+fn poison_ports() -> gunbc.host.bringup_evidence.BringupEvidencePorts {
+  gunbc.host.bringup_evidence.BringupEvidencePorts {
+    dispatch: fn(b, command) {
+      gunbc.host_command_binding.LegAnswered { exit_code: 3, stdout: "", stderr: "a leg was dispatched for a transport that was refused" }
+    },
+  }
+}
+
+test fn a_ram_run_with_a_per_boot_anchor_reads_the_mount_table_backings_and_the_marker() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: bound_binding(bound: bound, anchor: per_boot_anchor),
+        ports: answering_ports(bound: bound, table: test.claim.host.host_running_system_reader_witness.fixture_virtual_media_live_table_constructed, backing: backing_answer, presence_exit: 0, content: ram_marker_content),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: r } =>
+          r.mountinfo_text == test.claim.host.host_running_system_reader_witness.fixture_virtual_media_live_table_constructed
+          && r.loop_backings == [gunbc.host.host_running_system_reader.LoopBackingRead { device: "loop0" as std.types.NonEmptyStr, backing_file: "/cdrom/casper/filesystem.squashfs" as std.types.NonEmptyStr }]
+          && r.marker == gunbc.host.host_running_system_reader.ImageMarkerMatches
+          && r.standing == gunbc.host.host_running_system_reader.OnlyRamAndOpticalMediumMounted { devices: ["/dev/sr0" as std.types.NonEmptyStr] }
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+      }
+    })
+  })
+}
+
+test fn a_table_without_loop_devices_asks_no_backing_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: bound_binding(bound: bound, anchor: per_boot_anchor),
+        ports: answering_ports(bound: bound, table: test.claim.host.host_running_system_reader_witness.fixture_ram_only_table, backing: backing_answer, presence_exit: 0, content: ram_marker_content),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: r } =>
+          r.loop_backings == []
+          && r.marker == gunbc.host.host_running_system_reader.ImageMarkerMatches
+          && r.standing == gunbc.host.host_running_system_reader.NothingOutsideRamMounted
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+      }
+    })
+  })
+}
+
+test fn a_marker_that_is_not_there_still_gives_the_receipt() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: bound_binding(bound: bound, anchor: per_boot_anchor),
+        ports: answering_ports(bound: bound, table: test.claim.host.host_running_system_reader_witness.fixture_ram_only_table, backing: backing_answer, presence_exit: 1, content: ram_marker_content),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: r } =>
+          r.marker == gunbc.host.host_running_system_reader.ImageMarkerNoMarker
+          && r.standing == gunbc.host.host_running_system_reader.NothingOutsideRamMounted
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+      }
+    })
+  })
+}
+
+test fn an_unanswered_mount_leg_still_gives_a_receipt_naming_its_cause() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      let ports = gunbc.host.bringup_evidence.BringupEvidencePorts {
+        dispatch: fn(b, command) {
+          if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_mount_table_command) {
+            gunbc.host_command_binding.LegUnanswered { cause: "the mount table leg did not answer before its deadline" }
+          } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command) {
+            gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "", stderr: "" }
+          } else if extdeps.exec.command.argv_words(command: command) == extdeps.exec.command.argv_words(command: gunbc.host.host_running_system_reader.running_system_image_marker_command) {
+            gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: ram_marker_content, stderr: "" }
+          } else {
+            gunbc.host_command_binding.LegAnswered { exit_code: 2, stdout: "", stderr: "the leg asked for a command the fixture did not supply" }
+          }
+        },
+      }
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(mode: mode, binding: bound_binding(bound: bound, anchor: per_boot_anchor), ports: ports) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: r } =>
+          r.mountinfo_text == ""
+          && r.loop_backings == []
+          && r.marker == gunbc.host.host_running_system_reader.ImageMarkerMatches
+          && match r.standing {
+            gunbc.host.host_running_system_reader.BootRootUndetermined { why: w } => std.algebra.string_contains(s: w, pattern: "did not answer before its deadline")
+            gunbc.host.host_running_system_reader.NothingOutsideRamMounted => false
+            gunbc.host.host_running_system_reader.OnlyRamAndOpticalMediumMounted { devices: _ } => false
+            gunbc.host.host_running_system_reader.RootOnBlockDevice { source: _ } => false
+          }
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+      }
+    })
+  })
+}
+
+test fn a_ram_run_with_the_installs_anchor_key_reads_no_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: bound_binding(bound: bound, anchor: install_anchor),
+        ports: poison_ports(),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: c } =>
+          std.algebra.string_contains(s: c, pattern: "provisioned-install") && std.algebra.string_contains(s: c, pattern: "console per-boot")
+      }
+    })
+  })
+}
+
+test fn a_run_with_an_unregistered_scan_refuses_by_cause_and_reads_no_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    match gunbc.host.anchored_host_transport.anchored_host_transport_live_per_boot(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, attempt_raw: "scan-refusal-claim", host_key: std.optional.Absent, expected_boot_id: "boot-x") {
+      gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: c } => match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: c },
+        ports: poison_ports(),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: got } => got as String == c && std.algebra.string_contains(s: c, pattern: "scan refused") && std.algebra.string_contains(s: c, pattern: "nothing contacted")
+      }
+      _ => false
+    }
+  })
+}
+
+test fn a_disk_run_with_the_install_anchor_key_reads_the_legs() -> Bool {
+  disk_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: bound_binding(bound: bound, anchor: install_anchor),
+        ports: answering_ports(bound: bound, table: test.claim.host.host_running_system_reader_witness.fixture_ram_only_table, backing: backing_answer, presence_exit: 1, content: ram_marker_content),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: r } =>
+          r.loop_backings == []
+          && r.marker == gunbc.host.host_running_system_reader.ImageMarkerNoMarker
+          && r.standing == gunbc.host.host_running_system_reader.NothingOutsideRamMounted
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+      }
+    })
+  })
+}
+
+test fn a_disk_run_with_a_per_boot_anchor_reads_the_marker_it_carries() -> Bool {
+  disk_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: bound_binding(bound: bound, anchor: per_boot_anchor),
+        ports: answering_ports(bound: bound, table: test.claim.host.host_running_system_reader_witness.fixture_ram_only_table, backing: backing_answer, presence_exit: 0, content: ram_marker_content),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: r } =>
+          r.marker == gunbc.host.host_running_system_reader.ImageMarkerOtherImage { digest: test.claim.host.bringup_run_expectation_witness.john_shape_identity }
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+      }
+    })
+  })
+}
+
+test fn a_disk_run_with_a_scanned_first_contact_anchor_key_reads_no_leg() -> Bool {
+  disk_claim(on_result: fn(mode) {
+    bound_fixture(on_result: fn(bound) {
+      match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+        mode: mode,
+        binding: bound_binding(bound: bound, anchor: first_contact_anchor),
+        ports: poison_ports(),
+      ) {
+        gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: _ } => false
+        gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: c } =>
+          std.algebra.string_contains(s: c, pattern: "scanned-first-contact") && std.algebra.string_contains(s: c, pattern: "install or by this boot")
+      }
+    })
+  })
+}
+
+test fn a_refused_transport_reads_no_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+      mode: mode,
+      binding: gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: "no anchor row carries this host" },
+      ports: poison_ports(),
+    ) {
+      gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+      gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: c } => c == "no anchor row carries this host"
+      gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn a_pin_from_another_boot_reads_no_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+      mode: mode,
+      binding: gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: "boot-aaaa", expected_boot: "boot-bbbb" },
+      ports: poison_ports(),
+    ) {
+      gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+      gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: c } =>
+        std.algebra.string_contains(s: c, pattern: "boot-aaaa") && std.algebra.string_contains(s: c, pattern: "boot-bbbb")
+      gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn a_presented_key_mismatch_reads_no_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+      mode: mode,
+      binding: gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: "anchored-line", observed_line: "presented-line" },
+      ports: poison_ports(),
+    ) {
+      gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+      gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: c } =>
+        std.algebra.string_contains(s: c, pattern: "anchored-line") && std.algebra.string_contains(s: c, pattern: "presented-line")
+      gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+    }
+  })
+}
+
+test fn an_unanchored_host_arm_reads_no_leg() -> Bool {
+  ram_claim(on_result: fn(mode) {
+    match gunbc.host.bringup_evidence.bringup_running_system_evidence(
+      mode: mode,
+      binding: gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: "the transport reaches another machine" },
+      ports: poison_ports(),
+    ) {
+      gunbc.host.bringup_evidence.BringupEvidenceCollected { receipt: _ } => false
+      gunbc.host.bringup_evidence.BringupEvidenceTransportRefused { cause: c } => c == "the transport reaches another machine"
+      gunbc.host.bringup_evidence.BringupEvidenceAnchorKindRefused { cause: _ } => false
+    }
+  })
+}

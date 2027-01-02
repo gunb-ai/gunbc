@@ -1,0 +1,76 @@
+module gunbc.host.bringup_run_expectation
+
+type BringupMode
+  = BringupRamImage { live: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest, expected_marker: std.types.NonEmptyStr }
+  | BringupDiskInstall { install: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest }
+
+type BringupModeReading
+  = BringupModeOf { mode: BringupMode }
+  | BringupModeRefused { reason: std.types.NonEmptyStr }
+
+fn bringup_mode_reading(install_request: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>, live_request: std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest>) -> BringupModeReading {
+  match install_request {
+    std.optional.Present { value: i } => match live_request {
+      std.optional.Present { value: _ } => BringupModeRefused { reason: "the admitted client carries both an install request and a live request" as std.types.NonEmptyStr }
+      std.optional.Absent => BringupModeOf { mode: BringupDiskInstall { install: i } }
+    }
+    std.optional.Absent => match live_request {
+      std.optional.Present { value: l } => match gunbc.host.host_image_manifest.host_image_marker_of_input(input: l.build) {
+        std.optional.Present { value: _ } => BringupModeOf { mode: BringupRamImage { live: l, expected_marker: gunbc.host.host_image_manifest.host_image_identity_of_input(input: l.build) } }
+        std.optional.Absent => BringupModeRefused { reason: "the live request's build carries no image marker seed" as std.types.NonEmptyStr }
+      }
+      std.optional.Absent => BringupModeRefused { reason: "the admitted client carries neither an install request nor a live request" as std.types.NonEmptyStr }
+    }
+  }
+}
+
+type BringupExpectationVerdict
+  = BringupExpected
+  | BringupWithheld { reasons: std.types.List<std.types.NonEmptyStr> }
+  | BringupViolation { reasons: std.types.List<std.types.NonEmptyStr> }
+
+fn bringup_expectation(mode: BringupMode, receipt: gunbc.host.host_running_system_reader.RunningSystemEvidenceReceipt) -> BringupExpectationVerdict {
+  let standing_violations = match mode {
+    BringupRamImage { live: _ } => match receipt.standing {
+      gunbc.host.host_running_system_reader.NothingOutsideRamMounted => [] as std.types.List<std.types.NonEmptyStr>
+      gunbc.host.host_running_system_reader.OnlyRamAndOpticalMediumMounted { devices: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      gunbc.host.host_running_system_reader.RootOnBlockDevice { source: s } => [concat("the ram image run found its root on a block device:", s) as std.types.NonEmptyStr]
+      gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }
+    BringupDiskInstall { install: _ } => match receipt.standing {
+      gunbc.host.host_running_system_reader.NothingOutsideRamMounted => ["the disk install run mounts no block device outside RAM" as std.types.NonEmptyStr]
+      gunbc.host.host_running_system_reader.OnlyRamAndOpticalMediumMounted { devices: _ } => ["the disk install run mounts only RAM and optical media" as std.types.NonEmptyStr]
+      gunbc.host.host_running_system_reader.RootOnBlockDevice { source: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      gunbc.host.host_running_system_reader.BootRootUndetermined { why: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }
+  }
+  let marker_violations = match mode {
+    BringupRamImage { live: _ } => match receipt.marker {
+      gunbc.host.host_running_system_reader.ImageMarkerMatches => [] as std.types.List<std.types.NonEmptyStr>
+      gunbc.host.host_running_system_reader.ImageMarkerNoMarker => ["no image marker was found or it could not be looked up" as std.types.NonEmptyStr]
+      gunbc.host.host_running_system_reader.ImageMarkerOtherImage { digest: d } => [concat("the image marker names another image:", d) as std.types.NonEmptyStr]
+      gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }
+    BringupDiskInstall { install: _ } => match receipt.marker {
+      gunbc.host.host_running_system_reader.ImageMarkerMatches => ["the disk install run carries an image marker" as std.types.NonEmptyStr]
+      gunbc.host.host_running_system_reader.ImageMarkerNoMarker => [] as std.types.List<std.types.NonEmptyStr>
+      gunbc.host.host_running_system_reader.ImageMarkerOtherImage { digest: d } => [concat("the image marker names another image:", d) as std.types.NonEmptyStr]
+      gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }
+  }
+  let standing_unknowns = match receipt.standing {
+    gunbc.host.host_running_system_reader.BootRootUndetermined { why: w } => [concat("the mount table reading is undetermined:", w) as std.types.NonEmptyStr]
+    _ => [] as std.types.List<std.types.NonEmptyStr>
+  }
+  let marker_unknowns = match receipt.marker {
+    gunbc.host.host_running_system_reader.ImageMarkerUnreadable { reason: r } => [concat("the image marker could not be read:", r) as std.types.NonEmptyStr]
+    _ => [] as std.types.List<std.types.NonEmptyStr>
+  }
+  if count(standing_violations) + count(marker_violations) > 0 {
+    BringupViolation { reasons: concat(concat(standing_violations, marker_violations), concat(standing_unknowns, marker_unknowns)) }
+  } else if count(standing_unknowns) + count(marker_unknowns) > 0 {
+    BringupWithheld { reasons: concat(standing_unknowns, marker_unknowns) }
+  } else {
+    BringupExpected
+  }
+}

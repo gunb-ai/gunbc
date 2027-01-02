@@ -1,0 +1,90 @@
+module gunbc.host.bringup_evidence
+
+type BringupEvidencePorts {
+  dispatch: fn(gunbc.host.host_bound_transport.HostBoundTransport, extdeps.exec.command.ArgvCommand) -> gunbc.host_command_binding.HostLeg
+}
+
+type BringupRunningSystemEvidence
+  = BringupEvidenceCollected { receipt: gunbc.host.host_running_system_reader.RunningSystemEvidenceReceipt }
+  | BringupEvidenceTransportRefused { cause: std.types.NonEmptyStr }
+  | BringupEvidenceAnchorKindRefused { cause: std.types.NonEmptyStr }
+
+fn bringup_anchor_admitted_for_mode(mode: gunbc.host.bringup_run_expectation.BringupMode, provenance: gunbc.fleet.fleet_host_keys.HostKeyEnrollmentProvenance) -> Bool {
+  match mode {
+    gunbc.host.bringup_run_expectation.BringupRamImage { live: _ } =>
+      match provenance {
+        gunbc.fleet.fleet_host_keys.ConsolePerBoot { boot_id: _, channel: _ } => true
+        gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: _ } => false
+        gunbc.fleet.fleet_host_keys.IndependentlyAnchored { authority: _ } => false
+        gunbc.fleet.fleet_host_keys.ProvisionedInstall { install_client_mac: _, install_attempt: _, authority: _ } => false
+      }
+    gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } =>
+      match provenance {
+        gunbc.fleet.fleet_host_keys.ConsolePerBoot { boot_id: _, channel: _ } => true
+        gunbc.fleet.fleet_host_keys.ProvisionedInstall { install_client_mac: _, install_attempt: _, authority: _ } => true
+        gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: _ } => false
+        gunbc.fleet.fleet_host_keys.IndependentlyAnchored { authority: _ } => false
+      }
+  }
+}
+
+fn bringup_anchor_kind_refusal(mode: gunbc.host.bringup_run_expectation.BringupMode, provenance: gunbc.fleet.fleet_host_keys.HostKeyEnrollmentProvenance) -> std.types.NonEmptyStr {
+  match mode {
+    gunbc.host.bringup_run_expectation.BringupRamImage { live: _ } =>
+      concat("the ram image run speaks only to this boot, so it is anchored by a console per-boot key; the anchor key is ", gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: provenance)) as std.types.NonEmptyStr
+    gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } =>
+      concat("the disk install run is anchored by its install or by this boot's console; the anchor key is ", gunbc.fleet.fleet_host_keys.host_key_provenance_label(p: provenance)) as std.types.NonEmptyStr
+  }
+}
+
+fn bringup_loop_device_names(mounts: gunbc.host.host_running_system_reader.MountTableReading) -> std.types.List<std.types.NonEmptyStr> {
+  match mounts {
+    gunbc.host.host_running_system_reader.MountTableUnread { why: _ } => []
+    gunbc.host.host_running_system_reader.MountTableEntries { entries: es } =>
+      fold(es, init: [] as std.types.List<std.types.NonEmptyStr>, f: fn(acc, entry) {
+        if !starts_with(s: entry.mount_source, prefix: gunbc.host.host_running_system_reader.running_system_loop_device_prefix) {
+          acc
+        } else {
+          let name = gunbc.host.host_running_system_reader.loop_device_name(mount_source: entry.mount_source)
+          if any(acc, kept => kept == name) { acc } else { list_push(acc, name) }
+        }
+      })
+  }
+}
+
+fn bringup_running_system_evidence(
+  mode: gunbc.host.bringup_run_expectation.BringupMode,
+  binding: gunbc.host.anchored_host_transport.AnchoredHostBinding,
+  ports: BringupEvidencePorts,
+) -> BringupRunningSystemEvidence {
+  match binding {
+    gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: bound, anchor: anchor } =>
+      if !bringup_anchor_admitted_for_mode(mode: mode, provenance: anchor.provenance) {
+        BringupEvidenceAnchorKindRefused { cause: bringup_anchor_kind_refusal(mode: mode, provenance: anchor.provenance) }
+      } else {
+        let mount_leg = ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_mount_table_command)
+        let devices = bringup_loop_device_names(mounts: gunbc.host.host_running_system_reader.mount_table_reading(leg: mount_leg))
+        let backings = map(devices, d => gunbc.host.host_running_system_reader.loop_backing_read(device: d, leg: ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_loop_backing_command(device: d))))
+        let reading = gunbc.host.host_running_system_reader.image_marker_reading(
+          presence_leg: ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_image_marker_presence_command),
+          content_leg: ports.dispatch(bound: bound, command: gunbc.host.host_running_system_reader.running_system_image_marker_command),
+        )
+        let marker = match mode {
+          gunbc.host.bringup_run_expectation.BringupRamImage { live: _, expected_marker: m } => gunbc.host.host_running_system_reader.image_marker_verdict(reading: reading, expected_digest: m)
+          gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } => gunbc.host.host_running_system_reader.image_marker_presence_verdict(reading: reading)
+        }
+        BringupEvidenceCollected { receipt: gunbc.host.host_running_system_reader.running_system_evidence_receipt(mount_leg: mount_leg, backings: backings, marker: marker) }
+      }
+    gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: c } => BringupEvidenceTransportRefused { cause: c as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: c } => BringupEvidenceTransportRefused { cause: c as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: c } => BringupEvidenceTransportRefused { cause: c as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: e, observed_line: o } => BringupEvidenceTransportRefused { cause: join(["the presented host key ", o, " is not the anchored line ", e], "") as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: p, expected_boot: x } => BringupEvidenceTransportRefused { cause: join(["the per-boot pin is from boot ", p, ", not boot ", x], "") as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: c } => BringupEvidenceTransportRefused { cause: c as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: w } => BringupEvidenceTransportRefused { cause: w as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: p, current_install: x } => BringupEvidenceTransportRefused { cause: join(["the pinned install ", p, " is superseded by ", x], "") as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: w } => BringupEvidenceTransportRefused { cause: w as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: c } => BringupEvidenceTransportRefused { cause: c as std.types.NonEmptyStr }
+    gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: c } => BringupEvidenceTransportRefused { cause: c as std.types.NonEmptyStr }
+  }
+}

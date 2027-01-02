@@ -668,3 +668,53 @@ test fn a_crossed_baked_release_architecture_refuses_both_ways() -> Bool {
   }
   x86_host_with_arm64_baked && arm64_host_with_x86_baked
 }
+
+fn bringup_live_request_for(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest> {
+  match gunbc.host.host_image_manifest.host_image_build_receipt(
+    build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input },
+    publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+      built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", path: "/srv/bmc/gunbc-bringup-live.iso" as std.types.NonEmptyStr)),
+      path: "/srv/bmc/gunbc-bringup-live.iso" as std.types.NonEmptyStr,
+      work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+      staging_residue: std.optional.Absent,
+    },
+  ) {
+    std.optional.Present { value: receipt } => match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_image_of(served_dir: "iso" as std.types.NonEmptyStr, receipt: receipt) {
+      std.optional.Present { value: image } => std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRequest {
+        role: gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: runner_host_medium_x86_fixture_host, baked: runner_host_medium_x86_baked_release() },
+        client: extdeps.network.mac.parse_mac_address(text: "02:11:71:00:00:01"),
+        architecture: extdeps.toolchain.types.X86_64,
+        image: image,
+        evidence_reading: gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: "hermetic: no host read the pair" },
+        build: input,
+        build_reading: gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: "hermetic: no host read the derivation record" },
+        seed: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands { early_commands: [] as std.types.List<std.types.NonEmptyStr> }
+      } }
+      std.optional.Absent => std.optional.Absent
+    }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+test fn the_runner_image_marker_seed_meets_the_bring_up_expected_marker() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: runner_host_medium_x86_fixture_host, baked: runner_host_medium_x86_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } =>
+      match bringup_live_request_for(input: input) {
+      std.optional.Absent => false
+      std.optional.Present { value: request } => match gunbc.host.bringup_run_expectation.bringup_mode_reading(std.optional.Absent, std.optional.Present { value: request }) {
+        gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupRamImage { live: _, expected_marker: em } } =>
+          match gunbc.host.host_image_manifest.host_image_marker_of_input(input: input) {
+            std.optional.Present { value: seed } =>
+              gunbc.host.host_running_system_reader.image_marker_verdict(reading: gunbc.host.host_running_system_reader.MarkerRead { content: seed as String }, expected_digest: em) == gunbc.host.host_running_system_reader.ImageMarkerMatches
+            std.optional.Absent => false
+          }
+          gunbc.host.bringup_run_expectation.BringupModeOf { mode: gunbc.host.bringup_run_expectation.BringupDiskInstall { install: _ } } => false
+          gunbc.host.bringup_run_expectation.BringupModeRefused { reason: _ } => false
+        }
+      }
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
+  }
+}
