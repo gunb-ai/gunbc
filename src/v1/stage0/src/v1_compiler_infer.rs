@@ -40556,7 +40556,8 @@ pub fn typecheck_module_reusing(
         let module_items_out = realized_out.items.clone();
         let realized_index = realized_out.newly_indexed.clone().iter().cloned().fold(
             env.symbol_index.clone(),
-            |index: Rc<crate::v1_compiler_infer_env::SymbolIndex>, item: Rc<Node>| {
+            |index: Rc<crate::v1_compiler_infer_env::SymbolIndex>,
+             item: Rc<crate::v1_std_core::Node>| {
                 crate::v1_compiler_infer_env::symbol_index_insert_decl(
                     index,
                     resolved_module_name.clone(),

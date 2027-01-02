@@ -2948,7 +2948,7 @@ fn equality_resolved_declaration_structure(rt: v1.std.core.Node, peeled: v1.std.
       parameters: scope.enclosing_declared_type_param_names,
       depth: depth + 1
     }
-    EqualityWalk { applications: std.algebra.list_snoc_item(xs: w.applications, item: application), refusal: none, step: w.step, plans: w.plans }
+    v1.compiler.infer.EqualityWalk { applications: std.algebra.list_snoc_item(xs: w.applications, item: application), refusal: none, step: w.step, plans: w.plans }
   } else {
     equality_walk_refused(r: equality_refused(carrier: name, member: "a routed member inside a generic application whose shape the equality plan does not model", member_judged: false))
   }
@@ -3095,7 +3095,7 @@ type EqualityRound {
   declarations: List<v1.compiler.infer.AnalyzedEqualityDeclaration>
 }
 
-fn declaration_equality(walk: EqualityWalk) -> v1.compiler.infer.DeclarationEquality {
+fn declaration_equality(walk: v1.compiler.infer.EqualityWalk) -> v1.compiler.infer.DeclarationEquality {
   match walk.refusal {
     std.optional.Present { value: _ } => v1.compiler.infer.RefusedEquality
     std.optional.Absent =>
@@ -3165,7 +3165,7 @@ fn equality_by_target_rounds(round: v1.compiler.infer.EqualityRound, env: v1.com
   } else { next }
   let revised = v1.compiler.infer.equality_round_for_table(previous: round, env: env, module_name: module_name, table: table)
   if stable || fuel <= 0 { revised } else {
-    v1.compiler.infer.equality_by_target_rounds(round: revised, env: env, module_name: module_name, fuel: fuel - 1)
+    equality_by_target_rounds(round: revised, env: env, module_name: module_name, fuel: fuel - 1)
   }
 }
 
