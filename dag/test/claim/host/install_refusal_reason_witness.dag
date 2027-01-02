@@ -1380,10 +1380,7 @@ test fn a_withheld_boot_names_the_controller_then_the_file_the_edge_still_serves
     serial: root_serial,
     model: std.optional.Absent,
     decided_at: installed,
-    binding: gunbc.host.network_install.BindingStagedAndReadBack {
-      client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
-      path: seed_path
-    },
+    path: seed_path,
     readback: "bootparam5 valid, override still set",
     reason: reason,
   )
@@ -1393,10 +1390,7 @@ test fn a_withheld_boot_names_the_controller_then_the_file_the_edge_still_serves
     serial: root_serial,
     model: std.optional.Absent,
     decided_at: installed,
-    binding: gunbc.host.network_install.BindingStagedAndReadBack {
-      client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
-      path: seed_path
-    },
+    path: seed_path,
     readback: "bootparam5 valid, override still set",
     reason: reason,
   )
@@ -1520,10 +1514,8 @@ fn after_boot_outcome(
         serial: root_serial,
         model: std.optional.Absent,
         decided_at: installed,
-        binding: gunbc.host.network_install.BindingStagedAndReadBack {
-          client: "00:25:90:00:00:01" as std.types.NonEmptyStr,
-          path: seed_path,
-        },
+        path: seed_path,
+        attempt_id: s.attempt.attempt as std.types.NonEmptyStr,
         selected: per_mac_cfg,
       ),
     }
@@ -1579,10 +1571,8 @@ fn journal_commit_progress(
           serial: root_serial,
           model: std.optional.Absent,
           decided_at: installed,
-          binding: gunbc.host.network_install.BindingStagedAndReadBack {
-            client: "00:25:90:00:00-01" as std.types.NonEmptyStr,
-            path: seed_path,
-          },
+          path: seed_path,
+          attempt_id: s.attempt.attempt as std.types.NonEmptyStr,
           selected: per_mac_cfg,
         )
         match outcome {
@@ -2504,14 +2494,12 @@ fn left_binding_dispatch_progress(
     std.optional.Present { value: s } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
       frame: test.claim.fleet.site_pxe_edge_converge_witness.live_reads_frame(),
       subject: fn(_scope) {
-        match gunbc.host.network_install.network_install_after_binding(
-          dispatch: gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause },
+        match gunbc.host.network_install.network_install_after_binding_refusal(
           ports: withdrawing_committing_ports(),
-          provision_subject: s,
           host: witness_host,
           serial: root_serial,
-          password_file_raw: "",
           decided_at: installed,
+          cause: cause,
         ) {
           gunbc.host.network_install.NetworkInstallRunWithheld { receipt: receipt } =>
             if std.algebra.string_contains(
@@ -4861,7 +4849,7 @@ fn staged_answer(
 
 fn withdrawal_progress_after(evidence: gunbc.host.network_install.NetworkInstallBindingEvidence) -> String {
   match gunbc.host.network_install.network_install_offer_answer(host: witness_host, binding: evidence) {
-    gunbc.host.network_install.OfferPublished { binding: _ } => "admitted"
+    gunbc.host.network_install.OfferPublished { offer: _ } => "admitted"
     gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: cause } => match left_binding_dispatch_progress(cause: cause) {
       std.optional.Present { value: progress } => progress
       std.optional.Absent => "unread"
@@ -5226,7 +5214,7 @@ fn staging_refusal_cause(
       request: staging_request(mac: client),
     ),
   ) {
-    gunbc.host.network_install.OfferPublished { binding: _ } => std.optional.Absent
+    gunbc.host.network_install.OfferPublished { offer: _ } => std.optional.Absent
     gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: cause } => std.optional.Present { value: cause }
     gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: cause } => std.optional.Present { value: cause }
   }

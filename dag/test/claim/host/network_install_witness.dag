@@ -102,6 +102,13 @@ fn staged_binding() -> gunbc.host.network_install.NetworkInstallBindingEvidence 
   }
 }
 
+fn published_offer() -> gunbc.host.network_install.NetworkInstallPublishedOffer {
+  gunbc.host.network_install.NetworkInstallPublishedOffer {
+    client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
+    path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr,
+  }
+}
+
 fn mtcollins1_rows() -> std.optional.Optional<gunbc.host.managed_host.ManagedHost> {
   match gunbc.host.managed_host.managed_host_binding_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
     ManagedHostFound { host: h, control: _ } => std.optional.Present { value: h }
@@ -472,14 +479,11 @@ fn binding_answer(
 test fn w_the_admitted_dispatch_serial_is_the_reported_sn_not_the_installers_view() -> Bool {
   match dispatch_with_os(os_observation: (gunbc.host.network_install.InstalledOsNotObserved)) {
     gunbc.host.network_install.InstallSubjectPreAdmitted { subject: subject, disk: disk } =>
-      match gunbc.host.network_install.network_install_admitted_dispatch(
-        host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, binding: staged_binding()
-      ) {
-        gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: serial, model: _, decided_at: _, binding: _ } =>
-          (serial as String) == (expected_serial as String)
-            && (serial as String) != view_id_serial_of(sn: expected_serial as String)
-        gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
-      }
+      let booting = gunbc.host.network_install.network_install_admitted_booting_offer(
+        host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, offer: published_offer()
+      )
+      (booting.serial as String) == (expected_serial as String)
+        && (booting.serial as String) != view_id_serial_of(sn: expected_serial as String)
     gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => false
   }
 }
@@ -504,16 +508,13 @@ test fn w_the_admitted_dispatch_model_is_the_reported_model_not_the_installers_i
     decided_at: 1793300001000
   ) {
     gunbc.host.network_install.InstallSubjectPreAdmitted { subject: subject, disk: disk } =>
-      match gunbc.host.network_install.network_install_admitted_dispatch(
-        host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, binding: staged_binding()
-      ) {
-        gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: model, decided_at: _, binding: _ } =>
-          match model {
-            std.optional.Absent => false
-            std.optional.Present { value: text } =>
-              (text as String) == "WD Green SN350 1TB 2G0C" && (text as String) != "WD_Green_SN350_1TB_2G0C"
-          }
-        gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
+      let booting = gunbc.host.network_install.network_install_admitted_booting_offer(
+        host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, offer: published_offer()
+      )
+      match booting.model {
+        std.optional.Absent => false
+        std.optional.Present { value: text } =>
+          (text as String) == "WD Green SN350 1TB 2G0C" && (text as String) != "WD_Green_SN350_1TB_2G0C"
       }
     gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => false
   }
@@ -639,7 +640,7 @@ test fn w_no_edge_binding_plans_no_boot_step() -> Bool {
     } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
     gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: _ } => false
     gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: _ } => false
-    gunbc.host.network_install.OfferPublished { binding: _ } => false
+    gunbc.host.network_install.OfferPublished { offer: _ } => false
   }
 }
 
@@ -654,7 +655,7 @@ test fn w_a_binding_that_did_not_read_back_plans_no_boot_step() -> Bool {
     } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
     gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: _ } => false
     gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: _ } => false
-    gunbc.host.network_install.OfferPublished { binding: _ } => false
+    gunbc.host.network_install.OfferPublished { offer: _ } => false
   }
 }
 
@@ -1022,7 +1023,7 @@ test fn w_a_withheld_binding_plans_no_boot_step() -> Bool {
     } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
     gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: _ } => false
     gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: _ } => false
-    gunbc.host.network_install.OfferPublished { binding: _ } => false
+    gunbc.host.network_install.OfferPublished { offer: _ } => false
   }
 }
 
@@ -1036,7 +1037,7 @@ test fn w_an_undecided_edge_binding_answer_plans_no_boot_step() -> Bool {
     } => h == install_unit && (c as String) == "9c:6b:00:e7:ca:63"
     gunbc.host.network_install.OfferUnpublishedNothingWritten { cause: _ } => false
     gunbc.host.network_install.OfferUnpublishedPossiblyWritten { cause: _ } => false
-    gunbc.host.network_install.OfferPublished { binding: _ } => false
+    gunbc.host.network_install.OfferPublished { offer: _ } => false
   }
 }
 

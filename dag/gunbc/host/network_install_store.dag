@@ -616,10 +616,10 @@ fn network_install_store_stage_open_refusal(
 }
 
 fn network_install_store_stage_attempt_refusal(
-  store: NetworkInstallStore,
+  attempt_root: std.types.NonEmptyStr,
   stage: gunbc.host.network_install.NetworkInstallStageRequest,
 ) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match gunbc.host.network_install_attempt.read_attempt(root: store.root, unit: stage.proof.unit) {
+  match gunbc.host.network_install_attempt.read_attempt(root: attempt_root, unit: stage.proof.unit) {
     gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } =>
       network_install_store_stage_open_refusal(record: record, stage: stage)
     gunbc.host.network_install_attempt.AttemptSlotAbsent => std.optional.Present {
@@ -673,7 +673,7 @@ fn network_install_store_binding_stage(
 {
   match network_install_store_stage_proof_disagreement(stage: stage) {
     std.optional.Present { value: reason } => gunbc.host.network_install.BindingWithheld { client: client, reason: reason }
-    std.optional.Absent => match network_install_store_stage_attempt_refusal(store: store, stage: stage) {
+    std.optional.Absent => match network_install_store_stage_attempt_refusal(attempt_root: store.root, stage: stage) {
       std.optional.Present { value: reason } => gunbc.host.network_install.BindingWithheld { client: client, reason: reason }
       std.optional.Absent => network_install_store_binding_staging_of(
         run: gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
