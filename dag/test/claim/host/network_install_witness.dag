@@ -102,10 +102,13 @@ fn staged_binding() -> gunbc.host.network_install.NetworkInstallBindingEvidence 
   }
 }
 
-fn published_offer() -> gunbc.host.network_install.NetworkInstallPublishedOffer {
-  gunbc.host.network_install.NetworkInstallPublishedOffer {
-    client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
-    path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr,
+fn published_offer() -> std.optional.Optional<gunbc.host.network_install.NetworkInstallPublishedOffer> {
+  match gunbc.host.network_install.network_install_offer_answer(
+    host: test.claim.host.network_install_witness.install_unit,
+    binding: test.claim.host.network_install_witness.staged_binding(),
+  ) {
+    gunbc.host.network_install.OfferPublished { offer: offer } => std.optional.Present { value: offer }
+    _ => std.optional.Absent
   }
 }
 
@@ -479,11 +482,15 @@ fn binding_answer(
 test fn w_the_admitted_dispatch_serial_is_the_reported_sn_not_the_installers_view() -> Bool {
   match dispatch_with_os(os_observation: (gunbc.host.network_install.InstalledOsNotObserved)) {
     gunbc.host.network_install.InstallSubjectPreAdmitted { subject: subject, disk: disk } =>
-      let booting = gunbc.host.network_install.network_install_admitted_booting_offer(
-        host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, offer: published_offer()
-      )
-      (booting.serial as String) == (expected_serial as String)
-        && (booting.serial as String) != view_id_serial_of(sn: expected_serial as String)
+      match test.claim.host.network_install_witness.published_offer() {
+        std.optional.Absent => false
+        std.optional.Present { value: offer } =>
+          let booting = gunbc.host.network_install.network_install_admitted_booting_offer(
+            host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, offer: offer
+          )
+          (booting.serial as String) == (expected_serial as String)
+            && (booting.serial as String) != view_id_serial_of(sn: expected_serial as String)
+      }
     gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => false
   }
 }
@@ -508,13 +515,17 @@ test fn w_the_admitted_dispatch_model_is_the_reported_model_not_the_installers_i
     decided_at: 1793300001000
   ) {
     gunbc.host.network_install.InstallSubjectPreAdmitted { subject: subject, disk: disk } =>
-      let booting = gunbc.host.network_install.network_install_admitted_booting_offer(
-        host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, offer: published_offer()
-      )
-      match booting.model {
+      match test.claim.host.network_install_witness.published_offer() {
         std.optional.Absent => false
-        std.optional.Present { value: text } =>
-          (text as String) == "WD Green SN350 1TB 2G0C" && (text as String) != "WD_Green_SN350_1TB_2G0C"
+        std.optional.Present { value: offer } =>
+          let booting = gunbc.host.network_install.network_install_admitted_booting_offer(
+            host: install_unit, subject: subject, disk: disk, decided_at: 1793300001000, offer: offer
+          )
+          match booting.model {
+            std.optional.Absent => false
+            std.optional.Present { value: text } =>
+              (text as String) == "WD Green SN350 1TB 2G0C" && (text as String) != "WD_Green_SN350_1TB_2G0C"
+          }
       }
     gunbc.host.network_install.InstallSubjectPreRefused { cause: _ } => false
   }
