@@ -642,14 +642,15 @@ fn case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_real
 }
 
 fn case_a_wrong_primitive_argument_refuses_rather_than_reading_its_encoding() -> Bool {
+  let the_int = v2.extdeps.runtimes.v2_evaluator.v2_eval_int_runtime_value(value: 1)
   let site = seam_call_node_with_actuals(
     callee: bytes_octets_callee(),
-    args: [v2.extdeps.runtimes.v2_evaluator.v2_eval_int_runtime_value(value: 1)]
+    args: [the_int]
   )
   match v2.compiler.eval.v2_eval_realize_bytes_octets(
     node: site,
     callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 74)),
-    args: [v2.extdeps.runtimes.v2_evaluator.v2_eval_int_runtime_value(value: 1)],
+    args: [the_int],
     environment: v2.compiler.eval.empty_evaluation_environment(),
     facts: seam_facts(node: seam_result_type())
   ) {
