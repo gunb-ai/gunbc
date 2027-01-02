@@ -8,8 +8,16 @@ type Choice
   | Take { item: gunbc.roadmap.piece_snapshot.Item }
   | Return { item: gunbc.roadmap.piece_snapshot.Item }
 
+type FinishedPiece { item: gunbc.roadmap.piece_snapshot.Item, order: Int }
+
 fn first_finished(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> std.types.List<gunbc.roadmap.piece_snapshot.Item> {
-  std.algebra.list_sort_by_key(xs: filter(items, i => gunbc.roadmap.piece_snapshot.finish_order(item: i, pulls: pulls) > 0), key: i => gunbc.roadmap.piece_snapshot.finish_order(item: i, pulls: pulls), order: std.algebra.int_total_order())
+  let index = gunbc.roadmap.piece_snapshot.pulls_by_piece(pulls: pulls)
+  let finished = flat_map(items, item => {
+    let named = gunbc.roadmap.piece_snapshot.pulls_for_piece(index: index, id: item.piece.id as String)
+    let position = gunbc.roadmap.piece_snapshot.finish_order(item: item, pulls: named)
+    if position > 0 { [FinishedPiece { item: item, order: position }] } else { [] }
+  })
+  map(std.algebra.list_sort_by_key(xs: finished, key: f => f.order, order: std.algebra.int_total_order()), f => f.item)
 }
 
 fn at_head(item: gunbc.roadmap.piece_snapshot.Item, now: Int) -> Choice {
@@ -31,13 +39,15 @@ fn must_fix_first(read: gunbc.roadmap.piece_snapshot.Read) -> Bool {
 
 fn choose(s: gunbc.roadmap.piece_snapshot.Snapshot, now: Int) -> Choice {
   let unfixed = gunbc.roadmap.piece_acceptor.unfixed_starts(s: s)
-  let done = gunbc.roadmap.piece_acceptor.first_finished(items: s.items, pulls: s.pulls)
   if count(unfixed) > 0 { gunbc.roadmap.piece_acceptor.Freeze { items: unfixed } }
-  else if count(done) > 0 { gunbc.roadmap.piece_acceptor.Finish { items: done } }
-  else { match filter(s.items, i => gunbc.roadmap.piece_snapshot.queued(item: i) && gunbc.roadmap.piece_recorder.queue_head(s: s, item: i)) |> first {
-    Absent => gunbc.roadmap.piece_acceptor.Rest
-    Present { value: head } => gunbc.roadmap.piece_acceptor.at_head(item: head, now: now)
-  } }
+  else {
+    let done = gunbc.roadmap.piece_acceptor.first_finished(items: s.items, pulls: s.pulls)
+    if count(done) > 0 { gunbc.roadmap.piece_acceptor.Finish { items: done } }
+    else { match std.algebra.list_find_first(xs: s.items, predicate: i => gunbc.roadmap.piece_snapshot.queued(item: i) && gunbc.roadmap.piece_recorder.queue_head(s: s, item: i)) {
+      Absent => gunbc.roadmap.piece_acceptor.Rest
+      Present { value: head } => gunbc.roadmap.piece_acceptor.at_head(item: head, now: now)
+    } }
+  }
 }
 
 fn event(s: gunbc.roadmap.piece_snapshot.Snapshot, kind: String, more: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {

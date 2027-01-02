@@ -150,3 +150,17 @@ test fn only_the_lease_holder_puts_a_piece_behind_all_others() -> Bool {
 }
 
 test fn an_idle_log_is_left_alone() -> Bool { ran(items: [], holding: none, now: 0, word: "accept", takes: "") == "rested" }
+
+fn independent_pieces(n: Int, items: std.types.List<gunbc.roadmap.piece_snapshot.Item>) -> std.types.List<gunbc.roadmap.piece_snapshot.Item> {
+  if n == 0 { items } else {
+    let item = piece(id: concat("piece-", to_string(n)), state: "open", sequence: n)
+    independent_pieces(n: n - 1, items: std.algebra.list_push(xs: items, item: item))
+  }
+}
+
+test fn independent_finishes_keep_their_merge_order() -> Bool {
+  let items = independent_pieces(n: 100, items: [])
+  let pulls = map(items, item => test.claim.roadmap.operator_return_witness.naming(item: item, merged: gunbc.roadmap.piece_history.number(doc: item.history.finish, key: "sequence")))
+  let finished = gunbc.roadmap.piece_acceptor.first_finished(items: items, pulls: pulls)
+  ids(xs: finished) == ids(xs: std.algebra.list_reverse(xs: items))
+}

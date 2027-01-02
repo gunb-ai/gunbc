@@ -222,3 +222,13 @@ test fn the_pull_built_from_a_document_derives_its_names() -> Bool {
   own.names == ["p1"] && own.finishes == ["f1"]
     && from_baseline.body == "Piece: b1\nFinishes: b2" && from_baseline.names == ["b1"] && from_baseline.finishes == ["b2"]
 }
+
+test fn the_pull_index_preserves_each_naming_row_once_per_piece_in_input_order() -> Bool {
+  let shared = merged_pr(number: 8, head: "h", commit: "c", at: "t", body: "Piece: p\nPiece: p\nFinishes: p\nFinishes: q")
+  let pending = open_pr(number: 7, head: "b", exempt: "", body: "Piece: q")
+  let exempt = open_pr(number: 6, head: "a", exempt: "a", body: "Piece: p")
+  let pulls = [pending, exempt, shared, shared]
+  let index = gunbc.roadmap.piece_snapshot.pulls_by_piece(pulls: pulls)
+  !any(["p", "q", "missing"], id =>
+    gunbc.roadmap.piece_snapshot.pulls_for_piece(index: index, id: id) != filter(pulls, pr => gunbc.roadmap.piece_snapshot.named(pr: pr, id: id, finishes: false)))
+}
