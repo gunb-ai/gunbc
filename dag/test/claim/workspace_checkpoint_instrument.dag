@@ -1346,11 +1346,12 @@ test fn a_workspace_finish_reports_the_run_when_the_receipt_could_not_be_written
 }
 
 test fn a_workspace_finish_carries_the_outcome_when_the_receipt_was_written() -> Bool {
-  let body = "workspace_finish MARKER receipt body\n"
-  let outcome = gunbc.fabric.workspace_source.workspace_finish(path: "target/workspace-finish-receipt.txt", receipt: body, outcome: std.process.ExitFailure { code: 5, reason: "the rate refused" })
+  let pre = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "target/workspace-finish-receipt.txt", content: "written by an earlier run, not this one\n")
+  let pre_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "target/workspace-finish-receipt.txt")
+  let outcome = gunbc.fabric.workspace_source.workspace_finish(path: "target/workspace-finish-receipt.txt", receipt: "workspace_finish MARKER receipt body\n", outcome: std.process.ExitFailure { code: 5, reason: "the rate refused" })
   let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "target/workspace-finish-receipt.txt")
   match outcome {
-    std.process.ExitFailure { code: c, reason: r } => c == 5 && r == "the rate refused" && (! r.contains("MARKER")) && back.success && back.content == body
+    std.process.ExitFailure { code: c, reason: r } => pre.success && pre_read.success && pre_read.content == "written by an earlier run, not this one\n" && c == 5 && r == "the rate refused" && (! r.contains("MARKER")) && back.success && back.content == "workspace_finish MARKER receipt body\n"
     _ => false
   }
 }
