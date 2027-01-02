@@ -6,6 +6,14 @@ type KeptStore {
   memory: std.measure.Mebibyte
 }
 
+fn engine_words(store: KeptStore) -> std.types.List<String> {
+  let positive = fn(n) { std.measure.positive_measure_count(predecessor: std.nat.nat_saturating_sub(a: n, b: 1)) }
+  extdeps.strata.serve_flags.strata_conversation_cache_words(cache: extdeps.strata.serve_flags.StrataConversationCacheBudget {
+    budget: extdeps.strata.serve_flags.strata_conversation_cache_mebibytes(count: positive(std.measure.mebibyte_count(m: store.memory))),
+    slots: std.measure.positive_slot_count(count: positive(store.conversations)),
+  })
+}
+
 type Replayed {
   store: KeptStore
   rereading: std.measure.Second

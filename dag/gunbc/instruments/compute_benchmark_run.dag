@@ -117,7 +117,7 @@ fn one_card_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment
     bench_unit: concat("qwen4-g", to_string(card)),
     measured: local_engine(setup: setup, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key", launch: join([server.launch, to_string(card), "-p", seats, "-c", context, ".json"], "")),
     model: server.answers_to, sampler: sampler_of(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), as_owner: usual.as_owner,
-    boards: known_boards(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), kept_out: usual.kept_out,
+    boards: known_boards(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), kept_out: usual.kept_out, kept: std.optional.Absent,
   }
 }
 
@@ -134,7 +134,7 @@ fn trial_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment, s
       engine_step(login: usual.login, as_owner: usual.as_owner, engine: trial, act: gunbc.serving.benchmark_engine.wait_ready),
     ],
     bench_unit: unit, measured: trial, model: setup.serves.name as String, sampler: usual.sampler, as_owner: usual.as_owner,
-    boards: usual.boards, kept_out: usual.kept_out,
+    boards: usual.boards, kept_out: usual.kept_out, kept: std.optional.Absent,
   }
 }
 
@@ -678,7 +678,7 @@ fn change_steps(b: Bench, requests: std.nat.Nat) -> std.types.List<Step> {
 }
 
 fn kept_words(b: Bench) -> std.types.List<String> {
-  match b.kept { std.optional.Present { value: k } => [to_string(std.measure.mebibyte_count(m: k.memory)), to_string(k.conversations)], std.optional.Absent => [] }
+  match b.kept { std.optional.Present { value: k } => gunbc.serving.kept_conversations.engine_words(store: k), std.optional.Absent => [] }
 }
 
 fn kept_limit(b: Bench, requests: std.nat.Nat) -> std.types.List<String> {
@@ -688,7 +688,7 @@ fn kept_limit(b: Bench, requests: std.nat.Nat) -> std.types.List<String> {
 fn keeps_as_declared(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
   match b.kept {
     std.optional.Absent => Done { output: "" }
-    std.optional.Present { value: _ } => match act(launch_step(b: b, program: gunbc.serving.benchmark_engine.read_kept, words: [b.serving.url])) {
+    std.optional.Present { value: _ } => match act(launch_step(b: b, program: gunbc.serving.benchmark_engine.read_kept, words: concat([b.serving.url], filter(kept_words(b: b), w => starts_with(s: w, prefix: "--"))))) {
       Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
       Done { output: seen } => if words_of(line: seen) == kept_words(b: b) { Done { output: seen } } else { Stopped { step: "the engine keeps another store than declared", reason: join([std.algebra.trim(s: seen), " instead of ", join(kept_words(b: b), " ")], "") } }
     }

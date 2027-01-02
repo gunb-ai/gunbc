@@ -24,7 +24,7 @@ test fn the_router_keeps_what_the_engine_is_given_to_keep() -> Bool {
   let d = gunbc.serving.serving_deployment.cards_e2d4b7
   let b = gunbc.instruments.compute_benchmark_run.deployment_bench(d: d, facts: gunbc.serving.serving_layout.fleet_facts)
   let kept = to_string(gunbc.serving.serving_deployment.conversations_kept(d: d))
-  gunbc.instruments.compute_benchmark_run.kept_limit(b: b, requests: 1) == ["1", kept] && gunbc.instruments.compute_benchmark_run.kept_words(b: b).skip(n: 1) == [kept]
+  gunbc.instruments.compute_benchmark_run.kept_limit(b: b, requests: 1) == ["1", kept] && gunbc.instruments.compute_benchmark_run.kept_words(b: b).skip(n: 3) == [kept]
 }
 
 fn answers(seen: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
@@ -35,5 +35,5 @@ test fn an_engine_that_keeps_another_store_than_declared_is_refused() -> Bool {
   let b = gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.cards_e2d4b7, facts: gunbc.serving.serving_layout.fleet_facts)
   let holds = fn(seen) { match gunbc.instruments.compute_benchmark_run.keeps_as_declared(act: answers(seen: seen), b: b) { gunbc.instruments.compute_benchmark_run.Done { output: _ } => true, gunbc.instruments.compute_benchmark_run.Stopped { step: _, reason: _ } => false } }
   let declared = join(gunbc.instruments.compute_benchmark_run.kept_words(b: b), " ")
-  holds(concat(declared, "\n")) && !holds("12288 6\n") && !holds("unset unset\n") && !holds("")
+  holds(concat(declared, "\n")) && !holds("--conversation-cache-mib 12288 --conversation-cache-slots 6\n") && !holds("--conversation-cache-mib unset --conversation-cache-slots unset\n") && !holds("")
 }
