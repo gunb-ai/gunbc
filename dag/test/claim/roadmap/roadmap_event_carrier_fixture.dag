@@ -30,15 +30,25 @@ fn roadmap_event_carrier_mutation_targets(instance: gunbc.roadmap.roadmap_dashbo
   )
 }
 
+fn roadmap_carrier_path_is_scratch_shaped(path: String) -> Bool {
+  starts_with(s: path, prefix: "/tmp/")
+    && string_length(s: path) > 5
+    && all(std.filesystem_path_grant.absolute_path_segments(path: path), segment => segment != ".." && segment != ".")
+}
+
 fn roadmap_carrier_template_is_admissible(template: String) -> Bool {
-  starts_with(s: template, prefix: "/tmp/")
-    && string_length(s: template) > 5
-    && all(std.filesystem_path_grant.absolute_path_segments(path: template), segment => segment != ".." && segment != ".")
+  test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: template)
     && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_has_random_slot(template: template)
 }
 
 fn roadmap_carrier_root_is_minted_scratch(root: String) -> Bool {
-  roadmap_carrier_template_is_admissible(template: root) && roadmap_carrier_path_is_present(path: root)
+  test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: root) && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: root)
+}
+
+test fn a_finished_folder_answers_the_shape_question_but_not_the_template_question() -> Bool {
+  let folder = "/tmp/gunbc_carrier_answer.abc123"
+  let template = "/tmp/gunbc_carrier_answer.XXXXXX"
+  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a finished folder is scratch-shaped yet no admissible template, while the template answers both questions", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: folder) && !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: folder) && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: template) && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: template))
 }
 
 type RoadmapEventCarrierScratch { path: String, template: String }
