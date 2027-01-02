@@ -70,13 +70,26 @@ fn clean_caller_program(carrier: String) -> String {
   concat(test.claim.rest_result_carrier_declaration_witness.restrefusal_block_source, carrier, "\n", test.claim.rest_result_carrier_declaration_witness.service_block_source)
 }
 
-fn clean_single_fixture(carrier: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: carrier)))
+data std_types_stub: String = "module std.types\n\ntype HttpStatus = Int\n\ntype NonEmptyStr = String"
+
+data std_access_stub: String = "module std.access\n\ntype AccessRefusal = AccessNotAdmitted {\n  detail: String\n}"
+
+fn clean_single_manifest(carrier: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: test.claim.rest_result_carrier_declaration_witness.std_types_stub),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: test.claim.rest_result_carrier_declaration_witness.std_access_stub),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: carrier))
+    ],
+    entry: "extdeps/transports/rest.dag"
+  )
 }
 
 fn clean_pair_manifest(carrier: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: test.claim.rest_result_carrier_declaration_witness.std_types_stub),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: test.claim.rest_result_carrier_declaration_witness.std_access_stub),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: carrier)),
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a.dag", content: test.claim.rest_result_carrier_declaration_witness.foreign_restresult_source)
     ],
@@ -113,14 +126,15 @@ test data a_malformed_carrier_declaration_is_refused: gunbc.instruments.multi_mo
       rendered_path: "src/rcdw_bare.rs",
       rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")]
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_fixture(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration)),
-    test.claim.rest_result_carrier_declaration_witness.accepted_probe(
-      source: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration),
-      rendered_path: "src/extdeps_transports_rest.rs",
-      needles: ["pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"]
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration)),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration),
+      emitted_file: "src/extdeps_transports_rest.rs",
+      includes: ["pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"],
+      excludes: ["compile_error!("]
     ),
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_fixture(carrier: test.claim.rest_result_carrier_declaration_witness.variant_only_carrier_declaration),
+      fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.variant_only_carrier_declaration),
       rendered_path: "src/extdeps_transports_rest.rs",
       rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")]
     )
@@ -170,14 +184,15 @@ test data a_rest_call_without_the_carrier_refuses_naming_it: gunbc.instruments.m
       rendered_path: "src/rcdw_bare.rs",
       rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the rest result carrier is not declared in this program's closure)")]
     ),
-    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_fixture(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration)),
-    test.claim.rest_result_carrier_declaration_witness.accepted_probe(
-      source: test.claim.rest_result_carrier_declaration_witness.clean_caller_program(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration),
-      rendered_path: "src/extdeps_transports_rest.rs",
-      needles: ["pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"]
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration)),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_manifest(carrier: test.claim.rest_result_carrier_declaration_witness.wellformed_carrier_declaration),
+      emitted_file: "src/extdeps_transports_rest.rs",
+      includes: ["pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"],
+      excludes: ["compile_error!("]
     ),
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_fixture(carrier: ""),
+      fixture: test.claim.rest_result_carrier_declaration_witness.clean_single_manifest(carrier: ""),
       rendered_path: "src/extdeps_transports_rest.rs",
       rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the rest result carrier is not declared in this program's closure)")]
     )
