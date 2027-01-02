@@ -6,26 +6,13 @@ data type_mismatch_class: String = "TypeMismatch"
 
 data fold_red_source: String = "module probe_expprop_fold_red\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn total(xs: List<Int>) -> ExpPropResult<Int, String> {\n  let initial: ExpPropResult<Int, String> = ExpPropOk { value: 0 }\n  fold(xs, init: initial, f: (acc, x) => match acc {\n    ExpPropErr { value: e } => ExpPropErr { value: 7 }\n    ExpPropOk { value: n } => ExpPropOk { value: n + x }\n  })\n}\n"
 data fold_green_source: String = "module probe_expprop_fold_green\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn total(xs: List<Int>) -> ExpPropResult<Int, String> {\n  let initial: ExpPropResult<Int, String> = ExpPropOk { value: 0 }\n  fold(xs, init: initial, f: (acc, x) => match acc {\n    ExpPropErr { value: e } => ExpPropErr { value: e }\n    ExpPropOk { value: n } => ExpPropOk { value: n + x }\n  })\n}\n"
+data fold_literal_green_source: String = "module probe_expprop_fold_red\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn total(xs: List<Int>) -> ExpPropResult<Int, String> {\n  let initial: ExpPropResult<Int, String> = ExpPropOk { value: 0 }\n  fold(xs, init: initial, f: (acc, x) => match acc {\n    ExpPropErr { value: e } => ExpPropErr { value: \"seven\" }\n    ExpPropOk { value: n } => ExpPropOk { value: n + x }\n  })\n}\n"
 
 test data a_mistyped_arm_inside_a_fold_step_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(fold_red_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(fold_green_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes([type_mismatch_class], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(fold_red_source)),
-      source_b: fold_green_source,
-      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 1)
-    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.fold_red_source)), rendered_path: "src/probe_expprop_fold_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_expected_type_propagation_witness.type_mismatch_class, subject: "Primitive(Int)")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.fold_literal_green_source)), emitted_file: "src/probe_expprop_fold_red.rs", includes: ["pub fn total(xs: Rc<Vec<i64>>) -> Rc<ExpPropResult<i64, String>> {\n    {\n        let initial = Rc::new(ExpPropResult::ExpPropOk {\n    value: 0,\n});\nxs.iter().cloned().fold(initial.clone(), |acc: Rc<ExpPropResult<i64, String>>, x: i64| match (*acc).clone() {\n    crate::probe_expprop_fold_red::ExpPropResult::ExpPropErr { value: e, .. } => Rc::new(ExpPropResult::ExpPropErr {\n    value: \"seven\".to_string(),\n}),\n    crate::probe_expprop_fold_red::ExpPropResult::ExpPropOk { value: n, .. } => Rc::new(ExpPropResult::ExpPropOk {\n    value: v1_rt::int_add(n.clone(), x.clone()),\n}),\n})\n}\n}"], excludes: ["compile_error!("]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.fold_green_source)), emitted_file: "src/probe_expprop_fold_green.rs", includes: ["pub fn total(xs: Rc<Vec<i64>>) -> Rc<ExpPropResult<i64, String>> {\n    {\n        let initial = Rc::new(ExpPropResult::ExpPropOk {\n    value: 0,\n});\nxs.iter().cloned().fold(initial.clone(), |acc: Rc<ExpPropResult<i64, String>>, x: i64| match (*acc).clone() {\n    crate::probe_expprop_fold_green::ExpPropResult::ExpPropErr { value: e, .. } => Rc::new(ExpPropResult::ExpPropErr {\n    value: e.clone(),\n}),\n    crate::probe_expprop_fold_green::ExpPropResult::ExpPropOk { value: n, .. } => Rc::new(ExpPropResult::ExpPropOk {\n    value: v1_rt::int_add(n.clone(), x.clone()),\n}),\n})\n}\n}"], excludes: ["compile_error!("]),
   ])
 
 data positional_red_source: String = "module probe_expprop_positional_red\ntype ExpPropBox<T> { v: T }\ntype ExpPropWrapped = ExpPropWrap(ExpPropBox<Int>) | ExpPropNothing\nfn wrapped() -> ExpPropWrapped {\n  ExpPropWrap(ExpPropBox { v: \"not an int\" })\n}\n"
