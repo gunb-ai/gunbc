@@ -580,7 +580,9 @@ test fn a_close_of_a_provider_unit_with_a_boards_value_changes_nothing() -> Bool
         generation: std.durable_compare_and_set.cas_generation_first(),
       ) {
         gunbc.host.network_install_attempt.AttemptCloseRefused { reason: reason, standing: gunbc.host.network_install_attempt.SlotNotRead } =>
-          string_contains(s: reason, pattern: "is not a board unit")
+          string_contains(s: reason, pattern: "admits only board units")
+            && string_contains(s: reason, pattern: "provider")
+            && string_contains(s: reason, pattern: test.claim.host.network_install_attempt_store_witness.witness_new().unit.value as String)
             && test.claim.host.network_install_attempt_store_witness.read_stands_open()
         _ => false
       }
