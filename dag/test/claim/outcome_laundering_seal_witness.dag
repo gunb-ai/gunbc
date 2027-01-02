@@ -8,7 +8,7 @@ fn probe_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixtu
 
 fn refusal_row(source: String, rendered: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: probe_fixture(source),
+    fixture: test.claim.outcome_laundering_seal_witness.probe_fixture(source),
     rendered_path: rendered,
     rows: rows,
   )
@@ -16,7 +16,7 @@ fn refusal_row(source: String, rendered: String, rows: std.types.List<gunbc.inst
 
 fn emitted_row(source: String, rendered: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: probe_fixture(source),
+    fixture: test.claim.outcome_laundering_seal_witness.probe_fixture(source),
     emitted_file: rendered,
     includes: [join(["fn f", "("], "")],
     excludes: [],
@@ -45,17 +45,13 @@ fn release_probe(name: String, callable: String, body: String) -> String {
   ], "")
 }
 
-data cas_fold_route_source: String = cas_probe(name: "probe_outcome_laundering_cas_fold", callable: "cas_outcome_from_create", body: "fn f(a: CasAttempt<NonEmptyStr>, p: CasSlotObservation<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {\n  cas_outcome_from_create(attempt: a, target: 1, created: FilesystemCreated { path: \"/cas/forged\" }, post: p)\n}\n")
+data cas_fold_route_source: String = test.claim.outcome_laundering_seal_witness.cas_probe(name: "probe_outcome_laundering_cas_fold", callable: "cas_outcome_from_create", body: "fn f(a: CasAttempt<NonEmptyStr>, p: CasSlotObservation<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {\n  cas_outcome_from_create(attempt: a, target: 1, created: FilesystemCreated { path: \"/cas/forged\" }, post: p)\n}\n")
 
-data cas_lawful_source: String = cas_probe(name: "probe_outcome_laundering_cas_lawful", callable: "cas_create_refusal", body: "fn f(a: CasAttempt<NonEmptyStr>, p: CasSlotObservation<NonEmptyStr>) -> CasOutcome<NonEmptyStr>? {\n  cas_create_refusal(attempt: a, created: FilesystemCreated { path: \"/cas/x\" }, post: p)\n}\n")
+data cas_lawful_source: String = test.claim.outcome_laundering_seal_witness.cas_probe(name: "probe_outcome_laundering_cas_lawful", callable: "cas_create_refusal", body: "fn f(a: CasAttempt<NonEmptyStr>, p: CasSlotObservation<NonEmptyStr>) -> CasOutcome<NonEmptyStr>? {\n  cas_create_refusal(attempt: a, created: FilesystemCreated { path: \"/cas/x\" }, post: p)\n}\n")
 
-data cas_baseline_source: String = cas_probe(name: "probe_outcome_laundering_cas_baseline", callable: "cas_create_refusal", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
+data release_fold_route_source: String = test.claim.outcome_laundering_seal_witness.release_probe(name: "probe_outcome_laundering_release_fold", callable: "transition_lease_release_committed", body: "fn f(l: String, k: NonEmptyStr, g: CasGeneration) -> TransitionLeaseRelease {\n  transition_lease_release_committed(location: l, outcome: FileHoldReleased { slot_key: k, generation: g })\n}\n")
 
-data release_fold_route_source: String = release_probe(name: "probe_outcome_laundering_release_fold", callable: "transition_lease_release_committed", body: "fn f(l: String, k: NonEmptyStr, g: CasGeneration) -> TransitionLeaseRelease {\n  transition_lease_release_committed(location: l, outcome: FileHoldReleased { slot_key: k, generation: g })\n}\n")
-
-data release_lawful_source: String = release_probe(name: "probe_outcome_laundering_release_lawful", callable: "transition_lease_release", body: "fn f(h: TransitionLeaseHeld, by: NonEmptyStr) -> TransitionLeaseRelease {\n  transition_lease_release(held: h, released_by: by)\n}\n")
-
-data release_baseline_source: String = release_probe(name: "probe_outcome_laundering_release_baseline", callable: "transition_lease_release", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
+data release_lawful_source: String = test.claim.outcome_laundering_seal_witness.release_probe(name: "probe_outcome_laundering_release_lawful", callable: "transition_lease_release", body: "fn f(h: TransitionLeaseHeld, by: NonEmptyStr) -> TransitionLeaseRelease {\n  transition_lease_release(held: h, released_by: by)\n}\n")
 
 fn host_probe(name: String, callable: String, body: String) -> String {
   join([
@@ -68,41 +64,39 @@ fn host_probe(name: String, callable: String, body: String) -> String {
   ], "")
 }
 
-data host_fold_route_source: String = host_probe(name: "probe_outcome_laundering_host_fold", callable: "probe_hold_release_committed", body: "fn f(k: NonEmptyStr, g: Int) -> ProbeHoldReleaseOutcome {\n  probe_hold_release_committed(outcome: FileHoldReleased { slot_key: k, generation: g })\n}\n")
+data host_fold_route_source: String = test.claim.outcome_laundering_seal_witness.host_probe(name: "probe_outcome_laundering_host_fold", callable: "probe_hold_release_committed", body: "fn f(k: NonEmptyStr, g: Int) -> ProbeHoldReleaseOutcome {\n  probe_hold_release_committed(outcome: FileHoldReleased { slot_key: k, generation: g })\n}\n")
 
-data host_lawful_source: String = host_probe(name: "probe_outcome_laundering_host_lawful", callable: "probe_hold_release_refused", body: "fn f(r: DurableHoldReleaseRefusal) -> ProbeHoldReleaseOutcome {\n  probe_hold_release_refused(refusal: r)\n}\n")
+data host_lawful_source: String = test.claim.outcome_laundering_seal_witness.host_probe(name: "probe_outcome_laundering_host_lawful", callable: "probe_hold_release_refused", body: "fn f(r: DurableHoldReleaseRefusal) -> ProbeHoldReleaseOutcome {\n  probe_hold_release_refused(refusal: r)\n}\n")
 
-data host_baseline_source: String = host_probe(name: "probe_outcome_laundering_host_baseline", callable: "probe_hold_release_refused", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
+data cas_fold_mended_source: String = test.claim.outcome_laundering_seal_witness.cas_probe(name: "probe_outcome_laundering_cas_fold", callable: "cas_publication_refused", body: "fn f(a: CasAttempt<NonEmptyStr>, p: CasSlotObservation<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {\n  cas_publication_refused(detail: \"not admitted\")\n}\n")
 
-data cas_fold_mended_source: String = cas_probe(name: "probe_outcome_laundering_cas_fold", callable: "cas_publication_refused", body: "fn f(a: CasAttempt<NonEmptyStr>, p: CasSlotObservation<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {\n  cas_publication_refused(detail: \"not admitted\")\n}\n")
+data release_fold_mended_source: String = test.claim.outcome_laundering_seal_witness.release_probe(name: "probe_outcome_laundering_release_fold", callable: "transition_lease_release", body: "fn f(h: TransitionLeaseHeld, by: NonEmptyStr) -> TransitionLeaseRelease {\n  transition_lease_release(held: h, released_by: by)\n}\n")
 
-data release_fold_mended_source: String = release_probe(name: "probe_outcome_laundering_release_fold", callable: "transition_lease_release", body: "fn f(h: TransitionLeaseHeld, by: NonEmptyStr) -> TransitionLeaseRelease {\n  transition_lease_release(held: h, released_by: by)\n}\n")
-
-data host_fold_mended_source: String = host_probe(name: "probe_outcome_laundering_host_fold", callable: "probe_hold_release_refused", body: "fn f(k: NonEmptyStr, g: Int) -> ProbeHoldReleaseOutcome {\n  probe_hold_release_refused(refusal: HoldReleaseSlotAbsent)\n}\n")
+data host_fold_mended_source: String = test.claim.outcome_laundering_seal_witness.host_probe(name: "probe_outcome_laundering_host_fold", callable: "probe_hold_release_refused", body: "fn f(k: NonEmptyStr, g: Int) -> ProbeHoldReleaseOutcome {\n  probe_hold_release_refused(refusal: HoldReleaseSlotAbsent)\n}\n")
 
 test data no_outcome_can_be_folded_into_a_cas_commit: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: cas_fold_route_source, rendered: "src/probe_outcome_laundering_cas_fold.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "cas_outcome_from_create"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:cas_outcome_from_create"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'cas_outcome_from_create' in probe_outcome…")]),
-    emitted_row(source: cas_fold_mended_source, rendered: "src/probe_outcome_laundering_cas_fold.rs"),
+    test.claim.outcome_laundering_seal_witness.refusal_row(source: test.claim.outcome_laundering_seal_witness.cas_fold_route_source, rendered: "src/probe_outcome_laundering_cas_fold.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "cas_outcome_from_create"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:cas_outcome_from_create"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'cas_outcome_from_create' in probe_outcome…")]),
+    test.claim.outcome_laundering_seal_witness.emitted_row(source: test.claim.outcome_laundering_seal_witness.cas_fold_mended_source, rendered: "src/probe_outcome_laundering_cas_fold.rs"),
   ])
 
 test data the_cas_refusal_only_fold_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_row(source: cas_lawful_source, rendered: "src/probe_outcome_laundering_cas_lawful.rs")
+  test.claim.outcome_laundering_seal_witness.emitted_row(source: test.claim.outcome_laundering_seal_witness.cas_lawful_source, rendered: "src/probe_outcome_laundering_cas_lawful.rs")
 
 test data no_outcome_can_be_folded_into_a_lease_release: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: release_fold_route_source, rendered: "src/probe_outcome_laundering_release_fold.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "transition_lease_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "TransitionLeaseRelease"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:transition_lease_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'transition_lease_release_committed' in pr…")]),
-    emitted_row(source: release_fold_mended_source, rendered: "src/probe_outcome_laundering_release_fold.rs"),
+    test.claim.outcome_laundering_seal_witness.refusal_row(source: test.claim.outcome_laundering_seal_witness.release_fold_route_source, rendered: "src/probe_outcome_laundering_release_fold.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "transition_lease_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "TransitionLeaseRelease"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:transition_lease_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'transition_lease_release_committed' in pr…")]),
+    test.claim.outcome_laundering_seal_witness.emitted_row(source: test.claim.outcome_laundering_seal_witness.release_fold_mended_source, rendered: "src/probe_outcome_laundering_release_fold.rs"),
   ])
 
 test data the_effectful_lease_release_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_row(source: release_lawful_source, rendered: "src/probe_outcome_laundering_release_lawful.rs")
+  test.claim.outcome_laundering_seal_witness.emitted_row(source: test.claim.outcome_laundering_seal_witness.release_lawful_source, rendered: "src/probe_outcome_laundering_release_lawful.rs")
 
 test data no_outcome_can_be_folded_into_a_probe_hold_release: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    refusal_row(source: host_fold_route_source, rendered: "src/probe_outcome_laundering_host_fold.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "probe_hold_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "ProbeHoldReleaseOutcome"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:probe_hold_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'probe_hold_release_committed' in probe_ou…")]),
-    emitted_row(source: host_fold_mended_source, rendered: "src/probe_outcome_laundering_host_fold.rs"),
+    test.claim.outcome_laundering_seal_witness.refusal_row(source: test.claim.outcome_laundering_seal_witness.host_fold_route_source, rendered: "src/probe_outcome_laundering_host_fold.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "probe_hold_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "ProbeHoldReleaseOutcome"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:probe_hold_release_committed"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'probe_hold_release_committed' in probe_ou…")]),
+    test.claim.outcome_laundering_seal_witness.emitted_row(source: test.claim.outcome_laundering_seal_witness.host_fold_mended_source, rendered: "src/probe_outcome_laundering_host_fold.rs"),
   ])
 
 test data the_probe_hold_refusal_classifier_still_resolves: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  emitted_row(source: host_lawful_source, rendered: "src/probe_outcome_laundering_host_lawful.rs")
+  test.claim.outcome_laundering_seal_witness.emitted_row(source: test.claim.outcome_laundering_seal_witness.host_lawful_source, rendered: "src/probe_outcome_laundering_host_lawful.rs")
