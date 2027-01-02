@@ -25,12 +25,20 @@ fn homonym_pair_and(caller: String) -> gunbc.instruments.multi_module_compile_fi
 }
 
 test fn an_ambiguous_bare_head_refuses_at_the_compile_seam() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: homonym_pair_and(rc_ambiguous_caller_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["AmbiguousReference"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: test.claim.resolved_call_target_ambient_slot_witness.homonym_pair_and(test.claim.resolved_call_target_ambient_slot_witness.rc_ambiguous_caller_source),
+      rendered_path: "src/probe_rc_caller.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "AmbiguousReference", subject: "resolved_target_homonym")]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(test.claim.resolved_call_target_ambient_slot_witness.homonym_pair_and(test.claim.resolved_call_target_ambient_slot_witness.rc_qualified_caller_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.resolved_call_target_ambient_slot_witness.homonym_pair_and(test.claim.resolved_call_target_ambient_slot_witness.rc_qualified_caller_source),
+      emitted_file: "src/probe_rc_caller.rs",
+      includes: ["pub fn pick() -> i64 {\n    crate::probe_rc_home::resolved_target_homonym()\n}"],
+      excludes: ["compile_error!("]
+    )
+  ])
 }
 
 test fn the_qualified_head_from_the_same_closure_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
