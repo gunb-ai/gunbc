@@ -71,7 +71,7 @@ test fn the_busiest_card_is_chosen_before_rounding() -> Bool {
 test fn a_power_limit_follows_the_board_the_recording_names() -> Bool {
   let body = join(map(["10", "11", "12", "13"], s => concat(sample(second: s, card: "0", watts: "94", busy: "90", held: "100"), sample(second: s, card: "1", watts: "50", busy: "20", held: "0"))), "")
   let of = fn(header) { figures(r: gunbc.serving.phase_records.phase_reading(dmon: concat(header, body), heat: "", limits: boards, windows: window(from: 9, to: 13))) }
-  of("#boards 0=a 1=b\n") == [4, 110, 90, 100, 94, 150] && of("#boards 0=b 1=a\n") == [4, 110, 90, 100, 94, 100] && of("#boards 0=c 1=a\n") == [] && of("#boards 0=a\n") == [] && of("#boards 0=a 1=c\n") == []
+  of("#boards 0=a 1=b\n") == [4, 110, 90, 100, 94, 150] && of("#boards 0=b 1=a\n") == [4, 110, 90, 100, 94, 100] && of("#boards 0=c 1=a\n") == [] && of("#boards 0=a\n") == [] && of("#boards 0=a 1=c\n") == [] && of("#boards 0=a 9=b\n") == []
 }
 
 fn heat_seen(slow_busy: String, slow_clock: String) -> std.nat.Nat? {
@@ -116,17 +116,17 @@ fn at_second(n: std.nat.Nat) -> String { join(["19700101 00:16:", to_string(40 +
 
 fn telemetry_of(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.phase_records.SavedTelemetry {
   gunbc.serving.phase_records.SavedTelemetry {
-    setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: 6300, width: 2, run: "fixture", limits: [board(name: "a", watts: 100)], requests: requests, heat: "",
+    setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: 6300, width: 2, run: "fixture", limits: [board(name: "a", watts: 100)], rounds: gunbc.serving.phase_records.RunRounds { cold: [0], warm: [1] }, requests: requests, heat: "",
     dmon: concat("#Date Time\n", join(map([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], n => at_second(n: n)), "")),
   }
 }
 
 fn writing_of(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.phase_limit.MeasuredPhase> {
-  filter(gunbc.serving.phase_records.measured_phases(s: telemetry_of(requests: concat([read_first()], requests))), m => m.phase == gunbc.serving.phase_limit.Writing)
+  filter(gunbc.serving.phase_records.measured_phases(s: telemetry_of(requests: concat([both_read(session: 0), both_read(session: 1)], requests))), m => m.phase == gunbc.serving.phase_limit.Writing)
 }
 
-fn read_first() -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
-  test.claim.serving.compute_benchmark_witness.request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, round: 0, active: 1, session: 0, start: 0, first: 1, end: 1, prompt: 6300, cached: 0, generated: 1)
+fn both_read(session: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+  test.claim.serving.compute_benchmark_witness.request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, round: 0, active: 2, session: session, start: 0, first: 1, end: 1, prompt: 6300, cached: 0, generated: 1)
 }
 
 test fn writing_starts_when_every_request_has_finished_reading() -> Bool {
@@ -144,6 +144,32 @@ fn without_first_token(q: extdeps.gpu_bench.request_v4.GpuBenchRequestV4) -> ext
 test fn a_run_missing_a_request_or_its_first_token_gives_no_phase() -> Bool {
   let unanswered = without_first_token(q: asked(session: 1, first: 8))
   count(writing_of(requests: [asked(session: 0, first: 2)])) == 0 && count(writing_of(requests: [asked(session: 0, first: 2), unanswered])) == 0
+}
+
+fn with_rounds(s: gunbc.serving.phase_records.SavedTelemetry, warm: std.types.List<std.nat.Nat>) -> gunbc.serving.phase_records.SavedTelemetry {
+  gunbc.serving.phase_records.SavedTelemetry { setup: s.setup, prompt: s.prompt, width: s.width, run: s.run, limits: s.limits, rounds: gunbc.serving.phase_records.RunRounds { cold: s.rounds.cold, warm: warm }, requests: s.requests, dmon: s.dmon, heat: s.heat }
+}
+
+test fn a_run_that_lost_a_whole_round_gives_no_phase() -> Bool {
+  let s = telemetry_of(requests: [both_read(session: 0), both_read(session: 1), asked(session: 0, first: 2), asked(session: 1, first: 8)])
+  count(gunbc.serving.phase_records.measured_phases(s: s)) > 0 && count(gunbc.serving.phase_records.measured_phases(s: with_rounds(s: s, warm: [1, 2]))) == 0
+}
+
+test fn the_rounds_a_run_owes_follow_from_the_benchmark() -> Bool {
+  let of = fn(run, returns) { gunbc.serving.phase_records.expected_rounds(run: run, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, returns: returns) }
+  of("x-n1-d2000.jsonl", true) == gunbc.serving.phase_records.RunRounds { cold: [0], warm: [1, 2] } && of("x-n2-o512.jsonl", false) == gunbc.serving.phase_records.RunRounds { cold: [0], warm: [1, 2, 3, 4] }
+    && of("x-n1.jsonl", true) == gunbc.serving.phase_records.RunRounds { cold: [0, 5], warm: [1, 2, 3, 4, 6] }
+}
+
+fn missing_in(rows: std.types.List<String>, to: std.nat.Nat) -> std.nat.Nat {
+  match gunbc.serving.phase_records.phase_reading(dmon: concat("#Date Time\n", join(rows, "")), heat: "", limits: boards, windows: window(from: 9, to: to)) { std.optional.Present { value: p } => p.unread, std.optional.Absent => 99 }
+}
+
+test fn a_second_one_card_lacks_or_a_long_pause_counts_as_missing() -> Bool {
+  let one = fn(s, c) { sample(second: s, card: c, watts: "50", busy: "90", held: "0") }
+  let whole = [one("10", "0"), one("10", "1"), one("11", "0"), one("11", "1"), one("13", "0"), one("13", "1")]
+  missing_in(rows: whole, to: 14) == 0 && missing_in(rows: whole.take(n: 5), to: 14) == 1 && missing_in(rows: concat(whole.take(n: 4), [one("13", "1"), one("13", "1")]), to: 14) == 2
+    && missing_in(rows: whole, to: 18) == 0 && missing_in(rows: whole, to: 19) == 1
 }
 
 test fn a_heat_flag_counts_only_for_its_card_and_its_seconds() -> Bool {
@@ -177,11 +203,19 @@ fn all_named(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, phase
   count(limits) > 0 && all(limits, l => named(l: l) == kind)
 }
 
+fn with_one_missing(m: gunbc.serving.phase_limit.MeasuredPhase) -> gunbc.serving.phase_limit.MeasuredPhase {
+  let r = m.reading
+  gunbc.serving.phase_limit.MeasuredPhase {
+    setup: m.setup, prompt: m.prompt, width: m.width, run: m.run, phase: m.phase, rate: m.rate,
+    reading: gunbc.serving.phase_limit.PhaseReading { seconds: r.seconds, unread: 1, cards: r.cards, busy_together: r.busy_together, busiest: r.busiest, power_held: r.power_held, heat_held: r.heat_held, held_watts: r.held_watts, power_limit: r.power_limit, degrees: r.degrees, megahertz: r.megahertz },
+  }
+}
+
 test fn the_clock_share_does_not_depend_on_the_order_of_the_runs() -> Bool {
   let shares = fn(rows) { gunbc.serving.phase_limit_report.clock_shares(rows: rows, faster: gunbc.serving.compute_benchmark_coverage.srv3_ada, slower: gunbc.serving.compute_benchmark_coverage.srv4_ada) }
   let forward = shares(gunbc.serving.phase_limit_report.rows)
   let backward = shares(reverse(gunbc.serving.phase_limit_report.rows))
-  count(forward) == 20 && count(backward) == 20 && all(forward, f => count(filter(backward, b => b == f)) == 1)
+  count(forward) == 20 && count(backward) == 20 && all(forward, f => count(filter(backward, b => b == f)) == 1) && count(shares(map(gunbc.serving.phase_limit_report.rows, r => with_one_missing(m: r)))) == 0
 }
 
 test fn the_published_runs_name_the_limits_the_cards_reported() -> Bool {

@@ -24,7 +24,8 @@ fn workload(r: gunbc.serving.phase_limit.MeasuredPhase) -> String { replace(s: r
 fn clocked(r: gunbc.serving.phase_limit.MeasuredPhase) -> gunbc.serving.phase_limit.ClockedRun { gunbc.serving.phase_limit.ClockedRun { megahertz: r.reading.megahertz, rate: r.rate } }
 
 fn clock_shares(rows: std.types.List<gunbc.serving.phase_limit.MeasuredPhase>, faster: gunbc.serving.compute_benchmark_coverage.ServingSetup, slower: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<ClockShare> {
-  flat_map(filter(rows, r => r.setup == faster.key && r.width == 1), f => flat_map(filter(rows, s => s.setup == slower.key && s.phase == f.phase && workload(r: s) == workload(r: f)), s =>
+  let whole = filter(rows, r => r.width == 1 && r.reading.unread == 0)
+  flat_map(filter(whole, r => r.setup == faster.key), f => flat_map(filter(whole, s => s.setup == slower.key && s.phase == f.phase && workload(r: s) == workload(r: f)), s =>
     match gunbc.serving.phase_limit.time_following_clock(faster: clocked(r: f), slower: clocked(r: s)) { std.optional.Present { value: p } => [ClockShare { workload: workload(r: f), phase: f.phase, share: p }], std.optional.Absent => [] }))
 }
 

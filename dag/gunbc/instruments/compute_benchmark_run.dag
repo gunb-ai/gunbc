@@ -945,17 +945,21 @@ fn board_limits(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) ->
 }
 
 fn telemetry_at(path: String) -> gunbc.serving.phase_records.SavedTelemetry? {
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
   let name = match last_part(path: path) { std.optional.Present { value: n } => n, std.optional.Absent => "" }
   let text = fn(suffix) { extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, suffix)) }
   first(flat_map(filter(measured_setups(), s => starts_with(s: name, prefix: concat(gunbc.serving.compute_benchmark_records.slug(setup: s), "-p"))), s => {
     let sizes = split(s: replace(s: replace(s: replace(s: name, from: concat(gunbc.serving.compute_benchmark_records.slug(setup: s), "-p"), to: ""), from: "-n", to: "-"), from: ".jsonl", to: ""), delimiter: "-")
+    let prompt = gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 0)
+    let width = gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 1)
+    let returns = gunbc.serving.compute_benchmark_records.returns_after_another(setup: s, workload: workload, prompt: std.measure.token_count(count: prompt), width: width)
     let dmon = text(".gpu.txt")
     let heat = text(".heat.txt")
     let records = text("")
     if !dmon.success || !records.success { [] } else { match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: records.content) {
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
       extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => [gunbc.serving.phase_records.SavedTelemetry {
-        setup: s, prompt: gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 0), width: gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 1),
+        setup: s, prompt: prompt, width: width, rounds: gunbc.serving.phase_records.expected_rounds(run: name, workload: workload, returns: returns),
         run: name, limits: board_limits(setup: s), requests: rs, dmon: dmon.content, heat: if heat.success { heat.content } else { "" },
       }]
     } }

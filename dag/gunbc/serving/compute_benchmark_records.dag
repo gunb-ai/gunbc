@@ -326,9 +326,13 @@ fn needs_longer_replies(cells: std.types.List<gunbc.serving.compute_benchmark_co
       || (first(short) == std.optional.Present { value: c.prompt } && any(cells, o => o.setup.key == c.setup.key && o.width == c.width && limit(o) == std.optional.Present { value: workload.long_output })))
 }
 
+fn returns_after_another(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, prompt: std.measure.TokenCount, width: std.nat.Nat) -> Bool {
+  width == 1 && prompt == gunbc.serving.compute_benchmark_coverage.longest(setup: setup, workload: workload, width: 1)
+}
+
 fn owed_runs(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<OwedRun> {
   flat_map(cells, c => {
-    let returns = c.width == 1 && c.prompt == gunbc.serving.compute_benchmark_coverage.longest(setup: c.setup, workload: workload, width: 1)
+    let returns = returns_after_another(setup: c.setup, workload: workload, prompt: c.prompt, width: c.width)
     let run = fn(limit, why) { [OwedRun { prompt: c.prompt, width: c.width, returns_after_another: returns, output: limit, why: why }] }
     match c.standing {
       gunbc.serving.compute_benchmark_coverage.CellAwaitsRun => run(workload.output, NothingSaved)
