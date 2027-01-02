@@ -1249,106 +1249,501 @@ fn unit_receipt_name() -> String {
   gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_receipt_name as String
 }
 
-fn unit_reply_for(s: UnitCopyScript, remote: Bool, words: std.types.List<String>) -> extdeps.transports.shell.ShellExchangeObservation {
-  let tool: String = unit_effective_tool(words: words)
-  let target: String = unit_last_word(words: words)
-  if tool == "scp" {
-    if s.push_fails && unit_words_contain(words: words, wanted: edge_scratch_dir as String) {
-      unit_replied(code: 1, out: "", err: "scp: the edge refused the upload")
-    } else if s.pull_fails {
-      unit_replied(code: 1, out: "", err: "scp: the export host refused the download")
-    } else {
-      unit_replied(code: 0, out: "", err: "")
+data unit_world_file_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  group: extdeps.access.posix.PermissionBits { read: true, write: false, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: true, write: false, execute: false },
+  setuid: false, setgid: false, sticky: false,
+}
+
+data unit_private_file_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+  setuid: false, setgid: false, sticky: false,
+}
+
+data unit_empty_filesystem: gunbc.filesystem_model.ModeledFilesystem = gunbc.filesystem_model.ModeledFilesystem {
+  directories: [],
+  files: [],
+  refused_reads: [],
+  stats: [],
+}
+
+data UnitModel {
+  export_fs: gunbc.filesystem_model.ModeledFilesystem
+  runner_fs: gunbc.filesystem_model.ModeledFilesystem
+  edge_fs: gunbc.filesystem_model.ModeledFilesystem
+  script: UnitCopyScript
+}
+
+type UnitModelAnswer = UnitModelAnswered { model: UnitModel, observation: extdeps.transports.shell.ShellExchangeObservation }
+
+data unit_runner_principal: String = "ci"
+
+fn unit_export_host_token() -> String {
+  let target = gunbc.host.boot_medium.bmc_boot_image_export.target
+  join([target.principal as String, "@", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: target) as String], "")
+}
+
+fn unit_edge_host_token() -> String {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: t } =>
+      join([t.principal as String, "@", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: t) as String], "")
+    _ => ""
+  }
+}
+
+fn unit_edge_principal() -> String {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: t } => t.principal as String
+    _ => ""
+  }
+}
+
+fn unit_export_principal() -> String {
+  gunbc.host.boot_medium.bmc_boot_image_export.target.principal as String
+}
+
+fn unit_model_fs(m: UnitModel, host: String) -> gunbc.filesystem_model.ModeledFilesystem {
+  if host == unit_export_host_token() { m.export_fs }
+  else if host == unit_edge_host_token() { m.edge_fs }
+  else { m.runner_fs }
+}
+
+fn unit_model_with_fs(m: UnitModel, host: String, fs: gunbc.filesystem_model.ModeledFilesystem) -> UnitModel {
+  if host == unit_export_host_token() {
+    UnitModel { export_fs: fs, runner_fs: m.runner_fs, edge_fs: m.edge_fs, script: m.script }
+  } else if host == unit_edge_host_token() {
+    UnitModel { export_fs: m.export_fs, runner_fs: m.runner_fs, edge_fs: fs, script: m.script }
+  } else {
+    UnitModel { export_fs: m.export_fs, runner_fs: fs, edge_fs: m.edge_fs, script: m.script }
+  }
+}
+
+fn unit_answer(m: UnitModel, code: Int, out: String, err: String) -> UnitModelAnswer {
+  UnitModelAnswered { model: m, observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: out, stderr: err } }
+}
+
+fn unit_fs_with_stat(fs: gunbc.filesystem_model.ModeledFilesystem, path: String, owner: String, mode: extdeps.access.posix.FileMode) -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: fs.directories,
+    files: fs.files,
+    refused_reads: fs.refused_reads,
+    stats: std.algebra.list_snoc_item(xs: filter(fs.stats, t => t.path != path), item: gunbc.filesystem_model.ModeledPathStat { path: path, mode: mode, owner: owner }),
+  }
+}
+
+fn unit_fs_put(fs: gunbc.filesystem_model.ModeledFilesystem, path: String, content: String, owner: String, mode: extdeps.access.posix.FileMode) -> gunbc.filesystem_model.ModeledFilesystem {
+  unit_fs_with_stat(gunbc.filesystem_model.fs_with_file(fs: fs, path: path, content: content), path, owner, mode)
+}
+
+fn unit_fs_add_dir(fs: gunbc.filesystem_model.ModeledFilesystem, dir: String, owner: String) -> gunbc.filesystem_model.ModeledFilesystem {
+  unit_fs_with_stat(gunbc.filesystem_model.fs_add_directory(fs: fs, dir: dir), dir, owner, gunbc.filesystem_model.owner_only_directory_mode)
+}
+
+fn unit_fs_remove_under(fs: gunbc.filesystem_model.ModeledFilesystem, path: String) -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: filter(fs.directories, d => d != path && !starts_with(s: d, prefix: concat(path, "/"))),
+    files: filter(fs.files, f => f.path != path && !starts_with(s: f.path, prefix: concat(path, "/"))),
+    refused_reads: fs.refused_reads,
+    stats: filter(fs.stats, t => t.path != path && !starts_with(s: t.path, prefix: concat(path, "/"))),
+  }
+}
+
+fn unit_fs_mode_allows_other_write(mode: extdeps.access.posix.FileMode) -> Bool {
+  mode.group.write || mode.other.write
+}
+
+fn unit_model_image_content() -> String {
+  "gunbc unit live image fixture bytes"
+}
+
+fn unit_model_of(s: UnitCopyScript) -> UnitModel {
+  let export_dir = gunbc.host.boot_medium.bmc_boot_image_export.dir as String
+  let record_dir = gunbc.filesystem_model.fs_parent(path: unit_record_path as String)
+  let export0 = unit_fs_add_dir(unit_fs_add_dir(unit_fs_add_dir(unit_empty_filesystem, "/srv", "root"), export_dir, "root"), record_dir, "root")
+  let export1 = if s.standing && !s.file_gone {
+    unit_fs_put(export0, unit_standing_path as String, unit_model_image_content(), "root", unit_world_file_mode)
+  } else {
+    export0
+  }
+  let export2 = if s.standing || s.file_gone {
+    unit_fs_put(export1, unit_record_path as String, unit_record_body(), "root", unit_world_file_mode)
+  } else {
+    export1
+  }
+  let served = unit_served_root()
+  let live_dir = unit_expected_staged_image_path()
+  let edge0 = unit_fs_add_dir(unit_fs_add_dir(unit_fs_add_dir(unit_fs_add_dir(unit_fs_add_dir(unit_fs_add_dir(unit_empty_filesystem, "/", "root"), "/srv", "root"), "/var", "root"), "/var/tmp", "root"), served, "root"), gunbc.filesystem_model.fs_parent(path: live_dir), "root")
+  let edge1 = if s.stray {
+    unit_fs_put(edge0, concat(served, concat("/gunbc-private.Zzzz9999", "")), "leftover", "root", unit_private_file_mode)
+  } else {
+    edge0
+  }
+  UnitModel {
+    export_fs: export2,
+    runner_fs: unit_fs_add_dir(unit_empty_filesystem, "/var/tmp", unit_runner_principal),
+    edge_fs: edge1,
+    script: s,
+  }
+}
+
+fn unit_words_after_flag(words: std.types.List<String>, flag: String) -> String {
+  let found: UnitFlagScan = std.algebra.fold_list(
+    xs: words,
+    empty: UnitFlagScan { pending: false, value: "" },
+    cons: fn(acc, w) {
+      if acc.value != "" { acc }
+      else if acc.pending { UnitFlagScan { pending: false, value: w } }
+      else if w == flag { UnitFlagScan { pending: true, value: "" } }
+      else { acc }
+    },
+  )
+  found.value
+}
+
+data UnitFlagScan {
+  pending: Bool
+  value: String
+}
+
+fn unit_remote_spec_path(word: String) -> String {
+  match std.algebra.list_head(xs: std.algebra.skip(xs: split(s: word, delimiter: ":"), n: 1)) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+}
+
+fn unit_is_remote_spec(word: String) -> Bool {
+  !starts_with(s: word, prefix: "/") && string_contains(s: word, pattern: "@") && string_contains(s: word, pattern: ":")
+}
+
+fn unit_second_last_word(words: std.types.List<String>) -> String {
+  std.algebra.fold_list(
+    xs: words,
+    empty: UnitWordPair { previous: "", last: "" },
+    cons: fn(acc, w) { UnitWordPair { previous: acc.last, last: w } },
+  ).previous
+}
+
+data UnitWordPair {
+  previous: String
+  last: String
+}
+
+fn unit_model_scp(m: UnitModel, words: std.types.List<String>) -> UnitModelAnswer {
+  let first_operand = unit_second_last_word(words: words)
+  let second_operand = unit_last_word(words: words)
+  if unit_is_remote_spec(word: first_operand) {
+    let remote_path = unit_remote_spec_path(word: first_operand)
+    let export_read = gunbc.filesystem_model.fs_read(fs: m.export_fs, path: remote_path)
+    match export_read {
+      extdeps.transports.file.FileOperationSucceeded { content: content } =>
+        if m.script.pull_fails {
+          unit_answer(m: m, code: 1, out: "", err: "scp: the export host refused the download")
+        } else {
+          unit_answer(m: unit_model_with_fs(m: m, host: "", fs: unit_fs_put(m.runner_fs, second_operand, content, unit_runner_principal, unit_world_file_mode)), code: 0, out: "", err: "")
+        }
+      extdeps.transports.file.FileOperationFailed { error: e } =>
+        unit_answer(m: m, code: 1, out: "", err: join(["scp: ", remote_path, ": ", e], ""))
+      _ => unit_answer(m: m, code: 1, out: "", err: "scp: the download gave no answer")
     }
-  } else if tool == "mktemp" {
-    if unit_words_contain(words: words, wanted: gunbc.fleet.unit_live_image.unit_live_image_scratch_prefix) {
-      if !remote && s.runner_scratch_lost {
-        unit_replied(code: 1, out: "", err: "mktemp: cannot create temporary directory")
+  } else if unit_is_remote_spec(word: second_operand) {
+    let remote_path = unit_remote_spec_path(word: second_operand)
+    let local_read = gunbc.filesystem_model.fs_read(fs: m.runner_fs, path: first_operand)
+    match local_read {
+      extdeps.transports.file.FileOperationSucceeded { content: content } =>
+        if m.script.push_fails && unit_words_contain(words: words, wanted: edge_scratch_dir as String) {
+          unit_answer(m: m, code: 1, out: "", err: "scp: the edge refused the upload")
+        } else {
+          unit_answer(m: unit_model_with_fs(m: m, host: unit_edge_host_token(), fs: unit_fs_put(m.edge_fs, remote_path, content, unit_edge_principal(), unit_world_file_mode)), code: 0, out: "", err: "")
+        }
+      extdeps.transports.file.FileOperationFailed { error: e } =>
+        unit_answer(m: m, code: 1, out: "", err: join(["scp: ", first_operand, ": ", e], ""))
+      _ => unit_answer(m: m, code: 1, out: "", err: "scp: the upload gave no answer")
+    }
+  } else {
+    unit_answer(m: m, code: 1, out: "", err: "scp: neither operand names a remote file")
+  }
+}
+
+fn unit_model_mktemp(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  if unit_words_contain(words: words, wanted: gunbc.fleet.unit_live_image.unit_live_image_scratch_prefix) {
+    if host == "" {
+      if m.script.runner_scratch_lost {
+        unit_answer(m: m, code: 1, out: "", err: "mktemp: cannot create temporary directory")
       } else {
-        unit_replied(code: 0, out: concat(if remote { edge_scratch_dir as String } else { runner_scratch_dir as String }, "\n"), err: "")
+        unit_answer(m: unit_model_with_fs(m: m, host: "", fs: unit_fs_add_dir(m.runner_fs, runner_scratch_dir as String, unit_runner_principal)), code: 0, out: concat(runner_scratch_dir as String, "\n"), err: "")
       }
-    } else if any(words, w => string_contains(s: w, pattern: "gunbc-private.")) {
-      unit_replied(code: 0, out: unit_template_answer(words: words, letters: "Aaaa1111"), err: "")
-    } else if any(words, w => string_contains(s: w, pattern: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_staging_name as String)) {
-      unit_replied(code: 0, out: unit_template_answer(words: words, letters: "Bbbb2222"), err: "")
-    } else if any(words, w => string_contains(s: w, pattern: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_receipt_staging_name as String)) {
-      unit_replied(code: 0, out: unit_template_answer(words: words, letters: "Cccc3333"), err: "")
     } else {
-      unit_replied(code: 1, out: "", err: "mktemp: refusing an unexpected template")
+      unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_add_dir(unit_model_fs(m: m, host: host), edge_scratch_dir as String, unit_host_principal(host: host))), code: 0, out: concat(edge_scratch_dir as String, "\n"), err: "")
     }
-  } else if tool == "dd" {
-    unit_exit_answer(code: 0)
-  } else if tool == "cmp" {
-    unit_exit_answer(code: 0)
-  } else if tool == "df" {
-    if s.room_unreadable {
-      unit_replied(code: 1, out: "", err: "df: no such file or directory")
+  } else if any(words, w => string_contains(s: w, pattern: "gunbc-private.")) || any(words, w => string_contains(s: w, pattern: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_staging_name as String)) || any(words, w => string_contains(s: w, pattern: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_receipt_staging_name as String)) {
+    let fs = unit_model_fs(m: m, host: host)
+    let letters: String = if any(words, w => string_contains(s: w, pattern: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_record_staging_name as String)) { "Bbbb2222" } else if any(words, w => string_contains(s: w, pattern: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_receipt_staging_name as String)) { "Cccc3333" } else { "Aaaa1111" }
+    let answer = unit_template_answer(words: words, letters: letters)
+    let dir = std.algebra.trim(s: answer)
+    unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_add_dir(fs, dir, "root")), code: 0, out: answer, err: "")
+  } else {
+    unit_answer(m: m, code: 1, out: "", err: "mktemp: refusing an unexpected template")
+  }
+}
+
+fn unit_host_principal(host: String) -> String {
+  if host == unit_edge_host_token() { unit_edge_principal() } else if host == unit_export_host_token() { unit_export_principal() } else { unit_runner_principal }
+}
+
+fn unit_effective_owner(host: String, words: std.types.List<String>) -> String {
+  if any(words, w => unit_basename(program: w) == "sudo") { "root" } else { unit_host_principal(host: host) }
+}
+
+fn unit_model_size_of(m: UnitModel, host: String, path: String) -> String {
+  if path == unit_standing_path as String || (starts_with(s: path, prefix: gunbc.host.boot_medium.bmc_boot_image_export.dir as String) && ends_with(s: path, suffix: ".iso")) {
+    m.script.size_bytes as String
+  } else {
+    to_string(value: std.measure.byte_size_count(b: gunbc.filesystem_model.content_bytes(s: match gunbc.filesystem_model.fs_file(fs: unit_model_fs(m: m, host: host), path: path) {
+      std.optional.Present { value: f } => f.content
+      std.optional.Absent => ""
+    })))
+  }
+}
+
+fn unit_model_digest_at(m: UnitModel, path: String) -> String {
+  if starts_with(s: path, prefix: unit_served_root()) { m.script.staged_hex as String } else { m.script.copy_hex as String }
+}
+
+fn unit_model_find(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  let probed = unit_probe_path(words: words)
+  let fs = unit_model_fs(m: m, host: host)
+  if !gunbc.filesystem_model.fs_exists(fs: fs, path: probed) {
+    unit_answer(m: m, code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], ""))
+  } else if unit_words_contain(words: words, wanted: "-user") {
+    let wanted_owner = unit_words_after_flag(words: words, flag: "-user")
+    let wants_closed = unit_words_contain(words: words, wanted: "-perm")
+    match gunbc.filesystem_model.fs_stat(fs: fs, path: probed) {
+      std.optional.Present { value: st } =>
+        if st.owner == wanted_owner && (!wants_closed || !unit_fs_mode_allows_other_write(mode: st.mode)) {
+          unit_answer(m: m, code: 0, out: join([probed, "\n"], ""), err: "")
+        } else {
+          unit_answer(m: m, code: 0, out: "", err: "")
+        }
+      std.optional.Absent => unit_answer(m: m, code: 0, out: "", err: "")
+    }
+  } else {
+    unit_answer(m: m, code: 0, out: join([probed, "\n"], ""), err: "")
+  }
+}
+
+fn unit_model_ls(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  let dir = unit_probe_path(words: words)
+  let fs = unit_model_fs(m: m, host: host)
+  if !gunbc.filesystem_model.fs_is_directory(fs: fs, path: dir) {
+    unit_answer(m: m, code: 1, out: "", err: join(["ls: cannot access '", dir, "': No such file or directory"], ""))
+  } else {
+    let names = std.algebra.list_append(
+      left: map(filter(fs.files, f => gunbc.filesystem_model.fs_parent(path: f.path) == dir), f => gunbc.filesystem_model.fs_leaf(path: f.path)),
+      right: map(filter(fs.directories, d => d != dir && gunbc.filesystem_model.fs_parent(path: d) == dir), d => gunbc.filesystem_model.fs_leaf(path: d)),
+    )
+    unit_answer(m: m, code: 0, out: join(map(names, n => concat(n, "\u{0}")), ""), err: "")
+  }
+}
+
+fn unit_model_install(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  let mode_text = unit_words_after_flag(words: words, flag: "-m")
+  let fs = unit_model_fs(m: m, host: host)
+  let operands = filter(words, w => starts_with(s: w, prefix: "/"))
+  let src = unit_first_word(words: operands)
+  let dst = unit_last_word(words: words)
+  let read = gunbc.filesystem_model.fs_read(fs: fs, path: src)
+  match read {
+    extdeps.transports.file.FileOperationSucceeded { content: content } =>
+      unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_put(fs, dst, content, unit_effective_owner(host: host, words: words), if mode_text == "0600" { unit_private_file_mode } else { unit_world_file_mode })), code: 0, out: "", err: "")
+    extdeps.transports.file.FileOperationFailed { error: e } =>
+      unit_answer(m: m, code: 1, out: "", err: join(["install: cannot stat '", src, "': ", e], ""))
+    _ => unit_answer(m: m, code: 1, out: "", err: "install: the source gave no answer")
+  }
+}
+
+fn unit_model_link(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  let fs = unit_model_fs(m: m, host: host)
+  let operands = filter(words, w => starts_with(s: w, prefix: "/"))
+  let src = unit_first_word(words: operands)
+  let dst = unit_second_last_word(words: operands)
+  match gunbc.filesystem_model.fs_file(fs: fs, path: src) {
+    std.optional.Absent => unit_answer(m: m, code: 1, out: "", err: join(["ln: failed to create hard link '", dst, "': No such file or directory"], ""))
+    std.optional.Present { value: f } =>
+      if gunbc.filesystem_model.fs_exists(fs: fs, path: dst) {
+        unit_answer(m: m, code: 1, out: "", err: join(["ln: failed to create hard link '", dst, "': File exists"], ""))
+      } else {
+        let owner = unit_effective_owner(host: host, words: words)
+        let mode = match gunbc.filesystem_model.fs_stat(fs: fs, path: src) {
+          std.optional.Present { value: st } => st.mode
+          std.optional.Absent => unit_world_file_mode
+        }
+        unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_put(fs, dst, f.content, owner, mode)), code: 0, out: "", err: "")
+      }
+  }
+}
+
+fn unit_first_word(words: std.types.List<String>) -> String {
+  match std.algebra.list_head(xs: words) {
+    std.optional.Present { value: w } => w
+    std.optional.Absent => ""
+  }
+}
+
+fn unit_model_remove(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  let target = unit_probe_path(words: words)
+  let fs = unit_model_fs(m: m, host: host)
+  if host == unit_edge_host_token() && m.script.edge_removal_fails && target == (edge_scratch_dir as String) {
+    unit_answer(m: m, code: 1, out: "", err: "rm: cannot remove the edge scratch folder: Device or resource busy")
+  } else if !gunbc.filesystem_model.fs_exists(fs: fs, path: target) {
+    if unit_words_contain(words: words, wanted: "-f") {
+      unit_answer(m: m, code: 0, out: "", err: "")
     } else {
-      unit_replied(code: 0, out: concat("avail\n", concat(s.free_bytes as String, "\n")), err: "")
+      unit_answer(m: m, code: 1, out: "", err: join(["rm: cannot remove '", target, "': No such file or directory"], ""))
+    }
+  } else {
+    unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_remove_under(fs: fs, path: target)), code: 0, out: "", err: "")
+  }
+}
+
+fn unit_model_chmod(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  let target = unit_probe_path(words: words)
+  let fs = unit_model_fs(m: m, host: host)
+  match gunbc.filesystem_model.fs_stat(fs: fs, path: target) {
+    std.optional.Absent => unit_answer(m: m, code: 1, out: "", err: join(["chmod: cannot access '", target, "': No such file or directory"], ""))
+    std.optional.Present { value: st } =>
+      unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_with_stat(fs, target, st.owner, if unit_words_contain(words: words, wanted: "0600") { unit_private_file_mode } else { unit_world_file_mode })), code: 0, out: "", err: "")
+  }
+}
+
+fn unit_model_answer(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
+  let tool = unit_effective_tool(words: words)
+  let fs = unit_model_fs(m: m, host: host)
+  let target = unit_last_word(words: words)
+  if tool == "scp" {
+    unit_model_scp(m: m, words: words)
+  } else if tool == "mktemp" {
+    unit_model_mktemp(m: m, host: host, words: words)
+  } else if tool == "df" {
+    let probed = unit_probe_path(words: words)
+    if !gunbc.filesystem_model.fs_is_directory(fs: fs, path: probed) {
+      unit_answer(m: m, code: 1, out: "", err: join(["df: ", probed, ": No such file or directory"], ""))
+    } else if m.script.room_unreadable {
+      unit_answer(m: m, code: 1, out: "", err: "df: no such file or directory")
+    } else {
+      unit_answer(m: m, code: 0, out: concat("avail\n", concat(m.script.free_bytes as String, "\n")), err: "")
     }
   } else if tool == "wc" {
-    unit_replied(code: 0, out: join([s.size_bytes as String, " ", target, "\n"], ""), err: "")
-  } else if tool == "sha256sum" {
-    let hex: String = if starts_with(s: target, prefix: unit_served_root()) { s.staged_hex as String } else { s.copy_hex as String }
-    unit_replied(code: 0, out: join([hex, "  ", target, "\n"], ""), err: "")
-  } else if tool == "cat" {
-    if starts_with(s: target, prefix: unit_served_root()) {
-      if ends_with(s: target, suffix: unit_record_suffix()) {
-        unit_replied(code: 0, out: unit_record_body(), err: "")
-      } else if ends_with(s: target, suffix: unit_receipt_name()) {
-        unit_replied(code: 0, out: unit_receipt_body(), err: "")
-      } else {
-        unit_replied(code: 1, out: "", err: "cat: no modelled answer for that file")
-      }
-    } else if string_contains(s: target, pattern: "gunbc-edge-live-record") {
-      unit_replied(code: 0, out: unit_record_body(), err: "")
-    } else if string_contains(s: target, pattern: "gunbc-edge-live-receipt") {
-      unit_replied(code: 0, out: unit_receipt_body(), err: "")
-    } else if ends_with(s: target, suffix: unit_record_suffix()) {
-      if s.standing { unit_replied(code: 0, out: concat(unit_hex as String, "\n"), err: "") } else { unit_replied(code: 1, out: "", err: "cat: no such derivation record") }
+    if gunbc.filesystem_model.fs_exists(fs: fs, path: target) {
+      unit_answer(m: m, code: 0, out: join([unit_model_size_of(m: m, host: host, path: target), " ", target, "\n"], ""), err: "")
     } else {
-      unit_replied(code: 1, out: "", err: "cat: no modelled answer for that file")
+      unit_answer(m: m, code: 1, out: "", err: join(["wc: ", target, ": No such file or directory"], ""))
+    }
+  } else if tool == "sha256sum" {
+    if gunbc.filesystem_model.fs_exists(fs: fs, path: target) {
+      unit_answer(m: m, code: 0, out: join([unit_model_digest_at(m: m, path: target), "  ", target, "\n"], ""), err: "")
+    } else {
+      unit_answer(m: m, code: 1, out: "", err: join(["sha256sum: ", target, ": No such file or directory"], ""))
+    }
+  } else if tool == "cat" {
+    match gunbc.filesystem_model.fs_read(fs: fs, path: target) {
+      extdeps.transports.file.FileOperationSucceeded { content: content } => unit_answer(m: m, code: 0, out: content, err: "")
+      extdeps.transports.file.FileOperationFailed { error: e } => unit_answer(m: m, code: 1, out: "", err: join(["cat: ", target, ": ", e], ""))
+      _ => unit_answer(m: m, code: 1, out: "", err: "cat: no answer")
     }
   } else if tool == "test" || tool == "[" {
-    if starts_with(s: target, prefix: unit_served_root()) {
-      if ends_with(s: target, suffix: ".iso") || ends_with(s: target, suffix: unit_record_suffix()) || ends_with(s: target, suffix: unit_receipt_name()) {
-        unit_replied(code: 1, out: "", err: "")
-      } else {
-        unit_replied(code: 0, out: "", err: "")
-      }
-    } else if ends_with(s: target, suffix: unit_record_suffix()) {
-      if s.standing || s.file_gone { unit_replied(code: 0, out: "", err: "") } else { unit_replied(code: 1, out: "", err: "") }
-    } else if starts_with(s: target, prefix: gunbc.host.boot_medium.bmc_boot_image_export.dir as String) && ends_with(s: target, suffix: ".iso") {
-      if s.standing && !s.file_gone { unit_replied(code: 0, out: "", err: "") } else { unit_replied(code: 1, out: "", err: "") }
+    let flag = unit_words_after_flag(words: words, flag: "-f")
+    let dir_flag = unit_words_after_flag(words: words, flag: "-d")
+    let probed = if flag != "" { flag } else if dir_flag != "" { dir_flag } else { unit_probe_path(words: words) }
+    let holds = if flag != "" {
+      match gunbc.filesystem_model.fs_file(fs: fs, path: probed) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
+    } else if dir_flag != "" {
+      gunbc.filesystem_model.fs_is_directory(fs: fs, path: probed)
     } else {
-      unit_replied(code: 1, out: "", err: "")
+      gunbc.filesystem_model.fs_exists(fs: fs, path: probed)
     }
+    unit_answer(m: m, code: if holds { 0 } else { 1 }, out: "", err: "")
   } else if tool == "find" {
-    let probed: String = unit_probe_path(words: words)
-    let property_probe: Bool = unit_words_contain(words: words, wanted: "-user")
-    if starts_with(s: probed, prefix: unit_served_root()) && (ends_with(s: probed, suffix: ".iso") || ends_with(s: probed, suffix: unit_record_suffix()) || ends_with(s: probed, suffix: unit_receipt_name())) {
-      if s.placed { unit_replied(code: 0, out: join([probed, "\n"], ""), err: "") }
-      else if property_probe { unit_replied(code: 0, out: "", err: "") }
-      else { unit_replied(code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], "")) }
-    } else if starts_with(s: probed, prefix: gunbc.host.boot_medium.bmc_boot_image_export.dir as String) && ends_with(s: probed, suffix: unit_record_suffix()) {
-      if s.standing || s.file_gone { unit_replied(code: 0, out: join([probed, "\n"], ""), err: "") } else { unit_replied(code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], "")) }
-    } else if property_probe {
-      unit_replied(code: 0, out: join([probed, "\n"], ""), err: "")
-    } else {
-      unit_replied(code: 0, out: join([probed, "\n"], ""), err: "")
-    }
+    unit_model_find(m: m, host: host, words: words)
   } else if tool == "ls" {
-    if s.stray && string_contains(s: target, pattern: unit_served_root()) {
-      unit_replied(code: 0, out: join(["gunbc-private.Zzzz9999", "\u{0}"], ""), err: "")
-    } else {
-      unit_replied(code: 0, out: "", err: "")
+    unit_model_ls(m: m, host: host, words: words)
+  } else if tool == "install" {
+    unit_model_install(m: m, host: host, words: words)
+  } else if tool == "ln" {
+    unit_model_link(m: m, host: host, words: words)
+  } else if tool == "rm" {
+    unit_model_remove(m: m, host: host, words: words)
+  } else if tool == "chmod" {
+    unit_model_chmod(m: m, host: host, words: words)
+  } else if tool == "sync" {
+    unit_answer(m: m, code: 0, out: "", err: "")
+  } else if tool == "mkdir" {
+    let probed = unit_probe_path(words: words)
+    unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_add_dir(fs, probed, unit_effective_owner(host: host, words: words))), code: 0, out: "", err: "")
+  } else if tool == "cp" {
+    let operands = filter(words, w => starts_with(s: w, prefix: "/"))
+    let src = unit_first_word(words: operands)
+    let dst = unit_last_word(words: words)
+    match gunbc.filesystem_model.fs_read(fs: fs, path: src) {
+      extdeps.transports.file.FileOperationSucceeded { content: content } =>
+        unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_put(fs, dst, content, unit_effective_owner(host: host, words: words), unit_world_file_mode)), code: 0, out: "", err: "")
+      extdeps.transports.file.FileOperationFailed { error: e } => unit_answer(m: m, code: 1, out: "", err: join(["cp: ", src, ": ", e], ""))
+      _ => unit_answer(m: m, code: 1, out: "", err: "cp: no answer")
     }
-  } else if tool == "rm" && remote && s.edge_removal_fails && unit_words_contain(words: words, wanted: edge_scratch_dir as String) {
-    unit_replied(code: 1, out: "", err: "rm: cannot remove the edge scratch folder: Device or resource busy")
-  } else if tool == "mkdir" || tool == "install" || tool == "ln" || tool == "chmod" || tool == "sync" || tool == "rm" || tool == "mv" || tool == "cp" || tool == "touch" || tool == "stat" || tool == "getfacl" {
-    unit_replied(code: 0, out: "", err: "")
+  } else if tool == "dd" || tool == "cmp" || tool == "tee" || tool == "touch" || tool == "stat" || tool == "getfacl" || tool == "mv" {
+    unit_answer(m: m, code: 0, out: "", err: "")
   } else {
-    unit_replied(code: 1, out: "", err: join(["no modelled answer for ", tool], ""))
+    unit_answer(m: m, code: 1, out: "", err: join(["no modelled answer for ", tool], ""))
+  }
+}
+
+fn unit_model_host_of_call(call: v2.std.operation_realization.OperationCall) -> String {
+  match v2.std.operation_realization.operation_input_text_list(invocation: call.invocation, name: "client_args") {
+    std.optional.Present { value: a } => unit_word_before(items: a, marker: "--")
+    std.optional.Absent => ""
+  }
+}
+
+fn unit_model_shell_binding(at: std.operation_argv.OperationRef, remote: Bool) -> v2.std.operation_realization.OperationBinding<UnitModel> {
+  v2.std.operation_realization.OperationBinding {
+    at: at,
+    handler: fn(state, call) {
+      let host = if remote { unit_model_host_of_call(call: call) } else { "" }
+      match unit_model_answer(m: state, host: host, words: unit_call_words(remote: remote, call: call)) {
+        UnitModelAnswered { model: next, observation: observation } =>
+          v2.std.operation_realization.OperationObserved {
+            observation: v2.std.operation_realization.ShellObserved { observation: observation },
+            state: next,
+            elapsed: std.measure.second(count: 0),
+          }
+      }
+    },
+  }
+}
+
+fn unit_model_file_binding(at: std.operation_argv.OperationRef) -> v2.std.operation_realization.OperationBinding<UnitModel> {
+  v2.std.operation_realization.OperationBinding {
+    at: at,
+    handler: fn(state, call) {
+      let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+        std.optional.Present { value: p } => p
+        std.optional.Absent => ""
+      }
+      let content = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "content") {
+        std.optional.Present { value: c } => c
+        std.optional.Absent => ""
+      }
+      let host = if starts_with(s: path, prefix: edge_scratch_dir as String) || starts_with(s: path, prefix: unit_served_root()) { unit_edge_host_token() } else { "" }
+      let w = gunbc.filesystem_model.fs_write(fs: unit_model_fs(m: state, host: host), path: path, content: content, create_new: false)
+      v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.FileObserved { observation: w.observation },
+        state: unit_model_with_fs(m: state, host: host, fs: w.fs),
+        elapsed: std.measure.second(count: 0),
+      }
+    },
   }
 }
 
@@ -1397,26 +1792,13 @@ data unit_ssh_exec_with_stdin_operation: std.operation_argv.OperationRef = std.o
   operation: "ExecPortableWordsWithStdin",
 }
 
-fn unit_shell_binding(at: std.operation_argv.OperationRef, remote: Bool, s: UnitCopyScript) -> v2.std.operation_realization.OperationBinding<String> {
-  v2.std.operation_realization.OperationBinding {
-    at: at,
-    handler: fn(state, call) {
-      v2.std.operation_realization.OperationObserved {
-        observation: v2.std.operation_realization.ShellObserved { observation: unit_reply_for(s: s, remote: remote, words: unit_call_words(remote: remote, call: call)) },
-        state: state,
-        elapsed: std.measure.second(count: 0),
-      }
-    },
-  }
-}
-
 data unit_posix_command_check_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/shell.dag",
   service: "shell.PosixCommandV",
   operation: "Check",
 }
 
-fn unit_check_binding() -> v2.std.operation_realization.OperationBinding<String> {
+fn unit_check_binding() -> v2.std.operation_realization.OperationBinding<UnitModel> {
   v2.std.operation_realization.OperationBinding {
     at: unit_posix_command_check_operation,
     handler: fn(state, _call) {
@@ -1429,24 +1811,7 @@ fn unit_check_binding() -> v2.std.operation_realization.OperationBinding<String>
   }
 }
 
-fn unit_file_binding(at: std.operation_argv.OperationRef) -> v2.std.operation_realization.OperationBinding<String> {
-  v2.std.operation_realization.OperationBinding {
-    at: at,
-    handler: fn(state, call) {
-      let content: String = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "content") {
-        std.optional.Present { value: c } => c
-        std.optional.Absent => ""
-      }
-      v2.std.operation_realization.OperationObserved {
-        observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: gunbc.filesystem_model.content_bytes(s: content), content: content } },
-        state: state,
-        elapsed: std.measure.second(count: 0),
-      }
-    },
-  }
-}
-
-fn unit_frame(s: UnitCopyScript) -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+fn unit_frame(s: UnitCopyScript) -> v2.std.witness_evaluation.WitnessEvaluationFrame<UnitModel> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: "unit-live-image-run" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
@@ -1464,15 +1829,15 @@ fn unit_frame(s: UnitCopyScript) -> v2.std.witness_evaluation.WitnessEvaluationF
     rest_fixtures: []
     realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
       identity: "unit-live-image-run" as String,
-      initial: "",
+      initial: unit_model_of(s: s),
       epoch: v2.std.operation_realization.virtual_clock_origin(),
       bindings: [
         unit_check_binding(),
-        unit_shell_binding(at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation, remote: false, s: s),
-        unit_shell_binding(at: gunbc.host_command_model.ssh_session_exec_portable_words_operation, remote: true, s: s),
-        unit_shell_binding(at: unit_ssh_exec_with_stdin_operation, remote: true, s: s),
-        unit_file_binding(at: gunbc.filesystem_model.filesystem_operation(operation: "Write")),
-        unit_file_binding(at: gunbc.filesystem_model.filesystem_operation(operation: "WriteCreateNew")),
+        unit_model_shell_binding(at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation, remote: false),
+        unit_model_shell_binding(at: gunbc.host_command_model.ssh_session_exec_portable_words_operation, remote: true),
+        unit_model_shell_binding(at: unit_ssh_exec_with_stdin_operation, remote: true),
+        unit_model_file_binding(at: gunbc.filesystem_model.filesystem_operation(operation: "Write")),
+        unit_model_file_binding(at: gunbc.filesystem_model.filesystem_operation(operation: "WriteCreateNew")),
       ],
       advance: fn(state, _now) { state },
     } }
