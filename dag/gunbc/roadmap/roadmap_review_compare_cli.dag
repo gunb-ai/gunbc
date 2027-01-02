@@ -114,7 +114,7 @@ fn arms_diverge(
 
 fn roadmap_review_compare_cli(
   repo_root: String,
-  node_id: gunbc.planning.piece.MintedIdentity,
+  node_id: std.types.NonEmptyStr,
   attempt_key: String,
   base_sha: String,
   head_sha: String,
@@ -123,7 +123,7 @@ fn roadmap_review_compare_cli(
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["roadmap_review_compare_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
-      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key) {
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["roadmap_review_compare_cli: withheld, nothing read, launched or written: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => {
           let nid = node_id as gunbc.planning.piece.MintedIdentity
@@ -160,8 +160,8 @@ fn roadmap_review_compare_cli(
                             if count(void_reasons) > 0 {
                               std.process.exit_failure(reason: join(["roadmap_review_compare_cli: the arms are not the same candidate; the comparison is void -- ", join(void_reasons, "; ")], ""))
                             } else {
-                              let full_launches = gunbc.roadmap.roadmap_belt_actuate.belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: full)
-                              let derived_launches = gunbc.roadmap.roadmap_belt_actuate.belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: derived)
+                              let full_launches = gunbc.roadmap.roadmap_belt_actuate.belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: full)
+                              let derived_launches = gunbc.roadmap.roadmap_belt_actuate.belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: derived)
                               let full_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: full, round: round)
                               let derived_observations = gunbc.roadmap.roadmap_belt_actuate.belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: derived, round: round)
                               let gaps = concat(
@@ -248,7 +248,7 @@ fn roadmap_review_compare_cli(
 
 fn roadmap_review_identity_cli(
   repo_root: String,
-  node_id: gunbc.planning.piece.MintedIdentity,
+  node_id: std.types.NonEmptyStr,
   attempt_key: String,
   base_sha: String,
   head_sha: String,
@@ -257,7 +257,7 @@ fn roadmap_review_identity_cli(
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["roadmap_review_identity_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
-      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key) {
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["roadmap_review_identity_cli: withheld, nothing read: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted: _ } => {
           let nid = node_id as gunbc.planning.piece.MintedIdentity
@@ -269,9 +269,9 @@ fn roadmap_review_identity_cli(
                 gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanRefused { reason } =>
                   std.process.exit_failure(reason: join(["roadmap_review_identity_cli: the plan-for-head route refused: ", reason], ""))
                 gunbc.roadmap.roadmap_belt_actuate.BeltReviewPlanned { plan: planned } => {
-                  let reported = gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
+                  let reported = gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: instance, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key)
                   let resumed_revisions =
-                    [match gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+                    [match gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key) {
                        gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumed { report: report } => report.plan_revision
                        gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeRefused { reason } => join(["refused: ", reason], "")
                      }]

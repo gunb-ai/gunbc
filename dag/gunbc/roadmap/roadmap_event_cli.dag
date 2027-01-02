@@ -115,7 +115,7 @@ fn roadmap_event_record_cli(repo_root: String, node: String, kind: String, text:
   }
 }
 
-fn roadmap_event_record_identity_cli(repo_root: String, node: String, identity: gunbc.planning.piece.MintedIdentity, kind: String, text: String, author: String, leaf_stage: String, leaf_piece: String, leaf_member: String) -> std.process.ProcessExit {
+fn roadmap_event_record_identity_cli(repo_root: String, node: String, identity: std.types.NonEmptyStr, kind: String, text: String, author: String, leaf_stage: String, leaf_piece: String, leaf_member: String) -> std.process.ProcessExit {
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.ExitFailure { code: 1, reason: join(["roadmap_event_record_cli: no dashboard instance is rooted at ", w], "") }
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
@@ -123,7 +123,7 @@ fn roadmap_event_record_identity_cli(repo_root: String, node: String, identity: 
         Absent => std.process.ExitFailure { code: 1, reason: join(["roadmap_event_record_cli: author must be an authenticated principal spelling principal:<authority>/<namespace>/<subject>; got '", author, "' (a bare email can only be read from history, never written)"], "") }
         Present { value: author_ref } => {
           let author_principal = gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: author_ref }
-          let grain_parse = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: identity, leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member)
+          let grain_parse = gunbc.roadmap.roadmap_event_log.roadmap_claim_grain_parse(identity: (identity as gunbc.planning.piece.MintedIdentity), leaf_stage: leaf_stage, leaf_piece: leaf_piece, leaf_member: leaf_member)
           match grain_parse {
             gunbc.roadmap.roadmap_event_log.Malformed { field, why } => std.process.ExitFailure { code: 1, reason: join(["roadmap_event_record_cli: the leaf index '", field, "' is malformed: ", why, "; got stage='", leaf_stage, "', piece='", leaf_piece, "', member='", leaf_member, "'"], "") }
             gunbc.roadmap.roadmap_event_log.Parsed { grain } => match roadmap_event_kind_from_words(kind: kind, text: text, author: author_principal, grain: grain) {
@@ -131,7 +131,7 @@ fn roadmap_event_record_identity_cli(repo_root: String, node: String, identity: 
             Present { value: k } => {
               let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
           let node_id = node as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
-          let history = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: identity)
+          let history = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: (identity as gunbc.planning.piece.MintedIdentity))
           match history.result {
             gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } => roadmap_event_record_exit(
               exit: std.process.ExitFailure { code: 1, reason: join(["roadmap_event_record_cli: could not read the node's history (", step, "): ", reason], "") },
@@ -144,7 +144,7 @@ fn roadmap_event_record_identity_cli(repo_root: String, node: String, identity: 
                 let parent = match heads.first() { Present { value: h } => Present { value: h.id }  Absent => none }
                 let at = match gunbc.clock_read.clock_now_probed_at() { Present { value: t } => t as String  Absent => "" }
                 let operation = match k {
-                  gunbc.roadmap.roadmap_event_log.Retired { reason } => roadmap_retirement_operation_identity(identity: identity, reason: reason as String)
+                  gunbc.roadmap.roadmap_event_log.Retired { reason } => roadmap_retirement_operation_identity(identity: (identity as gunbc.planning.piece.MintedIdentity), reason: reason as String)
                   _ => ""
                 }
                 let guard_refusal = match k {
@@ -163,7 +163,7 @@ fn roadmap_event_record_identity_cli(repo_root: String, node: String, identity: 
                     exit: std.process.ExitFailure { code: 1, reason: join(["roadmap_event_record_cli: ", why], "") },
                     closes: [history.close])
                   Absent => {
-                    let appended = gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: identity, author: author_principal, parent: parent, kind: k, recorded_at: at }, operation: operation)
+                    let appended = gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: (identity as gunbc.planning.piece.MintedIdentity), author: author_principal, parent: parent, kind: k, recorded_at: at }, operation: operation)
                     roadmap_event_record_exit(
                       exit: match appended.result {
                         gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => std.process.ExitSuccess

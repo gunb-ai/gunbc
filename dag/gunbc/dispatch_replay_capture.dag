@@ -85,14 +85,14 @@ fn recording_capture_for_instance(instance: gunbc.roadmap.roadmap_dashboard_inst
   }
 }
 
-fn recording_capture_cli(instance_id: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.process.ProcessExit {
+fn recording_capture_cli(instance_id: String, node_id: std.types.NonEmptyStr, attempt_key: String) -> std.process.ProcessExit {
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: instance_id) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: unknown } => replay_capture_refused(reason: join(["no declared dashboard instance ", unknown], ""))
-    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } => recording_capture_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } => recording_capture_for_instance(instance: instance, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key)
   }
 }
 
-fn srv1_lab_recording_capture_cli(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.process.ProcessExit {
+fn srv1_lab_recording_capture_cli(node_id: std.types.NonEmptyStr, attempt_key: String) -> std.process.ProcessExit {
   recording_capture_cli(instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id as String, node_id: node_id, attempt_key: attempt_key)
 }
 

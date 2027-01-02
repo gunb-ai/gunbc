@@ -217,7 +217,7 @@ fn attempt_system_unit_properties(instance: gunbc.roadmap.roadmap_dashboard_inst
     ],
     concat(
       gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_unit_properties_for_plan(instance: instance, plan: plan, granted: granted, process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, launch_route: attempt_system_unit_launch_manager_route),
-      attempt_worker_job_root_property(instance: instance, plan: plan),
+      [attempt_worker_job_root_property(instance: instance, plan: plan)],
     ),
   )
 }
@@ -256,40 +256,22 @@ fn attempt_worker_identity_file_binding(instance: gunbc.roadmap.roadmap_dashboar
 
 data attempt_worker_job_root_directory_prefix: String = "gunbc-job-"
 
-fn attempt_worker_uses_dedicated_account(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
-  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) == gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount
-}
-
 fn attempt_worker_job_root_entry(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: join([instance.instance_id as String, "/", unit as String], "") as std.types.NonEmptyStr))
 }
 
-fn attempt_worker_job_root_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> String? {
-  if !attempt_worker_uses_dedicated_account(instance: instance) {
-    std.optional.Absent
-  } else {
-    std.optional.Present { value: join([attempt_worker_job_root_directory_prefix, attempt_worker_job_root_entry(instance: instance, unit: unit) as String], "") }
-  }
+fn attempt_worker_job_root_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> String {
+  join([attempt_worker_job_root_directory_prefix, attempt_worker_job_root_entry(instance: instance, unit: unit) as String], "")
 }
 
-fn attempt_worker_job_root_handed_value(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, unit: std.types.NonEmptyStr) -> String? {
-  match attempt_worker_job_root_directory(instance: instance, unit: unit) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: d } => std.optional.Present { value: join([extdeps.systemd.unit_file.systemd_runtime_directory_root as String, "/", d], "") }
-  }
+fn attempt_worker_job_root_property(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> extdeps.systemd.systemd_run.SystemdRunProperty {
+  extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeDirectoryProperty, value: attempt_worker_job_root_directory(instance: instance, unit: plan.unit) as std.types.NonEmptyStr }
 }
 
-fn attempt_worker_job_root_property(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> {
-  match attempt_worker_job_root_directory(instance: instance, unit: plan.unit) {
-    std.optional.Absent => []
-    std.optional.Present { value: d } => [extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeDirectoryProperty, value: d as std.types.NonEmptyStr }]
-  }
-}
-
-fn attempt_worker_job_root_binding(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
-  match attempt_worker_job_root_handed_value(instance: instance, unit: plan.unit) {
-    std.optional.Absent => []
-    std.optional.Present { value: p } => [extdeps.systemd.systemd_run.SystemdSetenvBinding { name: gunbc.compute.remote_build_client_identity.remote_build_client_job_root_variable as std.types.NonEmptyStr, value: p as std.types.NonEmptyStr }]
+fn attempt_worker_job_root_binding(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan) -> extdeps.systemd.systemd_run.SystemdSetenvBinding {
+  extdeps.systemd.systemd_run.SystemdSetenvBinding {
+    name: gunbc.compute.remote_build_client_identity.remote_build_client_job_root_variable as std.types.NonEmptyStr,
+    value: join([extdeps.systemd.unit_file.systemd_runtime_directory_root as String, "/", attempt_worker_job_root_directory(instance: instance, unit: plan.unit)], "") as std.types.NonEmptyStr,
   }
 }
 
@@ -302,7 +284,7 @@ fn attempt_system_unit_worker_environment(instance: gunbc.roadmap.roadmap_dashbo
   }
   concat(
     map(gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => extdeps.systemd.systemd_run.SystemdSetenvBinding { name: g.name, value: g.value }),
-    concat(bindings, concat(attempt_worker_identity_file_binding(instance: instance, plan: plan), attempt_worker_job_root_binding(instance: instance, plan: plan))),
+    concat(bindings, concat(attempt_worker_identity_file_binding(instance: instance, plan: plan), [attempt_worker_job_root_binding(instance: instance, plan: plan)])),
   )
 }
 

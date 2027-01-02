@@ -14270,13 +14270,13 @@ fn belt_scm_recapture_bound(
 
 data belt_recapture_receipt_schema: String = "gunbc-belt-recapture/v1"
 
-fn belt_scm_recapture_cli(project_key: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+fn belt_scm_recapture_cli(project_key: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
   match belt_dispatch_instance_cli() {
     Absent => std.process.exit_failure(reason: "belt_scm_recapture_cli: GUNBC_BELT_INSTANCE_ID names no admitted instance (fail-closed)")
     Present { value: instance } =>
-      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key) {
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["belt_scm_recapture_cli: withheld, nothing read or written: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
-        gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => belt_scm_recapture_cli_admitted(instance: instance, admitted: admitted, project_key: project_key, node_id: node_id, attempt_key: attempt_key, receipt_path: receipt_path)
+        gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => belt_scm_recapture_cli_admitted(instance: instance, admitted: admitted, project_key: project_key, node_id: (node_id as gunbc.planning.piece.MintedIdentity), attempt_key: attempt_key, receipt_path: receipt_path)
       }
   }
 }

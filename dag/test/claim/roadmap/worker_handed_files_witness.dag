@@ -170,7 +170,7 @@ test fn the_dedicated_unit_names_the_key_it_is_handed() -> Bool {
   }
 }
 
-test fn a_service_user_unit_names_no_key_and_gains_no_word() -> Bool {
+test fn a_service_user_unit_names_no_key_and_gains_only_its_job_folder() -> Bool {
   let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   let plan = unit_plan()
   let bindings = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_worker_environment(instance: service_user, plan: plan)
@@ -181,7 +181,8 @@ test fn a_service_user_unit_names_no_key_and_gains_no_word() -> Bool {
     ),
     gunbc.host.user_session_runtime.user_session_unit_setenv(runtime_dir: gunbc.host.user_session_runtime.user_session_runtime_dir(uid: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_lab_worker_uid)),
   )
-  count(identity_bindings(bindings)) == 0 && bindings == today
+  count(identity_bindings(bindings)) == 0
+    && bindings == concat(today, [gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_binding(instance: service_user, plan: plan)])
 }
 
 test fn the_named_key_is_the_file_the_manager_hands() -> Bool {
@@ -424,9 +425,8 @@ fn job_root_env_words(words: std.types.List<String>) -> std.types.List<String> {
   filter(words, w => starts_with(s: w, prefix: job_root_setenv_prefix))
 }
 
-test fn the_dedicated_unit_names_the_runtime_folder_it_hands() -> Bool {
-  let dedicated = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
-  let words = worker_start_words(instance: dedicated)
+fn names_the_runtime_folder_it_hands(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
+  let words = worker_start_words(instance: instance)
   let runtimes = runtime_directory_words(words: words)
   let handed_words = job_root_env_words(words: words)
   match match runtimes.first() {
@@ -494,15 +494,12 @@ test fn a_resumed_unit_gets_a_folder_of_its_own() -> Bool {
   }
 }
 
-test fn a_service_user_unit_gains_no_runtime_folder_and_no_job_root_word() -> Bool {
-  let service_user = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
-  let plan = unit_plan()
-  let words = worker_start_words(instance: service_user)
-  count(words) > 0
-    && count(runtime_directory_words(words: words)) == 0
-    && count(job_root_env_words(words: words)) == 0
-    && count(gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_property(instance: service_user, plan: plan)) == 0
-    && count(gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_binding(instance: service_user, plan: plan)) == 0
+test fn the_dedicated_unit_names_the_runtime_folder_it_hands() -> Bool {
+  names_the_runtime_folder_it_hands(instance: test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance())
+}
+
+test fn a_service_user_unit_names_the_runtime_folder_it_hands() -> Bool {
+  names_the_runtime_folder_it_hands(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
 }
 
 data job_root_child: String = "/ssh-job"
@@ -540,18 +537,12 @@ test fn two_workers_sharing_a_unit_get_folders_of_their_own() -> Bool {
   let unit = plan.unit
   let first = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
   let second = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance_named(instance_id: job_root_sibling_probe_id)
-  match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_directory(instance: first, unit: unit) {
-    std.optional.Absent => false
-    std.optional.Present { value: first_directory } =>
-      match gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_directory(instance: second, unit: unit) {
-        std.optional.Absent => false
-        std.optional.Present { value: second_directory } =>
-          (first.instance_id != second.instance_id)
-            && starts_with(s: first_directory, prefix: job_root_directory_prefix)
-            && starts_with(s: second_directory, prefix: job_root_directory_prefix)
-            && (first_directory != second_directory)
-            && job_root_suffix_is_sixteen_hex_characters(suffix: word_after(word: first_directory, prefix: job_root_directory_prefix))
-            && job_root_suffix_is_sixteen_hex_characters(suffix: word_after(word: second_directory, prefix: job_root_directory_prefix))
-      }
-  }
+  let first_directory = gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_directory(instance: first, unit: unit)
+  let second_directory = gunbc.roadmap.attempt_system_unit_launch.attempt_worker_job_root_directory(instance: second, unit: unit)
+  first.instance_id != second.instance_id
+    && starts_with(s: first_directory, prefix: job_root_directory_prefix)
+    && starts_with(s: second_directory, prefix: job_root_directory_prefix)
+    && first_directory != second_directory
+    && job_root_suffix_is_sixteen_hex_characters(suffix: word_after(word: first_directory, prefix: job_root_directory_prefix))
+    && job_root_suffix_is_sixteen_hex_characters(suffix: word_after(word: second_directory, prefix: job_root_directory_prefix))
 }
