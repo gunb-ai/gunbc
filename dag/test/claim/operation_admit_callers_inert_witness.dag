@@ -1,5 +1,7 @@
 module test.claim.operation_admit_callers_inert_witness
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
 
 data admit_fn_form_source: String = "module probe_admit_fn_form\nimport test.fixture.sole_constructor_sealed.definer { LocalValidated, mint_sealed_local }\nfn unadmitted_caller() -> LocalValidated {\n  mint_sealed_local(n: 65)\n}\n"
 
@@ -15,7 +17,7 @@ test data fn_form_admission_refuses_unadmitted_caller: gunbc.instruments.multi_m
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
       fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/fixture/sole_constructor_sealed/admitted_caller.dag")),
       emitted_file: "src/test_fixture_sole_constructor_sealed_admitted_caller.rs",
-      includes: ["fn admitted_mint_call"],
+      includes: ["fn admitted_mint_call("],
       excludes: [],
     ),
   ])
