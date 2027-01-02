@@ -71,8 +71,11 @@ data user_map_noinport_at_empty_map_source: String = "module ca_user_map_noinpor
 
 test data a_user_map_named_record_at_empty_map_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.container_alias_empty_collection_witness.user_map_noinport_at_empty_map_source)), rendered_path: "src/ca_user_map_noinport.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'm'")])
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.container_alias_empty_collection_witness.user_map_noinport_at_empty_map_source)), rendered_path: "src/ca_user_map_noinport.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'm'")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.container_alias_empty_collection_witness.a_user_map_named_record_at_empty_map_is_refused_twin_source)), emitted_file: "src/ca_user_map_noinport.rs", includes: ["pub fn use_m(m: Rc<HashMap<String, i64>>) -> bool {\n    true\n}", "pub fn probe() -> bool {\n    use_m(v1_rt::rc_empty_map::<_, _>())\n}"], excludes: ["compile_error!("])
 ])
+
+data a_user_map_named_record_at_empty_map_is_refused_twin_source: String = "module ca_user_map_noinport\nimport std.types { Bool, String, Int }\nimport std.algebra { empty_map }\nfn use_m(m: Map<String, Int>) -> Bool { true }\nfn probe() -> Bool { use_m(m: empty_map()) }\n"
 
 data a_record_at_empty_map_is_refused_twin_source: String = "module ca_record\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\ntype LocalPoint = { x: String, y: Int }\nfn use_point(p: Map<String, Int>) -> Bool { true }\nfn probe() -> Bool { use_point(p: empty_map()) }\n"
 
