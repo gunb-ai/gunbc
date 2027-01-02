@@ -220,13 +220,15 @@ fn assess(pairs: std.types.List<Pair>) -> Finding {
   let read = map(pairs, p => gunbc.roadmap.piece_judge.Pair { name: p.name, main: p.main, control: gunbc.roadmap.piece_judge.control_read(main: p.main, control: p.control), moved: p.moved })
   let tests = map(read, p => gunbc.roadmap.piece_judge.TestResult { name: p.name, passed_on_main: gunbc.roadmap.piece_judge.passed(r: p.main), failed_without_change: gunbc.roadmap.piece_judge.failed(r: p.control) })
   let broken = map(filter(read, p => gunbc.roadmap.piece_judge.failed(r: p.main)), p => concat("Does not pass on main: ", p.name))
-  let unproving = map(filter(read, p => gunbc.roadmap.piece_judge.passed(r: p.control)), p => join(["Also passes without the work: ", p.name, "; the piece has to name a test that fails without it"], ""))
-  let doubt = concat(
+  let unproving = map(filter(read, p => gunbc.roadmap.piece_judge.passed(r: p.control)), p => concat("Also passes without the work: ", p.name))
+  let doubt = concat(concat(
     flat_map(read, p => gunbc.roadmap.piece_judge.unread_line(prefix: "No result on main: ", name: p.name, r: p.main)),
-    flat_map(read, p => gunbc.roadmap.piece_judge.unread_line(prefix: "No result without the work: ", name: p.name, r: p.control)))
+    flat_map(read, p => gunbc.roadmap.piece_judge.unread_line(prefix: "No result without the work: ", name: p.name, r: p.control))),
+    unproving)
   let unanswered = flat_map(read, p => concat(gunbc.roadmap.piece_judge.unanswered_line(name: p.name, r: p.main), gunbc.roadmap.piece_judge.unanswered_line(name: p.name, r: p.control)))
   if count(pairs) == 0 { gunbc.roadmap.piece_judge.Unclear { tests: [], missing: ["The piece names no test"] } }
-  else if count(broken) + count(unproving) > 0 { gunbc.roadmap.piece_judge.Rejected { tests: tests, missing: concat(broken, unproving) } }
+  else if count(broken) > 0 { gunbc.roadmap.piece_judge.Rejected { tests: tests, missing: broken } }
+  else if count(unproving) == count(pairs) { gunbc.roadmap.piece_judge.Rejected { tests: tests, missing: concat(["No required test fails without the work; the piece has to name one that does"], unproving) } }
   else if count(unanswered) > 0 { gunbc.roadmap.piece_judge.NotJudged { missing: unanswered } }
   else if count(doubt) > 0 { gunbc.roadmap.piece_judge.Unclear { tests: tests, missing: doubt } }
   else { gunbc.roadmap.piece_judge.Proven { tests: tests, moved: map(filter(read, p => count(p.moved) > 0), p => gunbc.roadmap.piece_judge.Moved { check: p.name, tests: p.moved }) } }
