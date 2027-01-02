@@ -16,7 +16,7 @@ type PullRequestReadFailure
   | PullRequestBodyUndecodable { repository: String, status: std.types.HttpStatus, cause: std.types.NonEmptyStr }
   | PullRequestQuotaWithheld { repository: String, detail: String }
   | PullRequestPageFull { repository: String, head: String, per_page: Int }
-  | PullRequestOfAnotherHead { repository: String, head: String, pr_number: Int }
+  | PullRequestOfAnotherHead { repository: String, head: String }
 
 data pulls_list_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/github/pulls.dag",
@@ -58,8 +58,8 @@ fn render_pull_request_read_failure(cause: PullRequestReadFailure) -> String {
         at, " against ", repository, " for ", head,
         " filled its page of ", to_string(per_page), ", so there may be more that were not read",
       ], "")
-    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository, head, pr_number } =>
-      join([at, " against ", repository, " for ", head, " was answered with pull request #", to_string(pr_number), ", which is of another owner or branch"], "")
+    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository, head } =>
+      join([at, " against ", repository, " for ", head, " was answered with a pull request of another owner or branch"], "")
   }
 }
 
@@ -87,9 +87,9 @@ fn publication_pull_requests_read(query: gunbc.roadmap.roadmap_publish.Publicati
   } else {
     match pulls |> filter(p => p.head.label != query.head || join([query.repository.owner, ":", p.head.ref], "") != query.head) |> first() {
       Absent => gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: pulls }
-      Present { value: other } =>
+      Present { value: _ } =>
         gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
-          cause: gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: query.repository.full_name, head: query.head, pr_number: other.number },
+          cause: gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: query.repository.full_name, head: query.head },
         }
     }
   }
@@ -195,7 +195,7 @@ fn adjudicate_bound_pull_request(
   if (pr.base.ref as String) != (expected_base as String) {
     gunbc.roadmap.roadmap_publish.PublicationObservationRefused {
       detail: join([
-        "pull request #", to_string(pr.number), " of ", branch as String, " is not against ", expected_base as String,
+        "the pull request of ", branch as String, " is not against ", expected_base as String,
       ], ""),
     }
   } else if (pr.head.sha as String) == (expected_head as String) {

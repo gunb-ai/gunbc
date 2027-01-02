@@ -143,7 +143,7 @@ test fn a_pull_request_against_another_base_stops() -> Bool {
     },
     remotes: gunbc.roadmap.roadmap_publish.RemoteBranchesRead { branches: [] },
   ) {
-    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail } => detail == "pull request #22 of dispatch/rn_some-node-a7 is not against main"
+    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail } => detail == "the pull request of dispatch/rn_some-node-a7 is not against main"
     _ => false
   }
 }
@@ -175,11 +175,15 @@ fn outcome_of_closed(pulls: std.types.List<extdeps.github.pulls.PullRequest>) ->
 }
 
 fn merged_outcome() -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
-  test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, merged_at: Present { value: "2026-08-01T00:00:00Z" })])
+  test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, merged_at: std.optional.Present { value: "2026-08-01T00:00:00Z" })])
 }
 
 fn closed_outcome() -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
   test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, merged_at: none)])
+}
+
+fn bound_outcome() -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
+  test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [test.claim.roadmap.roadmap_publish_witness.fixture_pull(number: 22, branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String, base: test.claim.roadmap.roadmap_publish_witness.fixture_base as String, sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, draft: false)])
 }
 
 fn no_longer_open(outcome: gunbc.roadmap.roadmap_publish.PublicationOutcome, was_merged: Bool) -> Bool {
@@ -259,7 +263,7 @@ fn outcomes_that_publish_nothing() -> std.types.List<gunbc.roadmap.roadmap_publi
 
 fn reaches_the_step_that_publishes(observed: gunbc.roadmap.roadmap_publish.PublicationOutcome) -> Bool {
   match test.claim.roadmap.roadmap_publish_witness.published_over(observed: observed) {
-    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail } => string_contains(s: detail, pattern: "asked to publish")
+    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail } => std.algebra.string_contains(s: detail, pattern: "asked to publish")
     _ => false
   }
 }
@@ -304,11 +308,9 @@ fn answer_beside_ours(label: String, ref: String) -> gunbc.roadmap.roadmap_publi
 
 fn stops_as_another_head(read: gunbc.roadmap.roadmap_publish.PullRequestObservation) -> Bool {
   match read {
-    gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause } => match cause {
-      gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: _, head: _, pr_number } =>
-        pr_number == 22 && !string_contains(s: gunbc.roadmap.roadmap_publish.render_pull_request_read_failure(cause: cause), pattern: "someone")
-      _ => false
-    }
+    gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause } =>
+      gunbc.roadmap.roadmap_publish.render_pull_request_read_failure(cause: cause)
+        == join([std.operation_argv.operation_ref_label(at: gunbc.roadmap.roadmap_publish.pulls_list_operation), " against gunb-ai/gunbc for gunb-ai:dispatch/rn_some-node-a7 was answered with a pull request of another owner or branch"], "")
     _ => false
   }
 }
@@ -1042,7 +1044,7 @@ fn pull_request_failure_key(cause: gunbc.roadmap.roadmap_publish.PullRequestRead
     gunbc.roadmap.roadmap_publish.PullRequestBodyUndecodable { repository: _, status: _, cause: _ } => "body"
     gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: _, detail: _ } => "quota"
     gunbc.roadmap.roadmap_publish.PullRequestPageFull { repository: _, head: _, per_page: _ } => "page"
-    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: _, head: _, pr_number: _ } => "head"
+    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: _, head: _ } => "head"
   }
 }
 
@@ -1080,7 +1082,6 @@ fn fixture_pull_request_failures() -> std.types.List<gunbc.roadmap.roadmap_publi
     gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead {
       repository: test.claim.roadmap.roadmap_publish_witness.fixture_repository_name(),
       head: "gunb-ai:dispatch/rn_some-node-a7",
-      pr_number: 22,
     },
   ]
 }

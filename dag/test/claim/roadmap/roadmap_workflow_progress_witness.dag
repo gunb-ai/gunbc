@@ -1034,11 +1034,15 @@ test fn a_request_pending_record_without_interrupted_calls_keeps_the_old_activit
   }
 }
 
-test fn only_a_merged_receipt_reads_as_merged() -> Bool {
+test fn the_submission_line_says_merged_only_of_a_merged_pull_request() -> Bool {
   let subject = test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected)
-  let reads = [test.claim.roadmap.roadmap_publish_witness.merged_outcome(), test.claim.roadmap.roadmap_publish_witness.closed_outcome(), test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [])] |> map(outcome => gunbc.roadmap.roadmap_workflow_progress.publication_is_merged(
+  let lines = [test.claim.roadmap.roadmap_publish_witness.merged_outcome(), test.claim.roadmap.roadmap_publish_witness.bound_outcome()] |> map(outcome => gunbc.roadmap.roadmap_workflow_progress.submission_segment_of_state(
+    state: gunbc.roadmap.roadmap_submission.HandoffPublished { head_sha: "abc", pr_number: 22, url: "https://github.com/gunb-ai/gunbc/pull/22" },
     publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject },
     publication_source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: gunbc.roadmap.roadmap_publish.publication_receipt_of(subject: subject, outcome: outcome)) },
-  ))
-  reads == [true, false, false]
+  ).detail)
+  lines == [
+    "published: the candidate at abc is merged as pull request gunbc.roadmap.roadmap_publish.22: https://github.com/gunb-ai/gunbc/pull/22",
+    "published: the candidate at abc is on offer as pull request gunbc.roadmap.roadmap_publish.22: https://github.com/gunb-ai/gunbc/pull/22",
+  ]
 }

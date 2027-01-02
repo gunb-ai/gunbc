@@ -3,7 +3,7 @@ module test.claim.roadmap.roadmap_publish_request_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn frame_without_answers() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Unit> {
+fn frame_without_answers() -> v2.std.witness_evaluation.WitnessEvaluationFrame<std.types.Unit> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: "publication-request", kind: std.materialization_ladder.SharedStateFrame }
@@ -19,7 +19,7 @@ fn frame_without_answers() -> v2.std.witness_evaluation.WitnessEvaluationFrame<U
   }
 }
 
-fn unanswered<A>(result: v2.std.witness_evaluation.WitnessEvaluation<A, Unit>) -> String {
+fn unanswered<A>(result: v2.std.witness_evaluation.WitnessEvaluation<A, std.types.Unit>) -> String {
   match result {
     v2.std.witness_evaluation.WitnessReturned { value: _, route: _, state: _ } => "returned"
     v2.std.witness_evaluation.WitnessRefused { diagnostic } => v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic)
@@ -47,14 +47,14 @@ fn listing_request(state: extdeps.github.pulls.PullRequestListStateFilter) -> St
 }
 
 test fn the_sent_question_asks_for_every_state_of_this_branch() -> Bool {
-  string_contains(
+  std.algebra.string_contains(
     s: test.claim.roadmap.roadmap_publish_request_witness.publication_request(),
     pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=all&head=gunb-ai%3Adispatch%2Frn_some-node-a7&per_page=100",
   )
 }
 
 test fn each_state_is_sent_in_the_words_of_the_interface_and_an_absent_head_is_left_out() -> Bool {
-  string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateOpen), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=open&per_page=100")
-    && string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateClosed), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=closed&per_page=100")
-    && string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateAll), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=all&per_page=100")
+  std.algebra.string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateOpen), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=open&per_page=100")
+    && std.algebra.string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateClosed), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=closed&per_page=100")
+    && std.algebra.string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateAll), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=all&per_page=100")
 }

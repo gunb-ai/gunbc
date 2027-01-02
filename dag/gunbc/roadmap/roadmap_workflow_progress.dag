@@ -642,7 +642,18 @@ fn submission_segment_from_handoff(
   provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
   evidence: WorkflowAttemptEvidence,
 ) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
-  let state = workflow_attempt_handoff_state(provider: provider, evidence: evidence)
+  gunbc.roadmap.roadmap_workflow_progress.submission_segment_of_state(
+    state: gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_handoff_state(provider: provider, evidence: evidence),
+    publication_subject: evidence.publication_subject,
+    publication_source: evidence.publication_source,
+  )
+}
+
+fn submission_segment_of_state(
+  state: gunbc.roadmap.roadmap_submission.CandidateHandoffState,
+  publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObservation,
+  publication_source: gunbc.roadmap.roadmap_publish.PublicationReceiptSource,
+) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
   match state {
     gunbc.roadmap.roadmap_submission.HandoffAwaitingWorker =>
       gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
@@ -718,7 +729,7 @@ fn submission_segment_from_handoff(
         state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete,
         detail: join([
           "published: the candidate at ", head_sha,
-          if gunbc.roadmap.roadmap_workflow_progress.publication_is_merged(publication_subject: evidence.publication_subject, publication_source: evidence.publication_source) { " is merged" } else { " is on offer" },
+          if gunbc.roadmap.roadmap_workflow_progress.publication_is_merged(publication_subject: publication_subject, publication_source: publication_source) { " is merged" } else { " is on offer" },
           " as pull request #", to_string(pr_number), ": ", url,
         ], ""),
       }

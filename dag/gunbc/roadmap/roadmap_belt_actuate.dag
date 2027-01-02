@@ -11767,25 +11767,9 @@ fn belt_publish_closed_without_merge(
   match outcome {
     gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url: _, merged } =>
       if merged { none } else {
-        Present { value: gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: node_id, head_sha: subject.expected_head as String, pr_number: pr_number } }
+        std.optional.Present { value: gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: node_id, head_sha: subject.expected_head as String, pr_number: pr_number } }
       }
     _ => none
-  }
-}
-
-fn belt_publish_recorded(
-  node_id: gunbc.planning.piece.MintedIdentity,
-  subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
-  outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome,
-) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome {
-  match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: outcome) {
-    Present { value: closed } => closed
-    Absent =>
-      gunbc.roadmap.roadmap_belt_actuate.PublishRecorded {
-        node_id: node_id,
-        head_sha: subject.expected_head as String,
-        outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: outcome) as String,
-      }
   }
 }
 
@@ -11844,6 +11828,27 @@ fn belt_publish_lost(node_id: gunbc.planning.piece.MintedIdentity, error: String
   }
 }
 
+fn belt_publish_written(
+  node_id: gunbc.planning.piece.MintedIdentity,
+  subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
+  outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome,
+  written: extdeps.filesystem.filesystem_io.FilesystemWriteOutcome,
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome {
+  match written {
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error } => gunbc.roadmap.roadmap_belt_actuate.belt_publish_lost(node_id: node_id, error: error)
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: outcome) {
+        Present { value: closed } => closed
+        Absent =>
+          gunbc.roadmap.roadmap_belt_actuate.PublishRecorded {
+            node_id: node_id,
+            head_sha: subject.expected_head as String,
+            outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: outcome) as String,
+          }
+      }
+  }
+}
+
 fn belt_publish_attempt_receipt(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node_id: gunbc.planning.piece.MintedIdentity,
@@ -11851,16 +11856,18 @@ fn belt_publish_attempt_receipt(
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   receipt: gunbc.roadmap.roadmap_publish.PublicationReceipt,
 ) -> BeltPublishOutcome {
-  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
-    instance: instance,
-    node: node_id,
-    attempt_key: attempt_key,
-    member: (gunbc.roadmap.roadmap_attempt_state_store.AttemptPublicationReceipt { head_sha: subject.expected_head as String }),
-    content: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: receipt),
-  ) {
-    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => gunbc.roadmap.roadmap_belt_actuate.belt_publish_recorded(node_id: node_id, subject: subject, outcome: receipt.outcome)
-    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: e } => belt_publish_lost(node_id: node_id, error: e)
-  }
+  gunbc.roadmap.roadmap_belt_actuate.belt_publish_written(
+    node_id: node_id,
+    subject: subject,
+    outcome: receipt.outcome,
+    written: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
+      instance: instance,
+      node: node_id,
+      attempt_key: attempt_key,
+      member: (gunbc.roadmap.roadmap_attempt_state_store.AttemptPublicationReceipt { head_sha: subject.expected_head as String }),
+      content: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: receipt),
+    ),
+  )
 }
 
 fn belt_publish_admission_for(
