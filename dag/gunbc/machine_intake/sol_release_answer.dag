@@ -1,0 +1,67 @@
+module gunbc.machine_intake.sol_release_answer
+
+data sol_release_answer_suffix: String = ".deactivate-answer"
+
+data sol_release_refused_head: String = "SOL deactivate refused: "
+
+data sol_release_unanswered_text: String = "SOL deactivate unanswered"
+
+data sol_release_released_text: String = "SOL deactivate released"
+
+type SolReleaseAnswer
+  = SolReleaseAnswerRefused { exit_code: Int, stderr_text: String }
+  | SolReleaseAnswerUnanswered
+
+type SolReleaseAttempt {
+  issued: Bool,
+  answer: std.optional.Optional<SolReleaseAnswer>,
+  answer_recorded: Bool,
+}
+
+fn sol_release_answer_path(capture_path: String) -> String {
+  concat(capture_path, sol_release_answer_suffix)
+}
+
+fn sol_release_answer_of(exit_code: Int, stderr_text: String) -> SolReleaseAnswer {
+  if exit_code != 0 && stderr_text != "" {
+    SolReleaseAnswerRefused { exit_code: exit_code, stderr_text: stderr_text }
+  } else {
+    SolReleaseAnswerUnanswered
+  }
+}
+
+fn sol_release_answer_text(answer: SolReleaseAnswer) -> String {
+  match answer {
+    SolReleaseAnswerRefused { exit_code: e, stderr_text: t } => concat(concat(concat(sol_release_refused_head, to_string(e)), " "), t)
+    SolReleaseAnswerUnanswered => sol_release_unanswered_text
+  }
+}
+
+fn sol_release_answer_write(capture_path: String, answer: SolReleaseAnswer) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_release_answer_path(capture_path: capture_path), content: sol_release_answer_text(answer: answer)).success
+}
+
+fn sol_release_answer_released(capture_path: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: sol_release_answer_path(capture_path: capture_path), content: sol_release_released_text).success
+}
+
+fn sol_release_answer_clause(attempt: SolReleaseAttempt, capture_path: String) -> String {
+  if !attempt.issued {
+    ""
+  } else {
+    match attempt.answer {
+      std.optional.Absent =>
+        if attempt.answer_recorded {
+          ""
+        } else {
+          concat("; the release left no deactivation answer at ", sol_release_answer_path(capture_path: capture_path))
+        }
+      std.optional.Present { value: a } =>
+        if attempt.answer_recorded {
+          concat(concat("; the deactivation before it left this answer at ", sol_release_answer_path(capture_path: capture_path)), concat(": ", sol_release_answer_text(answer: a)))
+        } else {
+          concat(concat("; the deactivation before it left this answer, which could not be written at ", sol_release_answer_path(capture_path: capture_path)), concat(": ", sol_release_answer_text(answer: a)))
+        }
+    }
+  }
+}

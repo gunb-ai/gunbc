@@ -414,7 +414,7 @@ service diagnostic.ipmi.Tool {
   operation SolDeactivate {
     requires std.resources.Network
     input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite_argv: std.types.List<String>, retry_bound_retries: std.types.NonEmptyStr, retry_bound_timeout: std.types.NonEmptyStr }
-    output { stdout: String from "stdout", success: Bool from "exit_success" }
+    output { stdout: String from "stdout", transport_stderr: String from "stderr", exit_code: Int from "exit_code", success: Bool from "exit_success" }
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "-R", "{retry_bound_retries}", "-N", "{retry_bound_timeout}", "-U", "{username}", "-f", "{password_file}", "sol", "deactivate"] }
     exit {
       0 => Unit

@@ -101,12 +101,24 @@ fn mtcollins1_sol_acquire_under_unit_hold(
           }
           }
         gunbc.machine_intake.sol_capture.SolAcquireReleaseThenStart => {
-          let _cleared = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: username, password_file: password_file)
-          mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
+          let cleared = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: username, password_file: password_file, capture_path: capture_path)
+          mtcollins1_sol_start_after_release(start: mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path), attempt: cleared, capture_path: capture_path)
         }
         gunbc.machine_intake.sol_capture.SolAcquireStart =>
           mtcollins1_sol_activate_held(proof: proof, username: username, password_file: password_file, pid_path: pid_path, capture_path: capture_path)
       }
+  }
+}
+
+fn mtcollins1_sol_start_after_release(
+  start: std.process.ProcessExit,
+  attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt,
+  capture_path: String,
+) -> std.process.ProcessExit {
+  match start {
+    std.process.ExitSuccess => std.process.ExitSuccess
+    std.process.ExitFailure { code: c, reason: r } =>
+      std.process.ExitFailure { code: c, reason: concat(r, gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: attempt, capture_path: capture_path)) }
   }
 }
 
@@ -1581,8 +1593,10 @@ fn mtcollins1_boot_release_sol(proof: gunbc.host.managed_host_unit_hold.UnitHold
     std.optional.Absent => gunbc.machine_intake.sol_capture.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" }
     std.optional.Present { value: user } => {
       let _recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: capture_path, act: gunbc.machine_intake.sol_capture.sol_teardown_act)
-      let _attempted = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr)
-      gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
+      let attempted = gunbc.machine_intake.sol_capture.sol_release(subject: mtcollins1_sol_capture_subject, proof: proof, username: user, password_file: password_file as std.types.NonEmptyStr, capture_path: capture_path)
+      let outcome = gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
+      let _answered = gunbc.machine_intake.sol_capture.sol_release_answer_recorded(capture_path: capture_path, outcome: outcome, attempt: attempted)
+      outcome
     }
   }
 }
