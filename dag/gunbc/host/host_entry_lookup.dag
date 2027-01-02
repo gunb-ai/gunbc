@@ -1,0 +1,12 @@
+module gunbc.host.host_entry_lookup
+
+fn entry_lookup_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(bindings: [std.env_binding.EnvSet { name: "LC_ALL", value: "C" }], command: extdeps.tools.ls.ls_long_numeric_entries_command(paths: [path]))
+}
+
+fn host_entry_lookup_reading(path: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: gunbc.host.host_entry_lookup.entry_lookup_command(path: path), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } => extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
+    extdeps.shell.exec.ProcessNotSpawned { program: program, cause: cause } => extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
+  }
+}

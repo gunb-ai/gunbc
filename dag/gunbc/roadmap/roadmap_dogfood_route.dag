@@ -302,6 +302,9 @@ fn dogfood_publication_reading(head_sha: String, subject: gunbc.roadmap.roadmap_
             match receipt.outcome {
               gunbc.roadmap.roadmap_publish.ReceiptBound { pr_number, url, draft: _ } => PublicationEstablished { evidence: PublicationEvidence { head_sha: head_sha, pr_number: pr_number, url: url as String } }
               gunbc.roadmap.roadmap_publish.ReceiptHeadDiverged { pr_number: _, pr_head: _, url: _ } => PublicationGap { gap: StageRefused { reason: "the pull request's head diverged from the submission's head" } }
+              gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url, merged } =>
+                if merged { gunbc.roadmap.roadmap_dogfood_route.PublicationEstablished { evidence: gunbc.roadmap.roadmap_dogfood_route.PublicationEvidence { head_sha: head_sha, pr_number: pr_number, url: url as String } } }
+                else { gunbc.roadmap.roadmap_dogfood_route.PublicationGap { gap: gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: "the pull request was closed without a merge" } } }
               gunbc.roadmap.roadmap_publish.ReceiptBindingAmbiguous { pr_numbers: _ } => PublicationGap { gap: StageRefused { reason: "more than one pull request binds the branch" } }
               gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => PublicationGap { gap: StageOwed }
               gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchHeadDiverged { remote_head: _ } => PublicationGap { gap: StageRefused { reason: "the remote branch head diverged from the submission's head" } }

@@ -110,10 +110,63 @@ type PublicationCredentialSource
   = CredentialSourceConfigured { token: Secret }
   | CredentialSourceAbsent { reason: String }
 
+fn publication_pull_requests_ask(token: std.types.Secret, query: gunbc.roadmap.roadmap_publish.PublicationPullRequestQuery) -> extdeps.transports.rest.RestResult<{ pulls: std.types.List<extdeps.github.pulls.PullRequest> }> {
+  extdeps.github.pulls.github.Pulls.List(
+    auth_token: token,
+    owner: query.repository.owner,
+    repo: query.repository.name,
+    state: query.state,
+    head: std.optional.Present { value: query.head },
+    per_page: query.per_page,
+  )
+}
+
+fn publication_pull_requests_answer(query: gunbc.roadmap.roadmap_publish.PublicationPullRequestQuery, result: extdeps.transports.rest.RestResult<{ pulls: std.types.List<extdeps.github.pulls.PullRequest> }>) -> gunbc.roadmap.roadmap_publish.PullRequestObservation {
+  let repo = query.repository
+  match result {
+    extdeps.transports.rest.RestAnswered { answer } => gunbc.roadmap.roadmap_publish.publication_pull_requests_read(query: query, pulls: answer.pulls)
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status, body } =>
+        gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+          cause: gunbc.roadmap.roadmap_publish.PullRequestStatusRefused {
+            repository: repo.full_name,
+            status: status,
+            body: body,
+          },
+        }
+      extdeps.transports.rest.RestTransportRefused { cause } =>
+        gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+          cause: gunbc.roadmap.roadmap_publish.PullRequestTransportRefused {
+            repository: repo.full_name,
+            cause: cause,
+          },
+        }
+      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+        gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+          cause: gunbc.roadmap.roadmap_publish.PullRequestTransportRefused {
+            repository: repo.full_name,
+            cause: cause,
+          },
+        }
+      }
+      extdeps.transports.rest.RestBodyUndecodable { status, cause } =>
+        gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+          cause: gunbc.roadmap.roadmap_publish.PullRequestBodyUndecodable {
+            repository: repo.full_name,
+            status: status,
+            cause: cause,
+          },
+        }
+    }
+  }
+}
+
 fn observe_pull_requests(
   credential: PublicationCredentialSource,
-  repo: extdeps.github.github.Repository,
+  query: gunbc.roadmap.roadmap_publish.PublicationPullRequestQuery,
 ) -> gunbc.roadmap.roadmap_publish.PullRequestObservation {
+  let repo = query.repository
   match credential {
     CredentialSourceAbsent { reason } =>
       gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
@@ -129,52 +182,10 @@ fn observe_pull_requests(
         gunbc.fabric.fabric_quota.QuotaFull { wire: w } => gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause: gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: repo.full_name, detail: w } }
         gunbc.fabric.fabric_quota.QuotaLeaseRefused { detail: d } => gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause: gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: repo.full_name, detail: d } }
         gunbc.fabric.fabric_quota.QuotaLeased { grant: _, partition: _, store: _, limit: _ } => {
-      let result = extdeps.github.pulls.github.Pulls.List(
-        auth_token: token,
-        owner: repo.owner,
-        repo: repo.name,
-        state: extdeps.github.pulls.ListStateOpen,
-      )
+      let result = gunbc.roadmap.roadmap_publish_observe.publication_pull_requests_ask(token: token, query: query)
       match gunbc.fabric.fabric_quota.fabric_quota_settle(lease: lease, actual: 1) {
         gunbc.fabric.fabric_quota.QuotaSettleRefused { detail: d } => gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause: gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: repo.full_name, detail: join(["listed, but the settlement refused: ", d], "") } }
-        gunbc.fabric.fabric_quota.QuotaSettled { partition: _, actual: _ } =>
-      match result {
-        extdeps.transports.rest.RestAnswered { answer } => gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: answer.pulls }
-        extdeps.transports.rest.RestRefused { refusal } => match refusal {
-          extdeps.transports.rest.RestStatusRefused { status, body } =>
-            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
-              cause: gunbc.roadmap.roadmap_publish.PullRequestStatusRefused {
-                repository: repo.full_name,
-                status: status,
-                body: body,
-              },
-            }
-          extdeps.transports.rest.RestTransportRefused { cause } =>
-            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
-              cause: gunbc.roadmap.roadmap_publish.PullRequestTransportRefused {
-                repository: repo.full_name,
-                cause: cause,
-              },
-            }
-          extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
-            let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
-            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
-              cause: gunbc.roadmap.roadmap_publish.PullRequestTransportRefused {
-                repository: repo.full_name,
-                cause: cause,
-              },
-            }
-          }
-          extdeps.transports.rest.RestBodyUndecodable { status, cause } =>
-            gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
-              cause: gunbc.roadmap.roadmap_publish.PullRequestBodyUndecodable {
-                repository: repo.full_name,
-                status: status,
-                cause: cause,
-              },
-            }
-        }
-      }
+        gunbc.fabric.fabric_quota.QuotaSettled { partition: _, actual: _ } => gunbc.roadmap.roadmap_publish_observe.publication_pull_requests_answer(query: query, result: result)
       }
         }
       }
@@ -189,7 +200,7 @@ fn observe_publication_for_subject(
   let remote = gunbc.roadmap.roadmap_publish.publication_subject_remote(subject: subject)
   let pulls = observe_pull_requests(
     credential: credential,
-    repo: subject.repository,
+    query: gunbc.roadmap.roadmap_publish.publication_pull_request_query(subject: subject),
   )
   let remotes = observe_remote_branches(remote: remote)
   gunbc.roadmap.roadmap_publish.adjudicate_publication(

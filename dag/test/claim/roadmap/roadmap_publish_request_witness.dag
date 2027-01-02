@@ -1,0 +1,132 @@
+module test.claim.roadmap.roadmap_publish_request_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+service test.PullRequestListing {
+  config { endpoint: "https://pull-request-listing.invalid" }
+
+  operation List {
+    output { pulls: std.types.List<extdeps.github.pulls.PullRequest> }
+    readonly
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/pulls" }
+    response { 200 => std.types.List<extdeps.github.pulls.PullRequest> }
+  }
+}
+
+fn frame_without_answers() -> v2.std.witness_evaluation.WitnessEvaluationFrame<std.types.Unit> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "publication-request", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "github.Pulls" }, path: [] }
+        binding: std.effect_grant.Replay { fixture_store: "publication-request" }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: []
+    realization: none
+  }
+}
+
+fn unanswered<A>(result: v2.std.witness_evaluation.WitnessEvaluation<A, std.types.Unit>) -> String {
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route: _, state: _ } => "returned"
+    v2.std.witness_evaluation.WitnessRefused { diagnostic } => v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic)
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => "interrupted"
+  }
+}
+
+fn publication_request() -> String {
+  test.claim.roadmap.roadmap_publish_request_witness.unanswered(result: v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.roadmap.roadmap_publish_request_witness.frame_without_answers(),
+    subject: fn(_scope) {
+      gunbc.roadmap.roadmap_publish_observe.publication_pull_requests_ask(
+        token: "tok" as std.types.Secret,
+        query: gunbc.roadmap.roadmap_publish.publication_pull_request_query(subject: test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected)),
+      )
+    }
+  ))
+}
+
+fn listing_request(state: extdeps.github.pulls.PullRequestListStateFilter) -> String {
+  test.claim.roadmap.roadmap_publish_request_witness.unanswered(result: v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.roadmap.roadmap_publish_request_witness.frame_without_answers(),
+    subject: fn(_scope) { extdeps.github.pulls.github.Pulls.List(auth_token: "tok" as std.types.Secret, owner: "gunb-ai", repo: "gunbc", state: state, per_page: 100) }
+  ))
+}
+
+test fn the_sent_question_asks_for_every_state_of_this_branch() -> Bool {
+  std.algebra.string_contains(
+    s: test.claim.roadmap.roadmap_publish_request_witness.publication_request(),
+    pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=all&head=gunb-ai%3Adispatch%2Frn_some-node-a7&per_page=100",
+  )
+}
+
+test fn each_state_is_sent_in_the_words_of_the_interface_and_an_absent_head_is_left_out() -> Bool {
+  std.algebra.string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateOpen), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=open&per_page=100")
+    && std.algebra.string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateClosed), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=closed&per_page=100")
+    && std.algebra.string_contains(s: test.claim.roadmap.roadmap_publish_request_witness.listing_request(state: extdeps.github.pulls.ListStateAll), pattern: "https://api.github.com/repos/gunb-ai/gunbc/pulls?state=all&per_page=100")
+}
+
+fn listing_answered(body: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<std.types.Unit> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "publication-answer", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "test.PullRequestListing" }, path: [] }
+        binding: std.effect_grant.Replay { fixture_store: "publication-answer" }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: [extdeps.transports.rest.RestExchangeFixture {
+      store: "publication-answer"
+      invocation: extdeps.transports.rest.RestBoundOperationInvocation {
+        at: std.operation_argv.OperationRef { path: "dag/test/claim/roadmap/roadmap_publish_request_witness.dag", service: "test.PullRequestListing", operation: "List" }
+        method: extdeps.ietf.http_semantics.GET
+        target: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "pull-request-listing.invalid/pulls" }
+        input_digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000000" }
+        auth_identity: extdeps.transports.rest.RestUnauthenticated
+      }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }
+    }]
+    realization: none
+  }
+}
+
+fn decided_after(body: String) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.roadmap.roadmap_publish.PublicationOutcome, std.types.Unit> {
+  let subject = test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected)
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.roadmap.roadmap_publish_request_witness.listing_answered(body: body),
+    subject: fn(_scope) {
+      gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_if_unpublished(
+        credential: gunbc.roadmap.roadmap_publish_observe.CredentialSourceAbsent { reason: "none supplied" },
+        subject: subject,
+        item_name: "An item" as std.types.NonEmptyStr,
+        mirror: "/nonexistent/mirror.git" as std.types.FilePath,
+        observed: test.claim.roadmap.roadmap_publish_witness.adjudicate_with(
+          pulls: gunbc.roadmap.roadmap_publish_observe.publication_pull_requests_answer(
+            query: gunbc.roadmap.roadmap_publish.publication_pull_request_query(subject: subject),
+            result: test.PullRequestListing.List(),
+          ),
+          remotes: gunbc.roadmap.roadmap_publish.RemoteBranchesRead { branches: [] },
+        ),
+      )
+    }
+  )
+}
+
+fn refused_with(result: v2.std.witness_evaluation.WitnessEvaluation<gunbc.roadmap.roadmap_publish.PublicationOutcome, std.types.Unit>, words: String) -> Bool {
+  match result {
+    v2.std.witness_evaluation.WitnessReturned { value: gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail }, route: _, state: _ } => std.algebra.string_contains(s: detail, pattern: words)
+    _ => false
+  }
+}
+
+test fn an_answer_that_does_not_decode_stops_and_an_empty_listing_goes_on_to_publishing() -> Bool {
+  test.claim.roadmap.roadmap_publish_request_witness.refused_with(result: test.claim.roadmap.roadmap_publish_request_witness.decided_after(body: "\{\"message\":\"try later\"\}"), words: " and a body that could not be decoded: ")
+    && test.claim.roadmap.roadmap_publish_request_witness.refused_with(result: test.claim.roadmap.roadmap_publish_request_witness.decided_after(body: "not a listing"), words: " and a body that could not be decoded: ")
+    && test.claim.roadmap.roadmap_publish_request_witness.refused_with(result: test.claim.roadmap.roadmap_publish_request_witness.decided_after(body: "[]"), words: "the branch is unpublished and no credential is configured to publish it: ")
+}

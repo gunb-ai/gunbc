@@ -11686,6 +11686,7 @@ type BeltPublishOutcome
       outcome_key: String,
     }
   | PublishAlreadyRecorded { node_id: gunbc.planning.piece.MintedIdentity, head_sha: String }
+  | PublishClosedWithoutMerge { node_id: gunbc.planning.piece.MintedIdentity, head_sha: String, pr_number: Int }
   | PublishEvidenceUnreadable { node_id: gunbc.planning.piece.MintedIdentity, detail: String }
   | PublishWriteFailed { node_id: gunbc.planning.piece.MintedIdentity, detail: String }
   | PublishDeferred { node_id: gunbc.planning.piece.MintedIdentity, reason: String }
@@ -11758,6 +11759,20 @@ type BeltPublishGate
   = PublishProceed
   | PublishHalted { outcome: BeltPublishOutcome }
 
+fn belt_publish_closed_without_merge(
+  node_id: gunbc.planning.piece.MintedIdentity,
+  subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
+  outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome,
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome? {
+  match outcome {
+    gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url: _, merged } =>
+      if merged { none } else {
+        std.optional.Present { value: gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: node_id, head_sha: subject.expected_head as String, pr_number: pr_number } }
+      }
+    _ => none
+  }
+}
+
 fn belt_publish_gate(
   node_id: gunbc.planning.piece.MintedIdentity,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
@@ -11774,7 +11789,20 @@ fn belt_publish_gate(
           },
         }
       } else {
-        PublishProceed
+        match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: receipt.outcome) {
+          std.optional.Present { value: closed } => gunbc.roadmap.roadmap_belt_actuate.PublishHalted { outcome: closed }
+          std.optional.Absent =>
+            if gunbc.roadmap.roadmap_publication_helper.publication_outcome_leaves_open(outcome: receipt.outcome) {
+              gunbc.roadmap.roadmap_belt_actuate.PublishProceed
+            } else {
+              gunbc.roadmap.roadmap_belt_actuate.PublishHalted {
+                outcome: gunbc.roadmap.roadmap_belt_actuate.PublishDeferred {
+                  node_id: node_id,
+                  reason: join(["publication is settled for this head (", gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: receipt.outcome) as String, "), so nothing was asked; a new commit is asked about afresh"], ""),
+                },
+              }
+            }
+        }
       }
     gunbc.roadmap.roadmap_publish.EvidenceUnreadable { reason } =>
       PublishHalted {
@@ -11810,6 +11838,27 @@ fn belt_publish_lost(node_id: gunbc.planning.piece.MintedIdentity, error: String
   }
 }
 
+fn belt_publish_written(
+  node_id: gunbc.planning.piece.MintedIdentity,
+  subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
+  outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome,
+  written: extdeps.filesystem.filesystem_io.FilesystemWriteOutcome,
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome {
+  match written {
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error } => gunbc.roadmap.roadmap_belt_actuate.belt_publish_lost(node_id: node_id, error: error)
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } =>
+      match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: outcome) {
+        std.optional.Present { value: closed } => closed
+        std.optional.Absent =>
+          gunbc.roadmap.roadmap_belt_actuate.PublishRecorded {
+            node_id: node_id,
+            head_sha: subject.expected_head as String,
+            outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: outcome) as String,
+          }
+      }
+  }
+}
+
 fn belt_publish_attempt_receipt(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node_id: gunbc.planning.piece.MintedIdentity,
@@ -11817,21 +11866,18 @@ fn belt_publish_attempt_receipt(
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   receipt: gunbc.roadmap.roadmap_publish.PublicationReceipt,
 ) -> BeltPublishOutcome {
-  match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
-    instance: instance,
-    node: node_id,
-    attempt_key: attempt_key,
-    member: (gunbc.roadmap.roadmap_attempt_state_store.AttemptPublicationReceipt { head_sha: subject.expected_head as String }),
-    content: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: receipt),
-  ) {
-    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } =>
-      PublishRecorded {
-        node_id: node_id,
-        head_sha: subject.expected_head as String,
-        outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: receipt.outcome) as String,
-      }
-    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: e } => belt_publish_lost(node_id: node_id, error: e)
-  }
+  gunbc.roadmap.roadmap_belt_actuate.belt_publish_written(
+    node_id: node_id,
+    subject: subject,
+    outcome: receipt.outcome,
+    written: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
+      instance: instance,
+      node: node_id,
+      attempt_key: attempt_key,
+      member: (gunbc.roadmap.roadmap_attempt_state_store.AttemptPublicationReceipt { head_sha: subject.expected_head as String }),
+      content: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: receipt),
+    ),
+  )
 }
 
 fn belt_publish_admission_for(
@@ -14617,10 +14663,10 @@ type BeltPublicationAsk
   = BeltPublicationAsked { standing: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding }
   | BeltPublicationWithheld { withheld: gunbc.roadmap.roadmap_spawn_mode.WorkWithheld }
 
-fn belt_publication_answer_standing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr) -> BeltPublicationAsk {
+fn belt_publication_answer_standing(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublicationAsk {
   match gunbc.roadmap.roadmap_work_gate_read.work_gate_for_instance(instance: instance, work: (gunbc.roadmap.roadmap_spawn_mode.PublicationRequest { node_id: subject.node_id as std.types.NonEmptyStr, attempt_key: subject.attempt_key as std.types.NonEmptyStr })) {
     gunbc.roadmap.roadmap_spawn_mode.WorkWithheldBy { withheld } => BeltPublicationWithheld { withheld: withheld }
-    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => BeltPublicationAsked { standing: gunbc.roadmap.roadmap_publication_helper.publication_answer_standing(instance_root: instance.instance_root as String, subject: subject, item_name: item_name) }
+    gunbc.roadmap.roadmap_spawn_mode.WorkPassed => gunbc.roadmap.roadmap_belt_actuate.BeltPublicationAsked { standing: gunbc.roadmap.roadmap_publication_helper.publication_answer_standing(instance_root: instance.instance_root as String, subject: subject, item_name: item_name) }
   }
 }
 
@@ -14695,7 +14741,7 @@ fn belt_publish_attempt_adjudicate(
             match belt_publish_gate(
               node_id: node_id,
               subject: subject,
-              existing: belt_publication_receipt_source(
+              existing: gunbc.roadmap.roadmap_belt_actuate.belt_publication_receipt_source(
                 instance: instance,
                 node_id: node_id as gunbc.planning.piece.MintedIdentity,
                 attempt_key: attempt_key,
@@ -14749,6 +14795,7 @@ fn belt_publish_outcome_is_failure(o: BeltPublishOutcome) -> Bool {
     PublishRequested { node_id: _, head_sha: _, request_path: _ } => false
     PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => false
     PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
   }
 }
 
@@ -14768,6 +14815,7 @@ fn belt_publish_pass_outcome_from(outcomes: std.types.List<BeltPublishOutcome>) 
     PublishEvidenceUnreadable { node_id: _, detail: _ } => false
     PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => false
     PublishAlreadyRecorded { node_id: _, head_sha: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => false
   })
   if count(ledger_refusals) > 0 {
     match ledger_refusals.first() {
@@ -14895,13 +14943,76 @@ fn belt_tick_receipt_from_result(
   }
 }
 
+type BeltPublishRequestAnswer
+  = PublishRequestNotHandedOver { node_id: gunbc.planning.piece.MintedIdentity, reason: String }
+  | PublishRequestHandedOver { node_id: gunbc.planning.piece.MintedIdentity, enqueue: gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue }
+
+fn belt_publish_obligation_handed_over(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestAnswer {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    gunbc.roadmap.roadmap_belt_actuate.BeltAttemptNotCurrent { reason } => gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver { node_id: node_id, reason: join(["the attempt is not the node's current attempt: ", reason], "") }
+    gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProgressRefused { reason } => gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver { node_id: node_id, reason: join(["the attempt's evidence could not be observed: ", reason], "") }
+    gunbc.roadmap.roadmap_belt_actuate.BeltAttemptProgressFound { progress } =>
+      gunbc.roadmap.roadmap_belt_actuate.belt_publish_obligation_handed_over_if(
+        node_id: node_id,
+        outstanding: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.PublishObligation, provider: progress.provider, run_gone_session_ended: false, segments: progress.segments),
+        hand_over: fn() { gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_enqueue(instance: instance, node_id: node_id, attempt_key: attempt_key) },
+      )
+  }
+}
+
+fn belt_publish_obligation_handed_over_if(node_id: gunbc.planning.piece.MintedIdentity, outstanding: Bool, hand_over: fn() -> gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestAnswer {
+  if outstanding {
+    gunbc.roadmap.roadmap_belt_actuate.PublishRequestHandedOver { node_id: node_id, enqueue: hand_over() }
+  } else {
+    gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver { node_id: node_id, reason: "the publish step is not outstanding for this attempt; nothing was asked" }
+  }
+}
+
+type BeltPublishRequestWords {
+  outcome: String
+  status: Int
+  detail: String
+  at_work: Bool
+}
+
+fn belt_publish_request_words(answer: gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestAnswer) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords {
+  match answer {
+    gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver { node_id: _, reason } => gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords { outcome: "deferred", status: 409, detail: reason, at_work: false }
+    gunbc.roadmap.roadmap_belt_actuate.PublishRequestHandedOver { node_id: _, enqueue } =>
+      match enqueue {
+        gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit } => gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords { outcome: "started", status: 202, detail: join(["the attempt's publish step was started in ", unit as String], ""), at_work: true }
+        gunbc.roadmap.roadmap_belt_obligation.BeltObligationHeld { unit } => gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords { outcome: "already-running", status: 202, detail: join(["the attempt's steps are already running in ", unit as String, "; nothing was started beside them"], ""), at_work: true }
+        gunbc.roadmap.roadmap_belt_obligation.BeltObligationDeferred { unit: _, reason } => gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords { outcome: "no-room", status: 409, detail: join(["nothing was started: ", reason], ""), at_work: false }
+        gunbc.roadmap.roadmap_belt_obligation.BeltObligationWithheld { unit: _, withheld } => gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords { outcome: "withheld", status: 409, detail: join(["nothing was started: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""), at_work: false }
+        gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueueRefused { unit: _, reason } => gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords { outcome: "not-started", status: 500, detail: join(["nothing was started: ", reason], ""), at_work: false }
+      }
+  }
+}
+
+fn belt_publish_request_node_id(answer: gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestAnswer) -> String {
+  match answer {
+    gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver { node_id, reason: _ } => node_id as String
+    gunbc.roadmap.roadmap_belt_actuate.PublishRequestHandedOver { node_id, enqueue: _ } => node_id as String
+  }
+}
+
+fn belt_publish_request_json_value(answer: gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestAnswer) -> extdeps.languages.json.emit.JsonValue {
+  let words = gunbc.roadmap.roadmap_belt_actuate.belt_publish_request_words(answer: answer)
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-belt-publish-request/v1")),
+    extdeps.languages.json.emit.json_kv(key: "outcome", value: extdeps.languages.json.emit.json_string(s: words.outcome)),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_belt_actuate.belt_publish_request_node_id(answer: answer))),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: words.detail)),
+  ])
+}
+
 fn belt_publish_node_for_instance(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node_id: gunbc.planning.piece.MintedIdentity,
-) -> BeltPublishOutcome {
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestAnswer {
   match instance.actuation {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly =>
-      PublishDeferred {
+      gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver {
         node_id: node_id,
         reason: join([
           "dashboard instance ",
@@ -14912,33 +15023,25 @@ fn belt_publish_node_for_instance(
     gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating =>
       match belt_transition_admission_for_instance(instance: instance) {
         gunbc.deploy_transition.ActuationRefused { reason: tr } =>
-          PublishDeferred {
+          gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver {
             node_id: node_id,
             reason: join([belt_publish_transition_inhibited_reason, " ", tr], ""),
           }
         gunbc.deploy_transition.ActuationAdmitted => {
       match gunbc.roadmap.roadmap_attempt_state_store.attempt_state_read_current(instance: instance, node: node_id, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptKeyRecord) {
         extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
-          PublishDeferred {
+          gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver {
             node_id: node_id,
             reason: join(["the node's current-attempt-key pointer could not be read, so whether the node has a current attempt is unknown: ", error], ""),
           }
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
           if std.algebra.trim(content) == "" {
-            PublishDeferred {
+            gunbc.roadmap.roadmap_belt_actuate.PublishRequestNotHandedOver {
               node_id: node_id,
               reason: "this node has no current attempt, so there is no branch or head for publication to be about",
             }
           } else {
-            match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: std.algebra.trim(content)) {
-              gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => PublishDeferred { node_id: node_id, reason: gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld) }
-              gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } =>
-                belt_publish_attempt_for_instance(
-                  instance: instance, admitted: admitted,
-                  node_id: node_id,
-                  attempt_key: std.algebra.trim(content),
-                )
-            }
+            gunbc.roadmap.roadmap_belt_actuate.belt_publish_obligation_handed_over(instance: instance, node_id: node_id, attempt_key: std.algebra.trim(content))
           }
       }
     }
@@ -14950,6 +15053,7 @@ fn belt_publish_outcome_key(o: BeltPublishOutcome) -> String {
   match o {
     PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => "recorded"
     PublishAlreadyRecorded { node_id: _, head_sha: _ } => "already-recorded"
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => "closed-without-merge"
     PublishEvidenceUnreadable { node_id: _, detail: _ } => "evidence-unreadable"
     PublishWriteFailed { node_id: _, detail: _ } => "write-failed"
     PublishDeferred { node_id: _, reason: _ } => "deferred"
@@ -14961,6 +15065,7 @@ fn belt_publish_outcome_node_id(o: BeltPublishOutcome) -> String {
   match o {
     PublishRecorded { node_id, head_sha: _, outcome_key: _ } => node_id
     PublishAlreadyRecorded { node_id, head_sha: _ } => node_id
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id, head_sha: _, pr_number: _ } => node_id
     PublishEvidenceUnreadable { node_id, detail: _ } => node_id
     PublishWriteFailed { node_id, detail: _ } => node_id
     PublishDeferred { node_id, reason: _ } => node_id
@@ -14972,6 +15077,7 @@ fn belt_publish_outcome_head_sha(o: BeltPublishOutcome) -> String {
   match o {
     PublishRecorded { node_id: _, head_sha, outcome_key: _ } => head_sha
     PublishAlreadyRecorded { node_id: _, head_sha } => head_sha
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha, pr_number: _ } => head_sha
     PublishRequested { node_id: _, head_sha, request_path: _ } => head_sha
     PublishEvidenceUnreadable { node_id: _, detail: _ } => ""
     PublishWriteFailed { node_id: _, detail: _ } => ""
@@ -14983,6 +15089,7 @@ fn belt_publish_outcome_publication_key(o: BeltPublishOutcome) -> String {
   match o {
     PublishRecorded { node_id: _, head_sha: _, outcome_key } => outcome_key
     PublishAlreadyRecorded { node_id: _, head_sha: _ } => ""
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number: _ } => ""
     PublishRequested { node_id: _, head_sha: _, request_path: _ } => ""
     PublishEvidenceUnreadable { node_id: _, detail: _ } => ""
     PublishWriteFailed { node_id: _, detail: _ } => ""
@@ -14994,6 +15101,7 @@ fn belt_publish_outcome_detail(o: BeltPublishOutcome) -> String {
   match o {
     PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => ""
     PublishAlreadyRecorded { node_id: _, head_sha: _ } => ""
+    gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: _, head_sha: _, pr_number } => join(["pull request #", to_string(pr_number), " of this head was closed without a merge"], "")
     PublishRequested { node_id: _, head_sha: _, request_path } =>
       join([
         "a publication request for this head is queued for the publication helper and has not yet been answered: ",
@@ -15002,17 +15110,6 @@ fn belt_publish_outcome_detail(o: BeltPublishOutcome) -> String {
     PublishEvidenceUnreadable { node_id: _, detail } => detail
     PublishWriteFailed { node_id: _, detail } => detail
     PublishDeferred { node_id: _, reason } => reason
-  }
-}
-
-fn belt_publish_outcome_http_status(o: BeltPublishOutcome) -> Int {
-  match o {
-    PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } => 200
-    PublishAlreadyRecorded { node_id: _, head_sha: _ } => 200
-    PublishDeferred { node_id: _, reason: _ } => 409
-    PublishRequested { node_id: _, head_sha: _, request_path: _ } => 202
-    PublishEvidenceUnreadable { node_id: _, detail: _ } => 500
-    PublishWriteFailed { node_id: _, detail: _ } => 500
   }
 }
 
@@ -15143,7 +15240,7 @@ fn belt_attempt_obligations_run(instance: gunbc.roadmap.roadmap_dashboard_instan
     match acc.read {
       BeltAttemptProgressFound { progress } =>
         if gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_for_kind(instance: instance, progress: progress, kind: kind), segments: progress.segments)
-          || belt_verify_retry_wakes(instance: instance, progress: progress, kind: kind) {
+          || gunbc.roadmap.roadmap_belt_actuate.belt_verify_retry_wakes(instance: instance, progress: progress, kind: kind) {
           let step = belt_attempt_obligation_step(instance: instance, admitted: admitted, progress: progress, kind: kind)
           BeltAttemptObligationsFold { read: belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key), steps: concat(acc.steps, [step]) }
         } else {

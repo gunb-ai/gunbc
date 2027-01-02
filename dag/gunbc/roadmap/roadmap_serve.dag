@@ -300,23 +300,17 @@ fn serve_stop_with_follow_ups(instance: gunbc.roadmap.roadmap_dashboard_instance
   }
 }
 
-fn serve_publish_with_follow_ups(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, outcome: gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome) -> extdeps.http.server.ServeHttpResponse {
-  let response = serve_text_response(
-    status: gunbc.roadmap.roadmap_belt_actuate.belt_publish_outcome_http_status(o: outcome),
+fn serve_publish_with_follow_ups(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, answer: gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestAnswer) -> extdeps.http.server.ServeHttpResponse {
+  let words = gunbc.roadmap.roadmap_belt_actuate.belt_publish_request_words(answer: answer)
+  let response = gunbc.roadmap.roadmap_serve.serve_text_response(
+    status: words.status,
     content_type: extdeps.http.server.application_json_utf8,
-    body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_publish_outcome_json_value(o: outcome)),
+    body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_publish_request_json_value(answer: answer)),
   )
-  match outcome {
-    gunbc.roadmap.roadmap_belt_actuate.PublishRecorded { node_id: _, head_sha: _, outcome_key: _ } =>
-      serve_with_operator_follow_ups(instance: instance, action: gunbc.roadmap.roadmap_belt_obligation.OperatorPublish, response: response)
-    gunbc.roadmap.roadmap_belt_actuate.PublishAlreadyRecorded { node_id: _, head_sha: _ } =>
-      serve_with_operator_follow_ups(instance: instance, action: gunbc.roadmap.roadmap_belt_obligation.OperatorPublish, response: response)
-    gunbc.roadmap.roadmap_belt_actuate.PublishRequested { node_id: _, head_sha: _, request_path: _ } =>
-      serve_with_operator_follow_ups(instance: instance, action: gunbc.roadmap.roadmap_belt_obligation.OperatorPublish, response: response)
-    gunbc.roadmap.roadmap_belt_actuate.PublishWriteFailed { node_id: _, detail: _ } =>
-      serve_with_operator_follow_ups(instance: instance, action: gunbc.roadmap.roadmap_belt_obligation.OperatorPublish, response: response)
-    gunbc.roadmap.roadmap_belt_actuate.PublishEvidenceUnreadable { node_id: _, detail: _ } => response
-    gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason: _ } => response
+  if words.at_work {
+    gunbc.roadmap.roadmap_serve.serve_with_operator_follow_ups(instance: instance, action: gunbc.roadmap.roadmap_belt_obligation.OperatorPublish, response: response)
+  } else {
+    response
   }
 }
 
@@ -437,7 +431,7 @@ fn serve_publish_handler_response_for_instance(
       gunbc.roadmap.roadmap_belt_actuate.BeltItemAddressed { identity } =>
         serve_publish_with_follow_ups(
           instance: instance,
-          outcome: gunbc.roadmap.roadmap_belt_actuate.belt_publish_node_for_instance(instance: instance, node_id: identity),
+          answer: gunbc.roadmap.roadmap_belt_actuate.belt_publish_node_for_instance(instance: instance, node_id: identity),
         )
     }
   }

@@ -15,6 +15,8 @@ type PullRequestReadFailure
   | PullRequestTransportRefused { repository: String, cause: std.types.NonEmptyStr }
   | PullRequestBodyUndecodable { repository: String, status: std.types.HttpStatus, cause: std.types.NonEmptyStr }
   | PullRequestQuotaWithheld { repository: String, detail: String }
+  | PullRequestPageFull { repository: String, head: String, per_page: Int }
+  | PullRequestOfAnotherHead { repository: String, head: String }
 
 data pulls_list_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/github/pulls.dag",
@@ -51,6 +53,45 @@ fn render_pull_request_read_failure(cause: PullRequestReadFailure) -> String {
         at, " against ", repository,
         " was withheld by the github core quota lease on the fabric event log: ", detail,
       ], "")
+    gunbc.roadmap.roadmap_publish.PullRequestPageFull { repository, head, per_page } =>
+      join([
+        at, " against ", repository, " for ", head,
+        " filled its page of ", to_string(per_page), ", so there may be more that were not read",
+      ], "")
+    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository, head } =>
+      join([at, " against ", repository, " for ", head, " was answered with a pull request of another owner or branch"], "")
+  }
+}
+
+type PublicationPullRequestQuery {
+  repository: extdeps.github.github.Repository
+  head: String
+  state: extdeps.github.pulls.PullRequestListStateFilter
+  per_page: Int
+}
+
+fn publication_pull_request_query(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject) -> gunbc.roadmap.roadmap_publish.PublicationPullRequestQuery {
+  gunbc.roadmap.roadmap_publish.PublicationPullRequestQuery {
+    repository: subject.repository,
+    head: join([subject.repository.owner, ":", subject.branch as String], ""),
+    state: extdeps.github.pulls.ListStateAll,
+    per_page: extdeps.github.github.max_per_page,
+  }
+}
+
+fn publication_pull_requests_read(query: gunbc.roadmap.roadmap_publish.PublicationPullRequestQuery, pulls: std.types.List<extdeps.github.pulls.PullRequest>) -> gunbc.roadmap.roadmap_publish.PullRequestObservation {
+  if count(pulls) >= query.per_page {
+    gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+      cause: gunbc.roadmap.roadmap_publish.PullRequestPageFull { repository: query.repository.full_name, head: query.head, per_page: query.per_page },
+    }
+  } else {
+    match pulls |> filter(p => p.head.label != query.head || join([query.repository.owner, ":", p.head.ref], "") != query.head) |> first() {
+      std.optional.Absent => gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: pulls }
+      std.optional.Present { value: _ } =>
+        gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
+          cause: gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: query.repository.full_name, head: query.head },
+        }
+    }
   }
 }
 
@@ -112,6 +153,12 @@ type PublicationOutcome
       expected_head: std.types.CommitSha,
       url: std.types.NonEmptyStr,
     }
+  | PublicationNoLongerOpen {
+      branch: std.types.NonEmptyStr,
+      pr_number: Int,
+      url: std.types.NonEmptyStr,
+      merged: Bool,
+    }
   | PublicationBindingAmbiguous {
       branch: std.types.NonEmptyStr,
       base_ref: std.types.NonEmptyStr,
@@ -139,28 +186,35 @@ type PublicationOutcome
       detail: String,
     }
 
-fn pull_requests_for_target(
-  pulls: std.types.List<extdeps.github.pulls.PullRequest>,
-  branch: std.types.NonEmptyStr,
-  expected_base: std.types.NonEmptyStr,
-) -> std.types.List<extdeps.github.pulls.PullRequest> {
-  filter(pulls, p =>
-    (p.head.ref as String) == (branch as String)
-      && (p.base.ref as String) == (expected_base as String))
-}
-
 fn adjudicate_bound_pull_request(
   pr: extdeps.github.pulls.PullRequest,
   branch: std.types.NonEmptyStr,
+  expected_base: std.types.NonEmptyStr,
   expected_head: std.types.CommitSha,
 ) -> PublicationOutcome {
-  if (pr.head.sha as String) == (expected_head as String) {
-    PublicationBound {
-      branch: branch,
-      pr_number: pr.number,
-      pr_head: pr.head.sha,
-      url: pr.html_url,
-      draft: pr.draft,
+  if (pr.base.ref as String) != (expected_base as String) {
+    gunbc.roadmap.roadmap_publish.PublicationObservationRefused {
+      detail: join([
+        "the pull request of ", branch as String, " is not against ", expected_base as String,
+      ], ""),
+    }
+  } else if (pr.head.sha as String) == (expected_head as String) {
+    match pr.state {
+      extdeps.github.pulls.Open =>
+        gunbc.roadmap.roadmap_publish.PublicationBound {
+          branch: branch,
+          pr_number: pr.number,
+          pr_head: pr.head.sha,
+          url: pr.html_url,
+          draft: pr.draft,
+        }
+      extdeps.github.pulls.Closed =>
+        gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen {
+          branch: branch,
+          pr_number: pr.number,
+          url: pr.html_url,
+          merged: pr.merged_at != none,
+        }
     }
   } else {
     PublicationHeadDiverged {
@@ -243,24 +297,19 @@ fn adjudicate_publication(
     PullRequestsUnreadable { cause } =>
       PublicationObservationRefused {
         detail: join([
-          "the open pull requests could not be read: ",
+          "the pull requests could not be read: ",
           render_pull_request_read_failure(cause: cause),
         ], ""),
       }
     PullRequestsRead { pulls: listed } => {
-      let matches = pull_requests_for_target(
-        pulls: listed,
-        branch: branch,
-        expected_base: expected_base,
-      )
-      if count(matches) > 1 {
+      if count(listed) > 1 {
         PublicationBindingAmbiguous {
           branch: branch,
           base_ref: expected_base,
-          pr_numbers: map(matches, p => p.number),
+          pr_numbers: map(listed, p => p.number),
         }
-      } else if count(matches) == 1 {
-        match first(matches) {
+      } else if count(listed) == 1 {
+        match first(listed) {
           Absent =>
             PublicationObservationRefused {
               detail: "a single pull request matched and then could not be read back, which is not a state this model can describe",
@@ -269,6 +318,7 @@ fn adjudicate_publication(
             adjudicate_bound_pull_request(
               pr: pr,
               branch: branch,
+              expected_base: expected_base,
               expected_head: expected_head,
             )
         }
@@ -277,7 +327,7 @@ fn adjudicate_publication(
           RemoteBranchesUnreadable { cause } =>
             PublicationObservationRefused {
               detail: join([
-                "no pull request targets this branch and base, and the remote refs could not be read, so whether the branch was pushed at all is unknown: ",
+                "this branch has no pull request, and the remote refs could not be read, so whether the branch was pushed at all is unknown: ",
                 render_remote_branch_read_failure(cause: cause),
               ], ""),
             }
@@ -313,12 +363,14 @@ fn publication_detail(outcome: PublicationOutcome) -> String {
         expected_head as String,
         " — the branch moved, so this pull request offers a different change",
       ], "")
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number, url, merged } =>
+      join(["pull request #", to_string(pr_number), if merged { " is merged: " } else { " was closed without a merge: " }, url as String], "")
     PublicationBindingAmbiguous { branch, base_ref, pr_numbers } =>
       join([
         to_string(count(pr_numbers)),
-        " open pull requests target ",
+        " pull requests are of ",
         branch as String,
-        " against ",
+        ", to be published against ",
         base_ref as String,
         ", so which one publishes this commit is not decidable from the observation",
       ], "")
@@ -328,7 +380,7 @@ fn publication_detail(outcome: PublicationOutcome) -> String {
         branch as String,
         " is on the remote at ",
         head_sha as String,
-        " but no open pull request targets it",
+        " but has no pull request",
       ], "")
     RemoteBranchHeadDiverged { branch, remote_head, expected_head } =>
       join([
@@ -388,6 +440,7 @@ type PublicationReceiptOutcome
       pr_head: std.types.CommitSha,
       url: std.types.NonEmptyStr,
     }
+  | ReceiptNoLongerOpen { pr_number: Int, url: std.types.NonEmptyStr, merged: Bool }
   | ReceiptBindingAmbiguous { pr_numbers: std.types.List<Int> }
   | ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: std.types.CommitSha }
   | ReceiptRemoteBranchHeadDiverged { remote_head: std.types.CommitSha }
@@ -401,6 +454,8 @@ fn publication_receipt_outcome_of(outcome: PublicationOutcome) -> PublicationRec
       ReceiptBound { pr_number: pr_number, url: url, draft: draft }
     PublicationHeadDiverged { branch: _, pr_number, pr_head, expected_head: _, url } =>
       ReceiptHeadDiverged { pr_number: pr_number, pr_head: pr_head, url: url }
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number, url, merged } =>
+      gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: pr_number, url: url, merged: merged }
     PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers } =>
       ReceiptBindingAmbiguous { pr_numbers: pr_numbers }
     RemoteBranchAtExpectedHeadWithoutPullRequest { branch: _, head_sha } =>
@@ -420,6 +475,7 @@ fn publication_receipt_outcome_key(outcome: PublicationReceiptOutcome) -> std.ty
   match outcome {
     ReceiptBound { pr_number: _, url: _, draft: _ } => "publication-bound"
     ReceiptHeadDiverged { pr_number: _, pr_head: _, url: _ } => "publication-head-diverged"
+    gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: _, url: _, merged: _ } => "publication-no-longer-open"
     ReceiptBindingAmbiguous { pr_numbers: _ } => "publication-binding-ambiguous"
     ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } =>
       "remote-branch-at-expected-head-without-pull-request"
@@ -436,6 +492,7 @@ fn publication_receipt_offers_the_expected_head(
   match outcome {
     ReceiptBound { pr_number: _, url: _, draft: _ } => true
     ReceiptHeadDiverged { pr_number: _, pr_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: _, url: _, merged } => merged
     ReceiptBindingAmbiguous { pr_numbers: _ } => false
     ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => false
     ReceiptRemoteBranchHeadDiverged { remote_head: _ } => false
@@ -483,6 +540,13 @@ fn publication_receipt_outcome_json(outcome: PublicationReceiptOutcome) -> extde
         extdeps.languages.json.emit.json_kv(key: "pr_number", value: extdeps.languages.json.emit.json_int(n: pr_number)),
         extdeps.languages.json.emit.json_kv(key: "pr_head", value: extdeps.languages.json.emit.json_string(s: pr_head as String)),
         extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.json_string(s: url as String)),
+      ])
+    gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url, merged } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "publication-no-longer-open")),
+        extdeps.languages.json.emit.json_kv(key: "pr_number", value: extdeps.languages.json.emit.json_int(n: pr_number)),
+        extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.json_string(s: url as String)),
+        extdeps.languages.json.emit.json_kv(key: "merged", value: extdeps.languages.json.emit.json_bool(b: merged)),
       ])
     ReceiptBindingAmbiguous { pr_numbers } =>
       extdeps.languages.json.emit.json_object(members: [
@@ -738,6 +802,20 @@ fn publication_receipt_outcome_decode(doc: extdeps.languages.json.emit.JsonValue
                         url: u as std.types.NonEmptyStr,
                       },
                     }
+                }
+            }
+        }
+      } else if kind == "publication-no-longer-open" {
+        match gunbc.roadmap.roadmap_publish.publication_receipt_int_member(doc: doc, key: "pr_number") {
+          std.optional.Absent => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "pr_number")
+          std.optional.Present { value: n } =>
+            match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "url") {
+              gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: _ } => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "url")
+              gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: u } =>
+                match gunbc.roadmap.roadmap_publish.publication_receipt_bool_member(doc: doc, key: "merged") {
+                  std.optional.Absent => gunbc.roadmap.roadmap_publish.outcome_member_missing(kind: kind, member: "merged")
+                  std.optional.Present { value: m } =>
+                    gunbc.roadmap.roadmap_publish.OutcomeDecoded { outcome: gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: n, url: u as std.types.NonEmptyStr, merged: m } }
                 }
             }
         }

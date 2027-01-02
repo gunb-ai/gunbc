@@ -80,6 +80,7 @@ test fn a_pull_request_at_the_expected_head_is_bound() -> Bool {
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number, pr_head, url: _, draft } =>
       pr_number == 22 && (pr_head as String) == (fixture_expected as String) && draft
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchAtExpectedHeadWithoutPullRequest { branch: _, head_sha: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchHeadDiverged { branch: _, remote_head: _, expected_head: _ } => false
@@ -96,6 +97,7 @@ test fn a_pull_request_at_another_head_diverges_and_names_both() -> Bool {
         && (pr_head as String) == (fixture_older as String)
         && (expected_head as String) == (fixture_expected as String)
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchAtExpectedHeadWithoutPullRequest { branch: _, head_sha: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchHeadDiverged { branch: _, remote_head: _, expected_head: _ } => false
@@ -121,6 +123,7 @@ test fn two_pull_requests_for_one_target_are_ambiguous_not_a_pick() -> Bool {
         && count(pr_numbers) == 2
         && any(pr_numbers, n => n == 22)
         && any(pr_numbers, n => n == 23)
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchAtExpectedHeadWithoutPullRequest { branch: _, head_sha: _ } => false
@@ -131,25 +134,215 @@ test fn two_pull_requests_for_one_target_are_ambiguous_not_a_pick() -> Bool {
   }
 }
 
-test fn a_pull_request_against_another_base_does_not_bind() -> Bool {
-  let outcome = adjudicate_with(
+test fn a_pull_request_against_another_base_stops() -> Bool {
+  match test.claim.roadmap.roadmap_publish_witness.adjudicate_with(
     pulls: gunbc.roadmap.roadmap_publish.PullRequestsRead {
       pulls: [
-        fixture_pull(number: 22, branch: fixture_branch as String, base: "release/1.x", sha: fixture_expected, draft: false),
+        test.claim.roadmap.roadmap_publish_witness.fixture_pull(number: 22, branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String, base: "release/1.x", sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, draft: false),
       ],
     },
     remotes: gunbc.roadmap.roadmap_publish.RemoteBranchesRead { branches: [] },
-  )
-  match outcome {
-    gunbc.roadmap.roadmap_publish.BranchNotPublished { branch: _, remote_branches_seen } => remote_branches_seen == 0
-    gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
-    gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
-    gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
-    gunbc.roadmap.roadmap_publish.RemoteBranchAtExpectedHeadWithoutPullRequest { branch: _, head_sha: _ } => false
-    gunbc.roadmap.roadmap_publish.RemoteBranchHeadDiverged { branch: _, remote_head: _, expected_head: _ } => false
-    gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
-    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail: _ } => false
+  ) {
+    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail } => detail == "the pull request of dispatch/rn_some-node-a7 is not against main"
+    _ => false
   }
+}
+
+fn closed_pull(sha: std.types.CommitSha, merged_at: std.types.Timestamp?) -> extdeps.github.pulls.PullRequest {
+  let open = test.claim.roadmap.roadmap_publish_witness.fixture_pull(number: 22, branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String, base: test.claim.roadmap.roadmap_publish_witness.fixture_base as String, sha: sha, draft: false)
+  extdeps.github.pulls.PullRequest {
+    number: open.number,
+    title: open.title,
+    body: open.body,
+    state: extdeps.github.pulls.Closed,
+    html_url: open.html_url,
+    user: open.user,
+    head: open.head,
+    base: open.base,
+    created_at: open.created_at,
+    updated_at: open.updated_at,
+    merged_at: merged_at,
+    draft: open.draft,
+    merge_commit_sha: open.merge_commit_sha,
+  }
+}
+
+fn outcome_of_closed(pulls: std.types.List<extdeps.github.pulls.PullRequest>) -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
+  test.claim.roadmap.roadmap_publish_witness.adjudicate_with(
+    pulls: gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: pulls },
+    remotes: gunbc.roadmap.roadmap_publish.RemoteBranchesRead { branches: [test.claim.roadmap.roadmap_publish_witness.fixture_ref(branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String, sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected)] },
+  )
+}
+
+fn merged_outcome() -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
+  test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, merged_at: std.optional.Present { value: "2026-08-01T00:00:00Z" })])
+}
+
+fn closed_outcome() -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
+  test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, merged_at: none)])
+}
+
+fn no_longer_open(outcome: gunbc.roadmap.roadmap_publish.PublicationOutcome, was_merged: Bool) -> Bool {
+  match outcome {
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number, url: _, merged } => pr_number == 22 && merged == was_merged
+    _ => false
+  }
+}
+
+test fn a_merged_pull_request_reported_as_closed_is_the_answer() -> Bool {
+  test.claim.roadmap.roadmap_publish_witness.no_longer_open(outcome: test.claim.roadmap.roadmap_publish_witness.merged_outcome(), was_merged: true)
+}
+
+test fn a_pull_request_closed_without_a_merge_is_the_answer() -> Bool {
+  test.claim.roadmap.roadmap_publish_witness.no_longer_open(outcome: test.claim.roadmap.roadmap_publish_witness.closed_outcome(), was_merged: false)
+}
+
+test fn a_closed_pull_request_at_another_head_diverges() -> Bool {
+  match test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_older, merged_at: none)]) {
+    gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number, pr_head, expected_head: _, url: _ } =>
+      pr_number == 22 && (pr_head as String) == (test.claim.roadmap.roadmap_publish_witness.fixture_older as String)
+    _ => false
+  }
+}
+
+test fn an_open_and_a_closed_pull_request_of_one_branch_are_ambiguous() -> Bool {
+  match test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [
+    test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, merged_at: none),
+    test.claim.roadmap.roadmap_publish_witness.fixture_pull(number: 23, branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String, base: test.claim.roadmap.roadmap_publish_witness.fixture_base as String, sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, draft: false),
+  ]) {
+    gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers } => pr_numbers == [22, 23]
+    _ => false
+  }
+}
+
+test fn an_old_closed_pull_request_beside_the_expected_head_is_ambiguous_in_either_order() -> Bool {
+  let old = test.claim.roadmap.roadmap_publish_witness.closed_pull(sha: test.claim.roadmap.roadmap_publish_witness.fixture_older, merged_at: none)
+  let ours = test.claim.roadmap.roadmap_publish_witness.fixture_pull(number: 23, branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String, base: test.claim.roadmap.roadmap_publish_witness.fixture_base as String, sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, draft: false)
+  [[old, ours], [ours, old]] |> all(pulls => match test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: pulls) {
+    gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers } => count(pr_numbers) == 2
+    _ => false
+  })
+}
+
+test fn a_merged_pull_request_offers_the_expected_head() -> Bool {
+  gunbc.roadmap.roadmap_publish.publication_offers_the_expected_head(outcome: test.claim.roadmap.roadmap_publish_witness.merged_outcome())
+}
+
+test fn a_pull_request_closed_without_a_merge_does_not_offer_the_expected_head() -> Bool {
+  !gunbc.roadmap.roadmap_publish.publication_offers_the_expected_head(outcome: test.claim.roadmap.roadmap_publish_witness.closed_outcome())
+}
+
+fn published_over(observed: gunbc.roadmap.roadmap_publish.PublicationOutcome) -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
+  gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_if_unpublished(
+    credential: (gunbc.roadmap.roadmap_publish_observe.CredentialSourceAbsent { reason: "asked to publish" }),
+    subject: test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected),
+    item_name: "fixture-item",
+    mirror: "/tmp/publication-mirror.git" as std.types.FilePath,
+    observed: observed,
+  )
+}
+
+fn outcomes_that_publish_nothing() -> std.types.List<gunbc.roadmap.roadmap_publish.PublicationOutcome> {
+  let branch = test.claim.roadmap.roadmap_publish_witness.fixture_branch
+  let url = "https://github.com/gunb-ai/gunbc/pull/22" as std.types.NonEmptyStr
+  [
+    gunbc.roadmap.roadmap_publish.PublicationBound { branch: branch, pr_number: 22, pr_head: test.claim.roadmap.roadmap_publish_witness.fixture_expected, url: url, draft: false },
+    gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: branch, pr_number: 22, pr_head: test.claim.roadmap.roadmap_publish_witness.fixture_older, expected_head: test.claim.roadmap.roadmap_publish_witness.fixture_expected, url: url },
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: branch, pr_number: 22, url: url, merged: true },
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: branch, pr_number: 22, url: url, merged: false },
+    gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: branch, base_ref: test.claim.roadmap.roadmap_publish_witness.fixture_base, pr_numbers: [22, 23] },
+    gunbc.roadmap.roadmap_publish.RemoteBranchHeadDiverged { branch: branch, remote_head: test.claim.roadmap.roadmap_publish_witness.fixture_older, expected_head: test.claim.roadmap.roadmap_publish_witness.fixture_expected },
+    gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: branch, remote: "origin" as std.types.NonEmptyStr, refs_matched: 2 },
+    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail: "not read" },
+  ]
+}
+
+fn reaches_the_step_that_publishes(observed: gunbc.roadmap.roadmap_publish.PublicationOutcome) -> Bool {
+  match test.claim.roadmap.roadmap_publish_witness.published_over(observed: observed) {
+    gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail } => std.algebra.string_contains(s: detail, pattern: "asked to publish")
+    _ => false
+  }
+}
+
+test fn only_a_branch_without_a_pull_request_is_published() -> Bool {
+  (test.claim.roadmap.roadmap_publish_witness.outcomes_that_publish_nothing() |> all(o => test.claim.roadmap.roadmap_publish_witness.published_over(observed: o) == o))
+    && test.claim.roadmap.roadmap_publish_witness.reaches_the_step_that_publishes(observed: gunbc.roadmap.roadmap_publish.BranchNotPublished { branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch, remote_branches_seen: 3 })
+    && test.claim.roadmap.roadmap_publish_witness.reaches_the_step_that_publishes(observed: gunbc.roadmap.roadmap_publish.RemoteBranchAtExpectedHeadWithoutPullRequest { branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch, head_sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected })
+}
+
+test fn the_question_names_the_branch_and_every_state() -> Bool {
+  let query = gunbc.roadmap.roadmap_publish.publication_pull_request_query(subject: test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected))
+  query.head == "gunb-ai:dispatch/rn_some-node-a7"
+    && query.state == extdeps.github.pulls.ListStateAll
+    && query.repository.full_name == "gunb-ai/gunbc"
+    && query.per_page == extdeps.github.github.max_per_page
+}
+
+fn pull_labelled(label: String, ref: String) -> extdeps.github.pulls.PullRequest {
+  let pull = test.claim.roadmap.roadmap_publish_witness.fixture_pull(number: 22, branch: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String, base: test.claim.roadmap.roadmap_publish_witness.fixture_base as String, sha: test.claim.roadmap.roadmap_publish_witness.fixture_expected, draft: false)
+  extdeps.github.pulls.PullRequest {
+    number: pull.number,
+    title: pull.title,
+    body: pull.body,
+    state: pull.state,
+    html_url: pull.html_url,
+    user: pull.user,
+    head: extdeps.github.pulls.PullRequestRef { ref: ref, sha: pull.head.sha, label: label },
+    base: pull.base,
+    created_at: pull.created_at,
+    updated_at: pull.updated_at,
+    merged_at: pull.merged_at,
+    draft: pull.draft,
+    merge_commit_sha: pull.merge_commit_sha,
+  }
+}
+
+fn answer_beside_ours(label: String, ref: String) -> gunbc.roadmap.roadmap_publish.PullRequestObservation {
+  let query = gunbc.roadmap.roadmap_publish.publication_pull_request_query(subject: test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected))
+  gunbc.roadmap.roadmap_publish.publication_pull_requests_read(query: query, pulls: [test.claim.roadmap.roadmap_publish_witness.pull_labelled(label: query.head, ref: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String), test.claim.roadmap.roadmap_publish_witness.pull_labelled(label: label, ref: ref)])
+}
+
+fn stops_as_another_head(read: gunbc.roadmap.roadmap_publish.PullRequestObservation) -> Bool {
+  match read {
+    gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause } =>
+      gunbc.roadmap.roadmap_publish.render_pull_request_read_failure(cause: cause)
+        == join([std.operation_argv.operation_ref_label(at: gunbc.roadmap.roadmap_publish.pulls_list_operation), " against gunb-ai/gunbc for gunb-ai:dispatch/rn_some-node-a7 was answered with a pull request of another owner or branch"], "")
+    _ => false
+  }
+}
+
+test fn the_same_branch_name_of_another_owner_stops() -> Bool {
+  test.claim.roadmap.roadmap_publish_witness.stops_as_another_head(read: test.claim.roadmap.roadmap_publish_witness.answer_beside_ours(label: "someone:dispatch/rn_some-node-a7", ref: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String))
+}
+
+test fn a_pull_request_whose_label_and_branch_disagree_stops() -> Bool {
+  test.claim.roadmap.roadmap_publish_witness.stops_as_another_head(read: test.claim.roadmap.roadmap_publish_witness.answer_beside_ours(label: "gunb-ai:dispatch/rn_some-node-a7", ref: "dispatch/someone-else"))
+}
+
+fn read_without(left_out: Int) -> gunbc.roadmap.roadmap_publish.PullRequestObservation {
+  let query = gunbc.roadmap.roadmap_publish.publication_pull_request_query(subject: test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected))
+  let ten = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  let hundred = ten |> flat_map(_ => ten |> map(_ => test.claim.roadmap.roadmap_publish_witness.pull_labelled(label: query.head, ref: test.claim.roadmap.roadmap_publish_witness.fixture_branch as String)))
+  gunbc.roadmap.roadmap_publish.publication_pull_requests_read(query: query, pulls: hundred.skip(n: left_out))
+}
+
+test fn a_page_of_one_hundred_stops_and_one_of_ninety_nine_is_read() -> Bool {
+  let full = match test.claim.roadmap.roadmap_publish_witness.read_without(left_out: 0) {
+    gunbc.roadmap.roadmap_publish.PullRequestsUnreadable { cause: gunbc.roadmap.roadmap_publish.PullRequestPageFull { repository: _, head: _, per_page } } => per_page == 100
+    _ => false
+  }
+  full && match test.claim.roadmap.roadmap_publish_witness.read_without(left_out: 1) {
+    gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls } => count(pulls) == 99
+    _ => false
+  }
+}
+
+test fn a_pull_request_no_longer_open_round_trips() -> Bool {
+  [test.claim.roadmap.roadmap_publish_witness.merged_outcome(), test.claim.roadmap.roadmap_publish_witness.closed_outcome()] |> all(outcome =>
+    match gunbc.roadmap.roadmap_publish.publication_receipt_decode(receipt: test.claim.roadmap.roadmap_publish_witness.receipt_for(outcome: outcome, head: test.claim.roadmap.roadmap_publish_witness.fixture_expected)) {
+      gunbc.roadmap.roadmap_publish.ReceiptDecoded { receipt } => receipt.outcome == gunbc.roadmap.roadmap_publish.publication_receipt_outcome_of(outcome: outcome)
+      gunbc.roadmap.roadmap_publish.ReceiptUndecodable { reason: _ } => false
+    })
 }
 
 test fn a_remote_branch_at_the_expected_head_without_a_pull_request_is_its_own_arm() -> Bool {
@@ -170,6 +363,7 @@ test fn a_remote_branch_at_the_expected_head_without_a_pull_request_is_its_own_a
     gunbc.roadmap.roadmap_publish.BranchNotPublished { branch: _, remote_branches_seen: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail: _ } => false
@@ -191,6 +385,7 @@ test fn a_stale_remote_branch_diverges_rather_than_counting_as_published() -> Bo
     gunbc.roadmap.roadmap_publish.BranchNotPublished { branch: _, remote_branches_seen: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail: _ } => false
@@ -263,6 +458,7 @@ test fn an_unpushed_branch_reports_how_many_refs_it_read() -> Bool {
     gunbc.roadmap.roadmap_publish.RemoteBranchHeadDiverged { branch: _, remote_head: _, expected_head: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationObservationRefused { detail: _ } => false
@@ -290,6 +486,7 @@ test fn unreadable_pull_requests_refuse_rather_than_report_unpublished() -> Bool
     gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
   }
 }
@@ -307,6 +504,7 @@ test fn unreadable_remotes_with_no_pull_request_refuse_rather_than_report_unpubl
     gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
   }
 }
@@ -441,6 +639,7 @@ test fn a_bound_receipt_preserves_the_pull_request_binding() -> Bool {
             && (url as String) == "https://github.com/gunb-ai/gunbc/pull/1"
             && !draft
         gunbc.roadmap.roadmap_publish.ReceiptHeadDiverged { pr_number: _, pr_head: _, url: _ } => false
+        gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: _, url: _, merged: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptBindingAmbiguous { pr_numbers: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchHeadDiverged { remote_head: _ } => false
@@ -462,6 +661,7 @@ test fn a_diverged_receipt_preserves_the_head_that_was_offered() -> Bool {
           pr_number == 22
             && (pr_head as String) == (fixture_older as String)
             && (pr_head as String) != (receipt.subject.expected_head as String)
+        gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: _, url: _, merged: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptBound { pr_number: _, url: _, draft: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptBindingAmbiguous { pr_numbers: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => false
@@ -607,6 +807,7 @@ test fn an_ambiguous_binding_round_trips_its_pull_request_numbers() -> Bool {
             }
         gunbc.roadmap.roadmap_publish.ReceiptBound { pr_number: _, url: _, draft: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptHeadDiverged { pr_number: _, pr_head: _, url: _ } => false
+        gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: _, url: _, merged: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchAtHeadWithoutPullRequest { head_sha: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchHeadDiverged { remote_head: _ } => false
         gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchBindingAmbiguous { refs_matched: _ } => false
@@ -838,6 +1039,8 @@ fn pull_request_failure_key(cause: gunbc.roadmap.roadmap_publish.PullRequestRead
     gunbc.roadmap.roadmap_publish.PullRequestTransportRefused { repository: _, cause: _ } => "transport"
     gunbc.roadmap.roadmap_publish.PullRequestBodyUndecodable { repository: _, status: _, cause: _ } => "body"
     gunbc.roadmap.roadmap_publish.PullRequestQuotaWithheld { repository: _, detail: _ } => "quota"
+    gunbc.roadmap.roadmap_publish.PullRequestPageFull { repository: _, head: _, per_page: _ } => "page"
+    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: _, head: _ } => "head"
   }
 }
 
@@ -867,17 +1070,28 @@ fn fixture_pull_request_failures() -> std.types.List<gunbc.roadmap.roadmap_publi
       repository: fixture_repository_name(),
       detail: "github-core: pool-full",
     },
+    gunbc.roadmap.roadmap_publish.PullRequestPageFull {
+      repository: test.claim.roadmap.roadmap_publish_witness.fixture_repository_name(),
+      head: "gunb-ai:dispatch/rn_some-node-a7",
+      per_page: 100,
+    },
+    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead {
+      repository: test.claim.roadmap.roadmap_publish_witness.fixture_repository_name(),
+      head: "gunb-ai:dispatch/rn_some-node-a7",
+    },
   ]
 }
 
-test fn five_pull_request_read_failures_stay_five_distinct_causes() -> Bool {
+test fn seven_pull_request_read_failures_stay_seven_distinct_causes() -> Bool {
   let keys = map(fixture_pull_request_failures(), c => pull_request_failure_key(cause: c))
-  count(keys) == 5
+  count(keys) == 7
     && count(filter(keys, k => k == "credential")) == 1
     && count(filter(keys, k => k == "status")) == 1
     && count(filter(keys, k => k == "transport")) == 1
     && count(filter(keys, k => k == "body")) == 1
     && count(filter(keys, k => k == "quota")) == 1
+    && count(filter(keys, k => k == "page")) == 1
+    && count(filter(keys, k => k == "head")) == 1
 }
 
 test fn a_status_refusal_renders_operation_repository_status_and_body() -> Bool {
@@ -923,6 +1137,7 @@ test fn every_pull_request_read_failure_refuses_rather_than_reporting_unpublishe
       gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
       gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
       gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+      gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
       gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
     },
   )

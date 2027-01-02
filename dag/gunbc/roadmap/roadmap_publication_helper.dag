@@ -232,37 +232,77 @@ type PublicationAnswerStanding
   | AnswerAwaited { request_path: String }
   | AnswerSpoolRefused { reason: String }
 
+fn publication_outcome_leaves_open(outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> Bool {
+  match gunbc.roadmap.roadmap_workflow_progress.publication_outcome_segment_state(outcome: outcome) {
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => true
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => true
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => false
+  }
+}
+
+fn publication_answer_told(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead, request_path: String) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
+  match found {
+    gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason } => gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: reason }
+    gunbc.roadmap.roadmap_publication_helper.AnswerPresent { receipt } => gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: receipt }
+    gunbc.roadmap.roadmap_publication_helper.AnswerAbsent => gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path: request_path }
+  }
+}
+
+fn publication_answer_settles(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead) -> Bool {
+  match found {
+    gunbc.roadmap.roadmap_publication_helper.AnswerPresent { receipt } => !gunbc.roadmap.roadmap_publication_helper.publication_outcome_leaves_open(outcome: receipt.outcome)
+    gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.AnswerAbsent => false
+  }
+}
+
+fn publication_answer_without_request(
+  found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead,
+  request_path: String,
+  ask: fn() -> gunbc.roadmap.roadmap_publication_helper.PublicationRequestEnqueue,
+) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
+  if gunbc.roadmap.roadmap_publication_helper.publication_answer_settles(found: found) {
+    gunbc.roadmap.roadmap_publication_helper.publication_answer_told(found: found, request_path: request_path)
+  } else {
+    match ask() {
+      gunbc.roadmap.roadmap_publication_helper.RequestNotEnqueued { detail } => gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: detail }
+      gunbc.roadmap.roadmap_publication_helper.RequestAlreadyPresent { path } => gunbc.roadmap.roadmap_publication_helper.publication_answer_told(found: found, request_path: path)
+      gunbc.roadmap.roadmap_publication_helper.RequestEnqueued { path } => gunbc.roadmap.roadmap_publication_helper.publication_answer_told(found: found, request_path: path)
+    }
+  }
+}
+
+fn publication_answer_standing_over(
+  request: extdeps.filesystem.filesystem_io.FilesystemEntryLookup,
+  answer: fn() -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead,
+  ask: fn() -> gunbc.roadmap.roadmap_publication_helper.PublicationRequestEnqueue,
+) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
+  match request {
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path } => gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path: path }
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path, cause } =>
+      gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: join(["whether a request for this head still stands could not be read, so no answer was taken: ", path, " (", cause, ")"], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path, cause: _ } =>
+      gunbc.roadmap.roadmap_publication_helper.publication_answer_without_request(found: answer(), request_path: path, ask: ask)
+  }
+}
+
 fn publication_answer_standing(
   instance_root: String,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
 ) -> PublicationAnswerStanding {
-  let key = publication_spool_key(subject: subject)
-  let found = publication_answer_read(
-    instance_root: instance_root,
-    key: key,
-    expected: subject,
-  )
-  let asked = publication_request_enqueue(
-    instance_root: instance_root,
-    key: key,
-    subject: subject,
-    item_name: item_name,
-  )
-  match asked {
-    RequestNotEnqueued { detail } => AnswerSpoolRefused { reason: detail }
-    RequestAlreadyPresent { path } =>
-      match found {
-        AnswerUnreadable { reason } => AnswerSpoolRefused { reason: reason }
-        AnswerPresent { receipt } => AnswerReady { receipt: receipt }
-        AnswerAbsent => AnswerAwaited { request_path: path }
-      }
-    RequestEnqueued { path } =>
-      match found {
-        AnswerUnreadable { reason } => AnswerSpoolRefused { reason: reason }
-        AnswerPresent { receipt } => AnswerReady { receipt: receipt }
-        AnswerAbsent => AnswerAwaited { request_path: path }
-      }
+  let key = gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: subject)
+  match gunbc.roadmap.roadmap_publication_helper.publication_request_path_for(instance_root: instance_root, key: key) {
+    std.optional.Absent => gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: "the publication spool declares no pending directory" }
+    std.optional.Present { value: path } =>
+      gunbc.roadmap.roadmap_publication_helper.publication_answer_standing_over(
+        request: gunbc.host.host_entry_lookup.host_entry_lookup_reading(path: path),
+        answer: fn() { gunbc.roadmap.roadmap_publication_helper.publication_answer_read(instance_root: instance_root, key: key, expected: subject) },
+        ask: fn() { gunbc.roadmap.roadmap_publication_helper.publication_request_enqueue(instance_root: instance_root, key: key, subject: subject, item_name: item_name) },
+      )
   }
 }
 
@@ -385,6 +425,7 @@ fn publication_helper_publish_if_unpublished(
     gunbc.roadmap.roadmap_publish.RemoteBranchAtExpectedHeadWithoutPullRequest { branch: _, head_sha: _ } => true
     gunbc.roadmap.roadmap_publish.PublicationBound { branch: _, pr_number: _, pr_head: _, url: _, draft: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationHeadDiverged { branch: _, pr_number: _, pr_head: _, expected_head: _, url: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationNoLongerOpen { branch: _, pr_number: _, url: _, merged: _ } => false
     gunbc.roadmap.roadmap_publish.PublicationBindingAmbiguous { branch: _, base_ref: _, pr_numbers: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchHeadDiverged { branch: _, remote_head: _, expected_head: _ } => false
     gunbc.roadmap.roadmap_publish.RemoteBranchBindingAmbiguous { branch: _, remote: _, refs_matched: _ } => false
@@ -480,50 +521,49 @@ fn publication_helper_retire_request(
   }
 }
 
+fn publication_helper_answer_after_request(
+  key: String,
+  outcome_key: String,
+  consume: fn() -> String?,
+  write: fn() -> String?,
+  retire: fn(gunbc.roadmap.roadmap_publication_helper.PublicationHelperOutcome) -> gunbc.roadmap.roadmap_publication_helper.PublicationHelperOutcome,
+) -> gunbc.roadmap.roadmap_publication_helper.PublicationHelperOutcome {
+  match consume() {
+    std.optional.Present { value: error } =>
+      retire(gunbc.roadmap.roadmap_publication_helper.HelperRequestNotConsumed { key: key, detail: join(["the request could not be removed, so no answer was written beside it: ", error], "") })
+    std.optional.Absent =>
+      match write() {
+        std.optional.Present { value: error } =>
+          gunbc.roadmap.roadmap_publication_helper.HelperAnswerWriteFailed { key: key, detail: join(["the publication answer could not be written and its request is already removed, so this head is asked about again at the next step of its attempt: ", error], "") }
+        std.optional.Absent => gunbc.roadmap.roadmap_publication_helper.HelperAnswered { key: key, outcome_key: outcome_key }
+      }
+  }
+}
+
 fn publication_helper_record_subject_outcome(
   instance_root: String,
   entry: String,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   outcome: gunbc.roadmap.roadmap_publish.PublicationOutcome,
 ) -> PublicationHelperOutcome {
-  let key = publication_spool_key(subject: subject)
+  let key = gunbc.roadmap.roadmap_publication_helper.publication_spool_key(subject: subject)
   let receipt = gunbc.roadmap.roadmap_publish.publication_receipt_of(subject: subject, outcome: outcome)
-  let write = extdeps.filesystem.filesystem_io.Filesystem.Write(
-              path: publication_answer_path_for(instance_root: instance_root, key: key),
-              content: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: receipt),
-            )
-            if !write.success {
-              publication_helper_retire_request(
-                instance_root: instance_root,
-                entry: entry,
-                refused: HelperAnswerWriteFailed {
-                  key: key,
-                  detail: join([
-                    "the publication answer could not be written: ", write.error,
-                  ], ""),
-                },
-              )
-            } else {
-              let consumed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: join([publication_pending_dir_text(instance_root: instance_root), "/", entry], ""))
-              if consumed.success {
-                HelperAnswered {
-                  key: key,
-                  outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: receipt.outcome) as String,
-                }
-              } else {
-                publication_helper_retire_request(
-                  instance_root: instance_root,
-                  entry: entry,
-                  refused: HelperRequestNotConsumed {
-                    key: key,
-                    detail: join([
-                      "the answer was written and its request could not be removed, so this subject would be re-observed every run with nothing recording why: ",
-                      consumed.error,
-                    ], ""),
-                  },
-                )
-              }
-            }
+  gunbc.roadmap.roadmap_publication_helper.publication_helper_answer_after_request(
+    key: key,
+    outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: receipt.outcome) as String,
+    consume: fn() {
+      let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: join([gunbc.roadmap.roadmap_publication_helper.publication_pending_dir_text(instance_root: instance_root), "/", entry], ""))
+      if removed.success { std.optional.Absent } else { std.optional.Present { value: removed.error } }
+    },
+    write: fn() {
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: gunbc.roadmap.roadmap_publication_helper.publication_answer_path_for(instance_root: instance_root, key: key),
+        content: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: receipt),
+      )
+      if written.success { std.optional.Absent } else { std.optional.Present { value: written.error } }
+    },
+    retire: refused => gunbc.roadmap.roadmap_publication_helper.publication_helper_retire_request(instance_root: instance_root, entry: entry, refused: refused),
+  )
 }
 
 fn publication_helper_answer_admitted(
