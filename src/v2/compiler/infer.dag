@@ -11160,8 +11160,9 @@ fn infer_callee_data_value_diags(arrow: v2.std.node.Node, application: v2.std.no
   match v2.std.node_query.arrow_constant_member_codomain(arrow: arrow) {
     std.optional.Absent => std.optional.optional_absent()
     std.optional.Present { value: codomain } =>
-      match v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: codomain, params: std.algebra.Empty, bindings: std.algebra.Empty, stack: std.algebra.Empty }, declarations: declarations, bindings: bindings, passes_compose: true) {
-        v2.compiler.infer.LeadNeverEnds => std.optional.optional_absent()
+      match v2.compiler.infer.infer_alias_answer_walk(node: codomain, params: std.algebra.Empty, declarations: declarations, bindings: bindings, passes_compose: true, working: std.algebra.Empty, carried: std.algebra.Empty, needs: std.algebra.Empty).answer.end {
+        v2.compiler.infer.LeadUnsettled => std.optional.optional_absent()
+        v2.compiler.infer.LeadsToParameter { param_index: _ } => std.optional.optional_absent()
         v2.compiler.infer.LeadStops { head: settled_head } =>
           if v2.compiler.infer.infer_callee_data_codomain_settled_noncallable(t: settled_head, declarations: declarations, bindings: bindings) {
             match v2.std.compilers.body_lowering.application_head_read(site: application) {
@@ -11180,111 +11181,232 @@ fn infer_callee_data_value_diags(arrow: v2.std.node.Node, application: v2.std.no
   }
 }
 
-type InferCalleeDataLead
-  = LeadStops { head: v2.std.node.Node }
-  | LeadNeverEnds
+type InferAliasEnd
+  = LeadsToParameter { param_index: Int }
+  | LeadStops { head: v2.std.node.Node }
+  | LeadUnsettled
 
-type InferCalleeDataLeadBinding {
-  node: v2.std.node.Node
-  params: std.types.List<v2.std.node.Symbol>
-  bindings: std.types.List<v2.compiler.infer.InferCalleeDataLeadBinding>
-  stack: std.types.List<std.decl_ref.DeclarationRef>
+type InferAliasAnswer {
+  end: v2.compiler.infer.InferAliasEnd
+  needs: std.types.List<Int>
 }
 
-fn infer_callee_data_lead_param_index(params: std.types.List<v2.std.node.Symbol>, name: v2.std.node.Symbol, index: Int) -> std.optional.Optional<Int> {
+type InferAliasWorking {
+  named: std.decl_ref.DeclarationRef
+  ask: Bool
+}
+
+type InferAliasCarried {
+  named: std.decl_ref.DeclarationRef
+  ask: Bool
+  answer: v2.compiler.infer.InferAliasAnswer
+}
+
+type InferAliasWalkResult {
+  answer: v2.compiler.infer.InferAliasAnswer
+  carried: std.types.List<v2.compiler.infer.InferAliasCarried>
+}
+
+fn infer_callee_data_lead_param_index(params: std.types.List<v2.std.node.Symbol>, name: v2.std.node.Symbol, param_index: Int) -> std.optional.Optional<Int> {
   match params {
     std.algebra.Empty => std.optional.optional_absent()
     std.algebra.Cons { head: p, tail: rest } =>
       if p == name {
-        std.optional.optional_present(value: index)
+        std.optional.optional_present(value: param_index)
       } else {
-        v2.compiler.infer.infer_callee_data_lead_param_index(params: rest, name: name, index: index + 1)
+        v2.compiler.infer.infer_callee_data_lead_param_index(params: rest, name: name, param_index: param_index + 1)
       }
   }
 }
 
-fn infer_callee_data_lead_is_carrier(alias_ref: std.decl_ref.DeclarationRef, args: std.types.List<v2.std.node.Node>, binding: v2.compiler.infer.InferCalleeDataLeadBinding, declarations: v2.std.symbol_index.SymbolIndex, index: v2.std.symbol_index.SymbolIndex) -> Bool {
-  (alias_ref == std.decl_ref.decl_ref(module_path: "std.machine_constraints", decl_name: "Compose"))
-    && (std.algebra.length(xs: args) == 2)
-    && (match std.algebra.list_at_optional(xs: args, index: 1) {
-      std.optional.Absent => false
-      std.optional.Present { value: second } =>
-        match v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: second, params: binding.params, bindings: binding.bindings, stack: binding.stack }, declarations: declarations, bindings: index, passes_compose: false) {
-          v2.compiler.infer.LeadNeverEnds => false
-          v2.compiler.infer.LeadStops { head: h } => v2.compiler.infer.infer_type_names_machine_width(t: h)
-        }
-    })
+fn infer_alias_int_in_list(xs: std.types.List<Int>, target: Int) -> Bool {
+  match xs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: x, tail: rest } => x == target || v2.compiler.infer.infer_alias_int_in_list(xs: rest, target: target)
+  }
 }
 
-fn infer_callee_data_lead_arg_bindings(args: std.types.List<v2.std.node.Node>, params: std.types.List<v2.std.node.Symbol>, bindings: std.types.List<v2.compiler.infer.InferCalleeDataLeadBinding>, stack: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<v2.compiler.infer.InferCalleeDataLeadBinding> {
-  std.algebra.list_map(xs: args, f: fn(a) { v2.compiler.infer.InferCalleeDataLeadBinding { node: a, params: params, bindings: bindings, stack: stack } })
+fn infer_alias_needs_add(xs: std.types.List<Int>, item: Int) -> std.types.List<Int> {
+  if v2.compiler.infer.infer_alias_int_in_list(xs: xs, target: item) {
+    xs
+  } else {
+    std.algebra.list_snoc_item(xs: xs, item: item)
+  }
 }
 
-fn infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, passes_compose: Bool) -> v2.compiler.infer.InferCalleeDataLead {
-  let ha = v2.compiler.infer.infer_type_head_and_args(t: binding.node)
+fn infer_alias_working_in_list(xs: std.types.List<v2.compiler.infer.InferAliasWorking>, named: std.decl_ref.DeclarationRef, ask: Bool) -> Bool {
+  match xs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: x, tail: rest } => (x.named == named && x.ask == ask) || v2.compiler.infer.infer_alias_working_in_list(xs: rest, named: named, ask: ask)
+  }
+}
+
+fn infer_alias_answer_carried_at(xs: std.types.List<v2.compiler.infer.InferAliasCarried>, named: std.decl_ref.DeclarationRef, ask: Bool) -> std.optional.Optional<v2.compiler.infer.InferAliasAnswer> {
+  match xs {
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: x, tail: rest } =>
+      if x.named == named && x.ask == ask {
+        std.optional.optional_present(value: x.answer)
+      } else {
+        v2.compiler.infer.infer_alias_answer_carried_at(xs: rest, named: named, ask: ask)
+      }
+  }
+}
+
+fn infer_alias_walk_stops(node: v2.std.node.Node, needs: std.types.List<Int>, carried: std.types.List<v2.compiler.infer.InferAliasCarried>) -> v2.compiler.infer.InferAliasWalkResult {
+  v2.compiler.infer.InferAliasWalkResult {
+    answer: v2.compiler.infer.InferAliasAnswer { end: v2.compiler.infer.LeadStops { head: node }, needs: needs },
+    carried: carried
+  }
+}
+
+fn infer_alias_walk_unsettled(carried: std.types.List<v2.compiler.infer.InferAliasCarried>) -> v2.compiler.infer.InferAliasWalkResult {
+  v2.compiler.infer.InferAliasWalkResult {
+    answer: v2.compiler.infer.InferAliasAnswer { end: v2.compiler.infer.LeadUnsettled, needs: std.algebra.Empty },
+    carried: carried
+  }
+}
+
+fn infer_alias_answer_walk(node: v2.std.node.Node, params: std.types.List<v2.std.node.Symbol>, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, passes_compose: Bool, working: std.types.List<v2.compiler.infer.InferAliasWorking>, carried: std.types.List<v2.compiler.infer.InferAliasCarried>, needs: std.types.List<Int>) -> v2.compiler.infer.InferAliasWalkResult {
+  let ha = v2.compiler.infer.infer_type_head_and_args(t: node)
   match ha.head.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if std.algebra.length(xs: ha.args) == 0 {
-        match v2.compiler.infer.infer_callee_data_lead_param_index(params: binding.params, name: id, index: 0) {
-          std.optional.Present { value: index } =>
-            match std.algebra.list_at_optional(xs: binding.bindings, index: index) {
-              std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
-              std.optional.Present { value: inner } =>
-                v2.compiler.infer.infer_callee_data_lead_of(binding: inner, declarations: declarations, bindings: bindings, passes_compose: passes_compose)
+        match v2.compiler.infer.infer_callee_data_lead_param_index(params: params, name: id, param_index: 0) {
+          std.optional.Present { value: param_index } =>
+            v2.compiler.infer.InferAliasWalkResult {
+              answer: v2.compiler.infer.InferAliasAnswer { end: v2.compiler.infer.LeadsToParameter { param_index: param_index }, needs: needs },
+              carried: carried
             }
-          std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
+          std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
         }
       } else {
-        v2.compiler.infer.LeadStops { head: binding.node }
+        v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
       }
     v2.std.node.TypeNode { connective: _ } =>
-      match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
-        std.optional.Present { value: _ } => v2.compiler.infer.LeadStops { head: binding.node }
+      match v2.compiler.infer.infer_kernel_value_type_optional(t: node) {
+        std.optional.Present { value: _ } => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
         std.optional.Absent =>
-          match v2.std.qualified_name.declaration_denotation_of_type(t: binding.node) {
-            std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
+          match v2.std.qualified_name.declaration_denotation_of_type(t: node) {
+            std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
             std.optional.Present { value: denotation } =>
-              match v2.compiler.infer.infer_type_declaration_ref(t: binding.node) {
-                std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
+              match v2.compiler.infer.infer_type_declaration_ref(t: node) {
+                std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
                 std.optional.Present { value: alias_ref } =>
                   match v2.std.symbol_index.symbol_index_declaring_path_of(index: bindings, target: denotation.declaration) {
-                    v2.std.symbol_index.MentionDeclaringUnavailable => v2.compiler.infer.LeadStops { head: binding.node }
-                    v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => v2.compiler.infer.LeadStops { head: binding.node }
+                    v2.std.symbol_index.MentionDeclaringUnavailable => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
+                    v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
                     v2.std.symbol_index.MentionDeclaringUnique { declaring: identity } =>
                       match v2.compiler.infer.infer_type_alias_stored_at(bindings: bindings, bodies: declarations, path: denotation.declaration) {
-                        std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
+                        std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
                         std.optional.Present { value: stored } =>
                           let declared = v2.compiler.infer.infer_type_decl_identity_node(declared: stored, identity: identity)
                           match v2.std.type_binder.type_decl_view(target: declared) {
                             v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
-                              if passes_compose && v2.compiler.infer.infer_callee_data_lead_is_carrier(alias_ref: alias_ref, args: denotation.type_arguments, binding: binding, declarations: declarations, index: bindings) {
-                                match std.algebra.list_at_optional(xs: denotation.type_arguments, index: 0) {
-                                  std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
-                                  std.optional.Present { value: first } =>
-                                    v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: first, params: binding.params, bindings: binding.bindings, stack: binding.stack }, declarations: declarations, bindings: bindings, passes_compose: passes_compose)
+                              if alias_ref == std.decl_ref.decl_ref(module_path: "std.machine_constraints", decl_name: "Compose") && std.algebra.length(xs: denotation.type_arguments) == 2 {
+                                if passes_compose {
+                                  match std.algebra.list_at_optional(xs: denotation.type_arguments, index: 1) {
+                                    std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
+                                    std.optional.Present { value: second } =>
+                                      let wr = v2.compiler.infer.infer_alias_answer_walk(node: second, params: params, declarations: declarations, bindings: bindings, passes_compose: false, working: working, carried: carried, needs: std.algebra.Empty)
+                                      match wr.answer.end {
+                                        v2.compiler.infer.LeadStops { head: h } =>
+                                          if v2.compiler.infer.infer_type_names_machine_width(t: h) {
+                                            match std.algebra.list_at_optional(xs: denotation.type_arguments, index: 0) {
+                                              std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: wr.carried)
+                                              std.optional.Present { value: first } => v2.compiler.infer.infer_alias_answer_walk(node: first, params: params, declarations: declarations, bindings: bindings, passes_compose: true, working: working, carried: wr.carried, needs: needs)
+                                            }
+                                          } else {
+                                            v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: wr.carried)
+                                          }
+                                        v2.compiler.infer.LeadsToParameter { param_index: j } =>
+                                          match std.algebra.list_at_optional(xs: denotation.type_arguments, index: 0) {
+                                            std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: wr.carried)
+                                            std.optional.Present { value: first } => v2.compiler.infer.infer_alias_answer_walk(node: first, params: params, declarations: declarations, bindings: bindings, passes_compose: true, working: working, carried: wr.carried, needs: v2.compiler.infer.infer_alias_needs_add(xs: needs, item: j))
+                                          }
+                                        v2.compiler.infer.LeadUnsettled => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: wr.carried)
+                                      }
+                                  }
+                                } else {
+                                  v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
                                 }
                               } else if v2.compiler.infer.infer_alias_body_is_phantom(aliased: aliased) {
-                                v2.compiler.infer.LeadStops { head: binding.node }
+                                v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
                               } else if v2.compiler.infer.infer_alias_is_refined(declared: declared, aliased: aliased) {
-                                v2.compiler.infer.LeadStops { head: binding.node }
+                                v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
                               } else if std.algebra.length(xs: v2.std.type_binder.type_param_names(n: declared)) != std.algebra.length(xs: denotation.type_arguments) {
-                                v2.compiler.infer.LeadStops { head: binding.node }
-                              } else if std.decl_ref.declaration_ref_in_list(target: alias_ref, refs: binding.stack) {
-                                v2.compiler.infer.LeadNeverEnds
+                                v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
+                              } else if v2.compiler.infer.infer_alias_working_in_list(xs: working, named: alias_ref, ask: passes_compose) {
+                                v2.compiler.infer.infer_alias_walk_unsettled(carried: carried)
                               } else {
-                                v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: aliased, params: v2.std.type_binder.type_param_names(n: declared), bindings: v2.compiler.infer.infer_callee_data_lead_arg_bindings(args: denotation.type_arguments, params: binding.params, bindings: binding.bindings, stack: binding.stack), stack: std.algebra.list_snoc_item(xs: binding.stack, item: alias_ref) }, declarations: declarations, bindings: bindings, passes_compose: passes_compose)
+                                match v2.compiler.infer.infer_alias_answer_carried_at(xs: carried, named: alias_ref, ask: passes_compose) {
+                                  std.optional.Present { value: sub } =>
+                                    v2.compiler.infer.infer_alias_answer_consume(declined: node, args: denotation.type_arguments, params: params, sub: sub, declarations: declarations, bindings: bindings, passes_compose: passes_compose, working: working, carried: carried, needs: needs)
+                                  std.optional.Absent =>
+                                    let inner = v2.compiler.infer.infer_alias_answer_walk(node: aliased, params: v2.std.type_binder.type_param_names(n: declared), declarations: declarations, bindings: bindings, passes_compose: passes_compose, working: std.algebra.list_snoc_item(xs: working, item: v2.compiler.infer.InferAliasWorking { named: alias_ref, ask: passes_compose }), carried: carried, needs: std.algebra.Empty)
+                                    let c2 = std.algebra.list_snoc_item(xs: inner.carried, item: v2.compiler.infer.InferAliasCarried { named: alias_ref, ask: passes_compose, answer: inner.answer })
+                                    v2.compiler.infer.infer_alias_answer_consume(declined: node, args: denotation.type_arguments, params: params, sub: inner.answer, declarations: declarations, bindings: bindings, passes_compose: passes_compose, working: working, carried: c2, needs: needs)
+                                }
                               }
-                            v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => v2.compiler.infer.LeadStops { head: binding.node }
-                            v2.std.type_binder.OpaqueTypeDecl { binders: _ } => v2.compiler.infer.LeadStops { head: binding.node }
-                            v2.std.type_binder.NotATypeDecl => v2.compiler.infer.LeadStops { head: binding.node }
-                            v2.std.type_binder.PlainTypeDecl { member: _ } => v2.compiler.infer.LeadStops { head: binding.node }
+                            v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
+                            v2.std.type_binder.OpaqueTypeDecl { binders: _ } => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
+                            v2.std.type_binder.NotATypeDecl => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
+                            v2.std.type_binder.PlainTypeDecl { member: _ } => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
                           }
                       }
                   }
               }
           }
       }
-    v2.std.node.ComputationNode { behavior: _ } => v2.compiler.infer.LeadStops { head: binding.node }
+    v2.std.node.ComputationNode { behavior: _ } => v2.compiler.infer.infer_alias_walk_stops(node: node, needs: needs, carried: carried)
+  }
+}
+
+fn infer_alias_answer_consume(declined: v2.std.node.Node, args: std.types.List<v2.std.node.Node>, params: std.types.List<v2.std.node.Symbol>, sub: v2.compiler.infer.InferAliasAnswer, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, passes_compose: Bool, working: std.types.List<v2.compiler.infer.InferAliasWorking>, carried: std.types.List<v2.compiler.infer.InferAliasCarried>, needs: std.types.List<Int>) -> v2.compiler.infer.InferAliasWalkResult {
+  v2.compiler.infer.infer_alias_needs_serve(pending: sub.needs, declined: declined, args: args, params: params, rest: sub.end, declarations: declarations, bindings: bindings, passes_compose: passes_compose, working: working, carried: carried, needs: needs)
+}
+
+fn infer_alias_needs_serve(pending: std.types.List<Int>, declined: v2.std.node.Node, args: std.types.List<v2.std.node.Node>, params: std.types.List<v2.std.node.Symbol>, rest: v2.compiler.infer.InferAliasEnd, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, passes_compose: Bool, working: std.types.List<v2.compiler.infer.InferAliasWorking>, carried: std.types.List<v2.compiler.infer.InferAliasCarried>, needs: std.types.List<Int>) -> v2.compiler.infer.InferAliasWalkResult {
+  match pending {
+    std.algebra.Empty =>
+      match rest {
+        v2.compiler.infer.LeadsToParameter { param_index: i } =>
+          match std.algebra.list_at_optional(xs: args, index: i) {
+            std.optional.Absent => v2.compiler.infer.infer_alias_walk_stops(node: declined, needs: needs, carried: carried)
+            std.optional.Present { value: arg } => v2.compiler.infer.infer_alias_answer_walk(node: arg, params: params, declarations: declarations, bindings: bindings, passes_compose: passes_compose, working: working, carried: carried, needs: needs)
+          }
+        v2.compiler.infer.LeadStops { head: h } =>
+          v2.compiler.infer.InferAliasWalkResult {
+            answer: v2.compiler.infer.InferAliasAnswer { end: v2.compiler.infer.LeadStops { head: h }, needs: needs },
+            carried: carried
+          }
+        v2.compiler.infer.LeadUnsettled => v2.compiler.infer.infer_alias_walk_unsettled(carried: carried)
+      }
+    std.algebra.Cons { head: n, tail: later } =>
+      match std.algebra.list_at_optional(xs: args, index: n) {
+        std.optional.Absent => v2.compiler.infer.infer_alias_walk_unsettled(carried: carried)
+        std.optional.Present { value: arg } =>
+          let wr = v2.compiler.infer.infer_alias_answer_walk(node: arg, params: params, declarations: declarations, bindings: bindings, passes_compose: false, working: working, carried: carried, needs: std.algebra.Empty)
+          match wr.answer.end {
+            v2.compiler.infer.LeadStops { head: h } =>
+              if v2.compiler.infer.infer_type_names_machine_width(t: h) {
+                v2.compiler.infer.infer_alias_needs_serve(pending: later, declined: declined, args: args, params: params, rest: rest, declarations: declarations, bindings: bindings, passes_compose: passes_compose, working: working, carried: wr.carried, needs: needs)
+              } else {
+                v2.compiler.infer.infer_alias_walk_unsettled(carried: wr.carried)
+              }
+            v2.compiler.infer.LeadsToParameter { param_index: k } =>
+              v2.compiler.infer.infer_alias_needs_serve(pending: later, declined: declined, args: args, params: params, rest: rest, declarations: declarations, bindings: bindings, passes_compose: passes_compose, working: working, carried: wr.carried, needs: v2.compiler.infer.infer_alias_needs_add(xs: needs, item: k))
+            v2.compiler.infer.LeadUnsettled => v2.compiler.infer.infer_alias_walk_unsettled(carried: wr.carried)
+          }
+      }
+  }
+}
+
+fn infer_alias_answer_at(declared: v2.std.node.Node, bodies: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex, passes_compose: Bool) -> v2.compiler.infer.InferAliasAnswer {
+  match v2.std.type_binder.type_decl_view(target: declared) {
+    v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
+      v2.compiler.infer.infer_alias_answer_walk(node: aliased, params: v2.std.type_binder.type_param_names(n: declared), declarations: bodies, bindings: bindings, passes_compose: passes_compose, working: std.algebra.Empty, carried: std.algebra.Empty, needs: std.algebra.Empty).answer
+    _ => v2.compiler.infer.InferAliasAnswer { end: v2.compiler.infer.LeadStops { head: declared }, needs: std.algebra.Empty }
   }
 }
 

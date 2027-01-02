@@ -501,6 +501,106 @@ fn ntb_accepted_wholly(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.com
   }
 }
 
+fn ntb_direct_alias_source() -> String {
+  "module p\n\ntype First<A, B> = A\n\ntype G<T> = First<T, G<T>>\n\ntype D<T, w> = std.machine_constraints.Compose<T, w>\n\ntype E<w, T> = D<T, w>\n\ntype DI = D<Int, Int>\n\ntype CW2 = std.machine_constraints.Compose<std.machine_constraints.MachineWidth<8>, std.machine_constraints.MachineWidth<8>>\n\ntype CW = std.machine_constraints.Compose<Int, CW2>\n\ntype C1<T> = std.machine_constraints.Compose<C1<T>, T>\n\ntype C1I = C1<Int>\n\ntype PA<T> = std.machine_constraints.Compose<PB<T>, T>\n\ntype PB<T> = PA<T>\n\ntype PAI = PA<Int>\n\ntype PBI = PB<Int>\n"
+}
+
+fn ntb_direct_answer(qualified_path: v2.std.qualified_name.QualifiedName, ask: Bool) -> std.optional.Optional<v2.compiler.infer.InferAliasAnswer> {
+  match test.claim.native_typed_bar_controls.ntb_assemble_list(peer_sources: test.claim.native_typed_bar_controls.ntb_machine_width_call_peers(), p_src: test.claim.native_typed_bar_controls.ntb_direct_alias_source()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lookup(index: tree.resolved_declarations, qualified_path: qualified_path) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: declared } =>
+          std.optional.optional_present(value: v2.compiler.infer.infer_alias_answer_at(declared: declared, bodies: tree.resolved_declarations, bindings: tree.symbol_index, passes_compose: ask))
+      }
+  }
+}
+
+fn ntb_direct_answer_dotted(dotted: String, ask: Bool) -> std.optional.Optional<v2.compiler.infer.InferAliasAnswer> {
+  test.claim.native_typed_bar_controls.ntb_direct_answer(qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted), ask: ask)
+}
+
+fn ntb_needs_is(needs: std.types.List<Int>, item: Int) -> Bool {
+  std.algebra.length(xs: needs) == 1 && (match needs {
+    std.algebra.Cons { head: x, tail: _ } => x == item
+    std.algebra.Empty => false
+  })
+}
+
+fn ntb_needs_empty(needs: std.types.List<Int>) -> Bool {
+  std.algebra.length(xs: needs) == 0
+}
+
+fn ntb_direct_leads_to(dotted: String, ask: Bool, param_index: Int, need: Int) -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_direct_answer_dotted(dotted: dotted, ask: ask) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      match a.end {
+        v2.compiler.infer.LeadsToParameter { param_index: i } => i == param_index && test.claim.native_typed_bar_controls.ntb_needs_is(needs: a.needs, item: need)
+        _ => false
+      }
+  }
+}
+
+fn ntb_direct_leads_no_need(dotted: String, ask: Bool, param_index: Int) -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_direct_answer_dotted(dotted: dotted, ask: ask) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      match a.end {
+        v2.compiler.infer.LeadsToParameter { param_index: i } => i == param_index && test.claim.native_typed_bar_controls.ntb_needs_empty(needs: a.needs)
+        _ => false
+      }
+  }
+}
+
+fn ntb_direct_unsettled(dotted: String, ask: Bool) -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_direct_answer_dotted(dotted: dotted, ask: ask) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      match a.end {
+        v2.compiler.infer.LeadUnsettled => test.claim.native_typed_bar_controls.ntb_needs_empty(needs: a.needs)
+        _ => false
+      }
+  }
+}
+
+fn ntb_direct_stops_not_named_width(dotted: String, ask: Bool) -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_direct_answer_dotted(dotted: dotted, ask: ask) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      match a.end {
+        v2.compiler.infer.LeadStops { head: h } => !v2.compiler.infer.infer_type_names_machine_width(t: h)
+        _ => false
+      }
+  }
+}
+
+fn ntb_direct_stops_neither_width_nor_kernel(dotted: String, ask: Bool) -> Bool {
+  match test.claim.native_typed_bar_controls.ntb_direct_answer_dotted(dotted: dotted, ask: ask) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      match a.end {
+        v2.compiler.infer.LeadStops { head: h } => !v2.compiler.infer.infer_type_names_machine_width(t: h) && match v2.compiler.infer.infer_kernel_value_type_optional(t: h) { std.optional.Absent => true, std.optional.Present { value: _ } => false }
+        _ => false
+      }
+  }
+}
+
+fn ntb_data_value_row_via_peers(module: v2.std.node.Symbol, name: v2.std.node.Symbol, src: String) -> Bool {
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble_list(peer_sources: test.claim.native_typed_bar_controls.ntb_machine_width_call_peers(), p_src: src)
+  match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: module, name: name) {
+    std.optional.Absent => false
+    std.optional.Present { value: app } =>
+      test.claim.native_typed_bar_controls.ntb_data_value_refusal_at(
+        module: module,
+        name: name,
+        o: test.claim.native_typed_bar_controls.ntb_infer_of(resolved: resolved),
+        app: app
+      )
+  }
+}
+
 fn ntb_typing_answered(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree>>) -> Bool {
   match o {
     std.optional.Absent => false
@@ -700,6 +800,62 @@ fn ntb_five_deep_identity_alias_source() -> String { "module p\n\ntype Id<T> = T
 
 fn ntb_five_deep_identity_alias_row() -> Bool {
   test.claim.native_typed_bar_controls.ntb_data_value_row(module: ^p, name: ^counter, src: test.claim.native_typed_bar_controls.ntb_five_deep_identity_alias_source())
+}
+
+test fn the_alias_answer_of_the_double_parameterized_compose_alias_leads_to_its_first_parameter_with_a_need_on_its_second() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_leads_to(dotted: "p.D", ask: true, param_index: 0, need: 1)
+}
+
+test fn the_alias_answer_of_the_renamed_double_parameterized_alias_leads_to_its_second_parameter_with_a_need_on_its_first() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_leads_to(dotted: "p.E", ask: true, param_index: 1, need: 0)
+}
+
+test fn the_alias_answer_of_the_double_parameterized_alias_fully_applied_to_plain_values_is_unsettled() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_unsettled(dotted: "p.DI", ask: true)
+}
+
+test fn the_alias_answer_of_the_compose_of_two_machine_widths_by_the_width_question_is_not_a_width() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_stops_not_named_width(dotted: "p.CW2", ask: false)
+}
+
+test fn the_alias_answer_of_the_nested_compose_by_the_lead_question_stops_at_a_compose_not_at_a_kernel_type() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_stops_neither_width_nor_kernel(dotted: "p.CW", ask: true)
+}
+
+test fn the_alias_answer_of_the_self_reference_reached_only_through_a_discarded_second_argument_leads_to_its_first_parameter() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_leads_no_need(dotted: "p.G", ask: true, param_index: 0)
+}
+
+test fn the_double_parameterized_alias_fully_applied_with_a_machine_width_is_refused_because_the_caller_data_is_a_value() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_data_value_row_via_peers(
+    module: ^p,
+    name: ^n,
+    src: "module p\n\ntype D<T, w> = std.machine_constraints.Compose<T, w>\n\ndata n: D<Int, std.machine_constraints.MachineWidth<8>> = 3\n\nfn use_n() -> Int {\n  n()\n}\n"
+  )
+}
+
+test fn the_renamed_double_parameterized_alias_fully_applied_with_a_machine_width_is_refused_because_the_caller_data_is_a_value() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_data_value_row_via_peers(
+    module: ^p,
+    name: ^n,
+    src: "module p\n\ntype D<T, w> = std.machine_constraints.Compose<T, w>\n\ntype E<w, T> = D<T, w>\n\ndata n: E<std.machine_constraints.MachineWidth<8>, Int> = 3\n\nfn use_n() -> Int {\n  n()\n}\n"
+  )
+}
+
+test fn the_alias_answer_of_the_self_referencing_compose_alias_at_a_plain_value_is_unsettled() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_unsettled(dotted: "p.C1I", ask: true)
+}
+
+test fn the_alias_answer_of_the_self_referencing_compose_alias_by_the_width_question_is_not_a_width() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_stops_not_named_width(dotted: "p.C1I", ask: false)
+}
+
+test fn the_alias_answer_of_the_first_of_two_aliases_in_one_circle_at_a_plain_value_is_unsettled() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_unsettled(dotted: "p.PAI", ask: true)
+}
+
+test fn the_alias_answer_of_the_second_of_two_aliases_in_one_circle_at_a_plain_value_is_unsettled() -> Bool {
+  test.claim.native_typed_bar_controls.ntb_direct_unsettled(dotted: "p.PBI", ask: true)
 }
 
 test fn a_call_of_a_data_of_an_identity_alias_instantiated_five_deep_refuses_at_typing_with_the_data_value_reason() -> Bool {
