@@ -3,12 +3,9 @@
 
 pub use crate::extdeps_external_authority::ExternalAuthority;
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::extdeps_version_semver::{SemVerConstraint, SemVerIdentity};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 

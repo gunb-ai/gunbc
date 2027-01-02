@@ -136,7 +136,7 @@ test fn s3_claim_2_a_recovery_needed_prior_resumes_the_same_session() -> Bool {
 
 test fn s3_claim_3_an_interrupted_effect_is_recovery_needed_and_not_resumable() -> Bool {
   match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: (std.optional.Present { value: prior_with(recovery: gunbc.harness.harness_session_recovery.session_recovery_of_events(lines: recovery_lines(request: interrupted_request(), rounds: 7))) })) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("c2") && reason.contains("not resumable")
+    gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key: _, origin } => reason.contains("c2") && reason.contains("not resumable") && match origin { gunbc.roadmap.roadmap_launch_admission.CallsWithoutRecordedResult => true  _ => false }
     _ => false
   }
 }
@@ -293,10 +293,10 @@ test fn patient_claim_interrupted_calls_hold_even_when_due() -> Bool {
   let lines = pending_lines(request: interrupted_request(), round: 7, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1000)
   let next = gunbc.harness.harness_transport_retry_policy.transport_retry_next_delivery_at(policy: gunbc.harness.harness_transport_retry_policy.harness_transport_retry_policy_now, last_delivery_at: 1000, re_deliveries: 0, session_key: "a1")
   (match decision_at(lines: lines, now: next) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("c2") && reason.contains("not resumable")
+    gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key: _, origin } => reason.contains("c2") && reason.contains("not resumable") && match origin { gunbc.roadmap.roadmap_launch_admission.CallsWithoutRecordedResult => true  _ => false }
     _ => false
   }) && (match decision_at(lines: lines, now: next + 100000) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason: _, attempt_key: _ } => true
+    gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason: _, attempt_key: _, origin: _ } => true
     _ => false
   })
 }
@@ -343,7 +343,7 @@ test fn patient_claim_an_unreadable_pending_event_refuses_rather_than_guessing()
 test fn patient_claim_a_sweep_without_a_clock_holds_the_request() -> Bool {
   let lines = pending_lines(request: validated_request(), round: 12, cause: gunbc.harness.harness_session_recovery.PendingNoCardServing, since: 1000)
   match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: (std.optional.Present { value: prior_without_a_clock(recovery: pending_recovery(lines: lines)) })) {
-    gunbc.roadmap.roadmap_attempt_continuation.AlreadyRunning { reason, attempt_key: _ } => reason.contains("could not read the clock")
+    gunbc.roadmap.roadmap_attempt_continuation.RedeliveryClockUnreadable { reason, attempt_key: _ } => reason.contains("could not read the clock")
     _ => false
   }
 }

@@ -238,9 +238,10 @@ test fn a_number_listed_twice_refuses() -> Bool {
 }
 
 test fn a_number_listed_twice_in_two_merged_windows_refuses() -> Bool {
+  let the_pull = test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")
   let merged = match gunbc.roadmap.piece_store.inventory_fold_step(
-    merged: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")] },
-    page: gunbc.roadmap.piece_store.Listed { pulls: [test.claim.roadmap.piece_inventory_windows_witness.pull(number: 101, body: "Piece: one")] }) {
+    merged: gunbc.roadmap.piece_store.Listed { pulls: [the_pull] },
+    page: gunbc.roadmap.piece_store.Listed { pulls: [the_pull] }) {
     gunbc.roadmap.piece_store.ListingFailed { reason: _ } => []
     gunbc.roadmap.piece_store.Listed { pulls } => pulls
   }

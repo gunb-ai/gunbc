@@ -670,10 +670,11 @@ fn collect_host_held_state(instance_root: String, mode: HostStateCollectionMode)
     }
     std.optional.Present { value: now } => {
       let unit_pass = host_held_state_drain(class: gunbc.persistent_instance_roots.FailedAttemptUnit, instance_root: instance_root, now: now, mode: mode, allowance: run_bound)
-      let after_units = host_held_state_allowance_left(used: host_held_state_released_count(pass: unit_pass), bound: run_bound)
+      let units_released = gunbc.host.host_held_state_collector.host_held_state_released_count(pass: unit_pass)
+      let after_units = gunbc.host.host_held_state_collector.host_held_state_allowance_left(used: units_released, bound: run_bound)
       let done_pass = host_held_state_drain(class: gunbc.persistent_instance_roots.ExitSpoolDoneStage, instance_root: instance_root, now: now, mode: mode, allowance: after_units)
       let after_done = host_held_state_allowance_left(
-        used: host_held_state_released_count(pass: unit_pass) + host_held_state_released_count(pass: done_pass),
+        used: units_released + gunbc.host.host_held_state_collector.host_held_state_released_count(pass: done_pass),
         bound: run_bound,
       )
       let snapshot_pass = host_held_state_snapshot_drain(

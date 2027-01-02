@@ -204,6 +204,7 @@ test fn transport_preserves_exact_subject_and_refuses_dirty_worktree() -> Bool {
 
 test fn transport_requires_clean_worktree_before_publication() -> Bool {
   let request = canonical_request()
+  let request_identity = v2.workflow.floor_discovery.floor_discovery_request_identity(request: request)
   let s0 = v2.workflow.floor_discovery_transport.floor_discovery_transport_initialize(request: request)
   let s1 = v2.workflow.floor_discovery_transport.floor_discovery_transport_observe(
     state: s0,
@@ -226,8 +227,8 @@ test fn transport_requires_clean_worktree_before_publication() -> Bool {
     observation: v2.workflow.floor_discovery_transport.SnapshotPublished {
       receipt: v2.workflow.floor_discovery_transport.FloorDiscoverySnapshotWriteReceipt {
         artifact: v2.workflow.floor_discovery_transport.FloorDiscoverySnapshotArtifact {
-          request_identity_digest: v2.workflow.floor_discovery.floor_discovery_request_identity(request: request),
-          payload_digest: v2.workflow.floor_discovery.floor_discovery_request_identity(request: request),
+          request_identity_digest: request_identity,
+          payload_digest: request_identity,
         },
         walk_attempt_id: "attempt-test",
       },

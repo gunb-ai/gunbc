@@ -3,11 +3,8 @@
 
 pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::std_induction::SubValueRelation;
-use crate::std_induction::SubValueRelation::*;
 pub use crate::std_literal_elaboration::LiteralSourceKind;
-use crate::std_literal_elaboration::LiteralSourceKind::*;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::v1_compiler_infer_emit_info::{
     EmitDeclarations, EmitGraphInfo, EmitInfoBuildState, TypeSummaryIndex,
 };
@@ -16,17 +13,10 @@ pub use crate::v1_compiler_infer_items::{ItemInfo, ResourceRequirement, TypedMod
 pub use crate::v1_compiler_infer_resolve::NodeResolveResult;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CompilerDiagnostic::*;
-use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::InferredNode::*;
-use crate::v1_std_core::MatchPattern::*;
-use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{
     arm_pattern, CompilerDiagnostic, Connective, ErrorNode, InferredNode, MatchPattern,
     NewlineIndex, Node, ParsedModuleItemKind,
 };
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -227,18 +217,10 @@ pub fn build_params_scope(scope: Rc<InferScope>, params: Rc<Vec<Rc<Node>>>) -> R
             },
         );
         Rc::new(InferScope {
-            type_env: scope.type_env.clone(),
-            func_env: scope.func_env.clone(),
             locals: new_locals.clone(),
             body_locals: new_body_locals.clone(),
-            match_bound_names: scope.match_bound_names.clone(),
-            module_name: scope.module_name.clone(),
-            service_registry: scope.service_registry.clone(),
-            item_registry: scope.item_registry.clone(),
-            caller_decl_name: scope.caller_decl_name.clone(),
             lambda_param_provenance: v1_rt::rc_empty_map::<String, Rc<SubValueRelation>>(),
-            in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
-            enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names.clone(),
+            ..(*scope).clone()
         })
     }
 }
@@ -289,59 +271,37 @@ pub fn extend_scope(
     provenance: Rc<SubValueRelation>,
 ) -> Rc<InferScope> {
     {
-        let __rb_0_0 = scope.type_env.clone();
-        let __rb_1_0 = scope.func_env.clone();
-        let __rb_2_0 = v1_rt::rc_map_insert(
-            scope.locals.clone(),
-            name.clone(),
-            Rc::new(crate::v1_compiler_infer_env::TypeBinding {
-                name: name.clone(),
-                resolved: resolved.clone(),
-                provenance: provenance.clone(),
-                alias_rhs: std::option::Option::None,
-            }),
+        let (__rb_next, mut __rb_h) = (
+            InferScope {
+                type_env: scope.type_env.clone(),
+                func_env: scope.func_env.clone(),
+                locals: v1_rt::rc_map_insert(
+                    scope.locals.clone(),
+                    name.clone(),
+                    Rc::new(crate::v1_compiler_infer_env::TypeBinding {
+                        name: name.clone(),
+                        resolved: resolved.clone(),
+                        provenance: provenance.clone(),
+                        alias_rhs: std::option::Option::None,
+                    }),
+                ),
+                body_locals: v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true),
+                match_bound_names: scope.match_bound_names.clone(),
+                module_name: scope.module_name.clone(),
+                service_registry: scope.service_registry.clone(),
+                item_registry: scope.item_registry.clone(),
+                caller_decl_name: scope.caller_decl_name.clone(),
+                lambda_param_provenance: scope.lambda_param_provenance.clone(),
+                in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
+                enclosing_declared_type_param_names: scope
+                    .enclosing_declared_type_param_names
+                    .clone(),
+            },
+            scope,
         );
-        let __rb_3_0 = v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true);
-        let __rb_4_0 = scope.match_bound_names.clone();
-        let __rb_5_0 = scope.module_name.clone();
-        let __rb_6_0 = scope.service_registry.clone();
-        let __rb_7_0 = scope.item_registry.clone();
-        let __rb_8_0 = scope.caller_decl_name.clone();
-        let __rb_9_0 = scope.lambda_param_provenance.clone();
-        let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
-        let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
-        let mut __rb_h = scope;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.type_env = __rb_0_0;
-                __rb_r.func_env = __rb_1_0;
-                __rb_r.locals = __rb_2_0;
-                __rb_r.body_locals = __rb_3_0;
-                __rb_r.match_bound_names = __rb_4_0;
-                __rb_r.module_name = __rb_5_0;
-                __rb_r.service_registry = __rb_6_0;
-                __rb_r.item_registry = __rb_7_0;
-                __rb_r.caller_decl_name = __rb_8_0;
-                __rb_r.lambda_param_provenance = __rb_9_0;
-                __rb_r.in_flight_lambda_param_names = __rb_10_0;
-                __rb_r.enclosing_declared_type_param_names = __rb_11_0;
-            }
-            None => {
-                __rb_h = Rc::new(InferScope {
-                    type_env: __rb_0_0,
-                    func_env: __rb_1_0,
-                    locals: __rb_2_0,
-                    body_locals: __rb_3_0,
-                    match_bound_names: __rb_4_0,
-                    module_name: __rb_5_0,
-                    service_registry: __rb_6_0,
-                    item_registry: __rb_7_0,
-                    caller_decl_name: __rb_8_0,
-                    lambda_param_provenance: __rb_9_0,
-                    in_flight_lambda_param_names: __rb_10_0,
-                    enclosing_declared_type_param_names: __rb_11_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -357,20 +317,18 @@ pub fn descent_pattern_bound_names(pattern: Rc<MatchPattern>) -> Rc<Vec<String>>
             crate::v1_std_core::MatchPattern::VariantPattern {
                 field_bindings: bindings,
                 ..
-            } => Rc::new({
-                let mut __result = Vec::new();
-                for fb in bindings.iter().cloned() {
-                    for __item in (*descent_pattern_bound_names(
-                        crate::v1_std_core::field_binding_pattern(fb.clone()),
-                    ))
+            } => Rc::new(
+                bindings
                     .iter()
                     .cloned()
-                    {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
+                    .map(|fb| {
+                        descent_pattern_bound_names(crate::v1_std_core::field_binding_pattern(
+                            fb.clone(),
+                        ))
+                    })
+                    .flat_map(v1_rt::take_owned)
+                    .collect::<Vec<_>>(),
+            ),
             _ => Rc::new(vec![]),
         }
     })
@@ -544,16 +502,10 @@ pub fn record_field_type_is_unresolved_param(
                             env.source_indices.clone(),
                             ft.clone(),
                         );
-                        let in_params = {
-                            let mut __found = false;
-                            for pn in param_names.iter().cloned() {
-                                if (pn.clone() == fname.clone()) {
-                                    __found = true;
-                                    break;
-                                }
-                            }
-                            __found
-                        };
+                        let in_params = param_names
+                            .iter()
+                            .cloned()
+                            .any(|pn| (pn.clone() == fname.clone()));
                         let conv = is_type_variable_name(fname.clone());
                         (in_params.clone() || conv.clone())
                     }
@@ -568,30 +520,20 @@ pub fn record_field_type_is_unresolved_param(
 
 pub fn record_has_unresolved_param_field(record: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     {
-        let param_names = Rc::new({
-            let mut __result = Vec::new();
-            for p in record.params.clone().iter().cloned() {
-                __result.push(crate::v1_std_core::generic_param_name_at(
-                    p.clone(),
-                    env.source_indices.clone(),
-                ));
-            }
-            __result
-        });
-        {
-            let mut __found = false;
-            for f in record.children.clone().iter().cloned() {
-                if record_field_type_is_unresolved_param(
-                    f.clone(),
-                    param_names.clone(),
-                    env.clone(),
-                ) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
+        let param_names = Rc::new(
+            record
+                .params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| {
+                    crate::v1_std_core::generic_param_name_at(p.clone(), env.source_indices.clone())
+                })
+                .collect::<Vec<_>>(),
+        );
+        record.children.clone().iter().cloned().any(|f| {
+            record_field_type_is_unresolved_param(f.clone(), param_names.clone(), env.clone())
+        })
     }
 }
 
@@ -1056,28 +998,34 @@ pub fn substitute_generics_apply(
                     }
                 } else {
                     {
-                        let new_children = Rc::new({
-                            let mut __result = Vec::new();
-                            for c in n.children.clone().iter().cloned() {
-                                __result.push(substitute_generics_apply(
-                                    c.clone(),
-                                    subst.clone(),
-                                    source_indices.clone(),
-                                ));
-                            }
-                            __result
-                        });
-                        let new_params = Rc::new({
-                            let mut __result = Vec::new();
-                            for p in n.params.clone().iter().cloned() {
-                                __result.push(substitute_generics_apply(
-                                    p.clone(),
-                                    subst.clone(),
-                                    source_indices.clone(),
-                                ));
-                            }
-                            __result
-                        });
+                        let new_children = Rc::new(
+                            n.children
+                                .clone()
+                                .iter()
+                                .cloned()
+                                .map(|c| {
+                                    substitute_generics_apply(
+                                        c.clone(),
+                                        subst.clone(),
+                                        source_indices.clone(),
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                        );
+                        let new_params = Rc::new(
+                            n.params
+                                .clone()
+                                .iter()
+                                .cloned()
+                                .map(|p| {
+                                    substitute_generics_apply(
+                                        p.clone(),
+                                        subst.clone(),
+                                        source_indices.clone(),
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                        );
                         let new_inferred = match n.inferred.clone().as_deref().cloned() {
                             Some(crate::v1_std_core::InferredNode::Resolved {
                                 node: rt, ..
@@ -1103,32 +1051,15 @@ pub fn substitute_generics_apply(
                         {
                             n.clone()
                         } else {
-                            Rc::new(crate::v1_std_core::Node {
-                                ident: std::option::Option::None,
-                                occurrence_identity: Rc::new(
-                                    NodeOccurrenceIdentity::OccurrenceSynthetic,
-                                ),
-                                name: n.name.clone(),
-                                span: n.span.clone(),
-                                ident_span: n.ident_span.clone(),
-                                children: new_children.clone(),
-                                connective: n.connective.clone(),
-                                params: new_params.clone(),
-                                inferred: new_inferred.clone(),
-                                return_cardinality: n.return_cardinality.clone(),
-                                uses: n.uses.clone(),
-                                body: n.body.clone(),
-                                transport: n.transport.clone(),
-                                properties: n.properties.clone(),
-                                type_annotation: n.type_annotation.clone(),
-                                is_self_recursive: n.is_self_recursive.clone(),
-                                has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                                match_pattern: n.match_pattern.clone(),
-                                module_item_kind: n.module_item_kind.clone(),
-                                declaration_marker: n.declaration_marker.clone(),
-                                declaration: n.declaration.clone(),
-                                expr_data: n.expr_data.clone(),
-                            })
+                            crate::v1_std_core::node_with_type_parts(
+                                n.clone(),
+                                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                std::option::Option::None,
+                                new_children.clone(),
+                                new_params.clone(),
+                                new_inferred.clone(),
+                                n.properties.clone(),
+                            )
                         }
                     }
                 }
@@ -1254,19 +1185,11 @@ pub fn item_declares_kernel_grounded_carrier(
     } else {
         {
             let name = crate::v1_std_core::authored_name_at(source_indices, item.clone());
-            if !{
-                let mut __found = false;
-                for r in crate::gunbc_structural_realization_bindings::kernel_grounding_rows()
-                    .iter()
-                    .cloned()
-                {
-                    if (r.carrier.decl_name.clone() == name.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } {
+            if !crate::gunbc_structural_realization_bindings::kernel_grounding_rows()
+                .iter()
+                .cloned()
+                .any(|r| (r.carrier.decl_name.clone() == name.clone()))
+            {
                 false
             } else {
                 match (*crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, crate::std_decl_ref::decl_ref(module_name, name.clone()))).clone() {
@@ -1282,40 +1205,34 @@ pub fn item_declares_kernel_grounded_carrier(
 pub fn env_name_is_kernel_grounded_carrier(name: String, env: Rc<TypeEnv>) -> bool {
     {
         let leaf = crate::v1_std_core::qualified_last_segment(name.clone());
-        let rows = Rc::new({
-            let mut __result = Vec::new();
-            for r in crate::gunbc_structural_realization_bindings::kernel_grounding_rows()
+        let rows = Rc::new(
+            crate::gunbc_structural_realization_bindings::kernel_grounding_rows()
                 .iter()
                 .cloned()
-            {
-                if (r.carrier.decl_name.clone() == leaf.clone()) {
-                    __result.push(r);
-                }
-            }
-            __result
-        });
+                .filter_map(|r| {
+                    if (r.carrier.decl_name.clone() == leaf.clone()) {
+                        std::option::Option::Some(r)
+                    } else {
+                        std::option::Option::None
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
         if ((rows.clone().len() as i64) == 0) {
             false
         } else {
             match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), name.clone()) {
-                Some(bound) => {
-                    let mut __found = false;
-                    for r in rows.iter().cloned() {
-                        if match crate::v1_compiler_infer_env::declaration_node_of_ref(
-                            r.carrier.clone(),
-                            env.clone(),
-                        ) {
-                            Some(carrier_decl) => {
-                                same_declaration_site(bound.clone(), carrier_decl.clone())
-                            }
-                            std::option::Option::None => false,
-                        } {
-                            __found = true;
-                            break;
+                Some(bound) => rows.iter().cloned().any(|r| {
+                    match crate::v1_compiler_infer_env::declaration_node_of_ref(
+                        r.carrier.clone(),
+                        env.clone(),
+                    ) {
+                        Some(carrier_decl) => {
+                            same_declaration_site(bound.clone(), carrier_decl.clone())
                         }
+                        std::option::Option::None => false,
                     }
-                    __found
-                }
+                }),
                 std::option::Option::None => false,
             }
         }
@@ -1421,6 +1338,7 @@ pub fn build_emit_declarations(
                 ),
             fn_decl_items: v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::Node>>(),
             fn_decl_identity_items: v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::Node>>(),
+            service_default_params: v1_rt::rc_empty_map::<i64, Rc<crate::v1_std_core::Node>>(),
             fn_decl_leaf_identity: v1_rt::rc_empty_map::<String, String>(),
             structural_alias_fn_surface_names: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             structural_alias_direct_fn_names: v1_rt::rc_empty_set::<String>(),
@@ -1473,6 +1391,7 @@ pub fn build_emit_declarations(
             type_decl_items: built_raw.type_decl_items.clone(),
             fn_decl_items: built_raw.fn_decl_items.clone(),
             fn_decl_identity_items: built_raw.fn_decl_identity_items.clone(),
+            service_default_params: built_raw.service_default_params.clone(),
             fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity.clone(),
         })
     }
@@ -1521,53 +1440,17 @@ pub fn emit_graph_info_from_declarations(
         let all_recursive = compute_emit_recursive_type_set(modules.clone());
         let variant_shapes =
             build_enum_variant_shape_sets(modules.clone(), built.value_refs.type_summaries.clone());
-        Rc::new(crate::v1_compiler_infer_emit_info::EmitGraphInfo {
+        Rc::new(EmitGraphInfo {
             value_refs: built.value_refs.clone(),
             type_decl_items: built.type_decl_items.clone(),
-            fn_constructor_tag_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
-            constructor_tag_impl_types: v1_rt::rc_empty_set::<String>(),
-            constructor_tag_impl_refusals: Rc::new(vec![]),
-            fn_constructor_tag_params: Rc::new(vec![]),
-            fn_ctor_tag_operand_types: Rc::new(vec![]),
-            fn_ctor_tag_operand_table: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
-            data_variant_wire_spellings: v1_rt::rc_empty_map::<
-                String,
-                Rc<crate::v1_compiler_infer_emit_info::DataVariantWireSpelling>,
-            >(),
             fn_decl_items: built.fn_decl_items.clone(),
             fn_decl_identity_items: built.fn_decl_identity_items.clone(),
+            service_default_params: built.service_default_params.clone(),
             fn_decl_leaf_identity: built.fn_decl_leaf_identity.clone(),
-            fn_map_key_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
-            fn_equality_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
-            fn_call_forwarding: v1_rt::rc_empty_map::<
-                String,
-                Rc<crate::v1_compiler_infer_emit_info::FnCallForwarding>,
-            >(),
-            fn_call_forwarding_sites: Rc::new(vec![]),
             recursive_type_set: all_recursive.clone(),
             fielded_variants: variant_shapes.fielded.clone(),
             positional_payload_variants: variant_shapes.positional_payload.clone(),
-            shared_types: crate::v1_compiler_infer_emit_info::empty_shared_types(),
-            ownership_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
-            moved_argument_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<i64>>>(),
-            movable: v1_rt::rc_empty_set::<String>(),
-            local_names: v1_rt::rc_empty_set::<String>(),
-            moved_argument_occurrences: v1_rt::rc_empty_set::<i64>(),
-            owned_bindings: v1_rt::rc_empty_set::<String>(),
-            read_only_params_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
-            read_only_params: v1_rt::rc_empty_set::<String>(),
-            clone_bounded_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
-            map_key_required_type_names: v1_rt::rc_empty_set::<String>(),
-            clone_impl_required_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
-            map_key_bounded_type_params: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
-            fn_generic_param_names: Rc::new(vec![]),
-            fn_type_env: crate::v1_compiler_infer_env::empty_type_env(),
-            fn_return_type: std::option::Option::None,
-            expected_type: std::option::Option::None,
-            tco_cursor_params: Rc::new(vec![]),
-            tco_cursor_tails: v1_rt::rc_empty_map::<String, i64>(),
-            trmc_out: false,
-            dying_base_sites: v1_rt::rc_empty_map::<String, String>(),
+            ..(*crate::v1_compiler_infer_emit_info::empty_emit_graph_info()).clone()
         })
     }
 }

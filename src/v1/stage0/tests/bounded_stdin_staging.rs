@@ -8,9 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "../src/gunbc_file_transport_generated.rs"]
-#[allow(dead_code)]
-mod file_transport;
+use v1_compiler::gunbc_file_transport_generated as file_transport;
 
 #[test]
 fn bounded_staging_consumes_at_most_one_lookahead_and_keeps_only_complete_files() {
@@ -223,6 +221,10 @@ fn abandoned_stages_are_recovered_after_the_last_consumer_exits() {
         }
         if mode == "sweep" {
             file_transport::gunbc_process_stage(&path, false).unwrap();
+            // Releasing through the seed needs the registry used by the runtime.
+            let runtime_stage = v1_compiler::v1_rt::gunbc_process_stage("transfer", true).unwrap();
+            file_transport::gunbc_process_stage(&runtime_stage, false).unwrap();
+            assert!(!std::path::Path::new(&runtime_stage).exists());
             return;
         }
         // Publish the path before either consumer can signal readiness.

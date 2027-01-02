@@ -71,12 +71,12 @@ fn absolute_ns_spelling(raw: String) -> String {
   if ends_with(s: raw, suffix: ".") { raw } else { concat(raw, ".") }
 }
 
-fn parse_nameservers(raws: std.types.List<std.types.NonEmptyStr>) -> Result<std.types.List<extdeps.dns.domain_name.HostName>, NameserverNameRefusal> {
-  fold(raws, init: Ok { value: [] }, f: (acc, raw) => match acc {
-    Err { value: refusal } => Err { value: refusal }
-    Ok { value: hs } => match extdeps.dns.domain_name.parse_host_name(raw: absolute_ns_spelling(raw: raw as String)) {
-      Err { value: cause } => Err { value: NameserverNameRefusal { raw: raw, cause: cause } }
-      Ok { value: host } => Ok { value: concat(hs, [host]) }
+fn parse_nameservers(raws: std.types.List<std.types.NonEmptyStr>) -> std.error_primitives.Result<std.types.List<extdeps.dns.domain_name.HostName>, gunbc.namecheap.account.NameserverNameRefusal> {
+  fold(raws, init: std.error_primitives.Ok { value: [] }, f: (acc, raw) => match acc {
+    std.error_primitives.Err { value: refusal } => std.error_primitives.Err { value: refusal }
+    std.error_primitives.Ok { value: hs } => match extdeps.dns.domain_name.parse_host_name(raw: gunbc.namecheap.account.absolute_ns_spelling(raw: raw as String)) {
+      std.error_primitives.Err { value: cause } => std.error_primitives.Err { value: gunbc.namecheap.account.NameserverNameRefusal { raw: raw, cause: cause } }
+      std.error_primitives.Ok { value: host } => std.error_primitives.Ok { value: concat(hs, [host]) }
     }
   })
 }
@@ -91,12 +91,12 @@ fn same_nameserver_set(a: std.types.List<extdeps.dns.domain_name.HostName>, b: s
 
 fn gunb_ai_nameserver_delegation() -> NameserverDelegationReading {
   match parse_nameservers(raws: gunb_ai_reported_nameservers) {
-    Err { value: refusal } => DelegationNameRefused { refusal: refusal }
-    Ok { value: reported } => match parse_nameservers(raws: gunb_ai_parent_observed_nameservers) {
-      Err { value: refusal } => DelegationNameRefused { refusal: refusal }
-      Ok { value: observed } => match parse_nameservers(raws: gunb_ai_parent_servers_queried) {
-        Err { value: refusal } => DelegationNameRefused { refusal: refusal }
-        Ok { value: servers } =>
+    std.error_primitives.Err { value: refusal } => gunbc.namecheap.account.DelegationNameRefused { refusal: refusal }
+    std.error_primitives.Ok { value: reported } => match gunbc.namecheap.account.parse_nameservers(raws: gunbc.namecheap.account.gunb_ai_parent_observed_nameservers) {
+      std.error_primitives.Err { value: refusal } => gunbc.namecheap.account.DelegationNameRefused { refusal: refusal }
+      std.error_primitives.Ok { value: observed } => match gunbc.namecheap.account.parse_nameservers(raws: gunbc.namecheap.account.gunb_ai_parent_servers_queried) {
+        std.error_primitives.Err { value: refusal } => gunbc.namecheap.account.DelegationNameRefused { refusal: refusal }
+        std.error_primitives.Ok { value: servers } =>
           let query = ParentDelegationQuery {
             servers_queried: servers,
             observed_at: gunb_ai_parent_observed_at,

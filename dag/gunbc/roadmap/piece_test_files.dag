@@ -18,7 +18,18 @@ fn distinct(names: std.types.List<String>) -> std.types.List<String> {
 
 type TestFile { file: String, words: std.types.List<String> }
 
-fn words_of(text: String) -> std.types.List<String> { gunbc.compute.test_selection.code_words(code: text, marks: gunbc.roadmap.piece_test_files.name_breaks) }
+fn quote_escaped(prefix: String) -> Bool {
+  if prefix.ends_with("\\\\") {
+    gunbc.roadmap.piece_test_files.quote_escaped(prefix: prefix.substring(start: 0, end: prefix.length() - 2))
+  } else { prefix.ends_with("\\") }
+}
+
+fn code_words(code: String, marks: std.types.List<String>) -> std.types.List<String> {
+  let spaced = fold(marks, init: code, f: (acc, mark) => join(acc.split(sep: mark), " "))
+  filter(spaced.split(sep: " "), w => w != "")
+}
+
+fn words_of(text: String) -> std.types.List<String> { gunbc.roadmap.piece_test_files.code_words(code: text, marks: gunbc.roadmap.piece_test_files.name_breaks) }
 
 fn without_prefix(text: String, prefix: String) -> String { if starts_with(s: text, prefix: prefix) { substring(s: text, start: string_length(s: prefix), end: string_length(s: text)) } else { text } }
 

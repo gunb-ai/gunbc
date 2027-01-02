@@ -1,0 +1,45 @@
+module test.claim.body_lowering_forged_seal_witness
+
+data ulsh_forged_mint_call_source: String = "module ulsh_forge_call\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal, body_term_lowered_seal }\nfn ulsh_forge() -> BodyTermLoweredSeal = body_term_lowered_seal(shape: LoweredOperand)\n"
+
+data ulsh_clean_mint_call_source: String = "module ulsh_clean_call\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal, body_term_lowered_seal }\nfn ulsh_clean() -> Int { 1 }\n"
+
+data ulsh_forged_record_source: String = "module ulsh_forge_record\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal }\nfn ulsh_forge() -> BodyTermLoweredSeal = BodyTermLoweredSeal { shape: LoweredOperand }\n"
+
+data ulsh_clean_record_source: String = "module ulsh_clean_record\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal }\nfn ulsh_clean() -> Int { 1 }\n"
+
+fn forged_seal_fixture(content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: content))
+}
+
+test fn a_forged_seal_mint_call_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: test.claim.body_lowering_forged_seal_witness.forged_seal_fixture(test.claim.body_lowering_forged_seal_witness.ulsh_forged_mint_call_source),
+      rendered_path: "src/ulsh_forge_call.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "body_term_lowered_seal")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.body_lowering_forged_seal_witness.forged_seal_fixture(test.claim.body_lowering_forged_seal_witness.ulsh_clean_mint_call_source),
+      emitted_file: "src/ulsh_clean_call.rs",
+      includes: ["fn ulsh_clean"],
+      excludes: [],
+    ),
+  ])
+}
+
+test fn a_forged_seal_record_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: test.claim.body_lowering_forged_seal_witness.forged_seal_fixture(test.claim.body_lowering_forged_seal_witness.ulsh_forged_record_source),
+      rendered_path: "src/ulsh_forge_record.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "BodyTermLoweredSeal")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.body_lowering_forged_seal_witness.forged_seal_fixture(test.claim.body_lowering_forged_seal_witness.ulsh_clean_record_source),
+      emitted_file: "src/ulsh_clean_record.rs",
+      includes: ["fn ulsh_clean"],
+      excludes: [],
+    ),
+  ])
+}

@@ -175,13 +175,10 @@ mod generated_cli_dispatch_allocator_integration_tests {
             .into(),
         );
 
-        let emitted = crate::v1_compiler_rust_render::emit_gunbc_cli_dispatch_generated_for_rows(
-            "fixture_crate".to_string(),
-            rows,
-        )
-        .file
-        .content
-        .clone();
+        let emitted =
+            crate::gunbc_cli_dispatch_surface::emit_gunbc_cli_dispatch_generated_for_rows(rows)
+                .text
+                .clone();
         assert_eq!(
             emitted.matches(&format!("{shifted}: &H")).count(),
             1,
@@ -2709,6 +2706,11 @@ pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, St
 
 pub(crate) type ModuleSourceIndex = HashMap<String, Rc<v1_compiler_compile::SourceFile>>;
 
+type GraphWithIndices = (
+    Rc<v1_compiler_compile::ResolvedGraph>,
+    Rc<HashMap<String, Rc<NewlineIndex>>>,
+);
+
 /// Strict indexing accepts another spelling of the same file. With primary
 /// precedence the first root owns its modules and later roots only fill gaps.
 /// Both policies anchor roots in the process workspace, even when the caller's
@@ -3960,13 +3962,12 @@ mod closure_edge_demand_tests {
     fn fixture_refusal(fixture: &Fixture, entry: &str) -> String {
         match resolve_fixture(fixture, entry) {
             Err(cause) => cause,
-            Ok(graph) => blocking_diagnostics(&graph).join("\n"),
+            Ok(graph) => blocking_diagnostics(&graph.diagnostics).join("\n"),
         }
     }
 
-    fn blocking_diagnostics(graph: &v1_compiler_compile::ResolvedGraph) -> Vec<String> {
-        graph
-            .diagnostics
+    fn blocking_diagnostics(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<String> {
+        diagnostics
             .iter()
             .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
             .map(|d| format!("{:?}", d.diagnostic))
@@ -4124,12 +4125,7 @@ mod closure_edge_demand_tests {
             Rc::new(sources.iter().cloned().collect()),
             crate::v1_compiler_artifact::RenderTarget::Dag,
         );
-        let msgs: Vec<String> = compiled
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect();
+        let msgs = blocking_diagnostics(&compiled.diagnostics);
         let joined = msgs.join("\n");
         assert!(
             !msgs.is_empty()
@@ -4211,7 +4207,7 @@ mod closure_edge_demand_tests {
         ]);
         let graph = resolve_fixture(&fixture, "entry.dag")
             .expect("qualified provider is on the reference-closure fixpoint");
-        let blocking = blocking_diagnostics(&graph);
+        let blocking = blocking_diagnostics(&graph.diagnostics);
         assert!(
             blocking.is_empty(),
             "host reconcile must type the qualified call without pool fill: {blocking:?}"
@@ -4252,7 +4248,7 @@ mod closure_edge_demand_tests {
             .iter()
             .map(|d| format!("{:?}", d.diagnostic))
             .collect();
-        let blocking = blocking_diagnostics(&graph);
+        let blocking = blocking_diagnostics(&graph.diagnostics);
         assert!(
             blocking.is_empty(),
             "qualified call must bind the imported fn, not the local leaf.\nblocking={blocking:?}\nall={all_diags:?}"
@@ -4360,7 +4356,7 @@ mod closure_edge_demand_tests {
         ]);
         let graph = resolve_fixture(&fixture, "entry.dag")
             .expect("builtin get must not fail host resolve because a census get exists");
-        let blocking = blocking_diagnostics(&graph);
+        let blocking = blocking_diagnostics(&graph.diagnostics);
         assert!(
             blocking
                 .iter()
@@ -4440,7 +4436,7 @@ mod closure_edge_demand_tests {
         let graph = resolve_fixture(&fixture, "entry.dag").expect(
             "kernel empty_map must not fail host resolve because a census empty_map exists",
         );
-        let blocking = blocking_diagnostics(&graph);
+        let blocking = blocking_diagnostics(&graph.diagnostics);
         assert!(
             blocking
                 .iter()
@@ -4465,7 +4461,7 @@ mod closure_edge_demand_tests {
         )]);
         let graph = resolve_fixture(&fixture, "entry.dag")
             .expect("kernel empty_map must inhabit a Map type alias");
-        let blocking = blocking_diagnostics(&graph);
+        let blocking = blocking_diagnostics(&graph.diagnostics);
         assert!(
             blocking
                 .iter()
@@ -4509,12 +4505,7 @@ mod closure_edge_demand_tests {
             Rc::new(sources.iter().cloned().collect()),
             crate::v1_compiler_artifact::RenderTarget::Rust,
         );
-        let blocking: Vec<String> = compiled
-            .diagnostics
-            .iter()
-            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
-            .map(|d| format!("{:?}", d.diagnostic))
-            .collect();
+        let blocking = blocking_diagnostics(&compiled.diagnostics);
         assert!(
             blocking.is_empty(),
             "generic empty_map Map<K2, Entry<V>> must compile: {blocking:?}"
@@ -5296,10 +5287,6 @@ pub enum FixtureCheckRefusal {
     MultiModuleTreeFileUnsupported {
         read_from: String,
     },
-    ManifestArmUnsupported {
-        module_count: usize,
-        arm: String,
-    },
     PositiveControlNotHermetic,
     /// THE PROJECTED DECLARATION THE CHECK NAMES DOES NOT EXIST in the compile's resolved registry.
     /// The named `(owner_module, declaration_name)` matched nothing, so there was no signature to
@@ -5330,7 +5317,6 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
                 "multi_module_tree_file_unsupported"
             }
-            FixtureCheckRefusal::ManifestArmUnsupported { .. } => "manifest_arm_unsupported",
             FixtureCheckRefusal::PositiveControlNotHermetic => "positive_control_not_hermetic",
             FixtureCheckRefusal::ProjectionDeclarationAbsent { .. } => {
                 "projection_declaration_absent"
@@ -5379,10 +5365,6 @@ impl std::fmt::Display for FixtureCheckRefusal {
             FixtureCheckRefusal::MultiModuleTreeFileUnsupported { read_from } => write!(
                 f,
                 "a hermetic fixture requires inline modules, but a module reads '{read_from}'"
-            ),
-            FixtureCheckRefusal::ManifestArmUnsupported { module_count, arm } => write!(
-                f,
-                "a hermetic manifest of {module_count} module(s) cannot check '{arm}'"
             ),
             FixtureCheckRefusal::PositiveControlNotHermetic => f.write_str(
                 "completed emission, module counts and resolved signatures require a hermetic fixture"
@@ -5434,6 +5416,8 @@ pub struct MultiEntryIndex {
     pool_path_lookup: std::cell::OnceCell<Rc<HashMap<String, Rc<v1_compiler_compile::SourceFile>>>>,
     /// Demand acquisition has already parsed these files in the batch's shared symbol namespace.
     acquired_syntax: provider_acquire::ParsedSources,
+    /// Paths in this index's layout admission order. A whole-pool index has no entry yet.
+    admitted_paths: Rc<im::Vector<String>>,
     /// Full parses performed while deriving reference rows. An acquired index reuses its syntax.
     reference_reading_parses: Cell<usize>,
     /// Each demanded file's full-parse reference reading (`parsed_file_references_of`), refusals
@@ -5967,12 +5951,8 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
             );
             // The frontend returns the index for this file even on a parse error.
             // Looking up a foreign span still misses because the key is the source path.
-            let source_indices = Rc::new(
-                fill.newline_indices
-                    .iter()
-                    .map(|index| (index.file.clone(), index.clone()))
-                    .collect::<im::HashMap<_, _>>(),
-            );
+            let source_indices =
+                v1_compiler_compile::source_indices_by_file(fill.newline_indices.clone());
             if fill.diagnostics.is_empty() {
                 let rel = path
                     .strip_prefix(workspace)
@@ -6754,13 +6734,7 @@ fn across() -> String { ("abc" as pc.mid.Next) as String }
             failures.push(format!("{alias} lost pc.x.{expected}"));
         }
     }
-    let indices = Rc::new(
-        result
-            .source_indices
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-    );
+    let indices = result.source_indices.clone();
     let ctx =
         v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
     for f in [
@@ -6832,13 +6806,7 @@ fn cast_alias() -> Int { 7.25 as N }
         .iter()
         .find(|m| m.type_env.module_path == "v2.std.integer")
         .unwrap();
-    let indices = Rc::new(
-        result
-            .source_indices
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-    );
+    let indices = result.source_indices.clone();
     let ctx =
         v1_interpreter::InterpContext::new(graph, indices, v1_interpreter::ExecutionMode::Hermetic);
     let mut failures: Vec<_> = result
@@ -6974,13 +6942,7 @@ fn a_kernel_cast_and_an_alias_keep_the_type_the_checker_selected() {
             assert_eq!(blocked(&field), text, "{header} N={name}");
         }
         if text {
-            let indices = Rc::new(
-                result
-                    .source_indices
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect(),
-            );
+            let indices = result.source_indices.clone();
             let ctx = v1_interpreter::InterpContext::new(
                 graph,
                 indices,
@@ -9447,8 +9409,7 @@ pub fn run_claims(
         if acquisition.needs_source_policy(source) {
             policy_sources.push(source);
         } else {
-            let marked = acquisition.marked_decls(source, &path)?;
-            let names = marked.into_iter().map(|d| d.name).collect();
+            let names = acquisition.marked_names(source, &path)?;
             entries.insert(path, names);
         }
     }
@@ -10947,6 +10908,7 @@ pub(crate) static INTERPRETER_HOST: v1_interpreter::InterpreterHost =
         declaration: shell_transport_operation_declaration,
         static_argument,
         artifact: pool_acquire::artifact_for,
+        module_heads: test_marker::module_heads,
     };
 
 fn static_argument(

@@ -1,20 +1,23 @@
 module test.claim.citation_cause_subject_disjointness_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forbidden_cause_on_projection_source: String = "module citation_cause_disjoint_negative\nimport extdeps.standards.rfc_8118 { NavigableUriProjection, NavigableUriRefused, CitationSelectorConstructionRefused }\nimport std.citation { SelectorRefusalCause }\nfn f(c: SelectorRefusalCause) -> NavigableUriProjection {\n  NavigableUriRefused { cause: CitationSelectorConstructionRefused { cause: c } }\n}\n"
 
 data admitted_cause_on_selector_source: String = "module citation_cause_disjoint_positive\nimport extdeps.standards.rfc_8118 { PdfOpenFragmentSelectorConstruction, PdfOpenFragmentSelectorRefused, CitationSelectorConstructionRefused }\nimport std.citation { SelectorRefusalCause }\nfn f(c: SelectorRefusalCause) -> PdfOpenFragmentSelectorConstruction {\n  PdfOpenFragmentSelectorRefused { cause: CitationSelectorConstructionRefused { cause: c } }\n}\n"
 
-data target_class: String = "TypeMismatch"
-
-data target_subject: String = "Coproduct(PdfOpenFragmentSelectorRefusalCause)"
-
 test fn w_selector_cause_on_a_uri_projection_refusal_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forbidden_cause_on_projection_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.citation_cause_subject_disjointness_witness.forbidden_cause_on_projection_source)),
+    rendered_path: "src/citation_cause_disjoint_negative.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "record literal field 'cause' [RefusedDistinctCoproductHead: a declared nominal coproduct is inhabited only by a value whose head resolves to that coproduct's own declaration or a declared alias of it; the produced value resolves to a different coproduct declaration (a carrier such as Outcome<T>, or a foreign named coproduct), which has no route to it]")]
+  )
 }
 
 test fn w_the_same_cause_on_its_own_subject_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_cause_on_selector_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.citation_cause_subject_disjointness_witness.admitted_cause_on_selector_source)),
+    paths: ["src/citation_cause_disjoint_positive.rs"]
+  )
 }

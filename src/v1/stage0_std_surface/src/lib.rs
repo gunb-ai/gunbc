@@ -25,6 +25,9 @@ pub use v1_stage0_std_core::*;
 #[path = "../../stage0/src/std_effects.rs"]
 pub mod std_effects;
 #[rustfmt::skip]
+#[path = "../../stage0/src/std_execution_mode.rs"]
+pub mod std_execution_mode;
+#[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_uri_path.rs"]
 pub mod extdeps_uri_path;
 #[rustfmt::skip]
@@ -33,3 +36,51 @@ pub mod std_interface_summary;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_trait_derive_shape.rs"]
 pub mod std_trait_derive_shape;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_keyed_row.rs"]
+pub mod std_keyed_row;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_keyed_roster.rs"]
+pub mod std_keyed_roster;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_roster_frontier.rs"]
+pub mod std_roster_frontier;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_float.rs"]
+pub mod std_float;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_constructors.rs"]
+pub mod std_constructors;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_node.rs"]
+pub mod std_node;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_graph.rs"]
+pub mod std_graph;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_unicode_scalar.rs"]
+pub mod std_unicode_scalar;
+#[rustfmt::skip]
+#[path = "../../stage0/src/extdeps_posix_clock_gettime.rs"]
+pub mod extdeps_posix_clock_gettime;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_list.rs"]
+pub mod std_list;
+#[rustfmt::skip]
+#[path = "../../stage0/src/extdeps_linux_cgroup_v2_memory.rs"]
+pub mod extdeps_linux_cgroup_v2_memory;
+#[rustfmt::skip]
+#[path = "../../stage0/src/extdeps_container_oci_digest.rs"]
+pub mod extdeps_container_oci_digest;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_import_statement.rs"]
+pub mod std_import_statement;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_module_heads.rs"]
+pub mod std_module_heads;
+#[rustfmt::skip]
+#[path = "../../stage0/src/gunbc_rust_emitted_edge.rs"]
+pub mod gunbc_rust_emitted_edge;
+#[rustfmt::skip]
+#[path = "../../stage0/src/gunbc_rust_emitted_crate.rs"]
+pub mod gunbc_rust_emitted_crate;

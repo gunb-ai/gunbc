@@ -1,0 +1,120 @@
+module extdeps.rust.cargo_workspace
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.rust.cargo.extdeps_external_authority_anchor
+
+type Profile = Dev | Test | Release
+
+type ProfileScope = WholeProfile | PackageOverride { package: String }
+
+type ProfileSetting
+  = DebugInfo { level: Int }
+  | DebugAssertions { enabled: Bool }
+  | Optimization { level: Int }
+  | OverflowChecks { enabled: Bool }
+
+type ProfileRule {
+  profile: Profile
+  scope: ProfileScope
+  settings: std.types.List<ProfileSetting>
+  notes: std.types.List<String>
+}
+
+type Workspace {
+  resolver: Int
+  members: std.types.List<String>
+  exclude: std.types.List<String>
+  description: String
+  repository: String
+  homepage: String
+  version: extdeps.rust.version.CargoPackageVersion
+  edition: extdeps.rust.cargo.RustEdition
+  license: String
+  dependencies: std.types.List<extdeps.rust.cargo.CargoDependency>
+  profiles: std.types.List<ProfileRule>
+}
+
+fn text_entry(key: String, value: String) -> extdeps.languages.toml.types.TomlEntry {
+  extdeps.languages.toml.types.toml_entry(key: key, value: extdeps.languages.toml.types.TomlString { value })
+}
+
+fn dependency_value(source: extdeps.rust.cargo.CargoDepSource) -> extdeps.languages.toml.types.TomlValue {
+  match source {
+    extdeps.rust.cargo.LocalPathDep { path } => extdeps.languages.toml.types.TomlInlineTable {
+      entries: [extdeps.languages.toml.types.TomlKeyValue { key: "path", value: extdeps.languages.toml.types.TomlString { value: path } }]
+    }
+    extdeps.rust.cargo.RegistryDep { version, default_features, features } => {
+      let requirement = extdeps.languages.toml.types.TomlString { value: version as String }
+      if default_features && count(features) == 0 {
+        requirement
+      } else {
+        let defaults = if default_features { [] } else {
+          [extdeps.languages.toml.types.TomlKeyValue { key: "default-features", value: extdeps.languages.toml.types.TomlBool { value: false } }]
+        }
+        let enabled = if count(features) == 0 { [] } else {
+          [extdeps.languages.toml.types.TomlKeyValue { key: "features", value: extdeps.languages.toml.types.toml_strings(values: features) }]
+        }
+        extdeps.languages.toml.types.TomlInlineTable {
+          entries: concat([extdeps.languages.toml.types.TomlKeyValue { key: "version", value: requirement }], concat(defaults, enabled))
+        }
+      }
+    }
+  }
+}
+
+fn profile_entry(setting: ProfileSetting) -> extdeps.languages.toml.types.TomlEntry {
+  match setting {
+    DebugInfo { level } => extdeps.languages.toml.types.toml_entry(key: "debug", value: extdeps.languages.toml.types.TomlInteger { value: level })
+    DebugAssertions { enabled } => extdeps.languages.toml.types.toml_entry(key: "debug-assertions", value: extdeps.languages.toml.types.TomlBool { value: enabled })
+    Optimization { level } => extdeps.languages.toml.types.toml_entry(key: "opt-level", value: extdeps.languages.toml.types.TomlInteger { value: level })
+    OverflowChecks { enabled } => extdeps.languages.toml.types.toml_entry(key: "overflow-checks", value: extdeps.languages.toml.types.TomlBool { value: enabled })
+  }
+}
+
+fn profile_table(rule: ProfileRule) -> extdeps.languages.toml.types.TomlTable {
+  let name = match rule.profile { Dev => "dev"  Test => "test"  Release => "release" }
+  let suffix = match rule.scope { WholeProfile => []  PackageOverride { package } => ["package", package] }
+  extdeps.languages.toml.types.TomlTable {
+    path: concat(["profile", name], suffix),
+    leading_comments: rule.notes,
+    entries: rule.settings |> map(profile_entry)
+  }
+}
+
+fn workspace_document(workspace: Workspace, preamble: std.types.List<String>) -> extdeps.languages.toml.types.TomlDocument {
+  let tables = [
+    extdeps.languages.toml.types.TomlTable {
+      path: ["workspace"], leading_comments: [],
+      entries: [
+        text_entry(key: "resolver", value: to_string(workspace.resolver)),
+        extdeps.languages.toml.types.toml_entry(key: "exclude", value: extdeps.languages.toml.types.toml_strings(values: workspace.exclude)),
+        extdeps.languages.toml.types.toml_entry(key: "members", value: extdeps.languages.toml.types.TomlMultilineArray {
+          elements: workspace.members |> map(dir => extdeps.languages.toml.types.TomlString { value: dir })
+        })
+      ]
+    },
+    extdeps.languages.toml.types.TomlTable {
+      path: ["workspace", "metadata"], leading_comments: [],
+      entries: [
+        text_entry(key: "description", value: workspace.description),
+        text_entry(key: "repository", value: workspace.repository),
+        text_entry(key: "homepage", value: workspace.homepage)
+      ]
+    },
+    extdeps.languages.toml.types.TomlTable {
+      path: ["workspace", "package"], leading_comments: [],
+      entries: [
+        text_entry(key: "version", value: workspace.version as String),
+        text_entry(key: "edition", value: extdeps.rust.cargo.rust_edition_str(edition: workspace.edition)),
+        text_entry(key: "license", value: workspace.license)
+      ]
+    },
+    extdeps.languages.toml.types.TomlTable {
+      path: ["workspace", "dependencies"], leading_comments: [],
+      entries: workspace.dependencies |> map(dep => extdeps.languages.toml.types.toml_entry(key: dep.name, value: dependency_value(source: dep.source)))
+    }
+  ]
+  extdeps.languages.toml.types.TomlDocument {
+    preamble_comments: preamble, tables: concat(tables, workspace.profiles |> map(profile_table))
+  }
+}
