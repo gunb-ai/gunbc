@@ -109,6 +109,14 @@ fn takes_out_all_of(dir: String, merge: String, paths: Paths) -> Bool {
   }
 }
 
+fn takes_out_the_same(dir: String, merge: String, red_at: String, main: String, paths: Paths) -> Bool {
+  let change = (from, to) => gunbc.roadmap.piece_control.raw(dir: dir, args: concat(["-c", "core.quotePath=false", "diff", "--raw", "--no-abbrev", "--no-renames", from, to, "--"], gunbc.roadmap.piece_control.compared_paths(paths: paths)))
+  match change(concat(merge, "^1"), merge) {
+    gunbc.roadmap.piece_control.Done { text: merged } => merged != "" && change(red_at, main) == gunbc.roadmap.piece_control.Done { text: merged }
+    gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => false
+  }
+}
+
 fn compared_paths(paths: Paths) -> std.types.List<String> {
   concat(gunbc.roadmap.piece_control.shown_paths(paths: paths), map(paths.tests, p => concat(":(exclude)", p)))
 }
