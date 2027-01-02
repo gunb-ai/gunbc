@@ -20,7 +20,7 @@ type InstallerUdevAnswerRefusal
   | AnswerDevicePathNamesAnotherDevice { device: std.types.NonEmptyStr, device_path: std.types.NonEmptyStr }
   | AnswerDeviceTypeMissing { device: std.types.NonEmptyStr }
   | AnswerDeviceTypeNotDisk { device: std.types.NonEmptyStr, device_type: String }
-  | AnswerDeviceNameIsNotANamespace { device: std.types.NonEmptyStr }
+  | AnswerNvmeDeviceNameFormUnsupported { device: std.types.NonEmptyStr }
   | AnswerUdevVersionMissing { device: std.types.NonEmptyStr }
   | AnswerUdevVersionStandsTwice { device: std.types.NonEmptyStr }
   | AnswerUdevVersionLineNotLast { device: std.types.NonEmptyStr, version: String }
@@ -211,7 +211,7 @@ fn installer_udev_nvme_namespace_tail(tail: String) -> Bool {
         std.optional.Present { value: last } =>
           installer_udev_digit(character: first)
             && installer_udev_digit(character: last)
-            && std.algebra.length(xs: filter(pieces, piece => piece == "n")) > 0
+            && std.algebra.length(xs: filter(pieces, piece => piece == "n")) == 1
             && std.algebra.length(xs: filter(pieces, piece => installer_udev_digit(character: piece) || piece == "n")) == std.algebra.length(xs: pieces)
       }
   }
@@ -311,7 +311,7 @@ fn installer_udev_serial_relations(
         if installer_udev_device_is_nvme_namespace(name: device) {
           installer_udev_nvme_relations(lines: lines, device: device, id_serial: id_serial)
         } else {
-          std.optional.Present { value: AnswerDeviceNameIsNotANamespace { device: device } }
+          std.optional.Present { value: AnswerNvmeDeviceNameFormUnsupported { device: device } }
         }
       } else {
         match installer_udev_stated_property(lines: lines, key: "ID_SERIAL_SHORT") {
@@ -446,8 +446,8 @@ fn installer_udev_answer_refusal_text(refusal: InstallerUdevAnswerRefusal) -> St
       join(["the udev answer for ", device as String, " is an NVMe namespace and records no ID_NSID, which the kernel prints for every namespace, so the answer is not complete"], "")
     AnswerNvmeNamespaceIdNotANumber { device: device, id_nsid: id_nsid } =>
       join(["the udev answer for ", device as String, " states ID_NSID ", id_nsid, ", which is not the decimal number the kernel prints for a namespace"], "")
-    AnswerDeviceNameIsNotANamespace { device: device } =>
-      join(["the answer was asked for ", device as String, ", an NVMe device that is not a namespace, so no namespace name of udev's can be checked against it"], "")
+    AnswerNvmeDeviceNameFormUnsupported { device: device } =>
+      join(["the udev answer was asked for ", device as String, ", an NVMe device name that does not have the supported form nvme<number>n<number>, so no namespace name udev composes can be checked against it"], "")
     AnswerNvmeInputNeedsEscaping { device: device, property: property, character: character } =>
       join(["the udev answer for ", device as String, " states ", property as String, " with the character ", character, ", which is outside the characters this check supports; the composed name is not imitated for it"], "")
     AnswerNvmeIdSerialIsNotTheConstructedOne { device: device, id_serial: id_serial, constructed: constructed } =>

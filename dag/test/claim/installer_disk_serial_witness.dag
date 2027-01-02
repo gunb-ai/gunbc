@@ -519,12 +519,44 @@ test fn an_nvme_answer_with_its_namespace_number_recorded_is_admitted_by_the_sam
   }
 }
 
+test fn an_answer_asked_for_a_device_whose_namespace_letter_stands_twice_is_refused() -> Bool {
+  let asked = "nvme0nn1" as std.types.NonEmptyStr
+  match capture_refusal(device: asked, capture: asked_answer(device: asked, number: std.optional.Present { value: "1" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerNvmeDeviceNameFormUnsupported { device: device } =>
+        (device as String) == (asked as String)
+      _ => false
+    }
+  }
+}
+
+test fn an_answer_asked_for_a_device_with_two_namespace_runs_is_refused() -> Bool {
+  let asked = "nvme0n1n2" as std.types.NonEmptyStr
+  match capture_refusal(device: asked, capture: asked_answer(device: asked, number: std.optional.Present { value: "1" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      extdeps.storage.installer_disk_serial.AnswerNvmeDeviceNameFormUnsupported { device: device } =>
+        (device as String) == (asked as String)
+      _ => false
+    }
+  }
+}
+
+test fn an_answer_asked_for_a_namespace_with_two_digits_on_both_sides_is_admitted() -> Bool {
+  let asked = "nvme10n12" as std.types.NonEmptyStr
+  match capture_refusal(device: asked, capture: asked_answer(device: asked, number: std.optional.Present { value: "1" })) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
 test fn an_answer_asked_for_a_device_that_is_no_namespace_is_refused() -> Bool {
   let controller = "nvme0c0n1" as std.types.NonEmptyStr
   match capture_refusal(device: controller, capture: asked_answer(device: controller, number: std.optional.Present { value: "1" })) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
-      extdeps.storage.installer_disk_serial.AnswerDeviceNameIsNotANamespace { device: device } =>
+      extdeps.storage.installer_disk_serial.AnswerNvmeDeviceNameFormUnsupported { device: device } =>
         (device as String) == (controller as String)
       _ => false
     }
