@@ -58,9 +58,12 @@ fn github_pull_request_view_state_text(state: PullRequestViewState) -> std.types
 
 type PullRequestListStateFilter = ListStateOpen | ListStateClosed | ListStateAll
 
-data pull_request_list_state_filter_wire_contract: std.serialization.CoproductWireContract = {
-  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.github.pulls", decl_name: "PullRequestListStateFilter", field: std.decl_ref.WholeDeclaration },
-  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "ListState" } }
+fn pull_request_list_state_filter_wire(f: extdeps.github.pulls.PullRequestListStateFilter) -> String {
+  match f {
+    extdeps.github.pulls.ListStateOpen => "open"
+    extdeps.github.pulls.ListStateClosed => "closed"
+    extdeps.github.pulls.ListStateAll => "all"
+  }
 }
 
 data list_pull_requests_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
@@ -284,7 +287,7 @@ service github.Pulls {
     transport rest {
       method: GET,
       path: "/repos/\{owner\}/\{repo\}/pulls",
-      query: { state: state, head: head, per_page: per_page }
+      query: { state: extdeps.github.pulls.pull_request_list_state_filter_wire(f: state), head: head, per_page: per_page }
     }
     response {
       200 => List<PullRequest>

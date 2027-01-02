@@ -16,7 +16,7 @@ type PullRequestReadFailure
   | PullRequestBodyUndecodable { repository: String, status: std.types.HttpStatus, cause: std.types.NonEmptyStr }
   | PullRequestQuotaWithheld { repository: String, detail: String }
   | PullRequestPageFull { repository: String, head: String, per_page: Int }
-  | PullRequestOfAnotherHead { repository: String, head: String, found: String }
+  | PullRequestOfAnotherHead { repository: String, head: String, pr_number: Int }
 
 data pulls_list_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/github/pulls.dag",
@@ -58,8 +58,8 @@ fn render_pull_request_read_failure(cause: PullRequestReadFailure) -> String {
         at, " against ", repository, " for ", head,
         " filled its page of ", to_string(per_page), ", so there may be more that were not read",
       ], "")
-    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository, head, found } =>
-      join([at, " against ", repository, " for ", head, " was answered with a pull request of ", found], "")
+    gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository, head, pr_number } =>
+      join([at, " against ", repository, " for ", head, " was answered with pull request #", to_string(pr_number), ", which is of another owner or branch"], "")
   }
 }
 
@@ -85,11 +85,11 @@ fn publication_pull_requests_read(query: gunbc.roadmap.roadmap_publish.Publicati
       cause: gunbc.roadmap.roadmap_publish.PullRequestPageFull { repository: query.repository.full_name, head: query.head, per_page: query.per_page },
     }
   } else {
-    match pulls |> filter(p => p.head.label != query.head) |> first() {
+    match pulls |> filter(p => p.head.label != query.head || join([query.repository.owner, ":", p.head.ref], "") != query.head) |> first() {
       Absent => gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: pulls }
       Present { value: other } =>
         gunbc.roadmap.roadmap_publish.PullRequestsUnreadable {
-          cause: gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: query.repository.full_name, head: query.head, found: other.head.label },
+          cause: gunbc.roadmap.roadmap_publish.PullRequestOfAnotherHead { repository: query.repository.full_name, head: query.head, pr_number: other.number },
         }
     }
   }
@@ -186,13 +186,6 @@ type PublicationOutcome
       detail: String,
     }
 
-fn pull_requests_of_branch(
-  pulls: std.types.List<extdeps.github.pulls.PullRequest>,
-  branch: std.types.NonEmptyStr,
-) -> std.types.List<extdeps.github.pulls.PullRequest> {
-  filter(pulls, p => (p.head.ref as String) == (branch as String))
-}
-
 fn adjudicate_bound_pull_request(
   pr: extdeps.github.pulls.PullRequest,
   branch: std.types.NonEmptyStr,
@@ -202,8 +195,7 @@ fn adjudicate_bound_pull_request(
   if (pr.base.ref as String) != (expected_base as String) {
     gunbc.roadmap.roadmap_publish.PublicationObservationRefused {
       detail: join([
-        "pull request #", to_string(pr.number), " of ", branch as String, " targets ", pr.base.ref as String,
-        ", not ", expected_base as String,
+        "pull request #", to_string(pr.number), " of ", branch as String, " is not against ", expected_base as String,
       ], ""),
     }
   } else if (pr.head.sha as String) == (expected_head as String) {
@@ -310,15 +302,14 @@ fn adjudicate_publication(
         ], ""),
       }
     PullRequestsRead { pulls: listed } => {
-      let matches = gunbc.roadmap.roadmap_publish.pull_requests_of_branch(pulls: listed, branch: branch)
-      if count(matches) > 1 {
+      if count(listed) > 1 {
         PublicationBindingAmbiguous {
           branch: branch,
           base_ref: expected_base,
-          pr_numbers: map(matches, p => p.number),
+          pr_numbers: map(listed, p => p.number),
         }
-      } else if count(matches) == 1 {
-        match first(matches) {
+      } else if count(listed) == 1 {
+        match first(listed) {
           Absent =>
             PublicationObservationRefused {
               detail: "a single pull request matched and then could not be read back, which is not a state this model can describe",

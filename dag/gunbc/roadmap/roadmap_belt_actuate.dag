@@ -11759,6 +11759,36 @@ type BeltPublishGate
   = PublishProceed
   | PublishHalted { outcome: BeltPublishOutcome }
 
+fn belt_publish_closed_without_merge(
+  node_id: gunbc.planning.piece.MintedIdentity,
+  subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
+  outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome,
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome? {
+  match outcome {
+    gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url: _, merged } =>
+      if merged { none } else {
+        Present { value: gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: node_id, head_sha: subject.expected_head as String, pr_number: pr_number } }
+      }
+    _ => none
+  }
+}
+
+fn belt_publish_recorded(
+  node_id: gunbc.planning.piece.MintedIdentity,
+  subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
+  outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome,
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: outcome) {
+    Present { value: closed } => closed
+    Absent =>
+      gunbc.roadmap.roadmap_belt_actuate.PublishRecorded {
+        node_id: node_id,
+        head_sha: subject.expected_head as String,
+        outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: outcome) as String,
+      }
+  }
+}
+
 fn belt_publish_gate(
   node_id: gunbc.planning.piece.MintedIdentity,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
@@ -11775,12 +11805,9 @@ fn belt_publish_gate(
           },
         }
       } else {
-        match receipt.outcome {
-          gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number, url: _, merged: _ } =>
-            gunbc.roadmap.roadmap_belt_actuate.PublishHalted {
-              outcome: gunbc.roadmap.roadmap_belt_actuate.PublishClosedWithoutMerge { node_id: node_id, head_sha: subject.expected_head as String, pr_number: pr_number },
-            }
-          _ => gunbc.roadmap.roadmap_belt_actuate.PublishProceed
+        match gunbc.roadmap.roadmap_belt_actuate.belt_publish_closed_without_merge(node_id: node_id, subject: subject, outcome: receipt.outcome) {
+          Present { value: closed } => gunbc.roadmap.roadmap_belt_actuate.PublishHalted { outcome: closed }
+          Absent => gunbc.roadmap.roadmap_belt_actuate.PublishProceed
         }
       }
     gunbc.roadmap.roadmap_publish.EvidenceUnreadable { reason } =>
@@ -11831,12 +11858,7 @@ fn belt_publish_attempt_receipt(
     member: (gunbc.roadmap.roadmap_attempt_state_store.AttemptPublicationReceipt { head_sha: subject.expected_head as String }),
     content: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: receipt),
   ) {
-    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } =>
-      PublishRecorded {
-        node_id: node_id,
-        head_sha: subject.expected_head as String,
-        outcome_key: gunbc.roadmap.roadmap_publish.publication_receipt_outcome_key(outcome: receipt.outcome) as String,
-      }
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => gunbc.roadmap.roadmap_belt_actuate.belt_publish_recorded(node_id: node_id, subject: subject, outcome: receipt.outcome)
     extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: e } => belt_publish_lost(node_id: node_id, error: e)
   }
 }

@@ -577,6 +577,24 @@ fn handoff_publication_standing(
   }
 }
 
+fn publication_is_merged(
+  publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObservation,
+  publication_source: gunbc.roadmap.roadmap_publish.PublicationReceiptSource,
+) -> Bool {
+  match publication_subject {
+    gunbc.roadmap.roadmap_publish.PublicationSubjectUnobserved { reason: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject } =>
+      match gunbc.roadmap.roadmap_publish.publication_evidence_for(expected: subject, source: publication_source) {
+        gunbc.roadmap.roadmap_publish.EvidenceForSubject { receipt } =>
+          match receipt.outcome {
+            gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: _, url: _, merged } => merged
+            _ => false
+          }
+        _ => false
+      }
+  }
+}
+
 fn submission_segment(
   provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState,
   evidence: WorkflowAttemptEvidence,
@@ -700,7 +718,8 @@ fn submission_segment_from_handoff(
         state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete,
         detail: join([
           "published: the candidate at ", head_sha,
-          " is on offer as pull request #", to_string(pr_number), ": ", url,
+          if gunbc.roadmap.roadmap_workflow_progress.publication_is_merged(publication_subject: evidence.publication_subject, publication_source: evidence.publication_source) { " is merged" } else { " is on offer" },
+          " as pull request #", to_string(pr_number), ": ", url,
         ], ""),
       }
     gunbc.roadmap.roadmap_submission.HandoffAwaitingIntegration { head_sha } =>

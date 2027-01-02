@@ -1033,3 +1033,12 @@ test fn a_request_pending_record_without_interrupted_calls_keeps_the_old_activit
     _ => false
   }
 }
+
+test fn only_a_merged_receipt_reads_as_merged() -> Bool {
+  let subject = test.claim.roadmap.roadmap_publish_witness.subject_for(head: test.claim.roadmap.roadmap_publish_witness.fixture_expected)
+  let reads = [test.claim.roadmap.roadmap_publish_witness.merged_outcome(), test.claim.roadmap.roadmap_publish_witness.closed_outcome(), test.claim.roadmap.roadmap_publish_witness.outcome_of_closed(pulls: [])] |> map(outcome => gunbc.roadmap.roadmap_workflow_progress.publication_is_merged(
+    publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject },
+    publication_source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: gunbc.roadmap.roadmap_publish.publication_receipt_of(subject: subject, outcome: outcome)) },
+  ))
+  reads == [true, false, false]
+}
