@@ -125,8 +125,10 @@ fn writing_of(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequ
   filter(gunbc.serving.phase_records.measured_phases(s: telemetry_of(requests: concat([both_read(session: 0), both_read(session: 1)], requests))), m => m.phase == gunbc.serving.phase_limit.Writing)
 }
 
-fn both_read(session: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
-  test.claim.serving.compute_benchmark_witness.request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, round: 0, active: 2, session: session, start: 0, first: 1, end: 1, prompt: 6300, cached: 0, generated: 1)
+fn both_read(session: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 { cold_read(session: session, start: 0) }
+
+fn cold_read(session: std.nat.Nat, start: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+  test.claim.serving.compute_benchmark_witness.request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, round: 0, active: 2, session: session, start: start, first: start + 1, end: start + 1, prompt: 6300, cached: 0, generated: 1)
 }
 
 test fn writing_starts_when_every_request_has_finished_reading() -> Bool {
@@ -144,6 +146,15 @@ fn without_first_token(q: extdeps.gpu_bench.request_v4.GpuBenchRequestV4) -> ext
 test fn a_run_missing_a_request_or_its_first_token_gives_no_phase() -> Bool {
   let unanswered = without_first_token(q: asked(session: 1, first: 8))
   count(writing_of(requests: [asked(session: 0, first: 2)])) == 0 && count(writing_of(requests: [asked(session: 0, first: 2), unanswered])) == 0
+}
+
+test fn a_repeated_request_does_not_stand_in_for_a_missing_one() -> Bool {
+  count(writing_of(requests: [asked(session: 0, first: 2), asked(session: 0, first: 2)])) == 0 && count(writing_of(requests: [asked(session: 0, first: 2), asked(session: 1, first: 2)])) == 1
+}
+
+test fn cold_reads_that_did_not_run_together_give_no_phase() -> Bool {
+  let of = fn(start) { count(gunbc.serving.phase_records.measured_phases(s: telemetry_of(requests: [cold_read(session: 0, start: 0), cold_read(session: 1, start: start), asked(session: 0, first: 2), asked(session: 1, first: 2)]))) }
+  of(0) > 0 && of(2) == 0
 }
 
 fn with_rounds(s: gunbc.serving.phase_records.SavedTelemetry, warm: std.types.List<std.nat.Nat>) -> gunbc.serving.phase_records.SavedTelemetry {
@@ -169,7 +180,7 @@ test fn a_second_one_card_lacks_or_a_long_pause_counts_as_missing() -> Bool {
   let one = fn(s, c) { sample(second: s, card: c, watts: "50", busy: "90", held: "0") }
   let whole = [one("10", "0"), one("10", "1"), one("11", "0"), one("11", "1"), one("13", "0"), one("13", "1")]
   missing_in(rows: whole, to: 14) == 0 && missing_in(rows: whole.take(n: 5), to: 14) == 1 && missing_in(rows: concat(whole.take(n: 4), [one("13", "1"), one("13", "1")]), to: 14) == 2
-    && missing_in(rows: whole, to: 18) == 0 && missing_in(rows: whole, to: 19) == 1
+    && missing_in(rows: concat(whole, whole), to: 14) == 1 && missing_in(rows: whole, to: 18) == 0 && missing_in(rows: whole, to: 19) == 1
 }
 
 test fn a_heat_flag_counts_only_for_its_card_and_its_seconds() -> Bool {

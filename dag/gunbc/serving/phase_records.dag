@@ -72,6 +72,10 @@ fn uneven_samples(within: std.types.List<gunbc.serving.compute_benchmark_records
   }))
 }
 
+fn backward_steps(rows: std.types.List<gunbc.serving.compute_benchmark_records.TimedRow>) -> std.nat.Nat {
+  fold(rows, init: Steps { counted: 0, last: 0 }, f: (s, t) => Steps { counted: s.counted + one_if(counted: t.micros < s.last), last: t.micros }).counted
+}
+
 fn long_pauses(within: std.types.List<gunbc.serving.compute_benchmark_records.TimedRow>, windows: std.types.List<gunbc.serving.compute_benchmark_records.Window>) -> std.nat.Nat {
   let long = fn(from, to) { one_if(counted: std.nat.nat_saturating_sub(a: to, b: from) > longest_pause) }
   gunbc.serving.compute_benchmark.total(xs: map(windows, w => {
@@ -100,7 +104,7 @@ fn phase_reading(dmon: String, heat: String, limits: std.types.List<BoardLimit>,
       let fallen = share(part: count(filter(working, r => cell(r, 12) * 2 < usual)), whole: count(b.rows))
       let mean = fn(i) { gunbc.serving.compute_benchmark_records.mean_reading(rows: b.rows, i: i) }
       match limit_at(dmon: dmon, limits: limits, sampled: cards, card: b.card, place: place) { std.optional.Absent => std.optional.Absent, std.optional.Present { value: limit } => std.optional.Present { value: gunbc.serving.phase_limit.PhaseReading {
-        seconds: count(b.rows), unread: count(filter(within, t => !read_in_full(cells: t.cells))) + uneven_samples(within: within, cards: cards) + long_pauses(within: within, windows: windows), cards: count(cards), busy_together: gunbc.serving.compute_benchmark.total(xs: map(phases, p => p.busy_thousandths)) / 1000, busiest: b.busy_thousandths / 1000, power_held: mean(14),
+        seconds: count(b.rows), unread: count(filter(within, t => !read_in_full(cells: t.cells))) + uneven_samples(within: within, cards: cards) + backward_steps(rows: within) + long_pauses(within: within, windows: windows), cards: count(cards), busy_together: gunbc.serving.compute_benchmark.total(xs: map(phases, p => p.busy_thousandths)) / 1000, busiest: b.busy_thousandths / 1000, power_held: mean(14),
         heat_held: gunbc.serving.compute_benchmark_records.slowed_percent(flagged: flagged, fallen: fallen), held_watts: gunbc.serving.compute_benchmark.total(xs: map(b.rows, r => cell(r, 3) * cell(r, 14))) / std.nat.nat_max(a: gunbc.serving.compute_benchmark.total(xs: map(b.rows, r => cell(r, 14))), b: 1),
         power_limit: limit, degrees: mean(4), megahertz: mean(13),
       } } }
@@ -137,14 +141,14 @@ fn rate_over(requests: std.types.List<gunbc.serving.compute_benchmark.PhaseReque
 }
 
 fn run_is_whole(s: SavedTelemetry) -> Bool {
-  let of = fn(phase) { gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: s.requests, phase: phase)) }
-  let cold = of(extdeps.gpu_bench.request_v2.GpuBenchPhasePrime)
-  let warm = of(extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm)
-  count(gunbc.serving.compute_benchmark.run_gaps(requests: s.requests)) == 0 && holds_rounds(requests: cold, rounds: s.rounds.cold, width: s.width) && holds_rounds(requests: warm, rounds: s.rounds.warm, width: s.width)
+  let cold = gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: s.requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime))
+  count(gunbc.serving.compute_benchmark.run_gaps(requests: s.requests)) == 0 && count(gunbc.serving.compute_benchmark.width_gaps(requests: cold)) == 0
+    && holds_rounds(requests: filter(s.requests, q => q.phase == extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), rounds: s.rounds.cold, width: s.width)
+    && holds_rounds(requests: filter(s.requests, q => q.phase == extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), rounds: s.rounds.warm, width: s.width)
 }
 
-fn holds_rounds(requests: std.types.List<gunbc.serving.compute_benchmark.PhaseRequest>, rounds: std.types.List<std.nat.Nat>, width: std.nat.Nat) -> Bool {
-  count(requests) == count(rounds) * width && all(rounds, n => count(filter(requests, q => q.round == n && q.active == width)) == width)
+fn holds_rounds(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>, rounds: std.types.List<std.nat.Nat>, width: std.nat.Nat) -> Bool {
+  count(requests) == count(rounds) * width && all(rounds, n => count(gunbc.serving.compute_benchmark.distinct(xs: map(filter(requests, q => q.round == n && q.n_active == width), q => q.session))) == width)
 }
 
 fn measured_phases(s: SavedTelemetry) -> std.types.List<gunbc.serving.phase_limit.MeasuredPhase> { if run_is_whole(s: s) { phases_of(s: s) } else { [] } }
