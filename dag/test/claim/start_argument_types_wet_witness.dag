@@ -1,0 +1,36 @@
+module test.claim.start_argument_types_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data fixture_entry: String = "dag/test/claim/start_argument_types_fixture.dag"
+
+fn program_path(root: String) -> std.types.FilePath {
+  concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root), "/gunbc") as std.types.FilePath
+}
+
+fn run_words(function: String) -> std.types.List<String> {
+  ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", test.claim.start_argument_types_wet_witness.fixture_entry, "--function", function, "--arg", "node_id=node-1"]
+}
+
+test fn a_nonempty_string_parameter_takes_a_start_argument() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: test.claim.start_argument_types_wet_witness.program_path(root: root),
+    args: test.claim.start_argument_types_wet_witness.run_words(function: "named_cli"),
+    stderr_capture: std.shell_stream_capture.Complete,
+  )
+  run.exit_code == 0
+}
+
+test fn a_minted_identity_parameter_refuses_a_start_argument() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: test.claim.start_argument_types_wet_witness.program_path(root: root),
+    args: test.claim.start_argument_types_wet_witness.run_words(function: "minted_cli"),
+    stderr_capture: std.shell_stream_capture.Complete,
+  )
+  run.exit_code != 0 && string_contains(s: run.stderr, pattern: "which `gunbc run --arg` cannot inhabit")
+}

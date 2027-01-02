@@ -1,0 +1,410 @@
+module test.claim.roadmap.started_entries_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data node: gunbc.planning.piece.MintedIdentity = "node-1" as gunbc.planning.piece.MintedIdentity
+
+data argument_types: std.types.List<String> = ["String", "Int", "Bool", "std.types.NonEmptyStr", "String?"]
+
+type Started { entry: String, functions: std.types.List<String>, arguments: std.types.List<String> }
+
+fn lab() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+}
+
+type FlagValues { previous: String, values: std.types.List<String> }
+
+fn values_of(words: std.types.List<String>, flag: String) -> std.types.List<String> {
+  fold(words, init: test.claim.roadmap.started_entries_witness.FlagValues { previous: "", values: [] }, f: (acc, w) =>
+    test.claim.roadmap.started_entries_witness.FlagValues { previous: w, values: if acc.previous == flag { concat(acc.values, [w]) } else { acc.values } }
+  ).values
+}
+
+fn repository_path(path: String) -> String {
+  match split(s: path, delimiter: "/dag/") |> reverse() |> first() {
+    Present { value: tail } => if tail == path { path } else { concat("dag/", tail) }
+    Absent => path
+  }
+}
+
+fn started(words: std.types.List<String>) -> test.claim.roadmap.started_entries_witness.Started {
+  test.claim.roadmap.started_entries_witness.Started {
+    entry: join(test.claim.roadmap.started_entries_witness.values_of(words: words, flag: "--entry") |> map(p => test.claim.roadmap.started_entries_witness.repository_path(path: p)), " "),
+    functions: test.claim.roadmap.started_entries_witness.values_of(words: words, flag: "--function"),
+    arguments: test.claim.roadmap.started_entries_witness.values_of(words: words, flag: "--arg"),
+  }
+}
+
+fn words_of_line(line: String) -> std.types.List<String> {
+  split(s: line, delimiter: " ") |> filter(w => w != "")
+}
+
+fn words_of_command(reading: extdeps.systemd.systemd_run.SystemdRunCommandReading) -> std.types.List<String> {
+  match reading {
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => extdeps.exec.command.argv_words(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => []
+  }
+}
+
+fn obligation(function: String, arguments: std.types.List<String>) -> test.claim.roadmap.started_entries_witness.Started {
+  test.claim.roadmap.started_entries_witness.started(words: test.claim.roadmap.started_entries_witness.words_of_command(reading: gunbc.roadmap.roadmap_belt_actuate.belt_obligation_unit_command(
+    instance: test.claim.roadmap.started_entries_witness.lab(),
+    unit: "gunbc-started-entries-witness" as std.types.NonEmptyStr,
+    function: function,
+    args: arguments,
+    stop_hook: std.optional.Absent,
+    run_bound: std.measure.second(count: 60),
+  )))
+}
+
+fn required_type_name(node: v2.std.node.Node) -> String {
+  match node.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity } } => v2.std.node.symbol_lexeme(sym: identity)
+    _ =>
+      match v2.std.qualified_name.qualified_name_from_node(root: node) {
+        v2.std.diagnostic.Accepted { value: path, diagnostics: _ } => v2.compiler.module_file_read.qualified_name_text(qn: path)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "a composed type"
+      }
+  }
+}
+
+fn type_name(node: v2.std.node.Node) -> String {
+  match v2.std.optional_layers.type_node_occupancy_child(n: node) {
+    Present { value: payload } => concat(test.claim.roadmap.started_entries_witness.required_type_name(node: payload), "?")
+    Absent => test.claim.roadmap.started_entries_witness.required_type_name(node: node)
+  }
+}
+
+type Parameter { name: String, declared_type: String, has_default: Bool }
+
+fn parameters(declaration: v2.std.node.Node) -> std.types.List<test.claim.roadmap.started_entries_witness.Parameter> {
+  match v2.std.node.arrow_first_positional_target(children: declaration.children) {
+    v2.std.node.FirstPositionalAbsent => []
+    v2.std.node.FirstPositionalFound { target: domain } =>
+      domain.children |> flat_map(e => match e.label {
+        v2.std.node.Authored { name } => match v2.std.node_query.binder_node_parts(n: e.target) {
+          Present { value: parts } => [
+            test.claim.roadmap.started_entries_witness.Parameter {
+              name: v2.std.node.symbol_lexeme(sym: name),
+              declared_type: test.claim.roadmap.started_entries_witness.type_name(node: parts.type_node),
+              has_default: match parts.default { Present { value: _ } => true  Absent => false },
+            },
+          ]
+          Absent => [
+            test.claim.roadmap.started_entries_witness.Parameter { name: v2.std.node.symbol_lexeme(sym: name), declared_type: test.claim.roadmap.started_entries_witness.type_name(node: e.target), has_default: false },
+          ]
+        }
+        _ => []
+      })
+  }
+}
+
+fn module_name(entry: String) -> String {
+  join(split(s: join(split(s: entry, delimiter: ".dag"), ""), delimiter: "/").skip(n: 1), ".")
+}
+
+fn declaration_text(text: String, function: String) -> String? {
+  let parts = split(s: text, delimiter: join(["\nfn ", function, "("], ""))
+  if count(parts) != 2 { none } else {
+    Present { value: join(["fn ", function, "(", join(split(s: join(parts.skip(n: 1), ""), delimiter: "\n}\n").take(n: 1), ""), "\n}\n"], "") }
+  }
+}
+
+fn source(entry: String, declaration: String) -> v2.compiler.module_file_read.HomeModuleCensusRead {
+  let home = test.claim.roadmap.started_entries_witness.module_name(entry: entry)
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.module_file_read.home_module_census_text_read(home: home, file: entry, text: join(["module ", home, "\n\n", declaration], ""), prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      v2.compiler.module_file_read.HomeModuleCensusUnread { home: home, file: entry, cause: "the grammar could not be prepared" }
+  }
+}
+
+fn parameter_findings(function: String, arguments: std.types.List<String>, params: std.types.List<test.claim.roadmap.started_entries_witness.Parameter>) -> std.types.List<String> {
+  let given = arguments |> map(a => join(split(s: a, delimiter: "=").take(n: 1), ""))
+  concat(concat(
+    given |> filter(g => !any(params, p => p.name == g)) |> map(g => join([function, " declares no parameter ", g], "")),
+    params |> filter(p => !p.has_default && !any(given, g => g == p.name)) |> map(p => join([function, " is started without ", p.name], "")),
+  ),
+    params
+      |> filter(p => any(given, g => g == p.name) && !any(test.claim.roadmap.started_entries_witness.argument_types, a => a == p.declared_type))
+      |> map(p => join([function, " declares ", p.name, ": ", p.declared_type, ", which a start line cannot give"], "")),
+  )
+}
+
+fn function_findings(source: v2.compiler.module_file_read.HomeModuleCensusRead, function: String, arguments: std.types.List<String>) -> std.types.List<String> {
+  match source {
+    v2.compiler.module_file_read.HomeModuleCensusUnread { home: _, file, cause } => [join([file, " could not be read: ", cause], "")]
+    v2.compiler.module_file_read.HomeModuleCensusParsed { home: _, file, root, tree: _ } =>
+      match v2.compiler.lexical_scope.module_root_bindings(root: root) |> filter(b => v2.std.node.symbol_lexeme(sym: b.name) == function) |> first() {
+        Absent => [join([file, " declares no ", function], "")]
+        Present { value: member } => test.claim.roadmap.started_entries_witness.parameter_findings(function: function, arguments: arguments, params: test.claim.roadmap.started_entries_witness.parameters(declaration: member.declaration))
+      }
+  }
+}
+
+fn start_findings(entry: String, text: String, start: test.claim.roadmap.started_entries_witness.Started) -> std.types.List<String> {
+  if start.entry != entry { [join(["a start line names the entry '", start.entry, "', not ", entry], "")] }
+  else if count(start.functions) != 1 { [concat("a start line names not exactly one function of ", entry)] }
+  else { start.functions |> flat_map(f => match test.claim.roadmap.started_entries_witness.declaration_text(text: text, function: f) {
+    Absent => [join([entry, " does not declare exactly one ", f], "")]
+    Present { value: declaration } => test.claim.roadmap.started_entries_witness.function_findings(source: test.claim.roadmap.started_entries_witness.source(entry: entry, declaration: declaration), function: f, arguments: start.arguments)
+  }) }
+}
+
+fn findings_over(entry: String, text: String, starts: std.types.List<test.claim.roadmap.started_entries_witness.Started>) -> std.types.List<String> {
+  if count(starts) == 0 { [concat("no start line was given for ", entry)] }
+  else { starts |> flat_map(s => test.claim.roadmap.started_entries_witness.start_findings(entry: entry, text: text, start: s)) }
+}
+
+fn findings(entry: String, starts: std.types.List<test.claim.roadmap.started_entries_witness.Started>) -> std.types.List<String> {
+  let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: entry)
+  if file.success { test.claim.roadmap.started_entries_witness.findings_over(entry: entry, text: file.content, starts: starts) }
+  else { [concat("the entry could not be read: ", entry)] }
+}
+
+fn installed_plan(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
+  gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(
+    spec: spec,
+    plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: spec),
+    source_root: "/src",
+    oidc_now: test.claim.live_deploy.apply_emission_projection.claim_oidc_now_for(spec: spec),
+  )
+}
+
+fn installed_texts(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> std.types.List<String> {
+  match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } =>
+      legs |> flat_map(l => match l {
+        gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest: _, source: gunbc.live_deploy.apply_legs.Payload { bytes } } => [bytes]
+        _ => []
+      })
+  }
+}
+
+fn starts_of_unit(text: String) -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
+  split(s: text, delimiter: "\n")
+    |> filter(l => starts_with(s: l, prefix: "Exec") && std.algebra.string_contains(s: l, pattern: "--function"))
+    |> map(l => test.claim.roadmap.started_entries_witness.started(words: test.claim.roadmap.started_entries_witness.words_of_line(line: l)))
+}
+
+fn installed_starts(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
+  test.claim.roadmap.started_entries_witness.installed_texts(plan: test.claim.roadmap.started_entries_witness.installed_plan(row: row)) |> flat_map(text => test.claim.roadmap.started_entries_witness.starts_of_unit(text: text))
+}
+
+fn findings_by_entry(starts: std.types.List<test.claim.roadmap.started_entries_witness.Started>) -> std.types.List<String> {
+  std.list.distinct_by_key(xs: starts, key: s => s.entry)
+    |> flat_map(e => test.claim.roadmap.started_entries_witness.findings(entry: e.entry, starts: starts |> filter(s => s.entry == e.entry)))
+}
+
+fn obligation_starts() -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
+  [
+    test.claim.roadmap.started_entries_witness.obligation(
+      function: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_function,
+      arguments: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_obligations_arguments(node_id: test.claim.roadmap.started_entries_witness.node, attempt_key: "att-1"),
+    ),
+    test.claim.roadmap.started_entries_witness.obligation(
+      function: gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_function,
+      arguments: gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_arguments(kind: gunbc.roadmap.roadmap_belt_obligation.LaunchObligation),
+    ),
+    test.claim.roadmap.started_entries_witness.obligation(
+      function: gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_function,
+      arguments: gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_arguments(node_id: test.claim.roadmap.started_entries_witness.node, attempt_key: "att-1", step: gunbc.roadmap.roadmap_spawn_mode.StepVerify, expected_head: "abc"),
+    ),
+  ]
+}
+
+fn worker_starts() -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
+  let instance = test.claim.roadmap.started_entries_witness.lab()
+  let hook = "+/bin/true" as std.types.NonEmptyStr
+  concat(
+    [gunbc.roadmap.dispatch_worker_run_argv.gunbc_harness_worker_function, gunbc.roadmap.dispatch_worker_run_argv.gunbc_harness_worker_resume_function] |> map(f =>
+      test.claim.roadmap.started_entries_witness.started(words: gunbc.roadmap.dispatch_worker_run_argv.gunbc_harness_spawn_argv(
+        function: f, gunbc_program: "/opt/gunbc", repo_root: "/opt/repo", worktree_path: "/opt/w", brief: "brief", timeout_program: "/usr/bin/timeout",
+        request_scratch_path: "/opt/r", events_path: "/opt/e", attempt_identity: "a", alignment_chain_fingerprint: "c", supervision_prompt: "p", supervision_dir: "/opt/s",
+      ))),
+    [
+      gunbc.roadmap.roadmap_dispatch_actuator.dispatch_review_unit_command(
+        instance: instance, node_id: test.claim.roadmap.started_entries_witness.node, attempt_key: "att-1", worktree_path: "/opt/w", brief: "brief", head_sha: "abc", criterion_key: "conformance-external-facts", exit_hook: hook,
+      ),
+      gunbc.roadmap.roadmap_dispatch_actuator.dispatch_audit_unit_command(
+        instance: instance, node_id: test.claim.roadmap.started_entries_witness.node, attempt_key: "att-1", worktree_path: "/opt/w", brief: "brief", head_sha: "abc", exit_hook: hook,
+      ),
+    ] |> map(c => test.claim.roadmap.started_entries_witness.started(words: test.claim.roadmap.started_entries_witness.words_of_command(reading: c))),
+  )
+}
+
+fn closing_contract_starts() -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
+  match gunbc.roadmap.roadmap_execution_contract.validation_operation_command(
+    validation: gunbc.roadmap.roadmap_execution_contract.ClosingContractAuthoringValidation { target: "example-node" as std.types.NonEmptyStr },
+    environment: gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
+      realizations: [
+        gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+          capability: gunbc.roadmap.roadmap_execution_contract.GunbcClaimRunnerCapability,
+          executable: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
+          identity_args: ["--help"],
+          identity_contains: "A causal compiler" as std.types.NonEmptyStr,
+          ensure_policy: gunbc.ensure.EnsureObserveOnly,
+        },
+      ],
+    },
+    source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
+  ) {
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandBuilt { command } => [test.claim.roadmap.started_entries_witness.started(words: command.args)]
+    _ => []
+  }
+}
+
+fn remote_build_starts() -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
+  let program = "/opt/gunbc" as std.types.NonEmptyStr
+  let root = "/opt/repo" as std.types.NonEmptyStr
+  let seconds = "60" as std.types.NonEmptyStr
+  let handed = gunbc.compute.remote_build_wire.remote_build_attempt_hand_off(
+    hand_off: gunbc.compute.remote_build_wire.remote_build_serve_hand_off(
+      serve_binary: program, repo_root: root, host: "host-1", leg_ceiling: seconds, command_seconds: seconds, accept_instant: "1" as std.types.NonEmptyStr,
+    ),
+    attempt_key: "att-1" as std.types.NonEmptyStr,
+    attempt_ordinal: 1,
+  )
+  [
+    gunbc.compute.remote_build_wire.remote_build_serve_front_door_run_words(serve_binary: program, repo_root: root, host: "host-1", leg_ceiling: seconds, command_seconds: seconds) |> map(w => w as String),
+    gunbc.compute.remote_build_wire.remote_build_staged_hand_off_arguments(hand_off: handed, path: "/opt/p"),
+  ] |> map(words => test.claim.roadmap.started_entries_witness.started(words: words))
+}
+
+fn calibration_start(function: std.types.NonEmptyStr, arguments: std.types.List<String>) -> test.claim.roadmap.started_entries_witness.Started {
+  test.claim.roadmap.started_entries_witness.Started { entry: "dag/gunbc/instruments/fabric_ci_evidence.dag", functions: [function as String], arguments: arguments }
+}
+
+fn calibration_starts() -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
+  let path = ["path=/opt/value"]
+  let wire = ["wire=w"]
+  gunbc.instruments.fabric_ci_evidence.fabric_ci_calibration_steps() |> flat_map(step => match step {
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationExpectStatus { function, status: _ } => [test.claim.roadmap.started_entries_witness.calibration_start(function: function, arguments: [])]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationTransportAssert { producer, coordinate: _, assertion } =>
+      [test.claim.roadmap.started_entries_witness.calibration_start(function: producer, arguments: path), test.claim.roadmap.started_entries_witness.calibration_start(function: assertion, arguments: wire)]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationTransportCrossRed { producer, coordinate: _, wrong_assertion } =>
+      [test.claim.roadmap.started_entries_witness.calibration_start(function: producer, arguments: path), test.claim.roadmap.started_entries_witness.calibration_start(function: wrong_assertion, arguments: wire)]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationDiagnosticNotChannel { function, coordinate: _ } => [test.claim.roadmap.started_entries_witness.calibration_start(function: function, arguments: path)]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationAlteredByteRed { producer, coordinate: _, assertion } =>
+      [test.claim.roadmap.started_entries_witness.calibration_start(function: producer, arguments: path), test.claim.roadmap.started_entries_witness.calibration_start(function: assertion, arguments: wire)]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationAssertionRed { function } => [test.claim.roadmap.started_entries_witness.calibration_start(function: function, arguments: [])]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationWriteFailureRed { function, path: _ } => [test.claim.roadmap.started_entries_witness.calibration_start(function: function, arguments: path)]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationIgnoredWriteRed { function, coordinate: _ } => [test.claim.roadmap.started_entries_witness.calibration_start(function: function, arguments: path)]
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationDeleteProjectionArmRed { subject: _, selector: _ } => []
+    gunbc.instruments.fabric_ci_evidence.FabricCiCalibrationFinalAssertion { function } => [test.claim.roadmap.started_entries_witness.calibration_start(function: function, arguments: [])]
+  })
+}
+
+data fixture_entry: String = "dag/fixture/entry.dag"
+
+fn fixture_text() -> String {
+  join([
+    "module fixture.entry", "",
+    "fn admitted_cli(node_id: std.types.NonEmptyStr, attempt_key: String, count: Int, wet: Bool) -> Bool {", "  true", "}", "",
+    "fn minted_cli(node_id: gunbc.planning.piece.MintedIdentity) -> Bool {", "  true", "}", "",
+    "fn optional_cli(path: String?, node_id: gunbc.planning.piece.MintedIdentity?) -> Bool {", "  true", "}", "",
+  ], "\n")
+}
+
+fn fixture_findings(line: String) -> std.types.List<String> {
+  test.claim.roadmap.started_entries_witness.findings_over(entry: test.claim.roadmap.started_entries_witness.fixture_entry, text: test.claim.roadmap.started_entries_witness.fixture_text(), starts: [test.claim.roadmap.started_entries_witness.started(words: test.claim.roadmap.started_entries_witness.words_of_line(line: line))])
+}
+
+test fn a_start_line_with_its_declared_arguments_holds() -> Bool {
+  test.claim.roadmap.started_entries_witness.fixture_findings(line: "gunbc run --entry /opt/repo/dag/fixture/entry.dag --function admitted_cli --arg node_id=n --arg attempt_key=a=b --arg count=1 --arg wet=true") == []
+}
+
+test fn a_parameter_a_start_line_cannot_give_is_found() -> Bool {
+  test.claim.roadmap.started_entries_witness.fixture_findings(line: "gunbc run --entry dag/fixture/entry.dag --function minted_cli --arg node_id=n")
+    == ["minted_cli declares node_id: gunbc.planning.piece.MintedIdentity, which a start line cannot give"]
+}
+
+test fn an_optional_parameter_is_read_by_what_it_may_hold() -> Bool {
+  test.claim.roadmap.started_entries_witness.fixture_findings(line: "gunbc run --entry dag/fixture/entry.dag --function optional_cli --arg path=p --arg node_id=n")
+    == ["optional_cli declares node_id: gunbc.planning.piece.MintedIdentity?, which a start line cannot give"]
+}
+
+test fn an_argument_no_parameter_declares_and_a_missing_one_are_found() -> Bool {
+  test.claim.roadmap.started_entries_witness.fixture_findings(line: "gunbc run --entry dag/fixture/entry.dag --function admitted_cli --arg node=n --arg attempt_key=a --arg count=1 --arg wet=true")
+    == ["admitted_cli declares no parameter node", "admitted_cli is started without node_id"]
+}
+
+test fn a_function_the_entry_does_not_declare_is_found() -> Bool {
+  count(test.claim.roadmap.started_entries_witness.fixture_findings(line: "gunbc run --entry dag/fixture/entry.dag --function absent_cli")) == 1
+}
+
+test fn a_declaration_that_cannot_be_parsed_is_found() -> Bool {
+  count(test.claim.roadmap.started_entries_witness.findings_over(entry: test.claim.roadmap.started_entries_witness.fixture_entry, text: "module fixture.entry\n\nfn broken_cli(a: String -> Bool {\n  true\n}\n", starts: [test.claim.roadmap.started_entries_witness.started(words: ["gunbc", "run", "--entry", test.claim.roadmap.started_entries_witness.fixture_entry, "--function", "broken_cli", "--arg", "a=1"])])) == 1
+}
+
+test fn a_start_line_without_an_entry_is_found() -> Bool {
+  test.claim.roadmap.started_entries_witness.fixture_findings(line: "gunbc run --function admitted_cli") == ["a start line names the entry '', not dag/fixture/entry.dag"]
+}
+
+test fn an_empty_list_of_start_lines_is_found() -> Bool {
+  test.claim.roadmap.started_entries_witness.findings_over(entry: test.claim.roadmap.started_entries_witness.fixture_entry, text: test.claim.roadmap.started_entries_witness.fixture_text(), starts: []) == ["no start line was given for dag/fixture/entry.dag"]
+}
+
+test fn the_belt_entries_take_what_their_start_lines_give() -> Bool {
+  test.claim.roadmap.started_entries_witness.findings(entry: gunbc.live_deploy.spec.roadmap_belt_entry_file, starts: test.claim.roadmap.started_entries_witness.obligation_starts()) == []
+}
+
+fn host_facts_are_missing(row: gunbc.live_deploy.desired.DesiredDeployment) -> Bool {
+  match gunbc.live_deploy.desired.selected_deployment_spec(row: row).target.lab_plan {
+    gunbc.live_deploy.lab_host_plan.LabPlanRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+test fn every_deployment_whose_host_facts_are_recorded_gives_start_lines() -> Bool {
+  let roster = gunbc.live_deploy.desired.desired_deployment_roster()
+  any(roster, row => !test.claim.roadmap.started_entries_witness.host_facts_are_missing(row: row))
+    && roster |> all(row => test.claim.roadmap.started_entries_witness.host_facts_are_missing(row: row) || count(test.claim.roadmap.started_entries_witness.installed_starts(row: row)) > 0)
+}
+
+test fn the_installed_entries_take_what_their_start_lines_give() -> Bool {
+  test.claim.roadmap.started_entries_witness.findings_by_entry(starts: gunbc.live_deploy.desired.desired_deployment_roster() |> flat_map(row => test.claim.roadmap.started_entries_witness.installed_starts(row: row))) == []
+}
+
+test fn the_worker_entries_take_what_their_start_lines_give() -> Bool {
+  test.claim.roadmap.started_entries_witness.findings(entry: gunbc.roadmap.dispatch_worker_run_argv.gunbc_harness_worker_entry, starts: test.claim.roadmap.started_entries_witness.worker_starts()) == []
+}
+
+test fn the_closing_contract_entry_takes_what_its_start_line_gives() -> Bool {
+  test.claim.roadmap.started_entries_witness.findings(entry: gunbc.roadmap.roadmap_execution_contract.closing_contract_authoring_entry as String, starts: test.claim.roadmap.started_entries_witness.closing_contract_starts()) == []
+}
+
+test fn the_remote_build_entries_take_what_their_start_lines_give() -> Bool {
+  count(test.claim.roadmap.started_entries_witness.remote_build_starts()) == 2 && test.claim.roadmap.started_entries_witness.findings_by_entry(starts: test.claim.roadmap.started_entries_witness.remote_build_starts()) == []
+}
+
+test fn the_calibration_entries_take_what_their_steps_give() -> Bool {
+  count(test.claim.roadmap.started_entries_witness.calibration_starts()) > 0 && test.claim.roadmap.started_entries_witness.findings_by_entry(starts: test.claim.roadmap.started_entries_witness.calibration_starts()) == []
+}
+
+test fn a_bad_start_line_outside_exec_start_is_found() -> Bool {
+  let unit = join([
+    "[Service]",
+    "ExecStart=/opt/gunbc run --source-root dag --entry dag/fixture/entry.dag --function admitted_cli --arg node_id=n --arg attempt_key=a --arg count=1 --arg wet=true",
+    "ExecStartPre=-/opt/gunbc run --source-root dag --entry dag/fixture/entry.dag --function minted_cli --arg node_id=n",
+    "ExecStopPost=/bin/true",
+  ], "\n")
+  test.claim.roadmap.started_entries_witness.findings_over(entry: test.claim.roadmap.started_entries_witness.fixture_entry, text: test.claim.roadmap.started_entries_witness.fixture_text(), starts: test.claim.roadmap.started_entries_witness.starts_of_unit(text: unit))
+    == ["minted_cli declares node_id: gunbc.planning.piece.MintedIdentity, which a start line cannot give"]
+}
+
+test fn the_replay_entry_takes_what_its_start_line_gives() -> Bool {
+  let object = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  match gunbc.dispatch_replay_recording.recording_id_decode(text: join([object, object, "0", "success", "captured"], ".")) {
+    gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => false
+    gunbc.dispatch_replay_recording.RecordingIdDecoded { id } =>
+      test.claim.roadmap.started_entries_witness.findings(
+        entry: gunbc.roadmap.roadmap_dispatch_actuator.gunbc_replay_worker_entry,
+        starts: [test.claim.roadmap.started_entries_witness.started(words: gunbc.roadmap.roadmap_dispatch_actuator.gunbc_replay_spawn_argv(gunbc_program: "/opt/gunbc", repo_root: "/opt/repo", worktree_path: "/opt/w", recording_id: id))],
+      ) == []
+  }
+}
