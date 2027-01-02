@@ -302,6 +302,32 @@ data unimported_name_endpoint_source: String = fixture_lines(lines: [
   "}"
 ])
 
+data unimported_name_endpoint_declared_source: String = fixture_lines(lines: [
+  "module sepa_unimported_endpoint",
+  "",
+  "import extdeps.transports.rest { RestResult }",
+  "",
+  "import test.fixture.endpoint_authority.api { default_api_base, unimported_api_base }",
+  "",
+  "service test.Svc {",
+  "  config {",
+  "    endpoint: unimported_api_base",
+  "  }",
+  "  operation GetItems {",
+  "    output {",
+  "      items: List<String>",
+  "    }",
+  "    transport rest { method: GET, path: \"/items\" }",
+  "    response {",
+  "      200 => List<String>",
+  "    }",
+  "    mock_response {",
+  "      200 => [\"a\"] \"items\"",
+  "    }",
+  "  }",
+  "}"
+])
+
 data computed_expression_endpoint_source: String = test.claim.service_endpoint_supply_fixtures.fixture_lines(lines: [
   "module sepa_computed_endpoint",
   "",
@@ -319,7 +345,7 @@ data computed_expression_endpoint_source: String = test.claim.service_endpoint_s
   "    output {",
   "      items: List<String>",
   "    }",
-  "    transport rest { method: GET, path: \"/items\" }",
+  "    transport rest { method: extdeps.ietf.http_semantics.GET, path: \"/items\" }",
   "    response {",
   "      200 => List<String>",
   "    }",
@@ -347,7 +373,7 @@ data computed_endpoint_written_source: String = test.claim.service_endpoint_supp
   "    output {",
   "      items: List<String>",
   "    }",
-  "    transport rest { method: GET, path: \"/items\" }",
+  "    transport rest { method: extdeps.ietf.http_semantics.GET, path: \"/items\" }",
   "    response {",
   "      200 => List<String>",
   "    }",
