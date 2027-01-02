@@ -234,3 +234,15 @@ test fn w_the_release_failure_text_says_when_the_answer_was_not_recorded() -> Bo
   let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: events_path())
   std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head) && std.algebra.string_contains(s: text, pattern: events_path())
 }
+
+test fn z_probe_write_only() -> Bool {
+  frame_of(handler: released_handler, claim: fn() { extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/run/gunbc/sol/probe", content: "p", expect: gunbc.output_policy.ExpectSuccess).success })
+}
+
+test fn z_probe_teardown_record_only() -> Bool {
+  frame_of(handler: released_handler, claim: fn() { gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: sol_capture_path, act: "probe") })
+}
+
+test fn z_probe_deactivate_only() -> Bool {
+  frame_of(handler: released_handler, claim: fn() { extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(bmc_host: "bmc.test.invalid" as std.types.NonEmptyStr, username: sol_dry_user, password_file: sol_dry_password_file, retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent)).exit_code == 0 })
+}
