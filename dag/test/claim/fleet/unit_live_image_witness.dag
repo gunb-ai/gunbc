@@ -1282,14 +1282,13 @@ type UnitModelAnswer = UnitModelAnswered { model: UnitModel, observation: extdep
 data unit_runner_principal: String = "ci"
 
 fn unit_export_host_token() -> String {
-  let target = gunbc.host.boot_medium.bmc_boot_image_export.target
-  join([target.principal as String, "@", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: target) as String], "")
+  gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: gunbc.host.boot_medium.bmc_boot_image_export.target) as String
 }
 
 fn unit_edge_host_token() -> String {
   match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_subject(host: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host) {
     gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeSubjectAdmitted { target: t } =>
-      join([t.principal as String, "@", gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: t) as String], "")
+      gunbc.fleet.fleet_known_hosts_anchor.ssh_target_destination(target: t) as String
     _ => ""
   }
 }
