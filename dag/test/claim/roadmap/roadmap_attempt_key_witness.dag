@@ -1,0 +1,39 @@
+module test.claim.roadmap.roadmap_attempt_key_witness
+
+
+data not_minted: String = "some_cli: the identity given is not a minted item identity"
+
+data not_a_segment: String = "some_cli: the identity given cannot stand as one path segment"
+
+fn reason_over(text: std.types.NonEmptyStr) -> String {
+  match gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "some_cli", text: text, continuation: identity =>
+    std.process.exit_failure(reason: concat("received ", identity as String))
+  ) {
+    std.process.ExitSuccess => "succeeded"
+    std.process.ExitFailure { code: _, reason } => reason
+  }
+}
+
+test fn a_minted_identity_arrives_unchanged() -> Bool {
+  test.claim.roadmap.roadmap_attempt_key_witness.reason_over(text: "rn_0123456789ABCDEFGHJKMNPQRS") == "received rn_0123456789ABCDEFGHJKMNPQRS"
+}
+
+test fn a_minted_fixture_identity_arrives_unchanged() -> Bool {
+  test.claim.roadmap.roadmap_attempt_key_witness.reason_over(text: "rnfx_SOMEFIXTURE") == "received rnfx_SOMEFIXTURE"
+}
+
+test fn a_text_that_is_not_minted_refuses_with_the_name_of_the_entry() -> Bool {
+  test.claim.roadmap.roadmap_attempt_key_witness.reason_over(text: "n") == test.claim.roadmap.roadmap_attempt_key_witness.not_minted
+    && test.claim.roadmap.roadmap_attempt_key_witness.reason_over(text: "rn_") == test.claim.roadmap.roadmap_attempt_key_witness.not_minted
+}
+
+test fn an_identity_that_cannot_stand_in_a_path_refuses_with_the_name_of_the_entry() -> Bool {
+  test.claim.roadmap.roadmap_attempt_key_witness.reason_over(text: "rn_../x") == test.claim.roadmap.roadmap_attempt_key_witness.not_a_segment
+}
+
+test fn a_refusal_does_not_show_the_text() -> Bool {
+  ["marker-7", "rn_../marker-7"] |> all(text => {
+    let reason = test.claim.roadmap.roadmap_attempt_key_witness.reason_over(text: text as std.types.NonEmptyStr)
+    starts_with(s: reason, prefix: "some_cli: ") && !string_contains(s: reason, pattern: "marker-7")
+  })
+}
