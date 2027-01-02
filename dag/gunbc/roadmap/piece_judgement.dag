@@ -178,6 +178,37 @@ fn read_verdict(request: Request, tests: std.types.List<gunbc.roadmap.piece_judg
   }
 }
 
+fn same_tests(checks: std.types.List<String>, current: String, kept: String, base: String, main: String) -> Bool {
+  match gunbc.roadmap.piece_judgement.test_edits(moved: map(checks, c => gunbc.roadmap.piece_judge.Moved { check: c, tests: [c] }), current: current, kept: kept, base: base, main: main) {
+    gunbc.roadmap.piece_judgement.EditsRead { edits } => count(edits) > 0 && all(edits, e => e.text == "")
+    _ => false
+  }
+}
+
+fn unproven_at_its_merge(request: Request, places: Places, current: String, undone_at: String, run: fn(String, std.types.List<gunbc.roadmap.piece_judge.Target>) -> gunbc.roadmap.piece_judge.Answer) -> Bool {
+  match if count(request.merges) == 1 { request.merges |> first } else { none } {
+    Absent => false
+    Present { value: merge } => {
+      let dir = concat(places.scratch, "/unproven-at-merge")
+      let made = extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath)
+      if !made.success { false }
+      else { match gunbc.roadmap.piece_control.build(source: places.source, evidence: places.evidence, dir: dir, main: merge, merges: [merge], paths: places.paths) {
+        gunbc.roadmap.piece_control.ControlReady { main, control, red_at: _, change: _ } =>
+          gunbc.roadmap.piece_control.takes_out_all_of(dir: main, merge: merge, paths: places.paths)
+            && gunbc.roadmap.piece_control.takes_out_the_same(dir: current, merge: merge, red_at: undone_at, main: request.main, paths: places.paths)
+            && gunbc.roadmap.piece_judgement.same_tests(checks: request.tests, current: current, kept: main, base: merge, main: request.main)
+            && gunbc.roadmap.piece_judge.unproven(pairs: gunbc.roadmap.piece_judgement.pairs(checks: request.tests, main: main, merged: main, control: control, kept: main, run: run))
+        _ => false
+      } }
+    }
+  }
+}
+
+fn unclear_verdict(request: Request, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, missing: std.types.List<String>, proves_nothing: Bool, red_at: String, base: String) -> extdeps.languages.json.emit.JsonValue {
+  if proves_nothing { gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: concat(["No required test fails without the work, on main or where it merged; the piece has to name one that does"], missing), red_at: red_at, base: base) }
+  else { gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at, base: base) }
+}
+
 fn judge(
   request: Request,
   places: Places,
@@ -191,10 +222,12 @@ fn judge(
   else { match gunbc.roadmap.piece_control.place(source: places.source, evidence: places.evidence, dir: places.scratch, main: request.main, merges: request.merges, paths: places.paths) {
     gunbc.roadmap.piece_control.NoPlace { why } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: [], missing: [why], red_at: "")
     gunbc.roadmap.piece_control.NotPlaced { reason } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: [reason], red_at: "")
-    gunbc.roadmap.piece_control.Placed { current, with_work, without_work, kept, base, red_at, change } =>
-      match gunbc.roadmap.piece_judge.assess(pairs: gunbc.roadmap.piece_judgement.pairs(checks: request.tests, main: current, merged: with_work, control: without_work, kept: kept, run: run)) {
+    gunbc.roadmap.piece_control.Placed { current, with_work, without_work, kept, base, red_at, change } => {
+      let compared = gunbc.roadmap.piece_judgement.pairs(checks: request.tests, main: current, merged: with_work, control: without_work, kept: kept, run: run)
+      match gunbc.roadmap.piece_judge.assess(pairs: compared) {
         gunbc.roadmap.piece_judge.Rejected { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at, base: base)
-        gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at, base: base)
+        gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.unclear_verdict(request: request, tests: tests, missing: missing, red_at: red_at, base: base,
+          proves_nothing: gunbc.roadmap.piece_judge.unproven(pairs: compared) && gunbc.roadmap.piece_judgement.unproven_at_its_merge(request: request, places: places, current: current, undone_at: red_at, run: run))
         gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.Proven { tests, moved } => match gunbc.roadmap.piece_judgement.tests_still_ask(moved: moved, edits: gunbc.roadmap.piece_judgement.test_edits(moved: moved, current: current, kept: kept, base: base, main: request.main), ask: ask, model: model) {
           gunbc.roadmap.piece_reading.Accepts => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_judgement.work_and_uses(goal: request.goal, change: change, ask: ask, model: model,
@@ -203,6 +236,7 @@ fn judge(
           unsettled => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: unsettled)
         }
       }
+    }
   } }
 }
 
