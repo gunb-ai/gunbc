@@ -7,13 +7,7 @@ pub use crate::v1_compiler_dag_collect_support::{
 pub use crate::v1_compiler_infer_items::{ResolvedGraph, TypedModule};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::ExprData::*;
-use crate::v1_std_core::InferredNode::*;
-use crate::v1_std_core::MatchPattern::*;
 pub use crate::v1_std_core::{Connective, ExprData, InferredNode, MatchPattern, Node};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -32,16 +26,11 @@ pub fn is_module_shell_node(n: Rc<Node>) -> bool {
         && (n.body.clone() == std::option::Option::None))
         && (n.transport.clone() == std::option::Option::None))
         && ((n.uses.clone().len() as i64) == 0))
-        && {
-            let mut __all = true;
-            for p in n.params.clone().iter().cloned() {
-                if !(is_import_slot_node(p.clone())) {
-                    __all = false;
-                    break;
-                }
-            }
-            __all
-        })
+        && n.params
+            .clone()
+            .iter()
+            .cloned()
+            .all(|p| is_import_slot_node(p.clone())))
 }
 
 pub fn dag_node_key(node: Rc<Node>) -> String {
@@ -187,28 +176,17 @@ pub fn dag_collect_insert_slots(node: Rc<Node>, slots: Rc<DagCollectTable>) -> R
             Some(b) => b.clone(),
             std::option::Option::None => Rc::new(vec![]),
         };
-        if ({
-            let mut __found = false;
-            for slot in bucket.iter().cloned() {
-                if v1_rt::rc_ptr_eq(slot.node.clone(), node.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        } || {
-            let mut __found = false;
-            for slot in bucket.iter().cloned() {
-                if crate::v1_compiler_dag_collect_support::dag_node_value_eq(
+        if (bucket
+            .iter()
+            .cloned()
+            .any(|slot| v1_rt::rc_ptr_eq(slot.node.clone(), node.clone()))
+            || bucket.iter().cloned().any(|slot| {
+                crate::v1_compiler_dag_collect_support::dag_node_value_eq(
                     slot.node.clone(),
                     node.clone(),
-                ) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }) {
+                )
+            }))
+        {
             slots.clone()
         } else {
             {
@@ -241,14 +219,10 @@ pub fn dag_node_id_scan(
 ) -> Option<String> {
     {
         loop {
-            #[allow(unused_mut)]
-            let mut entries = __tco_loop_entries;
-            #[allow(unused_mut)]
-            let mut node = __tco_loop_node;
-            #[allow(unused_mut)]
-            let mut index = __tco_loop_index;
-            #[allow(unused_mut)]
-            let mut by_pointer = __tco_loop_by_pointer;
+            let entries = __tco_loop_entries;
+            let node = __tco_loop_node;
+            let index = __tco_loop_index;
+            let by_pointer = __tco_loop_by_pointer;
             match entries.clone().get((index.clone()) as usize).cloned() {
                 Some(entry) => {
                     if ((by_pointer.clone() && v1_rt::rc_ptr_eq(entry.node.clone(), node.clone()))
@@ -261,14 +235,12 @@ pub fn dag_node_id_scan(
                         break Some(entry.id.clone());
                     } else {
                         {
-                            let __tco_0 = entries;
-                            let __tco_1 = node;
-                            let __tco_2 = v1_rt::int_add(index, 1);
-                            let __tco_3 = by_pointer;
-                            __tco_loop_entries = __tco_0;
-                            __tco_loop_node = __tco_1;
-                            __tco_loop_index = __tco_2;
-                            __tco_loop_by_pointer = __tco_3;
+                            (
+                                __tco_loop_entries,
+                                __tco_loop_node,
+                                __tco_loop_index,
+                                __tco_loop_by_pointer,
+                            ) = (entries, node, v1_rt::int_add(index, 1), by_pointer);
                             continue;
                         }
                     }

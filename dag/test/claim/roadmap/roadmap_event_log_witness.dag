@@ -889,3 +889,15 @@ test fn roadmap_standing_key_export_matches_the_fold() -> Bool {
 test fn roadmap_standing_key_rung_is_carried_and_unreached() -> Bool {
   !std.dissolution.dissolution_is_bound(condition: gunbc.roadmap.roadmap_authority_fixture.roadmap_node_standing_keys_next_rung)
 }
+
+test fn grouping_preserves_first_seen_order_interleaving_and_duplicates() -> Bool {
+  let other = "rn_FIXTURE_ANOTHER_NODE" as gunbc.planning.piece.MintedIdentity
+  let a = self_claim(parent: none, author: human_principal(), at: "t1")
+  let b = roster_retired_event(id: other, reason: "fixture" as std.types.NonEmptyStr, at: "t2")
+  let c = self_claim(parent: Present { value: a.id }, author: human_principal(), at: "t3")
+  let index = gunbc.roadmap.roadmap_event_log.events_by_identity(envs: [a, b, c, b])
+  index.identities == [demo_identity(), other]
+    && gunbc.roadmap.roadmap_event_log.events_for_identity(index: index, identity: demo_identity()) == [a, c]
+    && gunbc.roadmap.roadmap_event_log.events_for_identity(index: index, identity: other) == [b, b]
+    && count(gunbc.roadmap.roadmap_event_log.events_for_identity(index: index, identity: "rn_FIXTURE_MISSING" as gunbc.planning.piece.MintedIdentity)) == 0
+}

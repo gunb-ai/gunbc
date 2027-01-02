@@ -53,10 +53,6 @@ fn emitted_workspace_crate_dir(package: String) -> String {
   concat("src/v1/", package)
 }
 
-fn emitted_workspace_lookup(m: Map<String, String>, key: String) -> std.optional.Optional<String> {
-  map_get(m, key)
-}
-
 fn emitted_workspace_without_runtime(graph: EmittedModuleGraph) -> EmittedModuleGraph {
   EmittedModuleGraph {
     modules: graph.modules |> filter(m => (m as String) != gunbc.rust_emitted_edge.rust_runtime_prelude_module),
@@ -149,30 +145,25 @@ fn emitted_workspace_red(
       std.optional.Absent =>
         match edge.provenance {
           gunbc.rust_emitted_edge.SemanticSourceReference =>
-            match edge.to {
-              gunbc.rust_emitted_edge.EmittedCrateRootTarget => std.optional.Absent
-              gunbc.rust_emitted_edge.EmittedModuleTarget { module: to_module } =>
-                match emitted_workspace_unit_of(assignment: assignment, module: edge.from) {
+            match emitted_workspace_unit_of(assignment: assignment, module: edge.from) {
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: from_unit } =>
+                match emitted_workspace_unit_of(assignment: assignment, module: edge.to) {
                   std.optional.Absent => std.optional.Absent
-                  std.optional.Present { value: from_unit } =>
-                    match emitted_workspace_unit_of(assignment: assignment, module: to_module) {
-                      std.optional.Absent => std.optional.Absent
-                      std.optional.Present { value: to_unit } =>
-                        if from_unit != to_unit && emitted_workspace_edge_is_irredundant(unit_edges: unit_edges, from_unit: from_unit, to_unit: to_unit) {
-                          std.optional.optional_present(
-                            value: EmittedWorkspaceRedDrop {
-                              package: emitted_workspace_package(unit_id: from_unit),
-                              dropped_package: emitted_workspace_package(unit_id: to_unit),
-                              from_module: edge.from,
-                              to_module: to_module
-                            }
-                          )
-                        } else { std.optional.Absent }
-                    }
+                  std.optional.Present { value: to_unit } =>
+                    if from_unit != to_unit && emitted_workspace_edge_is_irredundant(unit_edges: unit_edges, from_unit: from_unit, to_unit: to_unit) {
+                      std.optional.optional_present(
+                        value: EmittedWorkspaceRedDrop {
+                          package: emitted_workspace_package(unit_id: from_unit),
+                          dropped_package: emitted_workspace_package(unit_id: to_unit),
+                          from_module: edge.from,
+                          to_module: edge.to
+                        }
+                      )
+                    } else { std.optional.Absent }
                 }
             }
           gunbc.rust_emitted_edge.RuntimePrelude => std.optional.Absent
-          gunbc.rust_emitted_edge.ReexportFacade => std.optional.Absent
           gunbc.rust_emitted_edge.DeclaredImport => std.optional.Absent
           gunbc.rust_emitted_edge.InlinePathReference => std.optional.Absent
           gunbc.rust_emitted_edge.ServiceRuntimeSurface => std.optional.Absent
@@ -206,7 +197,6 @@ fn emitted_workspace_is_source_edge(edge: gunbc.rust_emitted_edge.EmittedEdge) -
     gunbc.rust_emitted_edge.DeclaredImport => true
     gunbc.rust_emitted_edge.InlinePathReference => true
     gunbc.rust_emitted_edge.RuntimePrelude => false
-    gunbc.rust_emitted_edge.ReexportFacade => false
     gunbc.rust_emitted_edge.SemanticSourceReference => false
     gunbc.rust_emitted_edge.ServiceRuntimeSurface => false
   }

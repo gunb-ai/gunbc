@@ -34,11 +34,15 @@ fn plan_refuses_with_capture_owed(plan: gunbc.roadmap.roadmap_attempt_continuati
   }
 }
 
-test fn audited_continuation_plan_refuses_owed_capture_by_execution() -> Bool {
+test fn audited_continuation_plan_owes_the_capture_to_the_belt_commit_pass() -> Bool {
   let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(
-    obs: prior_for(gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" })
+    obs: test.claim.factory_attempt_execution_on_fabric_audit_witness.prior_for(gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" })
   )
-  plan_refuses_with_capture_owed(plan: plan)
+  (match plan {
+    gunbc.roadmap.roadmap_attempt_continuation.BeltOwedStep { reason, attempt_key, awaited } =>
+      attempt_key == "a1" && awaited == "the belt's own commit pass, which settles the owed capture" && reason.contains("the belt's own commit pass owes that capture")
+    _ => false
+  })
 }
 
 test fn audited_continuation_plan_not_owed_when_capture_recorded() -> Bool {

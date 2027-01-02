@@ -28,8 +28,44 @@ test data returned_maps_keep_the_target_vector: gunbc.instruments.multi_module_c
       )
     ),
     emitted_file: "src/storage_probe_retained.rs",
-    includes: ["let mut __result = Vec::new()", "Rc::new("],
-    excludes: ["std::vec::Vec::new()", ".into_iter()"]
+    includes: ["Rc::new(", ".map(|x|", ".collect::<Vec<_>>()"],
+    excludes: ["std::vec::Vec", ".into_iter()", "__result"]
+  )
+
+test data a_returned_projection_collects_the_values_into_its_target_vector: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.amounts\nimport std.types { List, Int }\ntype Row { amount: Int }\nfn amounts(xs: List<Row>) -> List<Int> { xs |> map(x => x.amount) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_amounts.rs",
+    includes: ["Rc::new(", ".map(|x|", "x.amount", ".collect::<Vec<_>>()"],
+    excludes: ["compile_error!", "std::vec::Vec", "__result", ".into_iter()"]
+  )
+
+test data predicates_stop_at_the_first_decisive_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.predicates\nimport std.types { List, Bool, Int }\nfn positive(xs: List<Int>) -> Bool { xs |> any(x => x > 0) }\nfn below(xs: List<Int>, limit: Int) -> Bool { xs |> all(x => x < limit) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_predicates.rs",
+    includes: [".any(|x|", ".all(|x|", "limit"],
+    excludes: ["__found", "__all", "compile_error!"]
+  )
+
+test data an_awaited_predicate_stays_in_the_async_function: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.awaited\nimport std.types { List, Bool, Int }\ntype Fuel { amount: Int }\nfn smaller(x: Int) -> Bool\n  uses fuel: Fuel\n{ x < fuel.amount }\nfn check(xs: List<Int>) -> Bool\n  uses fuel: Fuel\n{ xs |> any(x => smaller(x: x)) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_awaited.rs",
+    includes: ["pub async fn check(", "for x in ", "smaller(x.clone(), &fuel).await?", "break;"],
+    excludes: ["compile_error!", ".any(|"]
   )
 
 fn uses_published_vector(spellings: std.types.Map<v2.std.node.Symbol, String>) -> Bool {
@@ -39,6 +75,30 @@ fn uses_published_vector(spellings: std.types.Map<v2.std.node.Symbol, String>) -
     std.optional.Absent => false
   }
 }
+
+test data a_return_in_a_callback_exits_the_enclosing_function: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.early_return\nimport std.types { List, Bool, Int }\nfn offset(xs: List<Int>) -> List<Int> { xs |> map(x => match x { 0 => return []\n _ => x + 1 }) }\nfn first_sign(xs: List<Int>) -> Bool { xs |> any(x => match x { 0 => return false\n _ => x > 0 }) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_early_return.rs",
+    includes: ["return Rc::new(vec![])", "return false", "for x in xs.iter().cloned()"],
+    excludes: ["compile_error!", ".map(|", ".any(|"]
+  )
+
+test data a_returned_list_can_await_each_value_in_order: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.await_each\nimport std.types { List, Int }\ntype Fuel { offset: Int }\nfn inc(x: Int) -> Int\n  uses fuel: Fuel\n{ x + fuel.offset }\nfn offsets(xs: List<Int>) -> List<Int>\n  uses fuel: Fuel\n{ xs |> map(x => inc(x: x)) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_await_each.rs",
+    includes: ["pub async fn offsets(", ".push(inc(", ".await?", "for x in xs.iter().cloned()"],
+    excludes: ["compile_error!", ".map(|"]
+  )
 
 test fn both_v2_rust_targets_publish_the_same_vector() -> Bool {
   uses_published_vector(spellings: v2.extdeps.languages.rust.rust_binding_spellings())
@@ -53,8 +113,8 @@ test data named_intermediate_survives_multiple_traversals: gunbc.instruments.mul
       )
     ),
     emitted_file: "src/storage_probe_reused.rs",
-    includes: ["let mut __result = Vec::new()", "ys.iter().cloned()"],
-    excludes: ["ys.into_iter()", "std::vec::Vec::new()"]
+    includes: [".map(|x|", ".collect::<Vec<_>>()", "ys.iter().cloned()"],
+    excludes: ["ys.into_iter()", "std::vec::Vec", "__result"]
   )
 
 test data immediate_enumeration_streams_into_fold: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -282,4 +342,52 @@ test data nested_match_normalizes_a_borrowed_handle: gunbc.instruments.multi_mod
     emitted_file: "src/storage_probe_nested_subject.rs",
     includes: ["match (*bound.as_ref()).clone()"],
     excludes: ["match (*bound).clone()", "match (*bound.clone()).clone()"]
+  )
+
+test data published_filters_and_expansions_collect_the_entire_sequence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.collected\nimport std.types { List, Int, Bool }\nfn positive(xs: List<Int>) -> List<Int> { xs |> filter(x => x > 0) }\nfn flatten(xs: List<List<Int>>) -> List<Int> { xs |> flat_map(row => row) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_collected.rs",
+    includes: [".filter_map(|x|", "std::option::Option::Some(x)", ".map(|row|", ".flat_map(v1_rt::take_owned)", ".collect::<Vec<_>>()"],
+    excludes: ["compile_error!", "let mut __result", ".next()", ".find("]
+  )
+
+test data a_wildcard_filter_keeps_the_input_without_shadowing_a_capture: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.wildcards\nimport std.types { List, Int, Bool }\nfn retain<T>(xs: List<T>, __filter_item0: Bool, __filter_item1: Bool) -> List<T> { xs |> filter(_ => __filter_item0 && __filter_item1) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_wildcards.rs",
+    includes: [".filter_map(|__filter_item2|", "std::option::Option::Some(__filter_item2)", "__filter_item0.clone()", "__filter_item1.clone()"],
+    excludes: ["compile_error!", "Some(_)", "push(_)", ".filter_map(|_|"]
+  )
+
+test data a_wildcard_filter_waits_for_each_predicate: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.await_filter\nimport std.types { List, Int, Bool }\ntype Fuel { offset: Int }\nfn inc(x: Int) -> Int\n  uses fuel: Fuel\n{ x + fuel.offset }\nfn keep(xs: List<Int>) -> List<Int>\n  uses fuel: Fuel\n{ xs |> filter(_ => inc(x: 1) > 0) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_await_filter.rs",
+    includes: ["for __filter_item0 in", ".await?", "__result.push(__filter_item0)"],
+    excludes: ["compile_error!", ".filter_map(", "push(_)", "for _ in"]
+  )
+
+test data a_filter_or_expansion_can_exit_the_enclosing_function: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.leave\nimport std.types { List, Int, Bool }\nfn keep(xs: List<Int>) -> List<Int> { xs |> filter(x => match x { 0 => return xs\n _ => x > 0 }) }\nfn expand(xs: List<Int>) -> List<Int> { xs |> flat_map(x => if x == 0 { return [] } else { [x, x] }) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_leave.rs",
+    includes: ["return xs.clone()", "return Rc::new(vec![])", "__result.push(x)", "__result.push(__item)"],
+    excludes: ["compile_error!", ".filter_map(", ".flat_map(", ".map(|x|"]
   )

@@ -1427,6 +1427,18 @@ mod tests {
         );
         let decoded = decode_root(&encode_root(&value)).expect("round trip");
         assert_eq!(value, decoded);
+
+        // Fix field order and variant tags independently of the derived decoder.
+        let span = crate::std_types::SourceSpan {
+            file: "a".into(),
+            start: 1,
+            end: 128,
+        };
+        let template = crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: "T".into() };
+        let data = (span, template);
+        let bytes = [1, b'a', 2, 0x80, 2, 5, 1, b'T'];
+        assert_eq!(encode_root(&data), bytes);
+        assert_eq!(decode_root(&bytes), Ok(data));
     }
 
     #[test]
@@ -1460,6 +1472,14 @@ mod tests {
 
     #[test]
     fn unknown_tag_refuses() {
+        assert_eq!(
+            decode_root::<crate::std_algebra::AlgebraTypeTemplate>(&[255]),
+            Err(DecodeError::UnknownTag {
+                at: 0,
+                tag: 255,
+                decoding: "crate::std_algebra::AlgebraTypeTemplate",
+            })
+        );
         let r: Result<Rc<String>, _> = decode_root(&[7]);
         assert_eq!(
             r,

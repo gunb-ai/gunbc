@@ -4,14 +4,10 @@
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_languages_string_literal::StringEscapePair;
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_decl_ref::DeclField;
-use crate::std_decl_ref::DeclField::*;
 pub use crate::std_emit_model::SimpleMethodSpec;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -93,129 +89,59 @@ pub fn go_reserved() -> Rc<Vec<String>> {
 }
 
 pub fn go_reserved_escape_suffix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "_".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "_".to_string()
 }
 
 pub fn go_func_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "func".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "func".to_string()
 }
 
 pub fn go_async_prefix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "".to_string()
 }
 
 pub fn go_struct_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "struct".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "struct".to_string()
 }
 
 pub fn go_enum_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "type".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "type".to_string()
 }
 
 pub fn go_type_alias_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "type".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "type".to_string()
 }
 
 pub fn go_param_separator() -> String {
-    thread_local! {
-        static CACHED: String = {
-            ", ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    ", ".to_string()
 }
 
 pub fn go_return_arrow() -> String {
-    thread_local! {
-        static CACHED: String = {
-            " ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    " ".to_string()
 }
 
 pub fn go_param_type_sep() -> String {
-    thread_local! {
-        static CACHED: String = {
-            " ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    " ".to_string()
 }
 
 pub fn go_module_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "package".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "package".to_string()
 }
 
 pub fn go_import_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "import".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "import".to_string()
 }
 
 pub fn go_import_from_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "".to_string()
 }
 
 pub fn go_manifest_file() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "go.mod".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "go.mod".to_string()
 }
 
 pub fn go_source_extension() -> String {
-    thread_local! {
-        static CACHED: String = {
-            ".go".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    ".go".to_string()
 }
 
 pub fn go_string_types() -> Rc<Vec<String>> {
@@ -247,120 +173,55 @@ pub fn go_method_templates_flat() -> Rc<HashMap<String, String>> {
 }
 
 pub fn go_lambda_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "func({0}) interface{} { {1} }".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "func({0}) interface{} { {1} }".to_string()
 }
 
 pub fn go_error_expr_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "panic({0})".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "panic({0})".to_string()
 }
 
 pub fn go_list_literal_empty() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "[]interface{}{}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "[]interface{}{}".to_string()
 }
 
 pub fn go_list_literal_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "[]interface{}{{0}}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "[]interface{}{{0}}".to_string()
 }
 
 pub fn go_null_coalesce_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "func() interface{} { if {0} != nil { return {0} }; return {1} }()".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "func() interface{} { if {0} != nil { return {0} }; return {1} }()".to_string()
 }
 
 pub fn go_error_type_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "__EMIT_BUG_{0}__".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "__EMIT_BUG_{0}__".to_string()
 }
 
 pub fn go_type_arg_open() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "<".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "<".to_string()
 }
 
 pub fn go_type_arg_close() -> String {
-    thread_local! {
-        static CACHED: String = {
-            ">".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    ">".to_string()
 }
 
 pub fn go_void_type() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "".to_string()
 }
 
 pub fn go_tuple_empty() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "struct{}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "struct{}".to_string()
 }
 
 pub fn go_tuple_pair_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "struct{ First {0}; Second {1} }".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "struct{ First {0}; Second {1} }".to_string()
 }
 
 pub fn go_tuple_multi_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "struct{ {0} }".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "struct{ {0} }".to_string()
 }
 
 pub fn go_tuple_separator() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "; ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "; ".to_string()
 }
 
 pub fn go_string_interp_escape_pairs() -> Rc<Vec<Rc<StringEscapePair>>> {

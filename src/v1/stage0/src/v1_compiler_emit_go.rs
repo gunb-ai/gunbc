@@ -2,22 +2,15 @@
 // Source module: v1.compiler.emit_go
 
 pub use crate::std_induction::SubValueRelation;
-use crate::std_induction::SubValueRelation::*;
 pub use crate::v1_compiler_artifact::RenderTarget;
-use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_emit::BoundOperation;
-use crate::v1_compiler_emit::BoundOperation::*;
 pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_infer_queries::InferScope;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{Connective, NewlineIndex, Node, ParsedModuleItemKind, TextFile};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -59,16 +52,17 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         let registry = typed.item_registry.clone();
         let test_projections =
             crate::v1_compiler_emit_core_support::extract_test_projections(typed.clone());
-        let module_files = Rc::new({
-            let mut __result = Vec::new();
-            for tm in typed.modules.clone().iter().cloned() {
-                __result.push(emit_go_module(tm.clone(), registry.clone()));
-            }
-            __result
-        });
-        let test_files = Rc::new({
-            let mut __result = Vec::new();
-            for f in {
+        let module_files = Rc::new(
+            typed
+                .modules
+                .clone()
+                .iter()
+                .cloned()
+                .map(|tm| emit_go_module(tm.clone(), registry.clone()))
+                .collect::<Vec<_>>(),
+        );
+        let test_files = Rc::new(
+            {
                 let mut __result = std::vec::Vec::new();
                 for tm in typed.modules.clone().iter().cloned() {
                     __result.push(emit_go_test_file(
@@ -76,32 +70,38 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
                             tm.type_env.source_indices.clone(),
                             tm.module.clone(),
                         ),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for p in test_projections.iter().cloned() {
-                                if (p.module_name.clone()
-                                    == crate::v1_std_core::authored_name_at(
-                                        tm.type_env.source_indices.clone(),
-                                        tm.module.clone(),
-                                    ))
-                                {
-                                    __result.push(p);
-                                }
-                            }
-                            __result
-                        }),
+                        Rc::new(
+                            test_projections
+                                .iter()
+                                .cloned()
+                                .filter_map(|p| {
+                                    if (p.module_name.clone()
+                                        == crate::v1_std_core::authored_name_at(
+                                            tm.type_env.source_indices.clone(),
+                                            tm.module.clone(),
+                                        ))
+                                    {
+                                        std::option::Option::Some(p)
+                                    } else {
+                                        std::option::Option::None
+                                    }
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
                     ));
                 }
                 __result
             }
             .into_iter()
-            {
+            .filter_map(|f| {
                 if (v1_rt::string_length(&f.content.clone()) > 0) {
-                    __result.push(f);
+                    std::option::Option::Some(f)
+                } else {
+                    std::option::Option::None
                 }
-            }
-            __result
-        });
+            })
+            .collect::<Vec<_>>(),
+        );
         let go_mod = emit_go_mod(go_emit_module_root());
         let v2rt_file = emit_go_v2rt_module();
         let files = v1_rt::concat(
@@ -166,28 +166,14 @@ pub fn go_mock_expr_uses_fmt(
 
 pub fn go_test_import_block(projections: Rc<Vec<Rc<TestProjection>>>) -> String {
     {
-        let needs_fmt = {
-            let mut __found = false;
-            for p in projections.iter().cloned() {
-                if {
-                    let mut __found = false;
-                    for mp in p.mock_field_inits.clone().iter().cloned() {
-                        if go_mock_expr_uses_fmt(
-                            crate::v1_std_core::field_init_node_value(mp.clone()),
-                            p.source_indices.clone(),
-                        ) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
+        let needs_fmt = projections.iter().cloned().any(|p| {
+            p.mock_field_inits.clone().iter().cloned().any(|mp| {
+                go_mock_expr_uses_fmt(
+                    crate::v1_std_core::field_init_node_value(mp.clone()),
+                    p.source_indices.clone(),
+                )
+            })
+        });
         if needs_fmt.clone() {
             "import (\n\t\"fmt\"\n\t\"testing\"\n)\n\n".to_string()
         } else {
@@ -198,10 +184,13 @@ pub fn go_test_import_block(projections: Rc<Vec<Rc<TestProjection>>>) -> String 
 
 pub fn go_test_signature_comment(projection: Rc<TestProjection>) -> String {
     {
-        let params_str = Rc::new({
-            let mut __result = Vec::new();
-            for p in projection.params.clone().iter().cloned() {
-                __result.push(
+        let params_str = Rc::new(
+            projection
+                .params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| {
                     [
                         (crate::v1_std_core::param_node_name_at(
                             p.clone(),
@@ -216,11 +205,10 @@ pub fn go_test_signature_comment(projection: Rc<TestProjection>) -> String {
                         ))
                         .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        })
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        )
         .join(&", ".to_string());
         [
             "// Signature: ",
@@ -256,13 +244,13 @@ pub fn emit_go_test_file(
     } else {
         {
             let package_name = go_package_name(module_name.clone());
-            let tests_str = Rc::new({
-                let mut __result = Vec::new();
-                for p in projections.iter().cloned() {
-                    __result.push(emit_go_operation_test(p.clone(), 0));
-                }
-                __result
-            })
+            let tests_str = Rc::new(
+                projections
+                    .iter()
+                    .cloned()
+                    .map(|p| emit_go_operation_test(p.clone(), 0))
+                    .collect::<Vec<_>>(),
+            )
             .join(&"\n\n".to_string());
             let content = [
                 "// Generated tests -- do not edit.\n// Source module: ",
@@ -303,17 +291,21 @@ pub fn emit_go_operation_test(projection: Rc<TestProjection>, depth: i64) -> Str
         );
         let indent =
             crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1));
-        let mock_setup = Rc::new({
-            let mut __result = Vec::new();
-            for mp in projection.mock_field_inits.clone().iter().cloned() {
-                __result.push(emit_go_mock_prop_setup(
-                    mp.clone(),
-                    v1_rt::int_add(depth.clone(), 1),
-                    projection.source_indices.clone(),
-                ));
-            }
-            __result
-        })
+        let mock_setup = Rc::new(
+            projection
+                .mock_field_inits
+                .clone()
+                .iter()
+                .cloned()
+                .map(|mp| {
+                    emit_go_mock_prop_setup(
+                        mp.clone(),
+                        v1_rt::int_add(depth.clone(), 1),
+                        projection.source_indices.clone(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )
         .join(&"\n".to_string());
         [
             (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
@@ -393,17 +385,15 @@ pub fn emit_go_module(
         } else {
             ["\n\n", (imports_str).as_str()].concat()
         };
-        let items_str = Rc::new({
-            let mut __result = Vec::new();
-            for item in typed_module.items.clone().iter().cloned() {
-                __result.push(emit_go_typed_item(
-                    item.clone(),
-                    registry.clone(),
-                    scope.clone(),
-                ));
-            }
-            __result
-        })
+        let items_str = Rc::new(
+            typed_module
+                .items
+                .clone()
+                .iter()
+                .cloned()
+                .map(|item| emit_go_typed_item(item.clone(), registry.clone(), scope.clone()))
+                .collect::<Vec<_>>(),
+        )
         .join(&"\n\n".to_string());
         let mod_dir = crate::gunbc_rust_emitted_edge::module_to_filename(mod_name_str.clone());
         let filename = mod_dir.clone();
@@ -458,41 +448,23 @@ pub fn emit_go_imports(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let has_services = {
-            let mut __found = false;
-            for item in items.iter().cloned() {
-                if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
-        let has_types = {
-            let mut __found = false;
-            for item in items.iter().cloned() {
-                if crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
-        let has_functions = {
-            let mut __found = false;
-            for item in items.iter().cloned() {
-                if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemFunction) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
+        let has_services = items
+            .iter()
+            .cloned()
+            .any(|item| (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService));
+        let has_types = items
+            .iter()
+            .cloned()
+            .any(|item| crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()));
+        let has_functions = items.iter().cloned().any(|item| {
+            (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemFunction)
+        });
         let std_imports = collect_go_std_imports(has_services, has_types, has_functions);
-        let pkg_imports = Rc::new({
-            let mut __result = Vec::new();
-            for imp in imports.iter().cloned() {
-                __result.push({
+        let pkg_imports = Rc::new(
+            imports
+                .iter()
+                .cloned()
+                .map(|imp| {
                     let mod_name = crate::gunbc_rust_emitted_edge::module_to_filename(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
                     );
@@ -504,10 +476,9 @@ pub fn emit_go_imports(
                         "\"",
                     ]
                     .concat()
-                });
-            }
-            __result
-        });
+                })
+                .collect::<Vec<_>>(),
+        );
         let all_imports = v1_rt::concat(std_imports.clone(), pkg_imports.clone());
         if ((all_imports.clone().len() as i64) == 0) {
             "".to_string()
@@ -729,13 +700,13 @@ pub fn emit_go_struct_from_children(
         .concat()
     } else {
         {
-            let field_lines = Rc::new({
-                let mut __result = Vec::new();
-                for child in children.iter().cloned() {
-                    __result.push(emit_go_struct_field_from_child(child.clone(), env.clone()));
-                }
-                __result
-            });
+            let field_lines = Rc::new(
+                children
+                    .iter()
+                    .cloned()
+                    .map(|child| emit_go_struct_field_from_child(child.clone(), env.clone()))
+                    .collect::<Vec<_>>(),
+            );
             let fields_str = field_lines.clone().join(&"\n".to_string());
             [
                 (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
@@ -791,16 +762,10 @@ pub fn emit_go_sum_from_children(
     env: Rc<TypeEnv>,
 ) -> String {
     {
-        let has_data = {
-            let mut __found = false;
-            for child in children.iter().cloned() {
-                if ((child.children.clone().len() as i64) > 0) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
+        let has_data = children
+            .iter()
+            .cloned()
+            .any(|child| ((child.children.clone().len() as i64) > 0));
         if has_data.clone() {
             {
                 let iface = [
@@ -816,17 +781,15 @@ pub fn emit_go_sum_from_children(
                     "()\n}",
                 ]
                 .concat();
-                let variant_structs = Rc::new({
-                    let mut __result = Vec::new();
-                    for child in children.iter().cloned() {
-                        __result.push(emit_go_variant_struct(
-                            name.clone(),
-                            child.clone(),
-                            env.clone(),
-                        ));
-                    }
-                    __result
-                });
+                let variant_structs = Rc::new(
+                    children
+                        .iter()
+                        .cloned()
+                        .map(|child| {
+                            emit_go_variant_struct(name.clone(), child.clone(), env.clone())
+                        })
+                        .collect::<Vec<_>>(),
+                );
                 let structs_str = variant_structs.clone().join(&"\n\n".to_string());
                 [(iface).as_str(), "\n\n", (structs_str).as_str()].concat()
             }
@@ -843,15 +806,13 @@ pub fn emit_go_sum_from_children(
                     " int",
                 ]
                 .concat();
-                let variant_consts = Rc::new({
-                    let mut __result = Vec::new();
-                    for pair in children
+                let variant_consts = Rc::new(
+                    children
                         .iter()
                         .cloned()
                         .enumerate()
                         .map(|(i, v)| (i as i64, v))
-                    {
-                        __result.push({
+                        .map(|pair| {
                             let child = pair.1.clone();
                             let child_text = crate::v1_compiler_infer_env::authored_name(
                                 env.clone(),
@@ -870,10 +831,9 @@ pub fn emit_go_sum_from_children(
                             } else {
                                 ["\t", (name).as_str(), (child_text).as_str()].concat()
                             }
-                        });
-                    }
-                    __result
-                });
+                        })
+                        .collect::<Vec<_>>(),
+                );
                 let consts_str = variant_consts.clone().join(&"\n".to_string());
                 [
                     (type_decl).as_str(),
@@ -928,13 +888,15 @@ pub fn emit_go_variant_struct(parent_name: String, child: Rc<Node>, env: Rc<Type
             .concat()
         } else {
             {
-                let field_lines = Rc::new({
-                    let mut __result = Vec::new();
-                    for f in child.children.clone().iter().cloned() {
-                        __result.push(emit_go_struct_field_from_child(f.clone(), env.clone()));
-                    }
-                    __result
-                });
+                let field_lines = Rc::new(
+                    child
+                        .children
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .map(|f| emit_go_struct_field_from_child(f.clone(), env.clone()))
+                        .collect::<Vec<_>>(),
+                );
                 let fields_str = field_lines.clone().join(&"\n".to_string());
                 [
                     (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
@@ -1154,21 +1116,23 @@ pub fn emit_go_func_params(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let param_strs = Rc::new({
-            let mut __result = Vec::new();
-            for p in params.iter().cloned() {
-                __result.push(crate::v1_compiler_emit::emit_param_shared(
-                    p.clone(),
-                    RenderTarget::Go,
-                    source_indices.clone(),
-                ));
-            }
-            __result
-        });
-        let resource_strs = Rc::new({
-            let mut __result = Vec::new();
-            for u in uses.iter().cloned() {
-                __result.push(
+        let param_strs = Rc::new(
+            params
+                .iter()
+                .cloned()
+                .map(|p| {
+                    crate::v1_compiler_emit::emit_param_shared(
+                        p.clone(),
+                        RenderTarget::Go,
+                        source_indices.clone(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
+        let resource_strs = Rc::new(
+            uses.iter()
+                .cloned()
+                .map(|u| {
                     [
                         (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::resource_use_name_at(
@@ -1186,15 +1150,15 @@ pub fn emit_go_func_params(
                         ))
                         .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
-        let service_strs = Rc::new({
-            let mut __result = Vec::new();
-            for sn in service_names.iter().cloned() {
-                __result.push(
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
+        let service_strs = Rc::new(
+            service_names
+                .iter()
+                .cloned()
+                .map(|sn| {
                     [
                         (crate::v1_compiler_emit_core_support::service_var_name(sn.clone()))
                             .as_str(),
@@ -1202,11 +1166,10 @@ pub fn emit_go_func_params(
                         (crate::v1_compiler_emit_core_support::sanitize_service_name(sn.clone()))
                             .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
         let all_params = v1_rt::concat(
             v1_rt::concat(param_strs.clone(), resource_strs.clone()),
             service_strs.clone(),
@@ -1350,10 +1313,10 @@ pub fn emit_go_shell_call(
         .concat();
         let dir_line = [(prefix).as_str(), "cmd.Dir = c.WorkingDir"].concat();
         let envs = crate::v1_std_core::transport_env(transport, source_indices.clone());
-        let env_lines = Rc::new({
-            let mut __result = Vec::new();
-            for e in envs.iter().cloned() {
-                __result.push(
+        let env_lines = Rc::new(
+            envs.iter()
+                .cloned()
+                .map(|e| {
                     [
                         (prefix).as_str(),
                         "cmd.Env = append(cmd.Env, \"",
@@ -1371,11 +1334,10 @@ pub fn emit_go_shell_call(
                         .as_str(),
                         ")",
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
         let run_lines = [(prefix).as_str(), "output, err := cmd.Output()\nif err != nil {\n\treturn \"\", fmt.Errorf(\"running command: %w\", err)\n}\nreturn string(output), nil"].concat();
         let all_lines = v1_rt::rc_list_push(
             v1_rt::concat(
@@ -1391,22 +1353,27 @@ pub fn emit_go_shell_call(
 pub fn emit_go_resource_def(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
     {
         let item_text = crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone());
-        let cap_children = Rc::new({
-            let mut __result = Vec::new();
-            for c in item.children.clone().iter().cloned() {
-                if ((c.params.clone().len() as i64) > 0) {
-                    __result.push(c);
-                }
-            }
-            __result
-        });
-        let methods = Rc::new({
-            let mut __result = Vec::new();
-            for c in cap_children.iter().cloned() {
-                __result.push(emit_go_capability_method(c.clone(), 1, env.clone()));
-            }
-            __result
-        });
+        let cap_children = Rc::new(
+            item.children
+                .clone()
+                .iter()
+                .cloned()
+                .filter_map(|c| {
+                    if ((c.params.clone().len() as i64) > 0) {
+                        std::option::Option::Some(c)
+                    } else {
+                        std::option::Option::None
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
+        let methods = Rc::new(
+            cap_children
+                .iter()
+                .cloned()
+                .map(|c| emit_go_capability_method(c.clone(), 1, env.clone()))
+                .collect::<Vec<_>>(),
+        );
         let methods_str = methods.clone().join(&"\n".to_string());
         [
             (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
@@ -1426,10 +1393,13 @@ pub fn emit_go_resource_def(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
 
 pub fn emit_go_capability_method(cap_node: Rc<Node>, depth: i64, env: Rc<TypeEnv>) -> String {
     {
-        let input_params = Rc::new({
-            let mut __result = Vec::new();
-            for p in cap_node.params.clone().iter().cloned() {
-                __result.push(
+        let input_params = Rc::new(
+            cap_node
+                .params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| {
                     [
                         (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::param_node_name_at(
@@ -1447,11 +1417,10 @@ pub fn emit_go_capability_method(cap_node: Rc<Node>, depth: i64, env: Rc<TypeEnv
                         ))
                         .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
         let params_str = input_params.clone().join(&", ".to_string());
         let ret = crate::v1_compiler_emit::emit_node_type(
             crate::v1_compiler_infer_types::resolved_type(cap_node.clone()),
@@ -1510,19 +1479,11 @@ pub fn go_export_ident(name: String) -> String {
             export_case: ec, ..
         } => {
             let result = crate::v1_compiler_emit::apply_naming_case(name, ec.clone());
-            if {
-                let mut __found = false;
-                for r in crate::extdeps_languages_go_emit::go_reserved()
-                    .iter()
-                    .cloned()
-                {
-                    if (r.clone() == result.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } {
+            if crate::extdeps_languages_go_emit::go_reserved()
+                .iter()
+                .cloned()
+                .any(|r| (r.clone() == result.clone()))
+            {
                 [
                     (result).as_str(),
                     (crate::extdeps_languages_go_emit::go_reserved_escape_suffix()).as_str(),

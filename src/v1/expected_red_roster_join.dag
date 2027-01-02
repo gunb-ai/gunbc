@@ -36,18 +36,6 @@ type ExpectedRedJoinDisposition
   | NotEvaluated { reason: String }
   | Suppressed { ground: ExpectedRedSuppressionGround }
 
-type ExpectedRedRosterJoinRow {
-  identity: String
-  disposition: ExpectedRedJoinDisposition
-  detail: String
-}
-
-type ExpectedRedRosterJoinReport {
-  run_head: String?
-  run_note: String
-  rows: List<ExpectedRedRosterJoinRow>
-}
-
 type VerdictClassification {
   disposition: ExpectedRedJoinDisposition
   detail: String
@@ -75,13 +63,6 @@ fn effect_refusal_mode_label(mode: EffectRefusalMode) -> String {
   match mode {
     RefusedUnderHermetic => "hermetic route has no arm for"
     RefusedUnderWet => "wet run cannot realize"
-  }
-}
-
-fn effect_refusal_remedy(mode: EffectRefusalMode) -> String {
-  match mode {
-    RefusedUnderHermetic => "re-run with --wet"
-    RefusedUnderWet => "re-run under Hermetic execution (`gunbc test --hermetic <label>`, or `gunbc --dry-run run`)"
   }
 }
 
@@ -134,32 +115,5 @@ fn classify_verdict(verdict: WitnessEvalVerdict) -> VerdictClassification {
         disposition: StillRed,
         detail: concat("exit ", v1.compiler.emit_core_support.to_string(code), ": ", reason)
       }
-  }
-}
-
-fn is_not_observed(disposition: ExpectedRedJoinDisposition) -> Bool {
-  match disposition {
-    NotEvaluated { reason: reason } => reason == "not_observed",
-    _ => false
-  }
-}
-
-fn row_finalized_if_not_observed(row: ExpectedRedRosterJoinRow) -> ExpectedRedRosterJoinRow {
-  if is_not_observed(disposition: row.disposition) {
-    ExpectedRedRosterJoinRow {
-      identity: row.identity,
-      disposition: NotEvaluated { reason: "not_in_executed_manifest" },
-      detail: "enrolled on roster but no matching claim executed in this run"
-    }
-  } else {
-    row
-  }
-}
-
-fn finalize_not_observed(report: ExpectedRedRosterJoinReport) -> ExpectedRedRosterJoinReport {
-  ExpectedRedRosterJoinReport {
-    run_head: report.run_head,
-    run_note: report.run_note,
-    rows: report.rows |> map(row_finalized_if_not_observed)
   }
 }

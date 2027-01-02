@@ -171,12 +171,6 @@ type JsonTextParseResult
   = JsonTextParseOk { end: Int }
   | JsonTextParseFail { end: Int }
 
-type JsonWhitespaceChar
-  = JsonWsSpace
-  | JsonWsNewline
-  | JsonWsCarriageReturn
-  | JsonWsTab
-
 fn json_text_trim_trailing_lf(body: String) -> String {
   if ends_with(s: body, suffix: "\n") {
     substring(s: body, start: 0, end: body.length() - 1)
@@ -193,33 +187,15 @@ fn json_text_parse_ok(end: Int) -> JsonTextParseResult {
   JsonTextParseOk { end: end }
 }
 
-fn json_text_whitespace_char(c: String) -> JsonWhitespaceChar? {
-  if c == " " {
-    std.optional.Present { value: JsonWsSpace }
-  } else if c == "\n" {
-    std.optional.Present { value: JsonWsNewline }
-  } else if c == "\r" {
-    std.optional.Present { value: JsonWsCarriageReturn }
-  } else if c == "\t" {
-    std.optional.Present { value: JsonWsTab }
-  } else {
-    none
-  }
-}
-
 fn json_text_skip_ws(s: String, i: Int) -> Int {
-  if i >= s.length() {
-    i
-  } else {
-    match json_text_whitespace_char(c: char_at(s: s, pos: i)) {
-      std.optional.Absent => i
-      std.optional.Present { value: _ } => json_text_skip_ws(s: s, i: i + 1)
-    }
-  }
+  let c = char_at(s: s, pos: i)
+  if c == " " || c == "\n" || c == "\r" || c == "\t" {
+    json_text_skip_ws(s: s, i: i + 1)
+  } else { i }
 }
 
 fn json_text_starts_with_at(s: String, i: Int, lit: String) -> Bool {
-  substring(s: s, start: i, end: i + lit.length()) == lit
+  substring(s: s, start: i, end: i + (lit.length() as Int)) == lit
 }
 
 fn json_hex_nibble(c: String) -> Int {
@@ -242,128 +218,30 @@ fn json_hex_nibble(c: String) -> Int {
   else { 0 - 1 }
 }
 
-fn json_hex4_at(s: String, i: Int) -> Int {
-  if i + 4 > s.length() {
-    0 - 1
-  } else {
-    let h0 = json_hex_nibble(c: char_at(s: s, pos: i))
-    let h1 = json_hex_nibble(c: char_at(s: s, pos: i + 1))
-    let h2 = json_hex_nibble(c: char_at(s: s, pos: i + 2))
-    let h3 = json_hex_nibble(c: char_at(s: s, pos: i + 3))
-    if h0 < 0 || h1 < 0 || h2 < 0 || h3 < 0 {
-      0 - 1
+type JsonStringRead
+  = JsonStringDecoded { text: String, end: Int }
+  | JsonStringInvalid { end: Int }
+
+fn json_string_read(s: String, i: Int) -> JsonStringRead {
+  if char_at(s: s, pos: i) != "\"" { JsonStringInvalid { end: i } }
+  else {
+    let start = i + 1
+    let end = scan_string_end(s: s, start: start)
+    if end <= start || char_at(s: s, pos: end - 1) != "\"" {
+      JsonStringInvalid { end: end }
     } else {
-      h0 * 4096 + h1 * 256 + h2 * 16 + h3
-    }
-  }
-}
-
-fn json_text_short_escape_char(c: String) -> Bool {
-  c == "\"" || c == "\\" || c == "/" || c == "b" || c == "f" || c == "n" || c == "r" || c == "t"
-}
-
-fn json_text_escape_end(s: String, i: Int) -> Int {
-  if i >= s.length() {
-    0 - 1
-  } else {
-    let e = char_at(s: s, pos: i)
-    if json_text_short_escape_char(c: e) {
-      i + 1
-    } else if e == "u" {
-      if i + 5 <= s.length()
-        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 1)))
-        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 2)))
-        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 3)))
-        && extdeps.numeric.base16.base16_is_digit_code_point(cp: code_point(char_at(s: s, pos: i + 4))) {
-        i + 5
-      } else {
-        0 - 1
+      match json_unescape_checked(s: substring(s: s, start: start, end: end - 1)) {
+        std.optional.Absent => JsonStringInvalid { end: end }
+        std.optional.Present { value } => JsonStringDecoded { text: value, end: end }
       }
-    } else {
-      0 - 1
     }
   }
 }
-
-fn json_text_parse_string_inner(s: String, i: Int) -> JsonTextParseResult {
-  let end = scan_string_end(s: s, start: i)
-  if end <= i || char_at(s: s, pos: end - 1) != "\"" {
-    json_text_parse_fail(end: end)
-  } else {
-    if json_text_string_scan_terminated(s: s, body_start: i, end: end)
-      && json_text_escape_set_valid(body: substring(s: s, start: i, end: end - 1)) {
-      json_text_parse_ok(end: end)
-    } else {
-      json_text_parse_fail(end: end)
-    }
-  }
-}
-
-fn json_text_string_scan_terminated(s: String, body_start: Int, end: Int) -> Bool {
-  if end < s.length() {
-    true
-  } else {
-    let before_quote = substring(s: s, start: body_start, end: end - 1)
-    if !ends_with(s: before_quote, suffix: "\\") {
-      true
-    } else {
-      !ends_with(s: replace(before_quote, "\\\\", ""), suffix: "\\")
-    }
-  }
-}
-
-fn json_text_escape_piece_valid(piece: String) -> Bool {
-  if piece == "" {
-    true
-  } else {
-    let c = char_at(s: piece, pos: 0)
-    if c == "u" {
-      json_hex4_at(s: piece, i: 1) >= 0
-    } else {
-      json_text_short_escape_char(c: c)
-    }
-  }
-}
-
-type EscapePiecesValidAcc { ok: Bool, literal_next: Bool }
-
-fn json_text_escape_pieces_valid(pieces: List<String>, literal_next: Bool) -> Bool {
-  let acc = fold(
-    pieces,
-    init: EscapePiecesValidAcc { ok: true, literal_next: literal_next },
-    f: fn(a, piece) {
-      if !a.ok { a }
-      else if a.literal_next { EscapePiecesValidAcc { ok: true, literal_next: false } }
-      else if piece == "" { EscapePiecesValidAcc { ok: true, literal_next: true } }
-      else {
-        EscapePiecesValidAcc { ok: json_text_escape_piece_valid(piece: piece), literal_next: false }
-      }
-    },
-  )
-  acc.ok
-}
-
-fn json_text_escape_set_valid(body: String) -> Bool {
-  match json_unescape_checked(s: body) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
-  }
-}
-
-fn drop_string_one(xs: List<String>) -> List<String> {
-  let result = fold(xs, init: PairAcc { skipped: false, kept: [] }, f: fn(acc, x) {
-    if acc.skipped { PairAcc { skipped: true, kept: concat([x], acc.kept) } } else { PairAcc { skipped: true, kept: [] } }
-  })
-  std.algebra.list_reverse(xs: result.kept)
-}
-
-type PairAcc { skipped: Bool, kept: List<String> }
 
 fn json_text_parse_string(s: String, i: Int) -> JsonTextParseResult {
-  if char_at(s: s, pos: i) != "\"" {
-    json_text_parse_fail(end: i)
-  } else {
-    json_text_parse_string_inner(s: s, i: i + 1)
+  match json_string_read(s: s, i: i) {
+    JsonStringDecoded { text: _, end } => json_text_parse_ok(end: end)
+    JsonStringInvalid { end } => json_text_parse_fail(end: end)
   }
 }
 
@@ -401,8 +279,9 @@ fn json_text_parse_number(s: String, i: Int) -> JsonTextParseResult {
 }
 
 fn json_text_parse_literal(s: String, i: Int, lit: String) -> JsonTextParseResult {
-  if json_text_starts_with_at(s: s, i: i, lit: lit) {
-    json_text_parse_ok(end: i + lit.length())
+  let end = i + (lit.length() as Int)
+  if substring(s: s, start: i, end: end) == lit {
+    json_text_parse_ok(end: end)
   } else {
     json_text_parse_fail(end: i)
   }

@@ -100,20 +100,7 @@ fn build_params_scope(scope: InferScope, params: List<v1.std.core.Node>) -> Infe
   let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
     map_insert(acc, v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices), true)
   )
-  InferScope {
-    type_env: scope.type_env,
-    func_env: scope.func_env,
-    locals: new_locals,
-    body_locals: new_body_locals,
-    match_bound_names: scope.match_bound_names,
-    module_name: scope.module_name,
-    service_registry: scope.service_registry,
-    item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
-    lambda_param_provenance: empty_map(),
-    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-  }
+  with(scope, { locals: new_locals, body_locals: new_body_locals, lambda_param_provenance: empty_map() })
 }
 
 data rest_result_carrier_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.transports.rest", decl_name: "RestResult")
@@ -613,6 +600,7 @@ fn build_emit_declarations(modules: List<v1.compiler.infer_items.TypedModule>, r
     type_decl_items: v1.compiler.infer_emit_info.type_decl_index_with_qualified_names(index: v1.compiler.infer_emit_info.empty_type_decl_index(), qualified_names: qualified_names),
     fn_decl_items: empty_map(),
     fn_decl_identity_items: empty_map(),
+    service_default_params: empty_map(),
     fn_decl_leaf_identity: empty_map(),
     structural_alias_fn_surface_names: empty_map(),
     structural_alias_direct_fn_names: empty_set()
@@ -638,6 +626,7 @@ fn build_emit_declarations(modules: List<v1.compiler.infer_items.TypedModule>, r
     type_decl_items: built_raw.type_decl_items,
     fn_decl_items: built_raw.fn_decl_items,
     fn_decl_identity_items: built_raw.fn_decl_identity_items,
+    service_default_params: built_raw.service_default_params,
     fn_decl_leaf_identity: built_raw.fn_decl_leaf_identity
   }
 }
@@ -662,46 +651,15 @@ fn build_emit_graph_info(modules: List<v1.compiler.infer_items.TypedModule>, reg
 fn emit_graph_info_from_declarations(modules: List<v1.compiler.infer_items.TypedModule>, built: v1.compiler.infer_emit_info.EmitDeclarations) -> v1.compiler.infer_emit_info.EmitGraphInfo {
   let all_recursive = compute_emit_recursive_type_set(modules: modules)
   let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.value_refs.type_summaries)
-  v1.compiler.infer_emit_info.EmitGraphInfo {
+  with(v1.compiler.infer_emit_info.empty_emit_graph_info(), {
     value_refs: built.value_refs,
     type_decl_items: built.type_decl_items,
-    fn_constructor_tag_bounds: empty_map(),
-    constructor_tag_impl_types: empty_set(),
-    constructor_tag_impl_refusals: [],
-    fn_constructor_tag_params: [],
-    fn_ctor_tag_operand_types: [],
-    fn_ctor_tag_operand_table: empty_map(),
-    data_variant_wire_spellings: empty_map(),
     fn_decl_items: built.fn_decl_items,
     fn_decl_identity_items: built.fn_decl_identity_items,
+    service_default_params: built.service_default_params,
     fn_decl_leaf_identity: built.fn_decl_leaf_identity,
-    fn_map_key_bounds: empty_map(),
-    fn_equality_bounds: empty_map(),
-    fn_call_forwarding: empty_map(),
-    fn_call_forwarding_sites: [],
     recursive_type_set: all_recursive,
     fielded_variants: variant_shapes.fielded,
-    positional_payload_variants: variant_shapes.positional_payload,
-    shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
-    ownership_index: empty_map(),
-    moved_argument_index: empty_map(),
-    movable: empty_set(),
-    local_names: empty_set(),
-    moved_argument_occurrences: empty_set(),
-    owned_bindings: empty_set(),
-    read_only_params_index: empty_map(),
-    read_only_params: empty_set(),
-    clone_bounded_type_params: empty_map(),
-    map_key_required_type_names: empty_set(),
-    clone_impl_required_type_params: empty_map(),
-    map_key_bounded_type_params: empty_map(),
-        fn_generic_param_names: [],
-    fn_type_env: v1.compiler.infer_env.empty_type_env(),
-    fn_return_type: none,
-    expected_type: none,
-    tco_cursor_params: [],
-    tco_cursor_tails: empty_map(),
-    trmc_out: false,
-    dying_base_sites: empty_map()
-  }
+    positional_payload_variants: variant_shapes.positional_payload
+  })
 }
