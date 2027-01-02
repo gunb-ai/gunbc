@@ -1,14 +1,18 @@
 module test.claim.stage0_crate_layout_witness
 
 
-test fn w_generated_stage0_filenames_match_frontier() -> Bool {
-  gunbc.stage0.stage0_crate_layout_generated.generated_stage0_filenames.length() == v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames().length()
-    && gunbc.stage0.stage0_crate_layout_generated.generated_stage0_filenames
-      |> all(f => v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames() |> any(g => g == f))
+fn declared_times(basename: String) -> Int {
+  length(split(s: gunbc.stage0.stage0_crate_layout.emit_stage0_lib_pub_mod_block(), delimiter: concat("\npub mod ", basename, ";"))) - 1
 }
 
-test fn w_generated_stage0_dirs_match_frontier() -> Bool {
-  gunbc.stage0.stage0_crate_layout_generated.generated_stage0_dirs.length() == v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs().length()
-    && gunbc.stage0.stage0_crate_layout_generated.generated_stage0_dirs
-      |> all(d => v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs() |> any(g => g == d))
+test fn the_lib_block_declares_every_registered_module_once() -> Bool {
+  let registered = concat(gunbc.stage0.stage0_crate_layout.stage0_plain_pub_mod_basenames(), gunbc.stage0.stage0_crate_layout.stage0_macro_use_pub_mod_basenames())
+  length(registered) > 0
+    && all(registered, b => declared_times(basename: b) == 1)
+    && declared_times(basename: "fixture_unregistered_module") == 0
+}
+
+test fn every_divergent_file_is_hand_maintained() -> Bool {
+  all(gunbc.stage0.stage0_crate_layout.emitter_produced_divergent_stage0_files(), f =>
+    any(gunbc.stage0.stage0_crate_layout.hand_maintained_stage0_filenames(), h => h == f))
 }

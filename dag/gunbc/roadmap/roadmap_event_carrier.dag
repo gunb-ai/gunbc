@@ -24,18 +24,9 @@ fn roadmap_event_tip_listed(listing: String) -> String? {
 }
 
 fn roadmap_event_branch_tip(layout: RoadmapEventCarrierLayout) -> Optional<String> {
-  match roadmap_event_snapshot_open(layout: layout) {
-    CarrierSnapshotRefused { reason: _ } => none
-    CarrierSnapshotReady { layout: private } => {
-      let listed = carrier_exec(layout: private, workdir: private.worktree as String, args: extdeps.git.shape_git_ls_remote_heads_args(remote: private.remote, branch: roadmap_events_branch))
-      match roadmap_event_snapshot_close(layout: private) {
-        SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => none
-        _ => match listed {
-          CarrierExecFailed { exit_code: _, stderr: _ } => none
-          CarrierExecOk { stdout } => roadmap_event_tip_listed(listing: stdout)
-        }
-      }
-    }
+  match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: extdeps.git.shape_git_ls_remote_heads_args(remote: layout.remote, branch: roadmap_events_branch)) {
+    CarrierExecFailed { exit_code: _, stderr: _ } => none
+    CarrierExecOk { stdout } => roadmap_event_tip_listed(listing: stdout)
   }
 }
 

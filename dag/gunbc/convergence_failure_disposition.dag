@@ -5,31 +5,64 @@ type ConvergenceFailureDisposition
   = LeaveRefused
   | RestoreCapturedPrior
   | FixForward
+  | DispositionUnobserved { cause: String }
 
-type ConvergenceFailureDispositionRow {
-  deployment: gunbc.deployment_risk.DeploymentId
-  disposition: ConvergenceFailureDisposition
+type RestartStanding
+  = RestartStartsAdmitted
+  | RestartRefused { cause: String }
+  | RestartUnobservable { cause: String }
+
+type PriorStanding
+  = PriorExactIntact
+  | PriorAbsent { cause: String }
+  | PriorDamaged { cause: String }
+  | PriorUnobservable { cause: String }
+
+type ConvergenceFailureFacts {
+  restart: RestartStanding
+  prior: PriorStanding
 }
 
-data convergence_failure_disposition_default: ConvergenceFailureDisposition = LeaveRefused
+type ConvergenceFailureObservation
+  = RestartabilityUnmodeled
+  | RestartabilityObserved { facts: ConvergenceFailureFacts }
 
-data convergence_failure_disposition_rows: std.types.List<ConvergenceFailureDispositionRow> = [
-  ConvergenceFailureDispositionRow { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment, disposition: LeaveRefused },
-  ConvergenceFailureDispositionRow { deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment, disposition: LeaveRefused },
-]
+data convergence_failure_unmodeled_disposition: ConvergenceFailureDisposition = LeaveRefused
 
-fn convergence_failure_disposition_for(deployment: gunbc.deployment_risk.DeploymentId) -> ConvergenceFailureDisposition {
-  match first(filter(convergence_failure_disposition_rows, r => r.deployment == deployment)) {
-    std.optional.Present { value: row } => row.disposition
-    std.optional.Absent => convergence_failure_disposition_default
+fn convergence_failure_disposition_of(observation: ConvergenceFailureObservation) -> ConvergenceFailureDisposition {
+  match observation {
+    RestartabilityUnmodeled => convergence_failure_unmodeled_disposition
+    RestartabilityObserved { facts } => convergence_failure_disposition_of_facts(facts: facts)
   }
 }
 
-fn convergence_failure_restore_admitted(disposition: ConvergenceFailureDisposition) -> Bool {
-  match disposition {
-    RestoreCapturedPrior => true
-    LeaveRefused => false
-    FixForward => false
+fn convergence_failure_disposition_of_facts(facts: ConvergenceFailureFacts) -> ConvergenceFailureDisposition {
+  match facts.restart {
+    RestartStartsAdmitted => LeaveRefused
+    RestartUnobservable { cause } => DispositionUnobserved { cause: concat("what a restart would start cannot be observed: ", cause) }
+    RestartRefused { cause: _ } => match facts.prior {
+      PriorExactIntact => RestoreCapturedPrior
+      PriorAbsent { cause: _ } => FixForward
+      PriorDamaged { cause: _ } => FixForward
+      PriorUnobservable { cause } => DispositionUnobserved { cause: concat("the predecessor cannot be observed: ", cause) }
+    }
+  }
+}
+
+fn convergence_failure_restart_text(restart: RestartStanding) -> String {
+  match restart {
+    RestartStartsAdmitted => "a restart would start an admitted release"
+    RestartRefused { cause } => concat("a restart would refuse: ", cause)
+    RestartUnobservable { cause } => concat("what a restart would start cannot be observed: ", cause)
+  }
+}
+
+fn convergence_failure_prior_text(prior: PriorStanding) -> String {
+  match prior {
+    PriorExactIntact => "the exact predecessor this move recorded is intact"
+    PriorAbsent { cause } => concat("there is no predecessor to restore: ", cause)
+    PriorDamaged { cause } => concat("the predecessor is damaged: ", cause)
+    PriorUnobservable { cause } => concat("the predecessor cannot be observed: ", cause)
   }
 }
 
@@ -38,5 +71,14 @@ fn convergence_failure_disposition_text(disposition: ConvergenceFailureDispositi
     LeaveRefused => "LeaveRefused"
     RestoreCapturedPrior => "RestoreCapturedPrior"
     FixForward => "FixForward"
+    DispositionUnobserved { cause: _ } => "DispositionUnobserved"
+  }
+}
+
+fn convergence_failure_derivation_text(facts: ConvergenceFailureFacts) -> String {
+  let disposition = convergence_failure_disposition_text(disposition: convergence_failure_disposition_of_facts(facts: facts))
+  match facts.restart {
+    RestartRefused { cause: _ } => join([disposition, " (", convergence_failure_restart_text(restart: facts.restart), "; ", convergence_failure_prior_text(prior: facts.prior), ")"], "")
+    _ => join([disposition, " (", convergence_failure_restart_text(restart: facts.restart), ")"], "")
   }
 }

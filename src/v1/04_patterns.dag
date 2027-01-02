@@ -23,60 +23,51 @@ fn instantiate_scrutinee_expansion(use_site: v1.std.core.Node, expanded: v1.std.
     let decl = v1.compiler.infer_resolve.resolve_generic_use_decl(env: env, n: use_site)
     let decl_is_generic_coproduct = decl.connective == v1.std.core.Disj && (decl.params |> count) > 0
     if decl_is_generic_coproduct {
-      let resolved_args = use_site.children |> map(fn(arg) {
-        match arg.inferred {
-          Present { value: v1.std.core.Resolved { node: target } } =>
-            if arg.children |> count == 0 && arg.connective == v1.std.core.NoConnective { target } else { arg }
-          _ => arg
-        }
-      })
-      expand_scrut_from_decl(decl: decl, scrut_node: v1.compiler.infer_env.node_with_children(n: use_site, children: resolved_args), name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl), env: env)
+      instantiate_pattern_declaration(decl: decl, use_site: use_site, env: env)
     } else { expanded }
   } else { expanded }
 }
 
+fn instantiate_pattern_declaration(decl: v1.std.core.Node, use_site: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  let resolved_args = use_site.children |> map(arg =>
+    match arg.inferred {
+      Present { value: v1.std.core.Resolved { node: target } } =>
+        if (arg.children |> count) == 0 && arg.connective == v1.std.core.NoConnective { target } else { arg }
+      _ => arg
+    })
+  let scrut_node = v1.compiler.infer_env.node_with_children(n: use_site, children: resolved_args)
+  expand_scrut_from_decl(decl: decl, scrut_node: scrut_node, name: v1.compiler.infer_env.authored_name(env: env, node: decl), env: env)
+}
+
+fn expand_scrut_alias(target: v1.std.core.Node, decl: v1.std.core.Node, scrut_node: v1.std.core.Node, name: String, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
+  let substituted = v1.compiler.infer_env.substitute_type_slots_scoped(
+    n: target,
+    slot_bindings: generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env),
+    decl_name: name,
+    source_indices: env.source_indices,
+    bind_type_variables: true
+  )
+  expand_scrut_type_for_variant_lookup(scrut_node: substituted, env: env)
+}
+
 fn expand_scrut_from_decl(decl: v1.std.core.Node, scrut_node: v1.std.core.Node, name: String, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  let decl_is_disj = decl.connective == v1.std.core.Disj
-  let has_inferred_alias = decl.inferred != none && decl.connective == v1.std.core.NoConnective && decl.children |> count == 0
-  if decl_is_disj {
+  if decl.connective == v1.std.core.Disj || decl.connective == v1.std.core.Conj {
     if (decl.params |> count) > 0 && (scrut_node.children |> count) > 0 {
-      let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
       v1.compiler.infer_env.substitute_type_slots_scoped(
         n: decl,
-        slot_bindings: subst,
-        decl_name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl),
+        slot_bindings: generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env),
+        decl_name: v1.compiler.infer_env.authored_name(env: env, node: decl),
         source_indices: env.source_indices,
         bind_type_variables: true
       )
-    } else { decl }
-  } else if has_inferred_alias {
+    } else if decl.connective == v1.std.core.Disj { decl } else { scrut_node }
+  } else if decl.connective == v1.std.core.NoConnective && (decl.children |> count) == 0 {
     match decl.inferred {
       Present { value: v1.std.core.Resolved { node: target } } =>
-        let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
-        let substituted = v1.compiler.infer_env.substitute_type_slots_scoped(
-          n: target,
-          slot_bindings: subst,
-          decl_name: name,
-          source_indices: env.source_indices,
-        bind_type_variables: true
-        )
-        expand_scrut_type_for_variant_lookup(scrut_node: substituted, env: env)
+        expand_scrut_alias(target: target, decl: decl, scrut_node: scrut_node, name: name, env: env)
       _ => scrut_node
     }
-  } else {
-    if decl.connective == v1.std.core.Conj && (decl.params |> count) > 0 && (scrut_node.children |> count) > 0 {
-      let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
-      v1.compiler.infer_env.substitute_type_slots_scoped(
-        n: decl,
-        slot_bindings: subst,
-        decl_name: v1.std.core.authored_name_at(source_indices: env.source_indices, node: decl),
-        source_indices: env.source_indices,
-        bind_type_variables: true
-      )
-    } else {
-      scrut_node
-    }
-  }
+  } else { scrut_node }
 }
 
 fn expand_scrut_from_type_name(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
@@ -100,15 +91,7 @@ fn expand_scrut_from_type_name(scrut_node: v1.std.core.Node, env: v1.compiler.in
               if target_is_disj {
                 target
               } else if target_is_generic_use {
-                let subst = generic_use_slot_bindings(scrut_node: scrut_node, decl: decl, env: env)
-                let substituted = v1.compiler.infer_env.substitute_type_slots_scoped(
-                  n: target,
-                  slot_bindings: subst,
-                  decl_name: name,
-                  source_indices: env.source_indices,
-        bind_type_variables: true
-                )
-                expand_scrut_type_for_variant_lookup(scrut_node: substituted, env: env)
+                expand_scrut_alias(target: target, decl: decl, scrut_node: scrut_node, name: name, env: env)
               } else { scrut_node }
             _ => scrut_node
           }
@@ -131,14 +114,7 @@ fn instantiate_qualified_arm_from_use_site(scrut_node: v1.std.core.Node, variant
               && (decl.params |> count) == (scrut_node.children |> count)
               && (decl.params |> count) > 0
               && (decl.children |> count) > 0 {
-              let resolved_args = scrut_node.children |> map(fn(arg) {
-                match arg.inferred {
-                  Present { value: v1.std.core.Resolved { node: target } } =>
-                    if (arg.children |> count) == 0 && arg.connective == v1.std.core.NoConnective { target } else { arg }
-                  _ => arg
-                }
-              })
-              let instantiated = expand_scrut_from_decl(decl: decl, scrut_node: v1.compiler.infer_env.node_with_children(n: scrut_node, children: resolved_args), name: v1.std.core.authored_name_at(source_indices: source_indices, node: decl), env: env)
+              let instantiated = instantiate_pattern_declaration(decl: decl, use_site: scrut_node, env: env)
               find_variant_child_keyed(n: instantiated, variant_name: variant_name, source_indices: source_indices)
             } else { none }
           Absent => none
@@ -149,13 +125,13 @@ fn instantiate_qualified_arm_from_use_site(scrut_node: v1.std.core.Node, variant
 }
 
 fn expand_scrut_type_for_variant_lookup(scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> v1.std.core.Node {
-  let name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: scrut_node)
-  let is_disj = scrut_node.connective == v1.std.core.Disj
-  let is_witness = is_witness_type_name(name: name)
-  let is_optional = scrut_node.return_cardinality == v1.std.core.CardOptional
-  if is_optional || is_disj || is_witness {
+  let resolved_record = scrut_node.connective == v1.std.core.Conj && scrut_node.declaration != none
+  if scrut_node.return_cardinality == v1.std.core.CardOptional
+      || scrut_node.connective == v1.std.core.Disj
+      || resolved_record
+      || is_witness_type_name(name: v1.compiler.infer_env.authored_name(env: env, node: scrut_node)) {
     scrut_node
-    } else {
+  } else {
     match scrut_node.inferred {
       Present { value: v1.std.core.Resolved { node: target } } =>
         expand_scrut_type_for_variant_lookup(scrut_node: target, env: env)
@@ -191,8 +167,11 @@ fn is_type_variable(inferred: v1.std.core.InferredNode) -> Bool {
 
 fn synthesize_optional_present_variant(scrut: v1.std.core.Node) -> v1.std.core.Node {
   let inner = v1.compiler.infer_types.extract_optional_inner_node(n: scrut)
-  let value_field = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "value", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "value") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: inner } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  let present_node = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Present", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Present") }, children: [value_field], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  let value_field = v1.std.core.make_kernel_node(
+    name: "value", span: scrut.span, children: [],
+    inferred: Present { value: v1.std.core.Resolved { node: inner } },
+  )
+  let present_node = v1.std.core.make_kernel_node(name: "Present", span: scrut.span, children: [value_field], inferred: none)
   present_node
 }
 
@@ -201,14 +180,20 @@ fn synthesize_witness_holds_variant(scrut: v1.std.core.Node) -> v1.std.core.Node
     Present { value: child } => v1.compiler.infer_types.child_type_node(ch: child)
     Absent => v1.std.core.error_type
   }
-  let value_field = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "value", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "value") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: inner } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Holds", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Holds") }, children: [value_field], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  let value_field = v1.std.core.make_kernel_node(
+    name: "value", span: scrut.span, children: [],
+    inferred: Present { value: v1.std.core.Resolved { node: inner } },
+  )
+  v1.std.core.make_kernel_node(name: "Holds", span: scrut.span, children: [value_field], inferred: none)
 }
 
 fn synthesize_witness_violates_variant(scrut: v1.std.core.Node) -> v1.std.core.Node {
-  let diagnostic_type = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Diagnostic", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Diagnostic") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  let diagnostic_field = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "diagnostic", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "diagnostic") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: diagnostic_type } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Violates", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Violates") }, children: [diagnostic_field], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  let diagnostic_type = v1.std.core.make_kernel_node(name: "Diagnostic", span: scrut.span, children: [], inferred: none)
+  let diagnostic_field = v1.std.core.make_kernel_node(
+    name: "diagnostic", span: scrut.span, children: [],
+    inferred: Present { value: v1.std.core.Resolved { node: diagnostic_type } },
+  )
+  v1.std.core.make_kernel_node(name: "Violates", span: scrut.span, children: [diagnostic_field], inferred: none)
 }
 
 fn pattern_subject_from_node(n: v1.std.core.Node) -> PatternSubject {
@@ -265,28 +250,24 @@ fn pattern_binding_type(subject: PatternSubject) -> v1.std.core.Node {
   }
 }
 
-fn constructor_owner_is_std_optional(owner: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: owner, source_indices: env.source_indices, env: env) {
-    Present { value: d } => v1.compiler.infer_types.declaration_is_std_optional(d: d)
-    Absent => false
+fn pattern_declaration(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> std.decl_ref.DeclarationRef? {
+  match n.declaration {
+    Present { value: _ } => n.declaration
+    Absent => v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: n, source_indices: env.source_indices, env: env)
   }
 }
 
 fn scrutinee_is_std_optional_identity(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  match n.declaration {
+  match pattern_declaration(n: n, env: env) {
     Present { value: d } => v1.compiler.infer_types.declaration_is_std_optional(d: d)
-    Absent =>
-      match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: n, source_indices: env.source_indices, env: env) {
-        Present { value: d } => v1.compiler.infer_types.declaration_is_std_optional(d: d)
-        Absent => false
-      }
+    Absent => false
   }
 }
 
 fn qualified_constructor_is_std_optional(variant_name: String, env: v1.compiler.infer_env.TypeEnv) -> Bool {
   if contains(variant_name, ".") {
     match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: variant_name) {
-      Present { value: owner } => owner.connective == v1.std.core.Disj && constructor_owner_is_std_optional(owner: owner, env: env)
+      Present { value: owner } => owner.connective == v1.std.core.Disj && scrutinee_is_std_optional_identity(n: owner, env: env)
       Absent => false
     }
   } else { false }
@@ -301,24 +282,19 @@ fn variant_not_found_result(scrut: v1.std.core.Node, variant_name: String, site:
   )
 }
 
-fn qualified_head_identity_agrees(resolved: v1.std.core.Node, scrut_node: v1.std.core.Node, variant_name: String, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  let expanded = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+fn qualified_head_identity_agrees(resolved: v1.std.core.Node, scrut_node: v1.std.core.Node, expanded: v1.std.core.Node, variant_name: String, env: v1.compiler.infer_env.TypeEnv) -> Bool {
   let leaf = v1.std.core.qualified_last_segment(name: variant_name)
   let optional_sugar_repair = expanded.return_cardinality == v1.std.core.CardOptional
-    && constructor_owner_is_std_optional(owner: resolved, env: env)
+    && scrutinee_is_std_optional_identity(n: resolved, env: env)
     && (leaf == "Present" || leaf == "Absent")
   if optional_sugar_repair {
     true
   } else {
     match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: resolved, source_indices: env.source_indices, env: env) {
       Present { value: head_ref } =>
-        let direct = match scrut_node.declaration {
+        let direct = match pattern_declaration(n: scrut_node, env: env) {
           Present { value: scrut_ref } => std.decl_ref.declaration_ref_eq(a: head_ref, b: scrut_ref)
-          Absent =>
-            match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: scrut_node, source_indices: env.source_indices, env: env) {
-              Present { value: scrut_ref } => std.decl_ref.declaration_ref_eq(a: head_ref, b: scrut_ref)
-              Absent => false
-            }
+          Absent => false
         }
         if direct || scrut_node.return_cardinality == v1.std.core.CardOptional {
           direct
@@ -340,15 +316,6 @@ fn qualified_head_identity_agrees(resolved: v1.std.core.Node, scrut_node: v1.std
   }
 }
 
-fn qualified_record_destructure_subject(resolved: v1.std.core.Node, scrut_node: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> NodeLookupResult {
-  let expanded = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
-  if expanded.connective == v1.std.core.Conj {
-    node_lookup_resolved(node: expanded)
-  } else {
-    node_lookup_resolved(node: resolved)
-  }
-}
-
 fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std.types.SourceSpan, module_name: String, env: v1.compiler.infer_env.TypeEnv, field_binding_count: Int) -> NodeLookupResult {
   match scrut {
     PatternLookupBlocked =>
@@ -360,16 +327,16 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
       if contains(variant_name, ".") {
         match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: variant_name) {
           Present { value: resolved } =>
-            if !qualified_head_identity_agrees(resolved: resolved, scrut_node: scrut_node, variant_name: variant_name, env: env) {
+            let expanded_scrut = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+          if !qualified_head_identity_agrees(resolved: resolved, scrut_node: scrut_node, expanded: expanded_scrut, variant_name: variant_name, env: env) {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else if (resolved.connective == v1.std.core.Disj) {
               match find_variant_child_keyed(n: resolved, variant_name: variant_name, source_indices: source_indices) {
                 Present { value: variant_child } =>
-                  let expanded_scrut = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
                   if expanded_scrut.return_cardinality == v1.std.core.CardOptional && !scrutinee_is_std_optional_identity(n: expanded_scrut, env: env) {
-                    if constructor_owner_is_std_optional(owner: resolved, env: env) && v1.std.core.qualified_last_segment(name: variant_name) == "Present" {
+                    if scrutinee_is_std_optional_identity(n: resolved, env: env) && v1.std.core.qualified_last_segment(name: variant_name) == "Present" {
                       node_lookup_resolved(node: synthesize_optional_present_variant(scrut: expanded_scrut))
-                    } else if constructor_owner_is_std_optional(owner: resolved, env: env) && v1.std.core.qualified_last_segment(name: variant_name) == "Absent" {
+                    } else if scrutinee_is_std_optional_identity(n: resolved, env: env) && v1.std.core.qualified_last_segment(name: variant_name) == "Absent" {
                       node_lookup_resolved(node: v1.std.core.none_type)
                     } else {
                       variant_not_found_result(scrut: expanded_scrut, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
@@ -394,7 +361,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
             } else if field_binding_count == 0 {
               variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
-              qualified_record_destructure_subject(resolved: resolved, scrut_node: scrut_node, env: env)
+              node_lookup_resolved(node: if expanded_scrut.connective == v1.std.core.Conj { expanded_scrut } else { resolved })
             }
           Absent =>
             variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
@@ -405,10 +372,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
       if scrut_node.connective == v1.std.core.NoConnective && scrut_node.children |> count == 0 && scrut_opt == false {
         node_lookup_failed(diagnostics: [])
       } else {
-        let scrut_is_canonical_optional = match v1.compiler.infer_env.declaration_ref_of_declaration_node(decl: scrut_node, source_indices: source_indices, env: env) {
-          Present { value: d } => v1.compiler.infer_types.declaration_is_std_optional(d: d)
-          Absent => false
-        }
+        let scrut_is_canonical_optional = scrutinee_is_std_optional_identity(n: scrut_node, env: env)
         let optional_cardinality_subject = scrut_opt && !scrut_is_canonical_optional
         let witness_subject = is_witness_type_name(name: v1.std.core.authored_name_at(source_indices: source_indices, node: scrut_node)) && scrut_node.children |> count == 1
         if optional_cardinality_subject && variant_name == "Present" {
@@ -424,7 +388,9 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: std
 
           let optional_coproduct_subject = scrut_is_canonical_optional
             && (variant_name == "Present" || variant_name == "Absent")
-          let direct_match = find_variant_child_keyed(n: scrut_node, variant_name: variant_name, source_indices: source_indices)
+          let direct_match = if scrut_node.connective == v1.std.core.Conj { none } else {
+            find_variant_child_keyed(n: scrut_node, variant_name: variant_name, source_indices: source_indices)
+          }
 
           let record_destructure = field_binding_count > 0
             && scrut_node.connective == v1.std.core.Conj

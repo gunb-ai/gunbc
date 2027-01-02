@@ -72,14 +72,14 @@ test fn a_lease_that_cannot_be_taken_refuses_and_is_not_read_as_an_attach() -> B
 }
 
 fn leases_read_from(success: Bool, entries: String, error: String, error_kind: String) -> gunbc.compute.compute_producer_lease.ComputeProducerLeasesReading? {
-  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: "srv1") {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => none
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance } => std.optional.Present { value: gunbc.compute.compute_producer_lease.compute_producer_leases_of_listing(instance: instance, success: success, entries: entries, error: error, error_kind: error_kind) }
   }
 }
 
 fn leases_root_of_srv1() -> String {
-  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: "srv1") {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => ""
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance } => join([gunbc.compute.host_capacity.compute_root(instance: instance) as String, "/leases"], "")
   }

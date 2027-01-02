@@ -388,7 +388,7 @@ fn body_edits_change_some_compiler_answers_and_preserve_others() {
     use std::rc::Rc;
     use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
     use v1_compiler::v1_compiler_compile::{
-        compile_to_resolved, front_end_sources, FrontendResult, SourceFile,
+        compile_to_resolved, front_end_sources, source_indices_by_file, FrontendResult, SourceFile,
     };
     use v1_compiler::v1_compiler_normalize::normalize_graph;
     use v1_compiler::v1_compiler_tokenize::tokenize_artifact;
@@ -458,12 +458,8 @@ fn body_edits_change_some_compiler_answers_and_preserve_others() {
         );
     }
     for front in [original, edited] {
-        let indices = front
-            .newline_indices
-            .iter()
-            .map(|index| (index.file.clone(), index.clone()))
-            .collect();
-        let normalized = normalize_graph(front.graph.clone().unwrap(), Rc::new(indices));
+        let indices = source_indices_by_file(front.newline_indices.clone());
+        let normalized = normalize_graph(front.graph.clone().unwrap(), indices);
         assert!(
             normalized.diagnostics.is_empty(),
             "{:?}",

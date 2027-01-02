@@ -1184,6 +1184,15 @@ test fn the_run_refuses_a_disk_that_is_not_the_dispatched_one_before_it_records_
           device: "nvme0n1" as std.types.NonEmptyStr,
           reported_serial: (std.optional.Present { value: "REPLACEMENT-DISK-0001" as std.types.NonEmptyStr }),
           reported_model: (std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr }),
+          installer_view: std.optional.Present {
+            value: test.fixture.installer_udev_answer.recorded_answer(
+              device: "nvme0n1" as std.types.NonEmptyStr,
+              id_serial: std.optional.Present { value: test.fixture.installer_udev_answer.composed_namespace_serial(model: "WD Green SN350 1TB 2G0C", sn: "REPLACEMENT-DISK-0001") as std.types.NonEmptyStr },
+              id_serial_short: std.optional.Present { value: "REPLACEMENT-DISK-0001" as std.types.NonEmptyStr },
+              id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+              udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
+            )
+          },
           source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
           captured_in: "artifacts/bmc/srv15-inband-recovery-2026-11-20/host_identity.txt" as std.types.NonEmptyStr,
           read_at: test.claim.host.network_install_witness.reading_instant,

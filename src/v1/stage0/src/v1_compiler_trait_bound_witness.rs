@@ -3,8 +3,6 @@
 
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -16,31 +14,24 @@ pub fn v1_rc_match_scrutinee_clone_bound_param_names(
     if !rc_match_needs_deref.clone() {
         Rc::new(vec![])
     } else {
-        Rc::new({
-            let mut __result = Vec::new();
-            for arg_name in scrutinee_type_arg_names.iter().cloned() {
-                for __item in (*if {
-                    let mut __found = false;
-                    for g in generic_param_names.iter().cloned() {
-                        if (g.clone() == arg_name.clone()) {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
-                    Rc::new(vec![arg_name.clone()])
-                } else {
-                    Rc::new(vec![])
-                })
+        Rc::new(
+            scrutinee_type_arg_names
                 .iter()
                 .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        })
+                .map(|arg_name| {
+                    if generic_param_names
+                        .iter()
+                        .cloned()
+                        .any(|g| (g.clone() == arg_name.clone()))
+                    {
+                        Rc::new(vec![arg_name.clone()])
+                    } else {
+                        Rc::new(vec![])
+                    }
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -52,16 +43,7 @@ pub fn v1_union_bound_param_names(
         .iter()
         .cloned()
         .fold(base.clone(), |acc: Rc<Vec<String>>, x: String| {
-            if {
-                let mut __found = false;
-                for y in acc.iter().cloned() {
-                    if (y.clone() == x.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            } {
+            if acc.iter().cloned().any(|y| (y.clone() == x.clone())) {
                 acc.clone()
             } else {
                 v1_rt::rc_list_push(acc.clone(), x.clone())
@@ -79,34 +61,19 @@ pub fn v1_call_forwarding_bound_wrapper_param_names(
     wrapper_generic_param_names: Rc<Vec<String>>,
 ) -> Rc<Vec<String>> {
     {
-        let bare_match = if (({
-            let mut __found = false;
-            for g in callee_generic_param_names.iter().cloned() {
-                if (g.clone() == callee_param_type_name.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        } && {
-            let mut __found = false;
-            for g in callee_bound_param_names.iter().cloned() {
-                if (g.clone() == callee_param_type_name.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }) && {
-            let mut __found = false;
-            for g in wrapper_generic_param_names.iter().cloned() {
-                if (g.clone() == arg_type_name.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }) {
+        let bare_match = if ((callee_generic_param_names
+            .iter()
+            .cloned()
+            .any(|g| (g.clone() == callee_param_type_name.clone()))
+            && callee_bound_param_names
+                .iter()
+                .cloned()
+                .any(|g| (g.clone() == callee_param_type_name.clone())))
+            && wrapper_generic_param_names
+                .iter()
+                .cloned()
+                .any(|g| (g.clone() == arg_type_name.clone())))
+        {
             Rc::new(vec![arg_type_name.clone()])
         } else {
             Rc::new(vec![])
@@ -117,63 +84,43 @@ pub fn v1_call_forwarding_bound_wrapper_param_names(
         let compound_match = if !compound_same_arity.clone() {
             Rc::new(vec![])
         } else {
-            Rc::new({
-                let mut __result = Vec::new();
-                for pair in callee_param_type_arg_names
+            Rc::new(
+                callee_param_type_arg_names
                     .iter()
                     .cloned()
                     .enumerate()
                     .map(|(i, v)| (i as i64, v))
-                {
-                    for __item in (*match arg_type_arg_names
-                        .clone()
-                        .get((pair.0.clone()) as usize)
-                        .cloned()
-                    {
-                        Some(wrapper_arg) => {
-                            if (({
-                                let mut __found = false;
-                                for g in callee_generic_param_names.iter().cloned() {
-                                    if (g.clone() == pair.1.clone()) {
-                                        __found = true;
-                                        break;
-                                    }
+                    .map(|pair| {
+                        match arg_type_arg_names
+                            .clone()
+                            .get((pair.0.clone()) as usize)
+                            .cloned()
+                        {
+                            Some(wrapper_arg) => {
+                                if ((callee_generic_param_names
+                                    .iter()
+                                    .cloned()
+                                    .any(|g| (g.clone() == pair.1.clone()))
+                                    && callee_bound_param_names
+                                        .iter()
+                                        .cloned()
+                                        .any(|g| (g.clone() == pair.1.clone())))
+                                    && wrapper_generic_param_names
+                                        .iter()
+                                        .cloned()
+                                        .any(|g| (g.clone() == wrapper_arg.clone())))
+                                {
+                                    Rc::new(vec![wrapper_arg.clone()])
+                                } else {
+                                    Rc::new(vec![])
                                 }
-                                __found
-                            } && {
-                                let mut __found = false;
-                                for g in callee_bound_param_names.iter().cloned() {
-                                    if (g.clone() == pair.1.clone()) {
-                                        __found = true;
-                                        break;
-                                    }
-                                }
-                                __found
-                            }) && {
-                                let mut __found = false;
-                                for g in wrapper_generic_param_names.iter().cloned() {
-                                    if (g.clone() == wrapper_arg.clone()) {
-                                        __found = true;
-                                        break;
-                                    }
-                                }
-                                __found
-                            }) {
-                                Rc::new(vec![wrapper_arg.clone()])
-                            } else {
-                                Rc::new(vec![])
                             }
+                            std::option::Option::None => Rc::new(vec![]),
                         }
-                        std::option::Option::None => Rc::new(vec![]),
                     })
-                    .iter()
-                    .cloned()
-                    {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            })
+                    .flat_map(v1_rt::take_owned)
+                    .collect::<Vec<_>>(),
+            )
         };
         v1_union_bound_param_names(bare_match, compound_match)
     }
@@ -187,16 +134,12 @@ pub fn v1_equality_bound_param_name(
     if ((left_type_name.clone() == "".to_string()) || (right_type_name.clone() == "".to_string())) {
         Rc::new(vec![])
     } else {
-        if ((left_type_name.clone() == right_type_name.clone()) && {
-            let mut __found = false;
-            for g in generic_param_names.iter().cloned() {
-                if (g.clone() == left_type_name.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }) {
+        if ((left_type_name.clone() == right_type_name.clone())
+            && generic_param_names
+                .iter()
+                .cloned()
+                .any(|g| (g.clone() == left_type_name.clone())))
+        {
             Rc::new(vec![left_type_name.clone()])
         } else {
             Rc::new(vec![])

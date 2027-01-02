@@ -90,7 +90,7 @@ fn deterministic_generated_projection_merge_rows() -> GeneratedProjectionMergeRo
     GeneratedProjectionPathsAccepted { paths } => GeneratedProjectionMergeRowsAccepted {
       rows: concat(
         paths |> map(path => GeneratedProjectionMergeRow {
-          pattern: path,
+          pattern: if contains(path, "/") { path } else { concat("/", path) },
           setting: MergeGeneratedArtifact
         }),
         stage0_generated_projection_merge_rows()

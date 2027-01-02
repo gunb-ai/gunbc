@@ -208,15 +208,17 @@ fn probe_edge(from: String, to: String) -> gunbc.crate_partition.UnitDepEdge {
   gunbc.crate_partition.UnitDepEdge { from: from as gunbc.crate_partition.CompilationUnitId, to: to as gunbc.crate_partition.CompilationUnitId }
 }
 
-fn probe_row(package: String, unit: String, reexports: List<String>) -> gunbc.crate_partition.Stage0PartitionCrateRow {
-  gunbc.crate_partition.Stage0PartitionCrateRow {
+fn probe_row(package: String, unit: String, reexports: List<String>) -> gunbc.crate_partition.UnitCrateRow {
+  gunbc.crate_partition.UnitCrateRow {
     unit_id: unit as gunbc.crate_partition.CompilationUnitId,
-    package_name: package,
-    crate_dir: "src/probe",
-    kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
-    modules: [],
-    reexport_packages: reexports,
-    carries_non_empty_wrappers: false,
+    row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
+      package_name: package,
+      crate_dir: "src/probe",
+      kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
+      modules: [],
+      reexport_packages: reexports,
+      carries_non_empty_wrappers: false,
+    },
   }
 }
 
@@ -232,7 +234,7 @@ test fn a_dep_edge_to_a_unit_with_no_package_row_refuses() -> Bool {
 test fn an_emitted_edge_outside_the_graph_refuses() -> Bool {
   let stranger = gunbc.rust_emitted_edge.EmittedEdge {
     from: "witness.scc.a",
-    to: gunbc.rust_emitted_edge.EmittedModuleTarget { module: "not_a_declared_module" },
+    to: "not_a_declared_module",
     provenance: gunbc.rust_emitted_edge.RuntimePrelude
   }
   match gunbc.crate_partition.merge_emitted_edges(modules: [witness_mod_a], edges: [], emitted: [stranger]) {
@@ -244,6 +246,6 @@ test fn an_emitted_edge_outside_the_graph_refuses() -> Bool {
 
 test fn the_required_build_phase_covers_every_declared_partition_package() -> Bool {
   let packages = gunbc.repo.repo_self_build.repo_self_build_partition_crate_packages()
-  (v2.workflow.rust_crate_partition.stage0_partition_crate_rows() |> all(row => packages |> any(p => p == row.package_name)))
-    && (packages |> all(p => v2.workflow.rust_crate_partition.stage0_partition_crate_rows() |> any(row => row.package_name == p)))
+  (gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows() |> all(row => packages |> any(p => p == row.package_name)))
+    && (packages |> all(p => gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows() |> any(row => row.package_name == p)))
 }
