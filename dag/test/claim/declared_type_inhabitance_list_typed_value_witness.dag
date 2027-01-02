@@ -63,3 +63,35 @@ test fn mapping_the_present_list_produces_a_list() -> gunbc.instruments.multi_mo
     excludes: ["compile_error!("],
   )
 }
+
+data direct_alias_map_source: String = "module probe_direct_alias_map\ntype Numbers = List<Int>\nfn probe(x: Numbers) -> Numbers { map(x, n => n + 1) }\n"
+
+test fn a_direct_map_uses_the_list_behind_a_closed_alias() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.declared_type_inhabitance_list_typed_value_witness.direct_alias_map_source)),
+    emitted_file: "src/probe_direct_alias_map.rs",
+    includes: ["pub fn probe(x: Numbers) -> Numbers", "Rc::new(x.iter().cloned().map("],
+    excludes: ["compile_error!("],
+  )
+}
+
+data direct_generic_alias_map_source: String = "module probe_direct_generic_alias_map\ntype Items<T> = List<T>\nfn probe(x: Items<Int>) -> Items<Int> { map(x, f: n => n + 1) }\n"
+
+test fn a_direct_map_uses_the_element_of_an_applied_alias() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.declared_type_inhabitance_list_typed_value_witness.direct_generic_alias_map_source)),
+    emitted_file: "src/probe_direct_generic_alias_map.rs",
+    includes: ["pub fn probe(x: Items<i64>) -> Items<i64>", "Rc::new(x.iter().cloned().map("],
+    excludes: ["compile_error!("],
+  )
+}
+
+data direct_optional_alias_map_source: String = "module probe_direct_optional_alias_map\ntype Items<T> = List<T>\nfn probe(x: Items<Int>?) -> Items<Int> { map(x, n => n + 1) }\n"
+
+test fn a_direct_map_on_an_optional_alias_reports_the_missing_method() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.declared_type_inhabitance_list_typed_value_witness.direct_optional_alias_map_source)),
+    rendered_path: "src/probe_direct_optional_alias_map.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodNotFound", subject: "map")],
+  )
+}

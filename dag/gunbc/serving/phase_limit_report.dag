@@ -1,0 +1,36 @@
+module gunbc.serving.phase_limit_report
+
+
+data rows: std.types.List<gunbc.serving.phase_limit.MeasuredPhase> = gunbc.serving.phase_readings_20261231.rows
+
+fn limit_line(c: gunbc.serving.compute_benchmark_coverage.CoverageCell) -> String {
+  let of = fn(phase) { gunbc.serving.phase_limit.limits_text(ls: gunbc.serving.phase_limit.phase_limits(rows: rows, setup: c.setup.key, prompt: std.measure.token_count_value(t: c.prompt), width: c.width, phase: phase)) }
+  join(["| ", join([c.setup.name as String, to_string(std.measure.token_count_value(t: c.prompt)), to_string(c.width), of(gunbc.serving.phase_limit.Reading), of(gunbc.serving.phase_limit.Writing)], " | "), " |"], "")
+}
+
+fn limit_table(cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> String {
+  let measured = filter(cells, c => gunbc.serving.compute_benchmark_coverage.is_measured(s: c.standing))
+  join(concat(["| Setup | Prompt | Requests | Reading limited by | Writing limited by |", "| --- | --- | --- | --- | --- |"], map(measured, c => limit_line(c: c))), "\n")
+}
+
+type ClockShare {
+  workload: String
+  phase: gunbc.serving.phase_limit.Phase
+  share: std.measure.Permille
+}
+
+fn workload(r: gunbc.serving.phase_limit.MeasuredPhase) -> String { replace(s: r.run as String, from: concat(replace(s: r.setup as String, from: " ", to: "-"), "-"), to: "") }
+
+fn clocked(r: gunbc.serving.phase_limit.MeasuredPhase) -> gunbc.serving.phase_limit.ClockedRun { gunbc.serving.phase_limit.ClockedRun { megahertz: r.reading.megahertz, rate: r.rate } }
+
+fn clock_shares(rows: std.types.List<gunbc.serving.phase_limit.MeasuredPhase>, faster: gunbc.serving.compute_benchmark_coverage.ServingSetup, slower: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<ClockShare> {
+  let whole = filter(rows, r => r.width == 1 && r.reading.unread == 0)
+  flat_map(filter(whole, r => r.setup == faster.key), f => flat_map(filter(whole, s => s.setup == slower.key && s.phase == f.phase && workload(r: s) == workload(r: f)), s =>
+    match gunbc.serving.phase_limit.time_following_clock(faster: clocked(r: f), slower: clocked(r: s)) { std.optional.Present { value: p } => [ClockShare { workload: workload(r: f), phase: f.phase, share: p }], std.optional.Absent => [] }))
+}
+
+fn clock_lines() -> String {
+  let name = fn(phase) { if phase == gunbc.serving.phase_limit.Reading { "reading" } else { "writing" } }
+  join(concat(["", "", "| One card type at two power limits, srv3 and srv4 | Phase | Time that follows the clock |", "| --- | --- | --- |"],
+    map(clock_shares(rows: rows, faster: gunbc.serving.compute_benchmark_coverage.srv3_ada, slower: gunbc.serving.compute_benchmark_coverage.srv4_ada), c => join(["| ", c.workload, " | ", name(c.phase), " | ", to_string(std.measure.permille_count(p: c.share) / 10), "% |"], ""))), "\n")
+}

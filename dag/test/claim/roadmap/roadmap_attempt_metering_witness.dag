@@ -37,10 +37,11 @@ fn reference_for(owner: String, stamp: String) -> String {
 }
 
 fn pointer_for(role: gunbc.roadmap.roadmap_attempt_metering.MeteredRole, stamp: String) -> gunbc.harness.harness_seat_pointer.HarnessSeatPointer {
+  let the_owner = test.claim.roadmap.roadmap_attempt_metering_witness.owner_of(role: role)
   gunbc.harness.harness_seat_pointer.HarnessSeatPointer {
     partition: "group-b-tolerant-seat-c4-v1" as std.types.NonEmptyStr as product.capacity.event_chain.PartitionId,
-    reference: reference_for(owner: owner_of(role: role), stamp: stamp) as std.types.NonEmptyStr,
-    owner: owner_of(role: role) as std.types.NonEmptyStr,
+    reference: test.claim.roadmap.roadmap_attempt_metering_witness.reference_for(owner: the_owner, stamp: stamp) as std.types.NonEmptyStr,
+    owner: the_owner as std.types.NonEmptyStr,
   }
 }
 
@@ -213,9 +214,10 @@ test fn a_seat_acquired_for_more_than_one_unit_refuses() -> Bool {
 }
 
 test fn one_seat_attributed_to_two_launches_refuses() -> Bool {
+  let the_seat = test.claim.roadmap.roadmap_attempt_metering_witness.worker_seat()
   observe(record: record_of(roles: [
-    usage(role: gunbc.roadmap.roadmap_attempt_metering.MeteredWorker, tokens: gunbc.roadmap.roadmap_attempt_metering.role_tokens_from_events(body: worker_stream()), seat: worker_seat()),
-    usage(role: reviewer_role(), tokens: gunbc.roadmap.roadmap_attempt_metering.role_tokens_from_events(body: reviewer_stream()), seat: worker_seat()),
+    test.claim.roadmap.roadmap_attempt_metering_witness.usage(role: gunbc.roadmap.roadmap_attempt_metering.MeteredWorker, tokens: gunbc.roadmap.roadmap_attempt_metering.role_tokens_from_events(body: test.claim.roadmap.roadmap_attempt_metering_witness.worker_stream()), seat: the_seat),
+    test.claim.roadmap.roadmap_attempt_metering_witness.usage(role: test.claim.roadmap.roadmap_attempt_metering_witness.reviewer_role(), tokens: gunbc.roadmap.roadmap_attempt_metering.role_tokens_from_events(body: test.claim.roadmap.roadmap_attempt_metering_witness.reviewer_stream()), seat: the_seat),
   ])) == "refused"
 }
 

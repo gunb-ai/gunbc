@@ -92,21 +92,16 @@ pub fn compile_dag_multi_module_fixture(
             };
         }
     };
-    let rows = fixture_blocking_rows(&result.diagnostics);
-    if !rows.is_empty() {
-        return MultiModuleCompileFixtureOutcome::CompileRefused {
+    match fixture_output(&result) {
+        Ok(emitted_file_contents) => MultiModuleCompileFixtureOutcome::CompileCompleted {
             module_count,
-            diagnostics: rows,
-        };
-    }
-    MultiModuleCompileFixtureOutcome::CompileCompleted {
-        module_count,
-        emitted_file_contents: result
-            .files
-            .iter()
-            .map(|f| (f.path.clone(), f.content.clone()))
-            .collect(),
-        resolved_rust_functions,
+            emitted_file_contents,
+            resolved_rust_functions,
+        },
+        Err(diagnostics) => MultiModuleCompileFixtureOutcome::CompileRefused {
+            module_count,
+            diagnostics,
+        },
     }
 }
 
@@ -240,40 +235,29 @@ impl FixtureBlockingRow {
     }
 }
 
-/// WHAT A FIXTURE COMPILE DECIDED. Two arms, and the third state the builtin conflated with both
-/// is absent by construction: a harness refusal is the `Err` below, never a `Refused` (could-not
-/// measure standing in for a verdict is the absorbing fallback gunbc.design_argument::fail_closed refuses).
-#[derive(Debug, Clone)]
-pub enum FixtureCheckReadout {
-    /// Zero hard diagnostics. `files` are the emitted `(path, content)` pairs the selection
-    /// rendered, in the order the emit produced them.
-    Compiled { files: Vec<(String, String)> },
-    /// The compile reported hard diagnostics; every one of them, located.
-    Refused { rows: Vec<FixtureBlockingRow> },
+// Only a completed invocation can supply an output. Transport and fixture
+// failures stay outside the files / blocking diagnostics comparison.
+pub(super) fn fixture_output(
+    result: &v1_compiler_compile::PipelineResult,
+) -> Result<Vec<(String, String)>, Vec<FixtureBlockingRow>> {
+    let rows = fixture_blocking_rows(&result.diagnostics);
+    if !rows.is_empty() {
+        return Err(rows);
+    }
+    Ok(result
+        .files
+        .iter()
+        .map(|f| (f.path.clone(), f.content.clone()))
+        .collect())
 }
 
-/// THE RUNNER'S FIXTURE COMPILE. `entry_path` is the path the fixture's bytes enter the source
-/// vector at (the emit-check surface's is `FIXTURE_SOURCE_PATH`); `read_path` is the emitted file a
-/// text expectation will read, and is `None` for a refusal expectation, which reads nothing and so
-/// must not widen the render selection to buy a file nobody looks at.
-pub fn compile_fixture_check_readout(
+pub(super) fn compile_fixture_check_readout(
     source: &str,
     entry_path: &str,
     read_path: Option<&str>,
-) -> Result<FixtureCheckReadout, FixtureRenderRefusal> {
+) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
     let resolved = settle_single_source_fixture(entry_path, source)?;
-    let result = compile_fixture_rendering_only_what_is_read(resolved, read_path)?;
-    let rows = fixture_blocking_rows(&result.diagnostics);
-    if !rows.is_empty() {
-        return Ok(FixtureCheckReadout::Refused { rows });
-    }
-    Ok(FixtureCheckReadout::Compiled {
-        files: result
-            .files
-            .iter()
-            .map(|f| (f.path.clone(), f.content.clone()))
-            .collect(),
-    })
+    compile_fixture_rendering_only_what_is_read(resolved, read_path)
 }
 
 pub(crate) const FIXTURE_SOURCE_PATH: &str = "test.dag";
@@ -1150,14 +1134,12 @@ mod fixture_parse_tests {
     const GREEN_GEW_PLAIN_EFFECTFUL: &str = "module gew_wall_effectful\n\ntype GewNet2 {\n  id: Int\n}\n\nfn gew_plain_effectful(x: Int) -> Int\n  uses net: GewNet2\n{\n  net.id\n}\n";
 
     fn parse_errors(source: &str) -> Vec<String> {
-        match compile_fixture_check_readout(source, FIXTURE_SOURCE_PATH, None).unwrap() {
-            FixtureCheckReadout::Refused { rows } => rows
-                .into_iter()
-                .filter(|r| r.diagnostic_class == "ParseError")
-                .map(|r| r.subject_name)
-                .collect(),
-            FixtureCheckReadout::Compiled { .. } => Vec::new(),
-        }
+        let result = compile_fixture_check_readout(source, FIXTURE_SOURCE_PATH, None).unwrap();
+        fixture_blocking_rows(&result.diagnostics)
+            .into_iter()
+            .filter(|r| r.diagnostic_class == "ParseError")
+            .map(|r| r.subject_name)
+            .collect()
     }
 
     #[test]

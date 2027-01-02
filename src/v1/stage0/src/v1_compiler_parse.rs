@@ -404,69 +404,22 @@ pub struct ParsedNodeIdentityMint {
     pub ctx: Rc<ParseContext>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "_variant")]
-pub enum ParsedExtentAt {
-    ConsumedWindow {
-        from: Rc<TokenStream>,
-        to: Rc<TokenStream>,
-    },
-    FromToken {
-        start: Rc<crate::std_types::SourceSpan>,
-        to: Rc<TokenStream>,
-    },
-    AtToken {
-        span: Rc<crate::std_types::SourceSpan>,
-    },
-    CompletedLater,
-}
-
 pub fn mint_parsed_node_identity(
     ctx: Rc<ParseContext>,
-    at: Rc<ParsedExtentAt>,
+    at: Option<Rc<SourceSpan>>,
 ) -> Rc<ParsedNodeIdentityMint> {
     {
         let allocated =
             crate::std_occurrence_identity::alloc_occurrence_id(ctx.occurrence_allocator.clone());
-        let advanced = parse_context_with_occurrence_state(
-            ctx.clone(),
-            allocated.alloc.clone(),
-            ctx.occurrence_index.clone(),
-            ctx.declaration_occurrences.clone(),
-            ctx.reference_occurrences.clone(),
-        );
+        let advanced = Rc::new(ParseContext {
+            occurrence_allocator: allocated.alloc.clone(),
+            ..(*ctx).clone()
+        });
         Rc::new(ParsedNodeIdentityMint {
             identity: crate::std_occurrence_identity::node_occurrence_identity_minted(
                 allocated.id.clone(),
             ),
-            ctx: match (*at.clone()).clone() {
-                crate::v1_compiler_parse::ParsedExtentAt::ConsumedWindow { from, to, .. } => {
-                    parse_context_record_window(
-                        advanced.clone(),
-                        allocated.id.clone(),
-                        from.clone(),
-                        to.clone(),
-                    )
-                }
-                crate::v1_compiler_parse::ParsedExtentAt::FromToken { start, to, .. } => {
-                    match token_extent_from(start.clone(), to.clone()) {
-                        std::option::Option::None => advanced.clone(),
-                        Some(extent) => parse_context_record_extent(
-                            advanced.clone(),
-                            allocated.id.clone(),
-                            extent.clone(),
-                        ),
-                    }
-                }
-                crate::v1_compiler_parse::ParsedExtentAt::AtToken { span: span, .. } => {
-                    parse_context_record_extent(
-                        advanced.clone(),
-                        allocated.id.clone(),
-                        span.clone(),
-                    )
-                }
-                crate::v1_compiler_parse::ParsedExtentAt::CompletedLater => advanced.clone(),
-            },
+            ctx: parse_context_record_extent(advanced, allocated.id.clone(), at),
         })
     }
 }
@@ -534,80 +487,36 @@ pub fn token_extent_from(start: Rc<SourceSpan>, to: Rc<TokenStream>) -> Option<R
     }
 }
 
-pub fn parse_context_record_window(
-    ctx: Rc<ParseContext>,
-    occurrence: OccurrenceId,
-    from: Rc<TokenStream>,
-    to: Rc<TokenStream>,
-) -> Rc<ParseContext> {
-    match token_window_extent(from, to) {
-        std::option::Option::None => ctx.clone(),
-        Some(extent) => parse_context_record_extent(ctx.clone(), occurrence, extent.clone()),
-    }
-}
-
 pub fn parse_context_record_extent(
     ctx: Rc<ParseContext>,
     occurrence: OccurrenceId,
-    extent: Rc<SourceSpan>,
+    extent: Option<Rc<SourceSpan>>,
 ) -> Rc<ParseContext> {
-    parse_context_with_source_extents(
-        ctx.clone(),
-        Rc::new(ParseSourceExtentState {
-            recorded: v1_rt::rc_map_insert(
-                ctx.source_extents.recorded.clone(),
-                occurrence.clone(),
-                extent.clone(),
-            ),
-            ..(*ctx.source_extents.clone()).clone()
+    match extent.clone() {
+        std::option::Option::None => ctx.clone(),
+        Some(span) => Rc::new(ParseContext {
+            source_extents: Rc::new(ParseSourceExtentState {
+                recorded: v1_rt::rc_map_insert(
+                    ctx.source_extents.recorded.clone(),
+                    occurrence.clone(),
+                    span.clone(),
+                ),
+                ..(*ctx.source_extents.clone()).clone()
+            }),
+            ..(*ctx).clone()
         }),
-    )
-}
-
-pub fn parse_context_record_node_from(
-    ctx: Rc<ParseContext>,
-    node: Rc<Node>,
-    start: Rc<SourceSpan>,
-    to: Rc<TokenStream>,
-) -> Rc<ParseContext> {
-    match (*node.occurrence_identity.clone()).clone() {
-        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
-            id: id, ..
-        } => match token_extent_from(start, to) {
-            std::option::Option::None => ctx.clone(),
-            Some(extent) => parse_context_record_extent(ctx.clone(), id.clone(), extent.clone()),
-        },
-        _ => ctx.clone(),
     }
 }
 
-pub fn parse_context_extend_node_extent(
+pub fn parse_context_record_node_extent(
     ctx: Rc<ParseContext>,
     node: Rc<Node>,
-    from: Rc<TokenStream>,
-    to: Rc<TokenStream>,
+    extent: Option<Rc<SourceSpan>>,
 ) -> Rc<ParseContext> {
     match (*node.occurrence_identity.clone()).clone() {
         crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
             id: id, ..
-        } => match token_window_extent(from, to) {
-            std::option::Option::None => ctx.clone(),
-            Some(extent) => parse_context_record_extent(ctx.clone(), id.clone(), extent.clone()),
-        },
-        _ => ctx.clone(),
-    }
-}
-
-pub fn parse_context_record_node_window(
-    ctx: Rc<ParseContext>,
-    node: Rc<Node>,
-    from: Rc<TokenStream>,
-    to: Rc<TokenStream>,
-) -> Rc<ParseContext> {
-    match (*node.occurrence_identity.clone()).clone() {
-        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
-            id: id, ..
-        } => parse_context_record_window(ctx, id.clone(), from, to),
+        } => parse_context_record_extent(ctx, id.clone(), extent),
         _ => ctx.clone(),
     }
 }
@@ -624,9 +533,8 @@ pub fn parse_context_record_erased_scope(
             id: id, ..
         } => match token_window_extent(from, to) {
             std::option::Option::None => ctx.clone(),
-            Some(extent) => parse_context_with_source_extents(
-                ctx.clone(),
-                Rc::new(ParseSourceExtentState {
+            Some(extent) => Rc::new(ParseContext {
+                source_extents: Rc::new(ParseSourceExtentState {
                     erased_scopes: v1_rt::rc_list_push(
                         ctx.source_extents.erased_scopes.clone(),
                         Rc::new(RecordedErasedScope {
@@ -637,7 +545,8 @@ pub fn parse_context_record_erased_scope(
                     ),
                     ..(*ctx.source_extents.clone()).clone()
                 }),
-            ),
+                ..(*ctx).clone()
+            }),
         },
         _ => ctx.clone(),
     }
@@ -651,9 +560,8 @@ pub fn parse_context_record_absorbed(
     match (*into.clone()).clone() {
         crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
             id: to, ..
-        } => parse_context_with_source_extents(
-            ctx.clone(),
-            Rc::new(ParseSourceExtentState {
+        } => Rc::new(ParseContext {
+            source_extents: Rc::new(ParseSourceExtentState {
                 absorbed: absorbed_subtree_into(
                     ctx.source_extents.absorbed.clone(),
                     absorbed,
@@ -661,7 +569,8 @@ pub fn parse_context_record_absorbed(
                 ),
                 ..(*ctx.source_extents.clone()).clone()
             }),
-        ),
+            ..(*ctx).clone()
+        }),
         _ => ctx.clone(),
     }
 }
@@ -743,33 +652,6 @@ pub fn absorbed_optional_node_into(
     }
 }
 
-pub fn parse_context_with_source_extents(
-    ctx: Rc<ParseContext>,
-    source_extents: Rc<ParseSourceExtentState>,
-) -> Rc<ParseContext> {
-    {
-        let (__rb_next, mut __rb_h) = (
-            ParseContext {
-                source_indices: ctx.source_indices.clone(),
-                intern_table: ctx.intern_table.clone(),
-                occurrence_allocator: ctx.occurrence_allocator.clone(),
-                occurrence_index: ctx.occurrence_index.clone(),
-                declaration_occurrences: ctx.declaration_occurrences.clone(),
-                reference_occurrences: ctx.reference_occurrences.clone(),
-                heads_only: ctx.heads_only.clone(),
-                env: ctx.env.clone(),
-                source_extents: source_extents.clone(),
-            },
-            ctx,
-        );
-        match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_p) => *__rb_p = __rb_next,
-            None => __rb_h = Rc::new(__rb_next),
-        }
-        __rb_h
-    }
-}
-
 pub fn parse_context_occurrence_index(ctx: Rc<ParseContext>) -> Rc<OccurrenceIndex> {
     match ctx.occurrence_index.clone() {
         Some(index) => index.clone(),
@@ -794,63 +676,6 @@ pub fn parse_context_reference_occurrences(
     match ctx.reference_occurrences.clone() {
         Some(occurrences) => occurrences.clone(),
         std::option::Option::None => Rc::new(vec![]),
-    }
-}
-
-pub fn parse_context_with_occurrence_state(
-    ctx: Rc<ParseContext>,
-    occurrence_allocator: OccurrenceIdAllocator,
-    occurrence_index: Option<Rc<OccurrenceIndex>>,
-    declaration_occurrences: Option<Rc<Vec<Rc<DeclarationOccurrence>>>>,
-    reference_occurrences: Option<Rc<Vec<Rc<ReferenceOccurrence>>>>,
-) -> Rc<ParseContext> {
-    {
-        let (__rb_next, mut __rb_h) = (
-            ParseContext {
-                source_indices: ctx.source_indices.clone(),
-                intern_table: ctx.intern_table.clone(),
-                occurrence_allocator: occurrence_allocator.clone(),
-                occurrence_index: occurrence_index.clone(),
-                declaration_occurrences: declaration_occurrences.clone(),
-                reference_occurrences: reference_occurrences.clone(),
-                heads_only: ctx.heads_only.clone(),
-                env: ctx.env.clone(),
-                source_extents: ctx.source_extents.clone(),
-            },
-            ctx,
-        );
-        match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_p) => *__rb_p = __rb_next,
-            None => __rb_h = Rc::new(__rb_next),
-        }
-        __rb_h
-    }
-}
-
-pub fn parse_context_with_intern_table(
-    ctx: Rc<ParseContext>,
-    intern_table: Rc<InternTable>,
-) -> Rc<ParseContext> {
-    {
-        let (__rb_next, mut __rb_h) = (
-            ParseContext {
-                source_indices: ctx.source_indices.clone(),
-                intern_table: intern_table.clone(),
-                occurrence_allocator: ctx.occurrence_allocator.clone(),
-                occurrence_index: ctx.occurrence_index.clone(),
-                declaration_occurrences: ctx.declaration_occurrences.clone(),
-                reference_occurrences: ctx.reference_occurrences.clone(),
-                heads_only: ctx.heads_only.clone(),
-                env: ctx.env.clone(),
-                source_extents: ctx.source_extents.clone(),
-            },
-            ctx,
-        );
-        match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_p) => *__rb_p = __rb_next,
-            None => __rb_h = Rc::new(__rb_next),
-        }
-        __rb_h
     }
 }
 
@@ -1080,13 +905,7 @@ pub fn parsed_expr_result(
     build: impl Fn(Rc<NodeOccurrenceIdentity>) -> Rc<Node> + Clone,
 ) -> Rc<ExprResult> {
     {
-        let minted = mint_parsed_node_identity(
-            ctx,
-            Rc::new(ParsedExtentAt::ConsumedWindow {
-                from: from.clone(),
-                to: tokens.clone(),
-            }),
-        );
+        let minted = mint_parsed_node_identity(ctx, token_window_extent(from, tokens.clone()));
         Rc::new(ExprResult {
             expr: build(minted.identity.clone()),
             tokens: tokens.clone(),
@@ -1100,7 +919,7 @@ pub fn parsed_sole_constructor_properties(
     ctx: Rc<ParseContext>,
     enabled: bool,
     span: Rc<SourceSpan>,
-    at: Rc<ParsedExtentAt>,
+    at: Option<Rc<SourceSpan>>,
 ) -> Rc<ParsedPropertiesResult> {
     if enabled.clone() {
         {
@@ -1137,7 +956,7 @@ pub fn mint_parsed_bool_property(
     ctx: Rc<ParseContext>,
     name: String,
     span: Rc<SourceSpan>,
-    at: Rc<ParsedExtentAt>,
+    at: Option<Rc<SourceSpan>>,
 ) -> Rc<ParsedPropertyResult> {
     {
         let value_mint = mint_parsed_node_identity(ctx, at.clone());
@@ -1166,9 +985,9 @@ pub fn mint_parsed_bool_property(
 pub fn parsed_type_alias_modifier_properties(
     ctx: Rc<ParseContext>,
     is_sole: bool,
-    sole_at: Rc<ParsedExtentAt>,
+    sole_at: Option<Rc<SourceSpan>>,
     is_nominal: bool,
-    nominal_at: Rc<ParsedExtentAt>,
+    nominal_at: Option<Rc<SourceSpan>>,
     span: Rc<SourceSpan>,
 ) -> Rc<ParsedPropertiesResult> {
     if is_sole.clone() {
@@ -1237,7 +1056,7 @@ pub fn mint_parsed_optional_int_property(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedStringPart {
     pub part: Rc<crate::v1_std_core::StringPart>,
-    pub at: Rc<ParsedExtentAt>,
+    pub at: Option<Rc<crate::std_types::SourceSpan>>,
 }
 
 pub fn mint_parsed_string_part_nodes(
@@ -1299,8 +1118,8 @@ pub fn mint_parsed_string_part_nodes(
 }
 
 pub fn parsed_predicate_result(
-    value_at: Rc<ParsedExtentAt>,
-    predicate_at: Rc<ParsedExtentAt>,
+    value_at: Option<Rc<SourceSpan>>,
+    predicate_at: Option<Rc<SourceSpan>>,
     tokens: Rc<TokenStream>,
     ctx: Rc<ParseContext>,
     build: impl Fn(Rc<NodeOccurrenceIdentity>, Rc<NodeOccurrenceIdentity>) -> Rc<Node> + Clone,
@@ -1622,8 +1441,8 @@ pub struct IdentCollectResult {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RangeBound {
     pub value: i64,
-    pub property_at: Rc<ParsedExtentAt>,
-    pub value_at: Rc<ParsedExtentAt>,
+    pub property_at: Option<Rc<crate::std_types::SourceSpan>>,
+    pub value_at: Option<Rc<crate::std_types::SourceSpan>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3043,10 +2862,7 @@ pub fn parse_type_angle_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
                     {
                         let minted = mint_parsed_node_identity(
                             ctx.clone(),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r.tokens.clone()),
                         );
                         Rc::new(TypeResult {
                             type_expr: literal_width_nat_type_node(
@@ -3452,11 +3268,8 @@ pub fn parse_context_record_occurrence(
         crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
             category: category,
             ..
-        } => parse_context_with_occurrence_state(
-            ctx.clone(),
-            ctx.occurrence_allocator.clone(),
-            ctx.occurrence_index.clone(),
-            Some(v1_rt::rc_list_push(
+        } => Rc::new(ParseContext {
+            declaration_occurrences: Some(v1_rt::rc_list_push(
                 parse_context_declaration_occurrences(ctx.clone()),
                 Rc::new(crate::std_occurrence_identity::DeclarationOccurrence {
                     occurrence: occurrence.clone(),
@@ -3466,17 +3279,14 @@ pub fn parse_context_record_occurrence(
                     bind_slot: std::option::Option::None,
                 }),
             )),
-            ctx.reference_occurrences.clone(),
-        ),
+            reference_occurrences: ctx.reference_occurrences.clone(),
+            ..(*ctx).clone()
+        }),
         crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceReference {
             category: category,
             ..
-        } => parse_context_with_occurrence_state(
-            ctx.clone(),
-            ctx.occurrence_allocator.clone(),
-            ctx.occurrence_index.clone(),
-            ctx.declaration_occurrences.clone(),
-            Some(v1_rt::rc_list_push(
+        } => Rc::new(ParseContext {
+            reference_occurrences: Some(v1_rt::rc_list_push(
                 parse_context_reference_occurrences(ctx.clone()),
                 Rc::new(crate::std_occurrence_identity::ReferenceOccurrence {
                     occurrence: occurrence.clone(),
@@ -3485,7 +3295,8 @@ pub fn parse_context_record_occurrence(
                     diagnostic_span: diagnostic_span.clone(),
                 }),
             )),
-        ),
+            ..(*ctx).clone()
+        }),
         crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceUnclassified => ctx.clone(),
     }
 }
@@ -3704,32 +3515,31 @@ pub fn stamp_parsed_node(
                         ancestors: ancestors.clone(),
                         terminal: id.clone(),
                     });
-                let with_index = parse_context_with_occurrence_state(
-                    ctx.clone(),
-                    ctx.occurrence_allocator.clone(),
-                    Some(Rc::new(crate::std_occurrence_identity::OccurrenceIndex {
-                        entries: v1_rt::rc_list_push(
-                            parse_context_occurrence_index(ctx.clone()).entries.clone(),
-                            Rc::new(crate::std_occurrence_identity::OccurrenceIndexEntry {
-                                projection: Rc::new(
-                                    crate::std_occurrence_identity::OccurrenceProjection {
-                                        occurrence: id.clone(),
-                                        authored_name: node.name.clone(),
-                                        diagnostic_span: node.span.clone(),
-                                    },
-                                ),
-                                containment: containment.clone(),
-                            }),
-                        ),
-                    })),
-                    ctx.declaration_occurrences.clone(),
-                    ctx.reference_occurrences.clone(),
-                );
+                let with_index = Rc::new(ParseContext {
+                    occurrence_index: Some(Rc::new(
+                        crate::std_occurrence_identity::OccurrenceIndex {
+                            entries: v1_rt::rc_list_push(
+                                parse_context_occurrence_index(ctx.clone()).entries.clone(),
+                                Rc::new(crate::std_occurrence_identity::OccurrenceIndexEntry {
+                                    projection: Rc::new(
+                                        crate::std_occurrence_identity::OccurrenceProjection {
+                                            occurrence: id.clone(),
+                                            authored_name: node.name.clone(),
+                                            diagnostic_span: node.span.clone(),
+                                        },
+                                    ),
+                                    containment: containment.clone(),
+                                }),
+                            ),
+                        },
+                    )),
+                    reference_occurrences: ctx.reference_occurrences.clone(),
+                    ..(*ctx).clone()
+                });
                 let recorded = ctx.source_extents.clone();
                 let with_extent = match v1_rt::lookup(&recorded.recorded.clone(), id.clone()) {
-                    Some(extent) => parse_context_with_source_extents(
-                        with_index.clone(),
-                        Rc::new(ParseSourceExtentState {
+                    Some(extent) => Rc::new(ParseContext {
+                        source_extents: Rc::new(ParseSourceExtentState {
                             published: v1_rt::rc_list_push(
                                 recorded.published.clone(),
                                 Rc::new(ParsedSourceExtent {
@@ -3739,7 +3549,8 @@ pub fn stamp_parsed_node(
                             ),
                             ..(*recorded).clone()
                         }),
-                    ),
+                        ..(*with_index).clone()
+                    }),
                     std::option::Option::None => with_index.clone(),
                 };
                 parse_context_record_occurrence(
@@ -4167,13 +3978,13 @@ pub fn parse_module(
         let tokens = r.tokens.clone();
         let ctx = r.ctx.clone();
         let mod_ir = crate::v1_std_core::intern(ctx.intern_table.clone(), mod_name.clone());
-        let ctx = parse_context_with_intern_table(ctx.clone(), mod_ir.table.clone());
+        let ctx = Rc::new(ParseContext {
+            intern_table: mod_ir.table.clone(),
+            ..(*ctx).clone()
+        });
         let minted = mint_parsed_node_identity(
             ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), tokens.clone()),
         );
         let base_mod = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
@@ -4460,10 +4271,7 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                 let tokens = skip_newlines(r.tokens.clone());
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: start_span.clone(),
-                        to: tokens.clone(),
-                    }),
+                    token_extent_from(start_span.clone(), tokens.clone()),
                 );
                 let base_imp = crate::v1_std_core::import_node(
                     minted.identity.clone(),
@@ -4474,7 +4282,10 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                     mod_path_span.clone(),
                 );
                 let imp_ir = crate::v1_std_core::intern(ctx.intern_table.clone(), mod_path.clone());
-                let ctx = parse_context_with_intern_table(minted.ctx.clone(), imp_ir.table.clone());
+                let ctx = Rc::new(ParseContext {
+                    intern_table: imp_ir.table.clone(),
+                    ..(*minted.ctx.clone()).clone()
+                });
                 let imp = parsed_node_with_ident(base_imp.clone(), imp_ir.id.clone());
                 Rc::new(ImportResult {
                     import: imp.clone(),
@@ -4487,10 +4298,7 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                 let tokens = skip_newlines(tokens.clone());
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: start_span.clone(),
-                        to: tokens.clone(),
-                    }),
+                    token_extent_from(start_span.clone(), tokens.clone()),
                 );
                 let base_imp = crate::v1_std_core::import_node(
                     minted.identity.clone(),
@@ -4501,7 +4309,10 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                     mod_path_span.clone(),
                 );
                 let imp_ir = crate::v1_std_core::intern(ctx.intern_table.clone(), mod_path.clone());
-                let ctx = parse_context_with_intern_table(minted.ctx.clone(), imp_ir.table.clone());
+                let ctx = Rc::new(ParseContext {
+                    intern_table: imp_ir.table.clone(),
+                    ..(*minted.ctx.clone()).clone()
+                });
                 let imp = parsed_node_with_ident(base_imp.clone(), imp_ir.id.clone());
                 Rc::new(ImportResult {
                     import: imp.clone(),
@@ -4556,10 +4367,7 @@ pub fn parse_import_names_acc(
                 };
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: r.tokens.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), r.tokens.clone()),
                 );
                 let name_node =
                     parsed_name_leaf(minted.identity.clone(), r.name.clone(), r.span.clone());
@@ -5153,16 +4961,12 @@ pub fn parse_type_body_from_prefix(
             token_stream_first(raw_tokens.clone()),
             "sole_constructor".to_string(),
         );
-        let sole_at = Rc::new(ParsedExtentAt::AtToken {
-            span: token_span(token_stream_first(raw_tokens.clone())),
-        });
+        let sole_at = Some(token_span(token_stream_first(raw_tokens.clone())));
         let is_nominal_opaque = tok_is_ident_text(
             token_stream_first(raw_tokens.clone()),
             "nominal_opaque".to_string(),
         );
-        let nominal_at = Rc::new(ParsedExtentAt::AtToken {
-            span: token_span(token_stream_first(raw_tokens.clone())),
-        });
+        let nominal_at = Some(token_span(token_stream_first(raw_tokens.clone())));
         let tokens = type_body_tokens_after_modifiers(raw_tokens.clone());
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
             crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
@@ -5202,10 +5006,7 @@ pub fn parse_type_body_from_prefix(
                 );
                 let minted = mint_parsed_node_identity(
                     sole.ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: start_span.clone(),
-                        to: r2.tokens.clone(),
-                    }),
+                    token_extent_from(start_span.clone(), r2.tokens.clone()),
                 );
                 let item = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
@@ -5255,18 +5056,11 @@ pub fn parse_type_body_from_prefix(
                         )
                     }
                     crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
-                        let type_mint = mint_parsed_node_identity(
-                            ctx.clone(),
-                            Rc::new(ParsedExtentAt::AtToken {
-                                span: name_span.clone(),
-                            }),
-                        );
+                        let type_mint =
+                            mint_parsed_node_identity(ctx.clone(), Some(name_span.clone()));
                         let item_mint = mint_parsed_node_identity(
                             type_mint.ctx.clone(),
-                            Rc::new(ParsedExtentAt::FromToken {
-                                start: start_span.clone(),
-                                to: __eu.clone(),
-                            }),
+                            token_extent_from(start_span.clone(), __eu.clone()),
                         );
                         let item = Rc::new(crate::v1_std_core::Node {
                             ident: std::option::Option::None,
@@ -5382,9 +5176,9 @@ pub fn parse_type_body_after_eq(
     start_span: Rc<SourceSpan>,
     type_params: Rc<Vec<Rc<Node>>>,
     is_sole_constructor: bool,
-    sole_at: Rc<ParsedExtentAt>,
+    sole_at: Option<Rc<SourceSpan>>,
     is_nominal_opaque: bool,
-    nominal_at: Rc<ParsedExtentAt>,
+    nominal_at: Option<Rc<SourceSpan>>,
 ) -> Rc<ItemResult> {
     {
         let rhs_from = tokens.clone();
@@ -5466,10 +5260,7 @@ pub fn parse_type_body_after_eq(
                 );
                 let minted = mint_parsed_node_identity(
                     sole.ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: start_span.clone(),
-                        to: rest.tokens.clone(),
-                    }),
+                    token_extent_from(start_span.clone(), rest.tokens.clone()),
                 );
                 let item = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
@@ -5565,10 +5356,7 @@ pub fn parse_type_body_after_eq(
                                 );
                                 let minted = mint_parsed_node_identity(
                                     sole.ctx.clone(),
-                                    Rc::new(ParsedExtentAt::FromToken {
-                                        start: start_span.clone(),
-                                        to: rest.tokens.clone(),
-                                    }),
+                                    token_extent_from(start_span.clone(), rest.tokens.clone()),
                                 );
                                 let item = Rc::new(crate::v1_std_core::Node {
                                     ident: std::option::Option::None,
@@ -5642,10 +5430,7 @@ pub fn parse_type_body_after_eq(
                                 );
                                 let minted = mint_parsed_node_identity(
                                     sole.ctx.clone(),
-                                    Rc::new(ParsedExtentAt::FromToken {
-                                        start: start_span.clone(),
-                                        to: wr.tokens.clone(),
-                                    }),
+                                    token_extent_from(start_span.clone(), wr.tokens.clone()),
                                 );
                                 let item = type_item_from_alias_rhs(
                                     minted.identity.clone(),
@@ -5700,10 +5485,7 @@ pub fn parse_type_body_after_eq(
                         );
                         let minted = mint_parsed_node_identity(
                             sole.ctx.clone(),
-                            Rc::new(ParsedExtentAt::FromToken {
-                                start: start_span.clone(),
-                                to: wr.tokens.clone(),
-                            }),
+                            token_extent_from(start_span.clone(), wr.tokens.clone()),
                         );
                         let item = type_item_from_alias_rhs(
                             minted.identity.clone(),
@@ -5747,17 +5529,11 @@ pub fn try_where_clause(
                 }
                 let predicate_mint = mint_parsed_node_identity(
                     r.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: rest.clone(),
-                        to: r.tokens.clone(),
-                    }),
+                    token_window_extent(rest.clone(), r.tokens.clone()),
                 );
                 let refined_mint = mint_parsed_node_identity(
                     predicate_mint.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: base_from.clone(),
-                        to: r.tokens.clone(),
-                    }),
+                    token_window_extent(base_from, r.tokens.clone()),
                 );
                 let predicate_node = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
@@ -5929,14 +5705,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                             });
                         }
                         parsed_predicate_result(
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r2.tokens.clone(),
-                            }),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: entry.clone(),
-                                to: r3.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r2.tokens.clone()),
+                            token_window_extent(entry.clone(), r3.tokens.clone()),
                             r3.tokens.clone(),
                             ctx.clone(),
                             |value_identity, predicate_identity| {
@@ -5980,14 +5750,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                             });
                         }
                         parsed_predicate_result(
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r2.tokens.clone(),
-                            }),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: entry.clone(),
-                                to: r3.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r2.tokens.clone()),
+                            token_window_extent(entry.clone(), r3.tokens.clone()),
                             r3.tokens.clone(),
                             ctx.clone(),
                             |value_identity, predicate_identity| {
@@ -6031,14 +5795,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                             });
                         }
                         parsed_predicate_result(
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r2.tokens.clone(),
-                            }),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: entry.clone(),
-                                to: r3.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r2.tokens.clone()),
+                            token_window_extent(entry.clone(), r3.tokens.clone()),
                             r3.tokens.clone(),
                             ctx.clone(),
                             |value_identity, predicate_identity| {
@@ -6082,14 +5840,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                             });
                         }
                         parsed_predicate_result(
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r2.tokens.clone(),
-                            }),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: entry.clone(),
-                                to: r3.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r2.tokens.clone()),
+                            token_window_extent(entry.clone(), r3.tokens.clone()),
                             r3.tokens.clone(),
                             ctx.clone(),
                             |value_identity, predicate_identity| {
@@ -6133,14 +5885,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                             });
                         }
                         parsed_predicate_result(
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r2.tokens.clone(),
-                            }),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: entry.clone(),
-                                to: r3.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r2.tokens.clone()),
+                            token_window_extent(entry.clone(), r3.tokens.clone()),
                             r3.tokens.clone(),
                             ctx.clone(),
                             |value_identity, predicate_identity| {
@@ -6196,14 +5942,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                             zero_span.clone(),
                         );
                         parsed_predicate_result(
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r2.tokens.clone(),
-                            }),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: entry.clone(),
-                                to: r3.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r2.tokens.clone()),
+                            token_window_extent(entry.clone(), r3.tokens.clone()),
                             r3.tokens.clone(),
                             max.ctx.clone(),
                             |value_identity, predicate_identity| {
@@ -6242,14 +5982,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
             crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 match pred_name.clone().as_str() {
                     "string_non_empty" => parsed_predicate_result(
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: entry.clone(),
-                            to: tokens.clone(),
-                        }),
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: entry.clone(),
-                            to: tokens.clone(),
-                        }),
+                        token_window_extent(entry.clone(), tokens.clone()),
+                        token_window_extent(entry.clone(), tokens.clone()),
                         tokens.clone(),
                         ctx.clone(),
                         |value_identity, predicate_identity| {
@@ -6271,14 +6005,8 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                         },
                     ),
                     _ => parsed_predicate_result(
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: entry.clone(),
-                            to: tokens.clone(),
-                        }),
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: entry.clone(),
-                            to: tokens.clone(),
-                        }),
+                        token_window_extent(entry.clone(), tokens.clone()),
+                        token_window_extent(entry.clone(), tokens.clone()),
                         tokens.clone(),
                         ctx.clone(),
                         |value_identity, predicate_identity| {
@@ -6385,8 +6113,8 @@ pub fn parse_single_named_int(
     {
         let refused = Rc::new(RangeBound {
             value: 0,
-            property_at: Rc::new(ParsedExtentAt::CompletedLater),
-            value_at: Rc::new(ParsedExtentAt::CompletedLater),
+            property_at: std::option::Option::None,
+            value_at: std::option::Option::None,
         });
         let r = expect_ident(tokens.clone());
         if has_err(r.err.clone()) {
@@ -6423,14 +6151,8 @@ pub fn parse_single_named_int(
             arg_name: name.clone(),
             arg_value: Rc::new(RangeBound {
                 value: r3.value.clone(),
-                property_at: Rc::new(ParsedExtentAt::ConsumedWindow {
-                    from: tokens.clone(),
-                    to: r3.tokens.clone(),
-                }),
-                value_at: Rc::new(ParsedExtentAt::ConsumedWindow {
-                    from: r2.tokens.clone(),
-                    to: r3.tokens.clone(),
-                }),
+                property_at: token_window_extent(tokens.clone(), r3.tokens.clone()),
+                value_at: token_window_extent(r2.tokens.clone(), r3.tokens.clone()),
             }),
             tokens: r3.tokens.clone(),
             ctx: ctx.clone(),
@@ -6462,10 +6184,7 @@ pub fn parse_positional_variant_type_fields(
     err: Some(parse_error("positional variant payload accepts a single type only (comma-separated fields not supported yet)".to_string(), token_span(Some(comma_tok.clone())))),
 }),
     crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
-            let minted = mint_parsed_node_identity(r.ctx.clone(), Rc::new(ParsedExtentAt::ConsumedWindow {
-    from: tokens.clone(),
-    to: r.tokens.clone(),
-}));
+            let minted = mint_parsed_node_identity(r.ctx.clone(), token_window_extent(tokens.clone(), r.tokens.clone()));
 let field = crate::v1_std_core::make_field_node(minted.identity.clone(), "0".to_string(), r.type_expr.clone(), crate::v1_std_core::Cardinality::Required, std::option::Option::None, Rc::new(vec![]), r.type_expr.span.clone(), crate::v1_std_core::kernel_span("0".to_string()));
 Rc::new(FieldsResult {
     fields: Rc::new(vec![field.clone()]),
@@ -6521,10 +6240,7 @@ pub fn parse_variant_fields(
                 }
                 let minted = mint_parsed_node_identity(
                     r.ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: vname_span.clone(),
-                        to: r2.tokens.clone(),
-                    }),
+                    token_extent_from(vname_span.clone(), r2.tokens.clone()),
                 );
                 let v = crate::v1_std_core::make_variant_node(
                     minted.identity.clone(),
@@ -6575,10 +6291,7 @@ pub fn parse_variant_fields(
                         }
                         let minted = mint_parsed_node_identity(
                             r.ctx.clone(),
-                            Rc::new(ParsedExtentAt::FromToken {
-                                start: vname_span.clone(),
-                                to: r2.tokens.clone(),
-                            }),
+                            token_extent_from(vname_span.clone(), r2.tokens.clone()),
                         );
                         let v = crate::v1_std_core::make_variant_node(
                             minted.identity.clone(),
@@ -6595,12 +6308,8 @@ pub fn parse_variant_fields(
                         })
                     }
                     crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu2, .. } => {
-                        let minted = mint_parsed_node_identity(
-                            ctx.clone(),
-                            Rc::new(ParsedExtentAt::AtToken {
-                                span: vname_span.clone(),
-                            }),
-                        );
+                        let minted =
+                            mint_parsed_node_identity(ctx.clone(), Some(vname_span.clone()));
                         let v = crate::v1_std_core::make_variant_node(
                             minted.identity.clone(),
                             vname.clone(),
@@ -6763,10 +6472,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                 }
                 let minted = mint_parsed_node_identity(
                     r.ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: span.clone(),
-                        to: r2.tokens.clone(),
-                    }),
+                    token_extent_from(span.clone(), r2.tokens.clone()),
                 );
                 let te = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
@@ -6934,8 +6640,7 @@ pub fn parse_callable_type_expr(
                 err: ret.err.clone(),
             });
         }
-        let minted =
-            mint_parsed_node_identity(ret.ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
+        let minted = mint_parsed_node_identity(ret.ctx.clone(), std::option::Option::None);
         let te = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
@@ -6992,10 +6697,7 @@ pub fn parse_callable_param_types(
             };
             let minted = mint_parsed_node_identity(
                 r.ctx.clone(),
-                Rc::new(ParsedExtentAt::ConsumedWindow {
-                    from: tokens.clone(),
-                    to: r.tokens.clone(),
-                }),
+                token_window_extent(tokens.clone(), r.tokens.clone()),
             );
             let param = crate::v1_std_core::make_param_node(
                 minted.identity.clone(),
@@ -7078,10 +6780,8 @@ pub fn finish_type_expr_from_name(
                         err: r3.err.clone(),
                     });
                 }
-                let minted = mint_parsed_node_identity(
-                    type_args.ctx.clone(),
-                    Rc::new(ParsedExtentAt::CompletedLater),
-                );
+                let minted =
+                    mint_parsed_node_identity(type_args.ctx.clone(), std::option::Option::None);
                 let te = crate::v1_std_core::make_syntax_node(
                     minted.identity.clone(),
                     type_name.clone(),
@@ -7099,8 +6799,7 @@ pub fn finish_type_expr_from_name(
                 )
             }
             crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
-                let minted =
-                    mint_parsed_node_identity(ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
+                let minted = mint_parsed_node_identity(ctx.clone(), std::option::Option::None);
                 let te = leaf_type_node(
                     minted.identity.clone(),
                     type_name.clone(),
@@ -7165,20 +6864,14 @@ pub fn collect_type_param_names(
             if tok_is_ident(token_stream_first(tokens.clone())) {
                 let r = expect_ident(tokens.clone());
                 let span = r.span.clone();
-                let type_mint = mint_parsed_node_identity(
-                    ctx.clone(),
-                    Rc::new(ParsedExtentAt::AtToken { span: span.clone() }),
-                );
+                let type_mint = mint_parsed_node_identity(ctx.clone(), Some(span.clone()));
                 let type_expr =
                     leaf_type_node(type_mint.identity.clone(), r.name.clone(), span.clone());
                 let kind_result =
                     parse_optional_type_param_kind(r.tokens.clone(), type_mint.ctx.clone());
                 let param_mint = mint_parsed_node_identity(
                     kind_result.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: kind_result.tokens.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), kind_result.tokens.clone()),
                 );
                 let bare_param = crate::v1_std_core::make_param_node(
                     param_mint.identity.clone(),
@@ -7234,12 +6927,7 @@ pub fn parse_optional_type_param_kind(
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
         crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
             let r = parse_dotted_ident(__ec.clone(), ctx.env.clone());
-            let kind_mint = mint_parsed_node_identity(
-                ctx.clone(),
-                Rc::new(ParsedExtentAt::AtToken {
-                    span: r.span.clone(),
-                }),
-            );
+            let kind_mint = mint_parsed_node_identity(ctx.clone(), Some(r.span.clone()));
             Rc::new(TypeParamKindResult {
                 kind: Some(leaf_type_node(
                     kind_mint.identity.clone(),
@@ -7343,11 +7031,10 @@ pub fn maybe_optional(
 ) -> Rc<TypeResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectQuestion))).clone() {
         crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
-            let ctx = parse_context_record_node_from(
+            let ctx = parse_context_record_node_extent(
                 ctx.clone(),
                 te.clone(),
-                start_span.clone(),
-                __ec.clone(),
+                token_extent_from(start_span.clone(), __ec.clone()),
             );
             let ote = crate::v1_std_core::node_at_source(
                 te.clone(),
@@ -7369,11 +7056,10 @@ pub fn maybe_optional(
             Rc::new(TypeResult {
                 type_expr: te.clone(),
                 tokens: tokens.clone(),
-                ctx: parse_context_record_node_from(
+                ctx: parse_context_record_node_extent(
                     ctx.clone(),
                     te.clone(),
-                    start_span.clone(),
-                    tokens.clone(),
+                    token_extent_from(start_span.clone(), tokens.clone()),
                 ),
                 err: std::option::Option::None,
             })
@@ -7561,10 +7247,7 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
                 }
                 let minted = mint_parsed_node_identity(
                     r4.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: r4.tokens.clone(),
-                    }),
+                    token_window_extent(entry.clone(), r4.tokens.clone()),
                 );
                 let f = crate::v1_std_core::make_field_node(
                     minted.identity.clone(),
@@ -7586,10 +7269,7 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
             crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: tokens.clone(),
-                    }),
+                    token_window_extent(entry.clone(), tokens.clone()),
                 );
                 let f = crate::v1_std_core::make_field_node(
                     minted.identity.clone(),
@@ -7636,16 +7316,14 @@ pub fn parse_optional_from_key(
                                 let key = tok2.clone().unwrap().text.clone();
                                 let value_mint = mint_parsed_node_identity(
                                     ctx.clone(),
-                                    Rc::new(ParsedExtentAt::AtToken {
-                                        span: token_span(tok2.clone()),
-                                    }),
+                                    Some(token_span(tok2.clone())),
                                 );
                                 let property_mint = mint_parsed_node_identity(
                                     value_mint.ctx.clone(),
-                                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                                        from: tokens.clone(),
-                                        to: token_stream_advance(tokens.clone(), 2),
-                                    }),
+                                    token_window_extent(
+                                        tokens.clone(),
+                                        token_stream_advance(tokens.clone(), 2),
+                                    ),
                                 );
                                 let value = crate::v1_std_core::make_named_expr_node(
                                     value_mint.identity.clone(),
@@ -7855,10 +7533,7 @@ pub fn parse_fn_body_from_prefix(
         let parent_ctx = body_result.ctx.clone();
         let minted = mint_parsed_node_identity(
             parent_ctx,
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: body_result.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), body_result.tokens.clone()),
         );
         let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
@@ -7919,10 +7594,7 @@ pub fn parse_block_body_from_prefix(
         let body = r.expr.clone();
         let minted = mint_parsed_node_identity(
             r.ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: r.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), r.tokens.clone()),
         );
         let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
@@ -7959,10 +7631,7 @@ pub fn parse_no_body_from_prefix(
     {
         let minted = mint_parsed_node_identity(
             prefix.ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: prefix.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), prefix.tokens.clone()),
         );
         let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
@@ -8136,18 +7805,14 @@ pub fn parse_uses_entry(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Re
                     properties: ar.fields.clone(),
                     ..(*r3.type_expr.clone()).clone()
                 });
-                let configured_ctx = parse_context_extend_node_extent(
+                let configured_ctx = parse_context_record_node_extent(
                     ar.ctx.clone(),
                     res_node.clone(),
-                    r2.tokens.clone(),
-                    r4.tokens.clone(),
+                    token_window_extent(r2.tokens.clone(), r4.tokens.clone()),
                 );
                 let minted = mint_parsed_node_identity(
                     configured_ctx,
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: r4.tokens.clone(),
-                    }),
+                    token_window_extent(entry.clone(), r4.tokens.clone()),
                 );
                 let ru = crate::v1_std_core::make_resource_use_node(
                     minted.identity.clone(),
@@ -8166,10 +7831,7 @@ pub fn parse_uses_entry(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Re
             crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: r3.tokens.clone(),
-                    }),
+                    token_window_extent(entry.clone(), r3.tokens.clone()),
                 );
                 let ru = crate::v1_std_core::make_resource_use_node(
                     minted.identity.clone(),
@@ -8254,10 +7916,7 @@ pub fn parse_resource_config_acc(
             };
             let minted = mint_parsed_node_identity(
                 r3.ctx.clone(),
-                Rc::new(ParsedExtentAt::ConsumedWindow {
-                    from: entry.clone(),
-                    to: r3.tokens.clone(),
-                }),
+                token_window_extent(entry, r3.tokens.clone()),
             );
             let fi = crate::v1_std_core::make_field_init_node(
                 minted.identity.clone(),
@@ -8382,24 +8041,12 @@ pub fn parse_service_after_kw(
                 r2.err.clone(),
             );
         }
-        let ns_value_mint = mint_parsed_node_identity(
-            r.ctx.clone(),
-            Rc::new(ParsedExtentAt::AtToken {
-                span: r_ns.span.clone(),
-            }),
-        );
-        let ns_property_mint = mint_parsed_node_identity(
-            ns_value_mint.ctx.clone(),
-            Rc::new(ParsedExtentAt::AtToken {
-                span: r_ns.span.clone(),
-            }),
-        );
+        let ns_value_mint = mint_parsed_node_identity(r.ctx.clone(), Some(r_ns.span.clone()));
+        let ns_property_mint =
+            mint_parsed_node_identity(ns_value_mint.ctx.clone(), Some(r_ns.span.clone()));
         let item_mint = mint_parsed_node_identity(
             ns_property_mint.ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: r2.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), r2.tokens.clone()),
         );
         let ns_prop = crate::v1_std_core::make_field_init_node(
             ns_property_mint.identity.clone(),
@@ -9006,11 +8653,10 @@ pub fn parse_transport_binding(
         Rc::new(TransportResult {
             transport: body.transport.clone(),
             tokens: close.tokens.clone(),
-            ctx: parse_context_record_node_window(
+            ctx: parse_context_record_node_extent(
                 body.ctx.clone(),
                 body.transport.clone(),
-                tokens.clone(),
-                close.tokens.clone(),
+                token_window_extent(tokens.clone(), close.tokens.clone()),
             ),
             err: std::option::Option::None,
         })
@@ -9075,8 +8721,7 @@ pub fn parse_rest_fields(
                         crate::v1_std_core::no_span(),
                     ),
                 };
-                let minted =
-                    mint_parsed_node_identity(ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
+                let minted = mint_parsed_node_identity(ctx.clone(), std::option::Option::None);
                 break Rc::new(TransportResult {
                     transport: crate::v1_std_core::rest_transport_node(
                         minted.identity.clone(),
@@ -9334,10 +8979,10 @@ pub fn parse_rest_fields(
                                             {
                                                 let minted = mint_parsed_node_identity(
                                                     ctx.clone(),
-                                                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                                                        from: field_from.clone(),
-                                                        to: r3.tokens.clone(),
-                                                    }),
+                                                    token_window_extent(
+                                                        field_from,
+                                                        r3.tokens.clone(),
+                                                    ),
                                                 );
                                                 let field =
                                                     crate::v1_std_core::make_field_init_node(
@@ -9421,8 +9066,7 @@ pub fn parse_shell_fields(
             if (tok_is_rbrace(token_stream_first(tokens.clone()))
                 || tok_is_eof(token_stream_first(tokens.clone())))
             {
-                let minted =
-                    mint_parsed_node_identity(ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
+                let minted = mint_parsed_node_identity(ctx.clone(), std::option::Option::None);
                 let file_fields = match stdin_file.clone() {
                     std::option::Option::None => Rc::new(vec![]),
                     Some(file) => Rc::new(vec![crate::v1_std_core::make_field_init_node(
@@ -9686,10 +9330,8 @@ pub fn parse_file_fields(
             {
                 match base_path.clone() {
                     Some(bp) => {
-                        let minted = mint_parsed_node_identity(
-                            ctx.clone(),
-                            Rc::new(ParsedExtentAt::CompletedLater),
-                        );
+                        let minted =
+                            mint_parsed_node_identity(ctx.clone(), std::option::Option::None);
                         break Rc::new(TransportResult {
                             transport: crate::v1_std_core::file_transport_node(
                                 minted.identity.clone(),
@@ -9964,10 +9606,7 @@ pub fn parse_operation_v2_inline(
         let ctx = mock_r.ctx.clone();
         let minted = mint_parsed_node_identity(
             ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), tokens.clone()),
         );
         let op = make_operation_node(
             minted.identity.clone(),
@@ -10046,10 +9685,7 @@ pub fn parse_operation_v1_body(
         }
         let minted = mint_parsed_node_identity(
             r2.ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: r3.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), r3.tokens.clone()),
         );
         let op = make_operation_node(
             minted.identity.clone(),
@@ -10275,10 +9911,10 @@ pub fn parse_op_body_entries(
                                         ctx.clone(),
                                         "idempotent".to_string(),
                                         span.clone(),
-                                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                                            from: tokens.clone(),
-                                            to: token_stream_advance(tokens.clone(), 1),
-                                        }),
+                                        token_window_extent(
+                                            tokens.clone(),
+                                            token_stream_advance(tokens.clone(), 1),
+                                        ),
                                     );
                                     {
                                         (
@@ -10313,10 +9949,10 @@ pub fn parse_op_body_entries(
                                             ctx.clone(),
                                             "readonly".to_string(),
                                             span.clone(),
-                                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                                from: tokens.clone(),
-                                                to: token_stream_advance(tokens.clone(), 1),
-                                            }),
+                                            token_window_extent(
+                                                tokens.clone(),
+                                                token_stream_advance(tokens.clone(), 1),
+                                            ),
                                         );
                                         {
                                             (
@@ -10351,10 +9987,10 @@ pub fn parse_op_body_entries(
                                                 ctx.clone(),
                                                 "hermetic".to_string(),
                                                 span.clone(),
-                                                Rc::new(ParsedExtentAt::ConsumedWindow {
-                                                    from: tokens.clone(),
-                                                    to: token_stream_advance(tokens.clone(), 1),
-                                                }),
+                                                token_window_extent(
+                                                    tokens.clone(),
+                                                    token_stream_advance(tokens.clone(), 1),
+                                                ),
                                             );
                                             {
                                                 (
@@ -10911,10 +10547,7 @@ pub fn parse_exit_entries_acc(
                 let prop_name = ["exit_", (code_str).as_str()].concat();
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: desc_tokens.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), desc_tokens.clone()),
                 );
                 let entry = crate::v1_std_core::make_field_init_node(
                     minted.identity.clone(),
@@ -10961,17 +10594,11 @@ pub fn parse_op_requires_clause(
                 let rest = token_stream_advance(tokens.clone(), 1);
                 let value_mint = mint_parsed_node_identity(
                     ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: rest.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), rest.clone()),
                 );
                 let property_mint = mint_parsed_node_identity(
                     value_mint.ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: span.clone(),
-                        to: rest.clone(),
-                    }),
+                    token_extent_from(span.clone(), rest.clone()),
                 );
                 let word_value = crate::v1_std_core::make_expr_node(
                     value_mint.identity.clone(),
@@ -11045,10 +10672,7 @@ pub fn parse_op_requires_members(
             };
             let minted = mint_parsed_node_identity(
                 r.ctx.clone(),
-                Rc::new(ParsedExtentAt::ConsumedWindow {
-                    from: tokens.clone(),
-                    to: r.tokens.clone(),
-                }),
+                token_window_extent(tokens.clone(), r.tokens.clone()),
             );
             let property = crate::v1_std_core::make_field_init_node(
                 minted.identity.clone(),
@@ -11105,10 +10729,7 @@ pub fn parse_operation_modifiers_acc(
                     ctx.clone(),
                     "idempotent".to_string(),
                     token_span(token_stream_first(tokens.clone())),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: token_stream_advance(tokens.clone(), 1),
-                    }),
+                    token_window_extent(tokens.clone(), token_stream_advance(tokens.clone(), 1)),
                 );
                 {
                     (__tco_loop_tokens, __tco_loop_ctx, __tco_loop_acc) = (
@@ -11124,10 +10745,10 @@ pub fn parse_operation_modifiers_acc(
                         ctx.clone(),
                         "readonly".to_string(),
                         token_span(token_stream_first(tokens.clone())),
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: tokens.clone(),
-                            to: token_stream_advance(tokens.clone(), 1),
-                        }),
+                        token_window_extent(
+                            tokens.clone(),
+                            token_stream_advance(tokens.clone(), 1),
+                        ),
                     );
                     {
                         (__tco_loop_tokens, __tco_loop_ctx, __tco_loop_acc) = (
@@ -11143,10 +10764,10 @@ pub fn parse_operation_modifiers_acc(
                             ctx.clone(),
                             "hermetic".to_string(),
                             token_span(token_stream_first(tokens.clone())),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: token_stream_advance(tokens.clone(), 1),
-                            }),
+                            token_window_extent(
+                                tokens.clone(),
+                                token_stream_advance(tokens.clone(), 1),
+                            ),
                         );
                         {
                             (__tco_loop_tokens, __tco_loop_ctx, __tco_loop_acc) = (
@@ -11432,10 +11053,7 @@ pub fn parse_response_entries_acc(
                 let prop_name = ["response_", (status_str).as_str()].concat();
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: r3.tokens.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), r3.tokens.clone()),
                 );
                 let entry = crate::v1_std_core::make_field_init_node(
                     minted.identity.clone(),
@@ -11643,10 +11261,7 @@ pub fn parse_mock_response_entries_acc(
                 let prop_name = ["mock_", (status_str).as_str()].concat();
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: desc_tokens.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), desc_tokens.clone()),
                 );
                 let entry = crate::v1_std_core::make_field_init_node(
                     minted.identity.clone(),
@@ -11742,10 +11357,7 @@ pub fn parse_resource_after_kw(
         }
         let minted = mint_parsed_node_identity(
             r.ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: r2.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), r2.tokens.clone()),
         );
         let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
@@ -11965,10 +11577,7 @@ pub fn parse_resource_entries(
                             };
                             let minted = mint_parsed_node_identity(
                                 r3.ctx.clone(),
-                                Rc::new(ParsedExtentAt::ConsumedWindow {
-                                    from: tokens.clone(),
-                                    to: r3.tokens.clone(),
-                                }),
+                                token_window_extent(tokens.clone(), r3.tokens.clone()),
                             );
                             let fi = crate::v1_std_core::make_field_init_node(
                                 minted.identity.clone(),
@@ -12125,10 +11734,7 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                 }
                 let minted = mint_parsed_node_identity(
                     io.ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: start_span.clone(),
-                        to: r3.tokens.clone(),
-                    }),
+                    token_extent_from(start_span.clone(), r3.tokens.clone()),
                 );
                 let cap = make_capability_node(
                     minted.identity.clone(),
@@ -12197,10 +11803,7 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                     };
                     let minted = mint_parsed_node_identity(
                         ret.ctx.clone(),
-                        Rc::new(ParsedExtentAt::FromToken {
-                            start: start_span.clone(),
-                            to: ret.tokens.clone(),
-                        }),
+                        token_extent_from(start_span.clone(), ret.tokens.clone()),
                     );
                     let cap = make_capability_node(
                         minted.identity.clone(),
@@ -12222,10 +11825,7 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                 {
                     let minted = mint_parsed_node_identity(
                         ctx.clone(),
-                        Rc::new(ParsedExtentAt::FromToken {
-                            start: start_span.clone(),
-                            to: tokens.clone(),
-                        }),
+                        token_extent_from(start_span.clone(), tokens.clone()),
                     );
                     let cap = make_capability_node(
                         minted.identity.clone(),
@@ -12440,24 +12040,15 @@ pub fn parse_alias_after_kw(
         let target_path = r.name.clone();
         let value_mint = mint_parsed_node_identity(
             ctx.clone(),
-            Rc::new(ParsedExtentAt::ConsumedWindow {
-                from: target_from.clone(),
-                to: r.tokens.clone(),
-            }),
+            token_window_extent(target_from.clone(), r.tokens.clone()),
         );
         let property_mint = mint_parsed_node_identity(
             value_mint.ctx.clone(),
-            Rc::new(ParsedExtentAt::ConsumedWindow {
-                from: target_from.clone(),
-                to: r.tokens.clone(),
-            }),
+            token_window_extent(target_from.clone(), r.tokens.clone()),
         );
         let item_mint = mint_parsed_node_identity(
             property_mint.ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: r.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), r.tokens.clone()),
         );
         let target_prop = crate::v1_std_core::make_field_init_node(
             property_mint.identity.clone(),
@@ -12576,10 +12167,7 @@ pub fn parse_data_after_kw(
         }
         let minted = mint_parsed_node_identity(
             r.ctx.clone(),
-            Rc::new(ParsedExtentAt::FromToken {
-                start: start_span.clone(),
-                to: r.tokens.clone(),
-            }),
+            token_extent_from(start_span.clone(), r.tokens.clone()),
         );
         let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
@@ -12787,10 +12375,7 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
                 }
                 let minted = mint_parsed_node_identity(
                     r4.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: r4.tokens.clone(),
-                    }),
+                    token_window_extent(entry.clone(), r4.tokens.clone()),
                 );
                 let p = crate::v1_std_core::make_param_node(
                     minted.identity.clone(),
@@ -12810,10 +12395,7 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
             crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: tokens.clone(),
-                    }),
+                    token_window_extent(entry.clone(), tokens.clone()),
                 );
                 let p = crate::v1_std_core::make_param_node(
                     minted.identity.clone(),
@@ -13492,7 +13074,14 @@ pub fn parse_expr_bp(
             return r;
         }
         let lhs = r.expr.clone();
-        parse_expr_loop(r.tokens.clone(), r.ctx.clone(), lhs, tokens.clone(), min_bp)
+        parse_expr_loop(
+            r.tokens.clone(),
+            r.ctx.clone(),
+            lhs,
+            tokens.clone(),
+            min_bp,
+            false,
+        )
     }
 }
 
@@ -13502,6 +13091,7 @@ pub fn parse_expr_loop(
     mut __tco_loop_lhs: Rc<Node>,
     mut __tco_loop_lhs_from: Rc<TokenStream>,
     mut __tco_loop_min_bp: i64,
+    mut __tco_loop_before_branch: bool,
 ) -> Rc<ExprResult> {
     {
         loop {
@@ -13510,7 +13100,9 @@ pub fn parse_expr_loop(
             let lhs = __tco_loop_lhs;
             let lhs_from = __tco_loop_lhs_from;
             let min_bp = __tco_loop_min_bp;
-            if tok_is_eof(token_stream_first(tokens.clone())) {
+            let before_branch = __tco_loop_before_branch;
+            let tok = token_stream_first(tokens.clone());
+            if (tok_is_eof(tok.clone()) || (before_branch.clone() && tok_is_lbrace(tok.clone()))) {
                 break Rc::new(ExprResult {
                     expr: lhs.clone(),
                     tokens: tokens.clone(),
@@ -13518,7 +13110,7 @@ pub fn parse_expr_loop(
                     err: std::option::Option::None,
                 });
             } else {
-                let loop_span = token_span(token_stream_first(tokens.clone()));
+                let loop_span = token_span(tok.clone());
                 if is_ambiguous_prefix_infix_newline_boundary(tokens.clone()) {
                     {
                         let operator_span =
@@ -13543,10 +13135,11 @@ pub fn parse_expr_loop(
                     lhs.clone(),
                     lhs_from.clone(),
                     min_bp.clone(),
+                    before_branch.clone(),
                 );
                 if has_err(post.err.clone()) {
                     break Rc::new(ExprResult {
-                        expr: lhs.clone(),
+                        expr: post.expr.clone(),
                         tokens: post.tokens.clone(),
                         ctx: post.ctx.clone(),
                         err: post.err.clone(),
@@ -13560,12 +13153,14 @@ pub fn parse_expr_loop(
                                 __tco_loop_lhs,
                                 __tco_loop_lhs_from,
                                 __tco_loop_min_bp,
+                                __tco_loop_before_branch,
                             ) = (
                                 post.tokens.clone(),
                                 post.ctx.clone(),
                                 post.expr.clone(),
                                 lhs_from,
                                 min_bp,
+                                before_branch,
                             );
                             continue;
                         }
@@ -13600,10 +13195,10 @@ pub fn parse_expr_loop(
                                                 };
                                                 let minted = mint_parsed_node_identity(
                                                     ctx.clone(),
-                                                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                                                        from: lhs_from.clone(),
-                                                        to: r.tokens.clone(),
-                                                    }),
+                                                    token_window_extent(
+                                                        lhs_from.clone(),
+                                                        r.tokens.clone(),
+                                                    ),
                                                 );
                                                 let new_lhs =
                                                     crate::v1_std_core::make_named_expr_node(
@@ -13624,12 +13219,14 @@ pub fn parse_expr_loop(
                                                         __tco_loop_lhs,
                                                         __tco_loop_lhs_from,
                                                         __tco_loop_min_bp,
+                                                        __tco_loop_before_branch,
                                                     ) = (
                                                         r.tokens.clone(),
                                                         minted.ctx.clone(),
                                                         new_lhs.clone(),
                                                         lhs_from,
                                                         min_bp,
+                                                        before_branch,
                                                     );
                                                     continue;
                                                 }
@@ -13653,22 +13250,32 @@ pub fn parse_expr_loop(
                                                             __tco_loop_lhs,
                                                             __tco_loop_lhs_from,
                                                             __tco_loop_min_bp,
+                                                            __tco_loop_before_branch,
                                                         ) = (
                                                             r.tokens.clone(),
                                                             r.ctx.clone(),
                                                             r.expr.clone(),
                                                             lhs_from,
                                                             min_bp,
+                                                            before_branch,
                                                         );
                                                         continue;
                                                     }
                                                 } else {
                                                     let tokens = skip_newlines(rest.clone());
-                                                    let r = parse_expr_bp(
-                                                        tokens.clone(),
-                                                        ctx.clone(),
-                                                        bps.right.clone(),
-                                                    );
+                                                    let r = if before_branch.clone() {
+                                                        parse_expr_bp_no_brace(
+                                                            tokens.clone(),
+                                                            ctx.clone(),
+                                                            bps.right.clone(),
+                                                        )
+                                                    } else {
+                                                        parse_expr_bp(
+                                                            tokens.clone(),
+                                                            ctx.clone(),
+                                                            bps.right.clone(),
+                                                        )
+                                                    };
                                                     if has_err(r.err.clone()) {
                                                         return r.clone();
                                                     };
@@ -13678,10 +13285,13 @@ pub fn parse_expr_loop(
                                                     );
                                                     match binop_opt.clone() {
                                                         Some(binop) => {
-                                                            let minted = mint_parsed_node_identity(r.ctx.clone(), Rc::new(ParsedExtentAt::ConsumedWindow {
-    from: lhs_from.clone(),
-    to: r.tokens.clone(),
-}));
+                                                            let minted = mint_parsed_node_identity(
+                                                                r.ctx.clone(),
+                                                                token_window_extent(
+                                                                    lhs_from.clone(),
+                                                                    r.tokens.clone(),
+                                                                ),
+                                                            );
                                                             let new_lhs = crate::v1_std_core::make_expr_node(minted.identity.clone(), Rc::new(ExprData::ExprBinOp {
     op: binop.clone(),
     algebra_field: std::option::Option::None,
@@ -13694,12 +13304,14 @@ pub fn parse_expr_loop(
                                                                     __tco_loop_lhs,
                                                                     __tco_loop_lhs_from,
                                                                     __tco_loop_min_bp,
+                                                                    __tco_loop_before_branch,
                                                                 ) = (
                                                                     r.tokens.clone(),
                                                                     minted.ctx.clone(),
                                                                     new_lhs.clone(),
                                                                     lhs_from,
                                                                     min_bp,
+                                                                    before_branch,
                                                                 );
                                                                 continue;
                                                             }
@@ -13795,10 +13407,7 @@ pub fn parse_pipe_callee_rest(
                 };
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
-                    Rc::new(ParsedExtentAt::FromToken {
-                        start: path_start.clone(),
-                        to: tokens.clone(),
-                    }),
+                    token_extent_from(path_start.clone(), tokens.clone()),
                 );
                 let next_spine = match spine.clone() {
                     std::option::Option::None => crate::v1_std_core::make_named_expr_node(
@@ -13901,10 +13510,7 @@ pub fn parse_pipe_rhs(
             Some(qualifier) => {
                 let wrapper_mint = mint_parsed_node_identity(
                     callee.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: receiver_from.clone(),
-                        to: receiver_to.clone(),
-                    }),
+                    token_window_extent(receiver_from.clone(), receiver_to),
                 );
                 Rc::new(ParsedNodesResult {
                     nodes: Rc::new(vec![
@@ -14116,10 +13722,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     span.start.clone(),
                     r2.token.span.end.clone(),
                 );
-                let callee_mint = mint_parsed_node_identity(
-                    r.ctx.clone(),
-                    Rc::new(ParsedExtentAt::AtToken { span: span.clone() }),
-                );
+                let callee_mint = mint_parsed_node_identity(r.ctx.clone(), Some(span.clone()));
                 match crate::std_primitive_projection::primitive_projection_row_for_primitive(crate::std_primitive_projection::primitive_discriminant()) {
     std::option::Option::None => Rc::new(ExprResult {
     expr: parse_recovery_expr(span.clone(), "no std.reflection::discriminant primitive projection row".to_string()),
@@ -14132,10 +13735,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
 let callee = crate::v1_std_core::make_named_expr_node(callee_mint.identity.clone(), caret_callee_path.clone(), Rc::new(ExprData::ExprVar {
     binding_kind: std::option::Option::None,
 }), Rc::new(vec![]), std::option::Option::None, call_span.clone(), crate::v1_std_core::kernel_span(caret_callee_path.clone()));
-let call_mint = mint_parsed_node_identity(callee_mint.ctx.clone(), Rc::new(ParsedExtentAt::FromToken {
-    start: span.clone(),
-    to: r2.tokens.clone(),
-}));
+let call_mint = mint_parsed_node_identity(callee_mint.ctx.clone(), token_extent_from(span.clone(), r2.tokens.clone()));
 let call = make_call_expr(call_mint.identity.clone(), callee, Rc::new(vec![r.expr.clone()]), call_span.clone(), ctx.source_indices.clone());
 Rc::new(ExprResult {
     expr: call.clone(),
@@ -14465,10 +14065,7 @@ pub fn parse_ident_expr(
                 if has_err(r.err.clone()) {
                     return r.clone();
                 }
-                let param_mint = mint_parsed_node_identity(
-                    r.ctx.clone(),
-                    Rc::new(ParsedExtentAt::AtToken { span: span.clone() }),
-                );
+                let param_mint = mint_parsed_node_identity(r.ctx.clone(), Some(span.clone()));
                 parsed_expr_result(
                     entry.clone(),
                     r.tokens.clone(),
@@ -14565,10 +14162,7 @@ pub fn parse_is_arm_test(
                 )),
             );
         }
-        let at = Rc::new(ParsedExtentAt::ConsumedWindow {
-            from: lhs_from.clone(),
-            to: r.tokens.clone(),
-        });
+        let at = token_window_extent(lhs_from, r.tokens.clone());
         let yes_mint = mint_parsed_node_identity(ctx.clone(), at.clone());
         let yes_arm_mint = mint_parsed_node_identity(yes_mint.ctx.clone(), at.clone());
         let no_mint = mint_parsed_node_identity(yes_arm_mint.ctx.clone(), at.clone());
@@ -14660,9 +14254,14 @@ pub fn try_postfix(
     lhs: Rc<Node>,
     lhs_from: Rc<TokenStream>,
     min_bp: i64,
+    before_branch: bool,
 ) -> Rc<PostfixResult> {
     {
         let tok = token_stream_first(tokens.clone());
+        if ((before_branch.clone() && !tok_is_lparen(tok.clone())) && !tok_is_lbracket(tok.clone()))
+        {
+            return unchanged_postfix(lhs.clone(), tokens.clone(), ctx.clone());
+        }
         let sh = match tok.clone() {
             Some(t) => Some(t.shape.clone()),
             std::option::Option::None => std::option::Option::None,
@@ -14689,10 +14288,7 @@ pub fn try_postfix(
                         }
                         let minted = mint_parsed_node_identity(
                             r.ctx.clone(),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: lhs_from.clone(),
-                                to: r.tokens.clone(),
-                            }),
+                            token_window_extent(lhs_from.clone(), r.tokens.clone()),
                         );
                         let call_expr = make_call_expr(
                             minted.identity.clone(),
@@ -14739,10 +14335,7 @@ pub fn try_postfix(
                             }
                             let minted = mint_parsed_node_identity(
                                 r.ctx.clone(),
-                                Rc::new(ParsedExtentAt::ConsumedWindow {
-                                    from: lhs_from.clone(),
-                                    to: r.tokens.clone(),
-                                }),
+                                token_window_extent(lhs_from.clone(), r.tokens.clone()),
                             );
                             Rc::new(PostfixResult {
                                 expr: crate::v1_std_core::make_expr_node(
@@ -14785,7 +14378,7 @@ pub fn try_postfix(
                 ) {
                     unchanged_postfix(lhs.clone(), tokens.clone(), ctx.clone())
                 } else {
-                    if is_constraint_bracket(tokens.clone()) {
+                    if (!before_branch.clone() && is_constraint_bracket(tokens.clone())) {
                         unchanged_postfix(lhs.clone(), tokens.clone(), ctx.clone())
                     } else {
                         {
@@ -14797,12 +14390,19 @@ pub fn try_postfix(
                                 span.clone(),
                             );
                             if has_err(r.err.clone()) {
-                                return postfix_failure(
-                                    lhs.clone(),
-                                    r.tokens.clone(),
-                                    r.ctx.clone(),
-                                    r.err.clone(),
-                                );
+                                {
+                                    let recovery = if before_branch.clone() {
+                                        r.expr.clone()
+                                    } else {
+                                        lhs.clone()
+                                    };
+                                    return postfix_failure(
+                                        recovery,
+                                        r.tokens.clone(),
+                                        r.ctx.clone(),
+                                        r.err.clone(),
+                                    );
+                                }
                             }
                             Rc::new(PostfixResult {
                                 expr: r.expr.clone(),
@@ -15030,10 +14630,7 @@ pub fn parse_constraint_list(
             };
             let minted = mint_parsed_node_identity(
                 r.ctx.clone(),
-                Rc::new(ParsedExtentAt::ConsumedWindow {
-                    from: tokens.clone(),
-                    to: r.tokens.clone(),
-                }),
+                token_window_extent(tokens.clone(), r.tokens.clone()),
             );
             let fi = crate::v1_std_core::make_field_init_node(
                 minted.identity.clone(),
@@ -15334,10 +14931,7 @@ pub fn parse_single_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ar
                         }
                         let minted = mint_parsed_node_identity(
                             r.ctx.clone(),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r.tokens.clone()),
                         );
                         let arg = crate::v1_std_core::make_arg_node(
                             minted.identity.clone(),
@@ -15370,10 +14964,7 @@ pub fn parse_single_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ar
                             }
                             let minted = mint_parsed_node_identity(
                                 r.ctx.clone(),
-                                Rc::new(ParsedExtentAt::ConsumedWindow {
-                                    from: tokens.clone(),
-                                    to: r.tokens.clone(),
-                                }),
+                                token_window_extent(tokens.clone(), r.tokens.clone()),
                             );
                             let arg = crate::v1_std_core::make_arg_node(
                                 minted.identity.clone(),
@@ -15402,10 +14993,7 @@ pub fn parse_single_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ar
                             }
                             let minted = mint_parsed_node_identity(
                                 r.ctx.clone(),
-                                Rc::new(ParsedExtentAt::ConsumedWindow {
-                                    from: tokens.clone(),
-                                    to: r.tokens.clone(),
-                                }),
+                                token_window_extent(tokens.clone(), r.tokens.clone()),
                             );
                             let arg = crate::v1_std_core::make_arg_node(
                                 minted.identity.clone(),
@@ -15437,10 +15025,7 @@ pub fn parse_single_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ar
                 }
                 let minted = mint_parsed_node_identity(
                     r.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: r.tokens.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), r.tokens.clone()),
                 );
                 let arg = crate::v1_std_core::make_arg_node(
                     minted.identity.clone(),
@@ -15540,12 +15125,13 @@ pub fn parse_expr_bp_no_brace(
                 return r;
             }
         }
-        let parsed = parse_expr_loop_no_brace(
+        let parsed = parse_expr_loop(
             r.tokens.clone(),
             r.ctx.clone(),
             r.expr.clone(),
             tokens.clone(),
             min_bp.clone(),
+            true,
         );
         let stopped_at_infix = match infix_bp(parsed.tokens.clone(), ctx.env.clone()) {
             Some(_) => true,
@@ -15572,10 +15158,7 @@ pub fn parse_ident_before_branch_brace(
         let span = token_span(tok.clone());
         let minted = mint_parsed_node_identity(
             ctx,
-            Rc::new(ParsedExtentAt::ConsumedWindow {
-                from: tokens.clone(),
-                to: token_stream_advance(tokens.clone(), 1),
-            }),
+            token_window_extent(tokens.clone(), token_stream_advance(tokens.clone(), 1)),
         );
         let lhs = crate::v1_std_core::make_named_expr_node(
             minted.identity.clone(),
@@ -15588,323 +15171,14 @@ pub fn parse_ident_before_branch_brace(
             span.clone(),
             span.clone(),
         );
-        parse_expr_loop_no_brace(
+        parse_expr_loop(
             token_stream_advance(tokens.clone(), 1),
             minted.ctx.clone(),
             lhs,
             tokens.clone(),
             min_bp,
+            true,
         )
-    }
-}
-
-pub fn parse_expr_loop_no_brace(
-    mut __tco_loop_tokens: Rc<TokenStream>,
-    mut __tco_loop_ctx: Rc<ParseContext>,
-    mut __tco_loop_lhs: Rc<Node>,
-    mut __tco_loop_lhs_from: Rc<TokenStream>,
-    mut __tco_loop_min_bp: i64,
-) -> Rc<ExprResult> {
-    {
-        loop {
-            let tokens = __tco_loop_tokens;
-            let ctx = __tco_loop_ctx;
-            let lhs = __tco_loop_lhs;
-            let lhs_from = __tco_loop_lhs_from;
-            let min_bp = __tco_loop_min_bp;
-            let tok = token_stream_first(tokens.clone());
-            if (tok_is_eof(tok.clone()) || tok_is_lbrace(tok.clone())) {
-                break Rc::new(ExprResult {
-                    expr: lhs.clone(),
-                    tokens: tokens.clone(),
-                    ctx: ctx.clone(),
-                    err: std::option::Option::None,
-                });
-            } else {
-                let loop_span = token_span(tok.clone());
-                if is_ambiguous_prefix_infix_newline_boundary(tokens.clone()) {
-                    {
-                        let operator_span =
-                            token_span(token_stream_first(skip_newlines(tokens.clone())));
-                        let ambiguity_span = crate::v1_std_core::make_file_span(
-                            lhs.span.file.clone(),
-                            lhs.span.start.clone(),
-                            operator_span.end.clone(),
-                        );
-                        return Rc::new(ExprResult {
-    expr: lhs.clone(),
-    tokens: tokens.clone(),
-    ctx: ctx.clone(),
-    err: Some(parse_error("ambiguous newline before prefix/infix operator '-': move the infix operator before the newline or parenthesize the unary expression".to_string(), ambiguity_span)),
-});
-                    }
-                };
-                let tokens = skip_continuation_newlines(tokens.clone(), ctx.env.clone());
-                if (tok_is_lparen(token_stream_first(tokens.clone()))
-                    && declared_postfix_gate_admits(
-                        ctx.env.syntax_spec.postfix_operators.clone(),
-                        "(".to_string(),
-                        min_bp.clone(),
-                    ))
-                {
-                    let r = parse_call_args(tokens.clone(), ctx.clone());
-                    if has_err(r.err.clone()) {
-                        return Rc::new(ExprResult {
-                            expr: lhs.clone(),
-                            tokens: r.tokens.clone(),
-                            ctx: r.ctx.clone(),
-                            err: r.err.clone(),
-                        });
-                    };
-                    let span = token_span(token_stream_first(tokens.clone()));
-                    let minted = mint_parsed_node_identity(
-                        r.ctx.clone(),
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: lhs_from.clone(),
-                            to: r.tokens.clone(),
-                        }),
-                    );
-                    let new_lhs = make_call_expr(
-                        minted.identity.clone(),
-                        lhs.clone(),
-                        r.args.clone(),
-                        span.clone(),
-                        ctx.source_indices.clone(),
-                    );
-                    {
-                        (
-                            __tco_loop_tokens,
-                            __tco_loop_ctx,
-                            __tco_loop_lhs,
-                            __tco_loop_lhs_from,
-                            __tco_loop_min_bp,
-                        ) = (
-                            r.tokens.clone(),
-                            parse_context_record_absorbed(
-                                minted.ctx.clone(),
-                                lhs,
-                                minted.identity.clone(),
-                            ),
-                            new_lhs.clone(),
-                            lhs_from,
-                            min_bp,
-                        );
-                        continue;
-                    }
-                } else {
-                    if (tok_is_lbracket(token_stream_first(tokens.clone()))
-                        && declared_postfix_gate_admits(
-                            ctx.env.syntax_spec.postfix_operators.clone(),
-                            "[".to_string(),
-                            min_bp.clone(),
-                        ))
-                    {
-                        let span = token_span(token_stream_first(tokens.clone()));
-                        let r = parse_index_or_slice(
-                            tokens.clone(),
-                            ctx.clone(),
-                            lhs.clone(),
-                            lhs_from.clone(),
-                            span.clone(),
-                        );
-                        if has_err(r.err.clone()) {
-                            return r.clone();
-                        };
-                        {
-                            (
-                                __tco_loop_tokens,
-                                __tco_loop_ctx,
-                                __tco_loop_lhs,
-                                __tco_loop_lhs_from,
-                                __tco_loop_min_bp,
-                            ) = (
-                                r.tokens.clone(),
-                                r.ctx.clone(),
-                                r.expr.clone(),
-                                lhs_from,
-                                min_bp,
-                            );
-                            continue;
-                        }
-                    } else {
-                        let bp = infix_bp(tokens.clone(), ctx.env.clone());
-                        match bp.clone() {
-                            Some(bps) => {
-                                if (bps.left.clone() < min_bp.clone()) {
-                                    break Rc::new(ExprResult {
-                                        expr: lhs.clone(),
-                                        tokens: tokens.clone(),
-                                        ctx: ctx.clone(),
-                                        err: std::option::Option::None,
-                                    });
-                                } else {
-                                    match (*advance(tokens.clone())).clone() {
-                                        crate::v1_compiler_parse::AdvanceResult::AdvanceOk {
-                                            token: op_tok,
-                                            tokens: rest,
-                                            ..
-                                        } => {
-                                            let op_shape = op_tok.shape.clone();
-                                            if is_dot_shape(op_shape.clone()) {
-                                                let r = expect_name(rest.clone(), ctx.env.clone());
-                                                if has_err(r.err.clone()) {
-                                                    return Rc::new(ExprResult {
-                                                        expr: lhs.clone(),
-                                                        tokens: r.tokens.clone(),
-                                                        ctx: ctx.clone(),
-                                                        err: r.err.clone(),
-                                                    });
-                                                };
-                                                let minted = mint_parsed_node_identity(
-                                                    ctx.clone(),
-                                                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                                                        from: lhs_from.clone(),
-                                                        to: r.tokens.clone(),
-                                                    }),
-                                                );
-                                                let new_lhs =
-                                                    crate::v1_std_core::make_named_expr_node(
-                                                        minted.identity.clone(),
-                                                        r.name.clone(),
-                                                        Rc::new(ExprData::ExprFieldAccess {
-                                                            summary: std::option::Option::None,
-                                                        }),
-                                                        Rc::new(vec![lhs.clone()]),
-                                                        std::option::Option::None,
-                                                        loop_span.clone(),
-                                                        r.span.clone(),
-                                                    );
-                                                {
-                                                    (
-                                                        __tco_loop_tokens,
-                                                        __tco_loop_ctx,
-                                                        __tco_loop_lhs,
-                                                        __tco_loop_lhs_from,
-                                                        __tco_loop_min_bp,
-                                                    ) = (
-                                                        r.tokens.clone(),
-                                                        minted.ctx.clone(),
-                                                        new_lhs.clone(),
-                                                        lhs_from,
-                                                        min_bp,
-                                                    );
-                                                    continue;
-                                                }
-                                            } else {
-                                                if is_pipe_arrow_shape(op_shape.clone()) {
-                                                    let r = parse_pipe_rhs(
-                                                        rest.clone(),
-                                                        ctx.clone(),
-                                                        lhs.clone(),
-                                                        lhs_from.clone(),
-                                                        tokens.clone(),
-                                                        loop_span.clone(),
-                                                    );
-                                                    if has_err(r.err.clone()) {
-                                                        return r.clone();
-                                                    };
-                                                    {
-                                                        (
-                                                            __tco_loop_tokens,
-                                                            __tco_loop_ctx,
-                                                            __tco_loop_lhs,
-                                                            __tco_loop_lhs_from,
-                                                            __tco_loop_min_bp,
-                                                        ) = (
-                                                            r.tokens.clone(),
-                                                            r.ctx.clone(),
-                                                            r.expr.clone(),
-                                                            lhs_from,
-                                                            min_bp,
-                                                        );
-                                                        continue;
-                                                    }
-                                                } else {
-                                                    let tokens = skip_newlines(rest.clone());
-                                                    let r = parse_expr_bp_no_brace(
-                                                        tokens.clone(),
-                                                        ctx.clone(),
-                                                        bps.right.clone(),
-                                                    );
-                                                    if has_err(r.err.clone()) {
-                                                        return r.clone();
-                                                    };
-                                                    let binop_opt = find_operator_binop(
-                                                        ctx.env.syntax_spec.operators.clone(),
-                                                        op_tok.text.clone(),
-                                                    );
-                                                    match binop_opt.clone() {
-                                                        Some(binop) => {
-                                                            let minted = mint_parsed_node_identity(r.ctx.clone(), Rc::new(ParsedExtentAt::ConsumedWindow {
-    from: lhs_from.clone(),
-    to: r.tokens.clone(),
-}));
-                                                            let new_lhs = crate::v1_std_core::make_expr_node(minted.identity.clone(), Rc::new(ExprData::ExprBinOp {
-    op: binop.clone(),
-    algebra_field: std::option::Option::None,
-    operand: std::option::Option::None,
-}), Rc::new(vec![lhs.clone(), r.expr.clone()]), std::option::Option::None, loop_span.clone());
-                                                            {
-                                                                (
-                                                                    __tco_loop_tokens,
-                                                                    __tco_loop_ctx,
-                                                                    __tco_loop_lhs,
-                                                                    __tco_loop_lhs_from,
-                                                                    __tco_loop_min_bp,
-                                                                ) = (
-                                                                    r.tokens.clone(),
-                                                                    minted.ctx.clone(),
-                                                                    new_lhs.clone(),
-                                                                    lhs_from,
-                                                                    min_bp,
-                                                                );
-                                                                continue;
-                                                            }
-                                                        }
-                                                        std::option::Option::None => {
-                                                            break Rc::new(ExprResult {
-                                                                expr: lhs.clone(),
-                                                                tokens: r.tokens.clone(),
-                                                                ctx: r.ctx.clone(),
-                                                                err: Some(parse_error(
-                                                                    [
-                                                                        "unknown binary operator: ",
-                                                                        (op_tok.text.clone())
-                                                                            .as_str(),
-                                                                    ]
-                                                                    .concat(),
-                                                                    loop_span.clone(),
-                                                                )),
-                                                            });
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        crate::v1_compiler_parse::AdvanceResult::AdvanceEof => {
-                                            break Rc::new(ExprResult {
-                                                expr: lhs.clone(),
-                                                tokens: tokens.clone(),
-                                                ctx: ctx.clone(),
-                                                err: std::option::Option::None,
-                                            });
-                                        }
-                                    }
-                                }
-                            }
-                            std::option::Option::None => {
-                                break Rc::new(ExprResult {
-                                    expr: lhs.clone(),
-                                    tokens: tokens.clone(),
-                                    ctx: ctx.clone(),
-                                    err: std::option::Option::None,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -16022,13 +15296,8 @@ pub fn parse_match_arm(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Arm
                 err: r.err.clone(),
             });
         }
-        let minted = mint_parsed_node_identity(
-            r.ctx.clone(),
-            Rc::new(ParsedExtentAt::ConsumedWindow {
-                from: entry.clone(),
-                to: r.tokens.clone(),
-            }),
-        );
+        let minted =
+            mint_parsed_node_identity(r.ctx.clone(), token_window_extent(entry, r.tokens.clone()));
         let arm = crate::v1_std_core::make_arm_node(
             minted.identity.clone(),
             pat,
@@ -16229,10 +15498,7 @@ pub fn parse_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Patte
                         {
                             let minted = mint_parsed_node_identity(
                                 ctx.clone(),
-                                Rc::new(ParsedExtentAt::ConsumedWindow {
-                                    from: tokens.clone(),
-                                    to: r.tokens.clone(),
-                                }),
+                                token_window_extent(tokens.clone(), r.tokens.clone()),
                             );
                             Rc::new(PatternResult {
                                 pattern: Rc::new(MatchPattern::Bind {
@@ -16270,10 +15536,7 @@ pub fn parse_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Patte
                                 let rest = token_stream_advance(tokens.clone(), 1);
                                 let minted = mint_parsed_node_identity(
                                     ctx.clone(),
-                                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                                        from: tokens.clone(),
-                                        to: rest.clone(),
-                                    }),
+                                    token_window_extent(tokens.clone(), rest.clone()),
                                 );
                                 Rc::new(PatternResult {
                                     pattern: Rc::new(MatchPattern::Bind {
@@ -16424,10 +15687,10 @@ pub fn parse_variant_pattern(
                     }
                     let minted = mint_parsed_node_identity(
                         r.ctx.clone(),
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: token_stream_advance(tokens.clone(), 1),
-                            to: r.tokens.clone(),
-                        }),
+                        token_window_extent(
+                            token_stream_advance(tokens.clone(), 1),
+                            r.tokens.clone(),
+                        ),
                     );
                     let fb = crate::v1_std_core::make_field_binding_node(
                         minted.identity.clone(),
@@ -16565,10 +15828,7 @@ pub fn parse_variant_bindings_brace_acc(
                         });
                         let minted = mint_parsed_node_identity(
                             r2.ctx.clone(),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: binding_from.clone(),
-                                to: r2.tokens.clone(),
-                            }),
+                            token_window_extent(binding_from, r2.tokens.clone()),
                         );
                         let fb = crate::v1_std_core::make_field_binding_node(
                             minted.identity.clone(),
@@ -16608,17 +15868,11 @@ pub fn parse_variant_bindings_brace_acc(
                                 tokens: _, ..
                             } => tokens.clone(),
                         });
-                        let declaration_mint = mint_parsed_node_identity(
-                            ctx.clone(),
-                            Rc::new(ParsedExtentAt::AtToken {
-                                span: field_name_span.clone(),
-                            }),
-                        );
+                        let declaration_mint =
+                            mint_parsed_node_identity(ctx.clone(), Some(field_name_span.clone()));
                         let field_mint = mint_parsed_node_identity(
                             declaration_mint.ctx.clone(),
-                            Rc::new(ParsedExtentAt::AtToken {
-                                span: field_name_span.clone(),
-                            }),
+                            Some(field_name_span.clone()),
                         );
                         let fb = crate::v1_std_core::make_field_binding_node(
                             field_mint.identity.clone(),
@@ -16800,10 +16054,7 @@ pub fn parse_let(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
                 }
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: r3.tokens.clone(),
-                    }),
+                    token_window_extent(tokens.clone(), r3.tokens.clone()),
                 );
                 let node = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
@@ -16934,10 +16185,7 @@ pub fn parse_for(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
         let body = r.expr.clone();
         let minted = mint_parsed_node_identity(
             r.ctx.clone(),
-            Rc::new(ParsedExtentAt::ConsumedWindow {
-                from: tokens.clone(),
-                to: r.tokens.clone(),
-            }),
+            token_window_extent(tokens.clone(), r.tokens.clone()),
         );
         let for_expr = crate::v1_std_core::make_named_expr_node(
             minted.identity.clone(),
@@ -17221,10 +16469,7 @@ pub fn parse_field_init(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Fi
                         }
                         let minted = mint_parsed_node_identity(
                             r.ctx.clone(),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: r.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), r.tokens.clone()),
                         );
                         let fi = crate::v1_std_core::make_field_init_node(
                             minted.identity.clone(),
@@ -17244,10 +16489,7 @@ pub fn parse_field_init(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Fi
                     {
                         let value_mint = mint_parsed_node_identity(
                             ctx.clone(),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: name_r.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), name_r.tokens.clone()),
                         );
                         let value = crate::v1_std_core::make_named_expr_node(
                             value_mint.identity.clone(),
@@ -17262,10 +16504,7 @@ pub fn parse_field_init(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Fi
                         );
                         let field_mint = mint_parsed_node_identity(
                             value_mint.ctx.clone(),
-                            Rc::new(ParsedExtentAt::ConsumedWindow {
-                                from: tokens.clone(),
-                                to: name_r.tokens.clone(),
-                            }),
+                            token_window_extent(tokens.clone(), name_r.tokens.clone()),
                         );
                         let fi = crate::v1_std_core::make_field_init_node(
                             field_mint.identity.clone(),
@@ -17301,10 +16540,7 @@ pub fn parse_field_init(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Fi
                     }
                     let minted = mint_parsed_node_identity(
                         r.ctx.clone(),
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: tokens.clone(),
-                            to: r.tokens.clone(),
-                        }),
+                        token_window_extent(tokens.clone(), r.tokens.clone()),
                     );
                     let fi = crate::v1_std_core::make_field_init_node(
                         minted.identity.clone(),
@@ -17333,10 +16569,7 @@ pub fn parse_field_init(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Fi
                     }
                     let minted = mint_parsed_node_identity(
                         r.ctx.clone(),
-                        Rc::new(ParsedExtentAt::ConsumedWindow {
-                            from: tokens.clone(),
-                            to: r.tokens.clone(),
-                        }),
+                        token_window_extent(tokens.clone(), r.tokens.clone()),
                     );
                     let fi = crate::v1_std_core::make_field_init_node(
                         minted.identity.clone(),
@@ -17675,12 +16908,8 @@ pub fn collect_fn_lambda_params(
                 } else {
                     let tokens = skip_newlines(name_r.tokens.clone());
                     if tok_is_comma(token_stream_first(tokens.clone())) {
-                        let minted = mint_parsed_node_identity(
-                            ctx.clone(),
-                            Rc::new(ParsedExtentAt::AtToken {
-                                span: name_r.span.clone(),
-                            }),
-                        );
+                        let minted =
+                            mint_parsed_node_identity(ctx.clone(), Some(name_r.span.clone()));
                         {
                             (__tco_loop_tokens, __tco_loop_ctx, __tco_loop_acc) = (
                                 token_stream_advance(tokens, 1),
@@ -17697,12 +16926,8 @@ pub fn collect_fn_lambda_params(
                             continue;
                         }
                     } else {
-                        let minted = mint_parsed_node_identity(
-                            ctx.clone(),
-                            Rc::new(ParsedExtentAt::AtToken {
-                                span: name_r.span.clone(),
-                            }),
-                        );
+                        let minted =
+                            mint_parsed_node_identity(ctx.clone(), Some(name_r.span.clone()));
                         break Rc::new(IdentCollectResult {
                             success: true,
                             params: v1_rt::rc_list_push(
@@ -17782,12 +17007,8 @@ pub fn collect_lambda_idents(
             let acc = __tco_loop_acc;
             if tok_is_ident(token_stream_first(tokens.clone())) {
                 let tok = token_stream_first(tokens.clone());
-                let minted = mint_parsed_node_identity(
-                    ctx.clone(),
-                    Rc::new(ParsedExtentAt::AtToken {
-                        span: tok.clone().unwrap().span.clone(),
-                    }),
-                );
+                let minted =
+                    mint_parsed_node_identity(ctx.clone(), Some(tok.clone().unwrap().span.clone()));
                 let param = Rc::new(ParserParam {
                     occurrence_identity: minted.identity.clone(),
                     name: tok.clone().unwrap().text.clone(),
@@ -17859,7 +17080,7 @@ pub fn parse_string_interp(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc
                         part: Rc::new(StringPart::Text {
                             value: prefix.clone(),
                         }),
-                        at: Rc::new(ParsedExtentAt::AtToken { span: span.clone() }),
+                        at: Some(span.clone()),
                     })])
                 } else {
                     Rc::new(vec![])
@@ -17920,10 +17141,7 @@ pub fn parse_interp_parts(
                     part: Rc::new(StringPart::Interpolation {
                         expr: r.expr.clone(),
                     }),
-                    at: Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: tokens.clone(),
-                        to: r.tokens.clone(),
-                    }),
+                    at: token_window_extent(tokens.clone(), r.tokens.clone()),
                 }),
             );
             let tokens = r.tokens.clone();
@@ -17941,9 +17159,7 @@ pub fn parse_interp_parts(
                             new_parts.clone(),
                             Rc::new(ParsedStringPart {
                                 part: Rc::new(StringPart::Text { value: mid.clone() }),
-                                at: Rc::new(ParsedExtentAt::AtToken {
-                                    span: interp_tok.clone().unwrap().span.clone(),
-                                }),
+                                at: Some(interp_tok.clone().unwrap().span.clone()),
                             }),
                         )
                     } else {
@@ -17969,9 +17185,7 @@ pub fn parse_interp_parts(
                                 part: Rc::new(StringPart::Text {
                                     value: suffix.clone(),
                                 }),
-                                at: Rc::new(ParsedExtentAt::AtToken {
-                                    span: interp_tok.clone().unwrap().span.clone(),
-                                }),
+                                at: Some(interp_tok.clone().unwrap().span.clone()),
                             }),
                         )
                     } else {
