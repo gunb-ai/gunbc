@@ -26,15 +26,13 @@ fn why_not(ended: Ended) -> String? {
   else {
     match first(flat_map(split(s: ended.stderr, delimiter: "\n"), l => match gunbc.roadmap.piece_start.cause_in(line: l) { Present { value: said } => [said]  Absent => [] })) {
       Present { value: said } => Present { value: said }
-      Absent => Present { value: join(["it ended with exit ", to_string(value: ended.exit_code), if ended.cut { " and its output was cut off before the cause" } else { " and gave no cause" }], "") }
+      Absent => Present { value: join([if ended.exit_code < 0 { "it ended without an exit code" } else { concat("it ended with exit ", to_string(value: ended.exit_code)) }, if ended.cut { " and its output was cut off before the cause" } else { " and gave no cause" }], "") }
     }
   }
 }
 
-fn one_release(before: String, after: String) -> String { if before == after { before } else { join([before, " or ", after, " (the lab was moved meanwhile)"], "") } }
-
 fn sentence(why: String, released: String, main: String) -> String {
-  join(["Release ", released, " did not load the judge's code from main ", main, ": ", why], "")
+  join(["The check before the pass did not load the judge's code (lab checkout ", released, ", main ", main, "): ", why], "")
 }
 
 fn commit_of(dir: String) -> String {
@@ -53,10 +51,9 @@ fn load(program: String, checkout: String) -> Ended {
 }
 
 fn ready(program: String, released: String, checkout: String) -> std.process.ProcessExit {
-  let before = gunbc.roadmap.piece_start.commit_of(dir: released)
   let ended = gunbc.roadmap.piece_start.load(program: program, checkout: checkout)
   match gunbc.roadmap.piece_start.why_not(ended: ended) {
-    Present { value: why } => std.process.exit_failure(reason: gunbc.roadmap.piece_start.sentence(why: why, released: gunbc.roadmap.piece_start.one_release(before: before, after: gunbc.roadmap.piece_start.commit_of(dir: released)), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)))
+    Present { value: why } => std.process.exit_failure(reason: gunbc.roadmap.piece_start.sentence(why: why, released: gunbc.roadmap.piece_start.commit_of(dir: released), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)))
     Absent => std.process.ExitSuccess
   }
 }

@@ -7,22 +7,19 @@ fn said(code: Int, text: String, cut: Bool = false) -> String {
 
 test fn code_that_does_not_load_is_named_in_one_sentence_with_its_first_cause() -> Bool {
   said(code: 1, text: "prepare-programs: loading a.dag once\n[resolved-program] miss\nprepare-programs: src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope\nsrc/v2/a.dag:5:3: error: effect summary incomplete\n[floor-teardown] released\n")
-      == "Release aaa did not load the judge's code from main bbb: src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope"
-    && said(code: 1, text: "prepare-programs: loading a.dag x\nprepare-programs: readbacks after writes=1\nprepare-programs: a.dag has no function x\n[floor-teardown] released\n") == "Release aaa did not load the judge's code from main bbb: a.dag has no function x"
+      == "The check before the pass did not load the judge's code (lab checkout aaa, main bbb): src/v2/a.dag:5:3: error: function 'new_builtin' not found in scope"
+    && said(code: 1, text: "prepare-programs: loading a.dag x\nprepare-programs: readbacks after writes=1\nprepare-programs: a.dag has no function x\n[floor-teardown] released\n") == "The check before the pass did not load the judge's code (lab checkout aaa, main bbb): a.dag has no function x"
     && said(code: 0, text: "prepare-programs: ready a.dag once key=1\n") == "loaded"
 }
 
 test fn a_load_that_ended_without_a_cause_says_how_it_ended() -> Bool {
-  said(code: 137, text: "prepare-programs: loading a.dag once\n") == "Release aaa did not load the judge's code from main bbb: it ended with exit 137 and gave no cause"
-    && said(code: 1, text: "error: effect summary incomplete\n", cut: true) == "Release aaa did not load the judge's code from main bbb: it ended with exit 1 and its output was cut off before the cause"
+  said(code: -1, text: "") == "The check before the pass did not load the judge's code (lab checkout aaa, main bbb): it ended without an exit code and gave no cause"
+    && said(code: 137, text: "prepare-programs: loading a.dag once\n") == "The check before the pass did not load the judge's code (lab checkout aaa, main bbb): it ended with exit 137 and gave no cause"
+    && said(code: 1, text: "error: effect summary incomplete\n", cut: true) == "The check before the pass did not load the judge's code (lab checkout aaa, main bbb): it ended with exit 1 and its output was cut off before the cause"
 }
 
 test fn a_refusal_of_the_command_itself_is_the_cause_too() -> Bool {
-  said(code: 2, text: "gunbc: prepare-programs requires a provisioned store beside this executable\n") == "Release aaa did not load the judge's code from main bbb: prepare-programs requires a provisioned store beside this executable"
-}
-
-test fn a_lab_moved_during_the_load_is_not_named_as_one_release() -> Bool {
-  gunbc.roadmap.piece_start.one_release(before: "aaa", after: "aaa") == "aaa" && gunbc.roadmap.piece_start.one_release(before: "aaa", after: "ccc") == "aaa or ccc (the lab was moved meanwhile)"
+  said(code: 2, text: "gunbc: prepare-programs requires a provisioned store beside this executable\n") == "The check before the pass did not load the judge's code (lab checkout aaa, main bbb): prepare-programs requires a provisioned store beside this executable"
 }
 
 test fn the_judge_is_loaded_and_not_run() -> Bool {
