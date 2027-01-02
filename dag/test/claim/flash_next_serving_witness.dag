@@ -420,7 +420,7 @@ test fn w_recipe_throughput_reading_is_not_superseded_by_a_rate_at_another_concu
   match gunbc.serving.flash_next_recipe_throughput_evidence.flash_next_recipe_throughput_verdict {
     gunbc.serving.flash_next_recipe_throughput_evidence.ReceiptConcurrencyBelowReading { receipt_mean_decode_concurrency: m, reading_concurrency: c, receipt_tokens_per_second: d, reading_tokens_per_second: t } =>
       std.measure.concurrent_request_thousandths_count(c: m) > 3000 && std.measure.concurrent_request_thousandths_count(c: m) < 3500 && c == 16
-        && std.measure.milli_tokens_per_second_count(r: d) > 220000 && std.measure.milli_tokens_per_second_count(r: d) < 235000 && tokens_per_second_count(r: t) == 900
+        && std.measure.milli_tokens_per_second_count(r: d) > 220000 && std.measure.milli_tokens_per_second_count(r: d) < 235000 && std.measure.tokens_per_second_count(r: t) == 900
     _ => false
   }
 }
@@ -468,7 +468,7 @@ test fn w_sweep_levels_are_unadmitted_and_boundary_levels_are_flagged() -> Bool 
     && count(gunbc.serving.flash_next_quant_matrix.flash_next_unretrieved_results) == 9
 }
 
-fn ceiling_for(v: gunbc.serving.flash_next_experiment_identity.ServingVariant, kv: KvDtype) -> std.nat.Nat? {
+fn ceiling_for(v: gunbc.serving.flash_next_experiment_identity.ServingVariant, kv: gunbc.serving.flash_next_quant_matrix.KvDtype) -> std.nat.Nat? {
   match gunbc.serving.flash_next_quant_matrix.decode_ceiling(rows: gunbc.serving.flash_next_quant_matrix.flash_next_measured_ceilings, v: v, c: (gunbc.serving.flash_next_quant_matrix.QuantCell { weights: gunbc.serving.flash_next_quant_matrix.WeightNvfp4LilQad, kv: kv })) {
     Present { value: m } => Present { value: std.measure.milli_tokens_per_second_count(r: m) }
     none => none

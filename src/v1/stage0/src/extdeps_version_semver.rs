@@ -40,7 +40,7 @@ impl SemVerNumericField {
 }
 
 pub fn semver_numeric_field(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerNumericField>> {
-    if ((cps.clone().len() as i64) == 0) {
+    if ((cps.len() as i64) == 0) {
         std::option::Option::None
     } else {
         if !cps
@@ -50,8 +50,8 @@ pub fn semver_numeric_field(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerNumericField>>
         {
             std::option::Option::None
         } else {
-            if ((cps.clone().len() as i64) > 1) {
-                match cps.clone().first().cloned() {
+            if ((cps.len() as i64) > 1) {
+                match cps.first().cloned() {
                     Some(48) => std::option::Option::None,
                     Some(_) => Some(Rc::new(SemVerNumericField {
                         digits: cps.clone(),
@@ -95,10 +95,10 @@ pub fn semver_compare_numeric_digits(
 }
 
 pub fn semver_compare_digit_runs(a: Rc<Vec<i64>>, b: Rc<Vec<i64>>) -> Ordering {
-    if ((a.clone().len() as i64) < (b.clone().len() as i64)) {
+    if ((a.len() as i64) < (b.len() as i64)) {
         Ordering::Less
     } else {
-        if ((a.clone().len() as i64) > (b.clone().len() as i64)) {
+        if ((a.len() as i64) > (b.len() as i64)) {
             Ordering::Greater
         } else {
             semver_compare_digits_lexical(a.clone(), b.clone())
@@ -114,11 +114,11 @@ pub fn semver_compare_digits_lexical(
         loop {
             let a = __tco_loop_a;
             let b = __tco_loop_b;
-            if ((a.clone().len() as i64) == 0) {
+            if ((a.len() as i64) == 0) {
                 break Ordering::Equal;
             } else {
-                match a.clone().first().cloned() {
-                    Some(ac) => match b.clone().first().cloned() {
+                match a.first().cloned() {
+                    Some(ac) => match b.first().cloned() {
                         Some(bc) => {
                             if (ac.clone() < bc.clone()) {
                                 break Ordering::Less;
@@ -198,17 +198,17 @@ pub fn semver_compare_identifiers(
         loop {
             let a = __tco_loop_a;
             let b = __tco_loop_b;
-            if (((a.clone().len() as i64) == 0) && ((b.clone().len() as i64) == 0)) {
+            if (((a.len() as i64) == 0) && ((b.len() as i64) == 0)) {
                 break Ordering::Equal;
             } else {
-                if ((a.clone().len() as i64) == 0) {
+                if ((a.len() as i64) == 0) {
                     break Ordering::Less;
                 } else {
-                    if ((b.clone().len() as i64) == 0) {
+                    if ((b.len() as i64) == 0) {
                         break Ordering::Greater;
                     } else {
-                        match a.clone().first().cloned() {
-                            Some(ah) => match b.clone().first().cloned() {
+                        match a.first().cloned() {
+                            Some(ah) => match b.first().cloned() {
                                 Some(bh) => {
                                     match semver_compare_identifier(ah.clone(), bh.clone()) {
                                         crate::std_algebra::Ordering::Equal => {
@@ -242,13 +242,13 @@ pub fn semver_compare_pre_release(
     a: Rc<Vec<Rc<SemVerIdentifier>>>,
     b: Rc<Vec<Rc<SemVerIdentifier>>>,
 ) -> Ordering {
-    if (((a.clone().len() as i64) == 0) && ((b.clone().len() as i64) == 0)) {
+    if (((a.len() as i64) == 0) && ((b.len() as i64) == 0)) {
         Ordering::Equal
     } else {
-        if ((a.clone().len() as i64) == 0) {
+        if ((a.len() as i64) == 0) {
             Ordering::Greater
         } else {
-            if ((b.clone().len() as i64) == 0) {
+            if ((b.len() as i64) == 0) {
                 Ordering::Less
             } else {
                 semver_compare_identifiers(a.clone(), b.clone())
@@ -284,7 +284,7 @@ pub fn semver_core_of_dotted(text: String) -> Option<Rc<SemVerVersion>> {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
         );
-        if (((parts.clone().len() as i64) < 2) || ((parts.clone().len() as i64) > 3)) {
+        if (((parts.len() as i64) < 2) || ((parts.len() as i64) > 3)) {
             std::option::Option::None
         } else {
             match semver_dotted_part(parts.clone(), 0) {
@@ -292,7 +292,7 @@ pub fn semver_core_of_dotted(text: String) -> Option<Rc<SemVerVersion>> {
                 Some(major) => match semver_dotted_part(parts.clone(), 1) {
                     std::option::Option::None => std::option::Option::None,
                     Some(minor) => {
-                        if ((parts.clone().len() as i64) == 2) {
+                        if ((parts.len() as i64) == 2) {
                             match semver_numeric_field(v1_rt::chars(&"0".to_string())) {
                                 std::option::Option::None => std::option::Option::None,
                                 Some(zero) => Some(Rc::new(SemVerVersion {
@@ -385,7 +385,7 @@ pub fn semver_version_label(v: Rc<SemVerVersion>) -> String {
             .as_str(),
         ]
         .concat();
-        let with_pre = if ((v.pre_release.clone().len() as i64) == 0) {
+        let with_pre = if ((v.pre_release.len() as i64) == 0) {
             core.clone()
         } else {
             [
@@ -399,7 +399,7 @@ pub fn semver_version_label(v: Rc<SemVerVersion>) -> String {
             ]
             .concat()
         };
-        if ((v.build.clone().len() as i64) == 0) {
+        if ((v.build.len() as i64) == 0) {
             with_pre.clone()
         } else {
             [
@@ -454,10 +454,10 @@ pub fn semver_is_identifier_char(cp: i64) -> bool {
 
 pub fn semver_index_of(cp: i64, cps: Rc<Vec<i64>>) -> Option<i64> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if ((cps.clone().len() as i64) == 0) {
+        if ((cps.len() as i64) == 0) {
             std::option::Option::None
         } else {
-            match cps.clone().first().cloned() {
+            match cps.first().cloned() {
                 Some(h) => {
                     if (h.clone() == cp.clone()) {
                         Some(0)
@@ -508,7 +508,7 @@ pub fn semver_split_on(
 }
 
 pub fn semver_all_digits(cps: Rc<Vec<i64>>) -> bool {
-    (((cps.clone().len() as i64) > 0)
+    (((cps.len() as i64) > 0)
         && cps
             .iter()
             .cloned()
@@ -519,8 +519,8 @@ pub fn semver_numeric_run_without_leading_zero(cps: Rc<Vec<i64>>) -> bool {
     if !semver_all_digits(cps.clone()) {
         false
     } else {
-        match cps.clone().first().cloned() {
-            Some(h) => (((cps.clone().len() as i64) == 1) || (h.clone() != 48)),
+        match cps.first().cloned() {
+            Some(h) => (((cps.len() as i64) == 1) || (h.clone() != 48)),
             std::option::Option::None => false,
         }
     }
@@ -536,7 +536,7 @@ pub fn semver_core_fields_parse(
 ) -> Option<Rc<Vec<Rc<SemVerNumericField>>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         if (remaining.clone() == 0) {
-            if ((cps.clone().len() as i64) == 0) {
+            if ((cps.len() as i64) == 0) {
                 Some(Rc::new(vec![]))
             } else {
                 std::option::Option::None
@@ -575,10 +575,10 @@ pub fn semver_core_parse(cps: Rc<Vec<i64>>) -> Option<Rc<SemVerVersion>> {
     match semver_core_fields_parse(cps, 3) {
         std::option::Option::None => std::option::Option::None,
         Some(fields) => {
-            if ((fields.clone().len() as i64) != 3) {
+            if ((fields.len() as i64) != 3) {
                 std::option::Option::None
             } else {
-                match fields.clone().first().cloned() {
+                match fields.first().cloned() {
                     std::option::Option::None => std::option::Option::None,
                     Some(major) => match fields.clone().get((1) as usize).cloned() {
                         std::option::Option::None => std::option::Option::None,
@@ -603,7 +603,7 @@ pub fn semver_identifier_parse(
     cps: Rc<Vec<i64>>,
     strict_numeric: bool,
 ) -> Option<Rc<SemVerIdentifier>> {
-    if ((cps.clone().len() as i64) == 0) {
+    if ((cps.len() as i64) == 0) {
         std::option::Option::None
     } else {
         if !cps

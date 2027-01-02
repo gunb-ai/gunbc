@@ -576,7 +576,7 @@ fn deployment_with_hardware(
 fn pair_outcome_for(
   first_hw: gunbc.fleet.fleet_lifecycle_observation.DeviceHardwareIdentity,
   second_hw: gunbc.fleet.fleet_lifecycle_observation.DeviceHardwareIdentity,
-) -> DgxSparkPairAdmissionOutcome {
+) -> gunbc.spark.dgx_procurement.DgxSparkPairAdmissionOutcome {
   match deployment_with_hardware(subject_host: spark_fixture_a, last_octet: 222, attempt_label: "pair-a", hardware: first_hw) {
     gunbc.spark.dgx_procurement.DgxSparkDeploymentAdmitted { deployment: a } =>
       match deployment_with_hardware(subject_host: spark_fixture_b, last_octet: 223, attempt_label: "pair-b", hardware: second_hw) {
@@ -643,14 +643,14 @@ test fn w_red_pair_refuses_when_hardware_identity_is_unobserved() -> Bool {
   }
 }
 
-fn unobserved_hw_deployment(subject_host: product.host_identity.HostIdentity, last_octet: Int) -> DgxSparkDeployment {
+fn unobserved_hw_deployment(subject_host: product.host_identity.HostIdentity, last_octet: Int) -> gunbc.spark.dgx_procurement.DgxSparkDeployment {
   let observation = synthetic_observation(
     subject_host: subject_host,
     envelope_host: subject_host as std.types.NonEmptyStr,
     last_octet: last_octet,
     attempt_label: "unobserved-hw",
   )
-  DgxSparkDeployment {
+  gunbc.spark.dgx_procurement.DgxSparkDeployment {
     identity: subject_host,
     catalog: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog,
     observation: observation,

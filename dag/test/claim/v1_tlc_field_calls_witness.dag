@@ -24,29 +24,69 @@ test data a_callable_field_named_like_a_method_spec_keeps_the_field_call: gunbc.
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(field_named_like_a_method_spec_source)),
     "src/v1_tlc_field_named_probe.rs",
     ["(b.count)()", "(b.contains)(\"x\".to_string())"],
-    ["(b.clone().len() as i64)", "b.clone().contains(", "compile_error"]
+    ["b.len()", "b.clone().len()", "b.contains(", "b.clone().contains(", "compile_error"]
   )
 
 test data a_simple_method_keeps_its_spec_template: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(simple_method_spec_source)),
     "src/v1_tlc_simple_spec_probe.rs",
-    ["(xs.clone().len() as i64)"],
-    ["xs.count()", "compile_error"]
+    ["(xs.len() as i64)"],
+    ["xs.clone()", "xs.count()", "compile_error"]
   )
 
 test data a_specialized_method_keeps_its_own_route: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(specialized_method_source)),
     "src/v1_tlc_specialized_probe.rs",
-    ["xs.clone().first().cloned()"],
-    ["xs.first()", "compile_error"]
+    ["xs.first().cloned()"],
+    ["xs.clone()", "compile_error"]
   )
 
 test data a_where_refined_receiver_keeps_the_simple_spec_template: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(refined_receiver_spec_source)),
     "src/v1_tlc_refined_spec_probe.rs",
-    ["(xs.clone().len() as i64)"],
-    ["xs.clone().count()", "(xs.count)(", "compile_error"]
+    ["(xs.len() as i64)"],
+    ["xs.clone()", "xs.count()", "(xs.count)(", "compile_error"]
+  )
+
+data skip_field_before_first_source: String = "module v1_tlc_skip_field_before_first\nimport std.types { Int, List }\ntype Ops { skip: fn(Int) -> List<Int>, tally: Int }\nfn read(ops: Ops) -> Int? { ops.skip(3).first() }\n"
+
+test data skip_field_before_first: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(skip_field_before_first_source)),
+    "src/v1_tlc_skip_field_before_first.rs",
+    ["(ops.skip)(3).first().cloned()"],
+    ["ops.get(", "ops.clone().get(", "list_skip(", "compile_error"]
+  )
+
+data length_field_before_collection_methods_source: String = "module v1_tlc_length_field_before_collection_methods\nimport std.types { Int, List }\ntype Ops { length: fn() -> List<Int>, tally: Int }\nfn front(ops: Ops) -> Int? { ops.length().first() }\nfn back(ops: Ops) -> Int? { ops.length().last() }\nfn size(ops: Ops) -> Int { ops.length().count() }\n"
+
+test data length_field_before_collection_methods: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(length_field_before_collection_methods_source)),
+    "src/v1_tlc_length_field_before_collection_methods.rs",
+    ["(ops.length)().first().cloned()", "(ops.length)().last().cloned()", "(ops.length)().len()"],
+    ["ops.len()", "ops.clone().len()", "(ops.count)(", "compile_error"]
+  )
+
+data first_after_list_skip_source: String = "module v1_tlc_first_after_list_skip\nimport std.types { Int, List }\nfn read(xs: List<Int>, n: Int) -> Int? { xs.skip(n).first() }\n"
+
+test data first_after_list_skip: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(first_after_list_skip_source)),
+    "src/v1_tlc_first_after_list_skip.rs",
+    [".get(", "as usize).cloned()"],
+    ["list_skip(", ".first()", "compile_error"]
+  )
+
+data nested_field_receiver_source: String = "module v1_tlc_nested_field_receiver\nimport std.types { Int, List }\ntype Rows { items: List<Int>, limit: Int }\ntype Bag { rows: Rows, code: Int }\nfn size(b: Bag) -> Int { b.rows.items.count() }\nfn head(b: Bag) -> Int? { b.rows.items.first() }\n"
+
+test data nested_field_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_field_receiver_source)),
+    "src/v1_tlc_nested_field_receiver.rs",
+    ["b.rows.items.len()", "b.rows.items.first().cloned()"],
+    ["b.clone()", "b.rows.clone()", "items.clone()", "compile_error"]
   )

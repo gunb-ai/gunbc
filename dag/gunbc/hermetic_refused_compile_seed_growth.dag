@@ -3,15 +3,19 @@ module gunbc.hermetic_refused_compile_seed_growth
 
 data hermetic_refused_compile_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.emit_host", decl_name: "fixture_output", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ResolvedRustFunctions", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route", decl_name: "malformed_row", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route", decl_name: "evaluate_row", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route", decl_name: "ManifestCompiles", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route", decl_name: "check_manifest_result", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route", decl_name: "check_output", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route", decl_name: "run_single_check", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "manifest", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "CLEAN", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "BAD", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "a_manifest_checks_rejection_and_emitted_paths_on_the_same_compile", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "a_tree_file_in_a_hermetic_fixture_refuses_without_registering_a_partial_operand", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "retired_checks_are_unobserved_before_reading_either_operand", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "a_retired_check_cannot_make_a_mixed_row_pass_or_hide_a_disagreement", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.fixture_row_route.tests", decl_name: "file_presence_requires_a_clean_compile_and_every_named_path", field: std.decl_ref.WholeDeclaration },
@@ -22,5 +26,5 @@ data hermetic_refused_compile_seed_growth_justification: gunbc.seed_growth.SeedG
   reason: "gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow declares checks. The seed owns the compiler results and the distinction between a failed assertion and an unavailable observation. It must reject the retired expectations, preserve disagreements in mixed rows and share the generated ResolvedRustFnSignature values across checks on a single manifest.",
   owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete these items when a modeled runner can acquire the declared sources, read compile and emission results and report failures separately from unavailable checks with the same controls.",
-  current_boundary: "src/v1/stage0/src/cli_run.rs carries the generated signatures. Its fixture_row_route.rs consumes the emitted row schema. It compares only the supported fixture results and refuses both diagnostic census variants."
+  current_boundary: "src/v1/stage0/src/cli_run.rs carries the generated signatures. Its fixture_row_route.rs consumes the emitted row schema. Both acquisition routes compare the emitted paths or blocking diagnostics from the same compiler output. The runner refuses both diagnostic census variants before reading a fixture."
 }

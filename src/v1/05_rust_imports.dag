@@ -858,21 +858,7 @@ fn import_name_reexport_parent(n: String, parent_walks: Map<String, ImportNameCl
 
 type ImportNameRendering {
   defining_filename: String
-  owner_path: String
-}
-
-fn classify_import_name_rendering(n: String, import_module: String, mod_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> ImportNameRendering {
-  ImportNameRendering {
-    defining_filename: graph_type_import_module_filename(name: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index),
-    owner_path: graph_type_import_module_path(name: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
-  }
-}
-
-fn import_name_rendering(n: String, renderings: Map<String, ImportNameRendering>, import_module: String, mod_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> ImportNameRendering {
-  match map_get(renderings, n) {
-    Present { value: row } => row
-    Absent => classify_import_name_rendering(n: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
-  }
+  emitted_name: String
 }
 
 fn imported_name_is_resource_declaration(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
@@ -904,6 +890,17 @@ fn import_name_resolves_to_host_realized_kernel_scalar(name: String, module_env:
 type RustUseLine {
   target_module: String
   text: String
+}
+
+fn group_import_names(names: List<ImportNameRendering>) -> List<RustUseLine> {
+  let modules = v1.compiler.emit_core_support.unique_strings(items: names |> map(n => n.defining_filename))
+  modules |> map(def_mod =>
+    let names_str = names
+      |> filter(n => n.defining_filename == def_mod)
+      |> map(n => n.emitted_name)
+      |> join(separator: ", ")
+    RustUseLine { target_module: def_mod, text: concat(rust_visibility_prefix(), "use crate::", def_mod, "::{", names_str, "};") }
+  )
 }
 
 fn authored_import_binds_provider_declaration(name: String, import_module: String, module_env: v1.compiler.infer_env.TypeEnv?, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
@@ -1019,24 +1016,14 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
       ) == false
     )
     let merged_direct_names = v1.compiler.emit_core_support.unique_strings(items: concat(direct_names, local_parent_names))
-    let renderings = merged_direct_names |> fold(init: empty_map(), f: (acc, n) =>
-      map_insert(acc, n, classify_import_name_rendering(n: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index))
+    let direct_names_to_emit = merged_direct_names |> map(n =>
+      let owner = graph_type_import_module_path(name: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+      ImportNameRendering {
+        defining_filename: graph_type_import_module_filename(name: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index),
+        emitted_name: emit_import_name(owner_module: owner, n: n, registry: registry)
+      }
     )
-    let direct_mods = v1.compiler.emit_core_support.unique_strings(items: merged_direct_names |> map(n =>
-      import_name_rendering(n: n, renderings: renderings, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index).defining_filename
-    ))
-    let direct_lines = direct_mods |> flat_map(def_mod =>
-      let group = merged_direct_names |> filter(n =>
-        import_name_rendering(n: n, renderings: renderings, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index).defining_filename == def_mod
-      )
-      if group |> count > 0 {
-        let names_str = group |> map(n =>
-          emit_import_name(owner_module: import_name_rendering(n: n, renderings: renderings, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index).owner_path, n: n, registry: registry)
-        ) |> join(separator: ", ")
-        [RustUseLine { target_module: def_mod, text: concat(rust_visibility_prefix(), "use crate::", def_mod, "::{", names_str, "};") }]
-      } else { [] }
-    )
-    let parent_defining_mods = v1.compiler.emit_core_support.unique_strings(items: remote_parent_list |> map(p =>
+    let parent_names_to_emit = remote_parent_list |> map(p =>
       let rep_variant = deduped_names |> filter(n =>
         match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
           Present { value: found } => found == p
@@ -1047,34 +1034,13 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
             }
         }
       ) |> first
-      match rep_variant {
+      let filename = match rep_variant {
         Present { value: v } => variant_parent_defining_module_filename(parent_enum: p, variant_name: v, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, registry: registry, fallback: mod_name, module_index: module_index)
         Absent => item_defining_module_filename(name: p, module_index: module_index, fallback: mod_name)
       }
-    ))
-    let parent_main_lines = parent_defining_mods |> flat_map(def_mod =>
-      let group = remote_parent_list |> filter(p =>
-        let rep_variant = deduped_names |> filter(n =>
-          match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
-            Present { value: found } => found == p
-            Absent =>
-              match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
-                Present { value: found } => found == p
-                Absent => false
-              }
-          }
-        ) |> first
-        match rep_variant {
-          Present { value: v } => variant_parent_defining_module_filename(parent_enum: p, variant_name: v, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, registry: registry, fallback: mod_name, module_index: module_index) == def_mod
-          Absent => item_defining_module_filename(name: p, module_index: module_index, fallback: mod_name) == def_mod
-        }
-      )
-      if group |> count > 0 {
-        let names_str = group |> join(separator: ", ")
-        [RustUseLine { target_module: def_mod, text: concat(rust_visibility_prefix(), "use crate::", def_mod, "::{", names_str, "};") }]
-      } else { [] }
+      ImportNameRendering { defining_filename: filename, emitted_name: p }
     )
-    let main_lines = concat(direct_lines, parent_main_lines)
+    let main_lines = concat(group_import_names(names: direct_names_to_emit), group_import_names(names: parent_names_to_emit))
     let variant_lines = parent_list |> flat_map(parent =>
       if name_realizes_as_native_alias(import_module: import_module, decls: emit_info.type_decl_items, name: parent) { [] } else {
       let variants = deduped_names |> filter(n =>

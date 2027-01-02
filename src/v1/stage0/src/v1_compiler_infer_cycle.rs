@@ -85,7 +85,7 @@ pub fn build_in_degree(
         v1_rt::rc_empty_map::<String, i64>(),
         |acc: Rc<HashMap<String, i64>>, name: String| {
             let deg = match v1_rt::map_get(&local_deps, name.clone()) {
-                Some(deps) => (deps.clone().len() as i64),
+                Some(deps) => (deps.len() as i64),
                 std::option::Option::None => 0,
             };
             v1_rt::rc_map_insert(acc, name.clone(), deg.clone())
@@ -121,9 +121,9 @@ pub fn kahn_remove_loop(
             in_degree.clone(),
             reverse_adj,
             0,
-            (remaining.clone().len() as i64),
+            (remaining.len() as i64),
         );
-        if (final_state.removed_count.clone() == (remaining.clone().len() as i64)) {
+        if (final_state.removed_count.clone() == (remaining.len() as i64)) {
             Rc::new(vec![])
         } else {
             Rc::new(
@@ -200,7 +200,7 @@ pub fn kahn_cycle_drain(
             let reverse_adj = __tco_loop_reverse_adj;
             let removed_count = __tco_loop_removed_count;
             let fuel = __tco_loop_fuel;
-            if ((queue.clone().len() as i64) == 0) {
+            if ((queue.len() as i64) == 0) {
                 return Rc::new(KahnState {
                     in_degree: in_degree.clone(),
                     removed_count: removed_count.clone(),

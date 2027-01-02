@@ -291,53 +291,6 @@ fn parser_state_expr_progress(expr: v1.std.core.Node, state_param: ParserStatePa
         Absent => std.termination.DescentUnknown
       }
 
-    v1.std.core.ExprIf =>
-      let cond = v1.std.core.if_condition(texpr: expr)
-      let then_consumed = match v1.compiler.parse.parser_progress_flag_var(expr: cond, source_indices: si) {
-        Present { value: name } => map_insert(consumed_true_set, name, true)
-        Absent => consumed_true_set
-      }
-      let then_progress = parser_state_expr_progress(
-        expr: v1.std.core.if_then_branch(texpr: expr),
-        state_param: state_param,
-        env: env,
-        parser_always_advancing: parser_always_advancing,
-        consumed_true_set: then_consumed,
-      si: si)
-      let else_progress = match v1.std.core.if_else_branch(texpr: expr) {
-        Present { value: eb } =>
-          parser_state_expr_progress(
-            expr: eb,
-            state_param: state_param,
-            env: env,
-            parser_always_advancing: parser_always_advancing,
-            consumed_true_set: consumed_true_set,
-          si: si)
-        Absent => std.termination.DescentUnknown
-      }
-      std.termination.descent_evidence_lattice_meet(a: then_progress, b: else_progress)
-
-    v1.std.core.ExprLet =>
-      let next_env = parser_env_with_binding(
-        name: v1.std.core.let_binding_name_at(texpr: expr, source_indices: si),
-        value_expr: v1.std.core.let_value(texpr: expr),
-        env: env,
-        state_param: state_param,
-        parser_always_advancing: parser_always_advancing,
-        consumed_true_set: consumed_true_set,
-      si: si)
-      match v1.std.core.let_body(texpr: expr) {
-        Present { value: body } =>
-          parser_state_expr_progress(
-            expr: body,
-            state_param: state_param,
-            env: next_env,
-            parser_always_advancing: parser_always_advancing,
-            consumed_true_set: consumed_true_set,
-          si: si)
-        Absent => std.termination.DescentUnknown
-      }
-
     v1.std.core.ExprMatch =>
       let arm_progresses = v1.std.core.match_arm_nodes(texpr: expr) |> map(arm_node =>
         parser_state_expr_progress(
@@ -356,49 +309,87 @@ fn parser_state_expr_progress(expr: v1.std.core.Node, state_param: ParserStatePa
         Absent => std.termination.DescentUnknown
       }
 
-    v1.std.core.ExprBlock =>
-      parser_block_state_progress(
-        stmts: expr.children,
-        state_param: state_param,
-        env: env,
+    _ =>
+      parser_branch_progress(
+        expr: expr, state_param: state_param, env: env,
         parser_always_advancing: parser_always_advancing,
-        consumed_true_set: consumed_true_set,
-      si: si)
-
-    _ => std.termination.DescentUnknown
+        consumed_true_set: consumed_true_set, si: si,
+        step: (child, local_env, consumed) =>
+          parser_state_expr_progress(
+            expr: child, state_param: state_param, env: local_env,
+            parser_always_advancing: parser_always_advancing,
+            consumed_true_set: consumed, si: si)
+      )
   }
 }
 
-fn parser_block_state_progress(stmts: List<v1.std.core.Node>, state_param: ParserStateParam, env: ParserProgressEnv, parser_always_advancing: Map<String, Bool>, consumed_true_set: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> std.termination.DescentEvidence {
-  match stmts |> last {
-    Absent => std.termination.DescentUnknown
-    Present { value: last_stmt } =>
-      let leading = stmts |> take(n: (stmts |> count) - 1)
-      let final_env = leading |> fold(init: env, f: (acc_env, stmt) =>
-        match stmt.expr_data {
-          v1.std.core.ExprLet =>
-            match v1.std.core.let_body(texpr: stmt) {
-              Absent =>
-                parser_env_with_binding(
-                  name: v1.std.core.let_binding_name_at(texpr: stmt, source_indices: si),
-                  value_expr: v1.std.core.let_value(texpr: stmt),
-                  env: acc_env,
-                  state_param: state_param,
-                  parser_always_advancing: parser_always_advancing,
-                  consumed_true_set: consumed_true_set,
-                si: si)
-              Present { value: _ } => acc_env
-            }
-          _ => acc_env
-        }
-      )
-      parser_state_expr_progress(
-        expr: last_stmt,
+fn parser_branch_progress(
+  expr: v1.std.core.Node,
+  state_param: ParserStateParam,
+  env: ParserProgressEnv,
+  parser_always_advancing: Map<String, Bool>,
+  consumed_true_set: Map<String, Bool>,
+  si: Map<String, v1.std.core.NewlineIndex>,
+  step: fn(v1.std.core.Node, ParserProgressEnv, Map<String, Bool>) -> std.termination.DescentEvidence
+) -> std.termination.DescentEvidence {
+  match expr.expr_data {
+    v1.std.core.ExprIf =>
+      let cond = v1.std.core.if_condition(texpr: expr)
+      let then_consumed = match v1.compiler.parse.parser_progress_flag_var(expr: cond, source_indices: si) {
+        Present { value: name } => map_insert(consumed_true_set, name, true)
+        Absent => consumed_true_set
+      }
+      let then_progress = step(v1.std.core.if_then_branch(texpr: expr), env, then_consumed)
+      let else_progress = match v1.std.core.if_else_branch(texpr: expr) {
+        Present { value: eb } =>
+          step(eb, env, consumed_true_set)
+        Absent => std.termination.DescentUnknown
+      }
+      std.termination.descent_evidence_lattice_meet(a: then_progress, b: else_progress)
+
+    v1.std.core.ExprLet =>
+      let next_env = parser_env_with_binding(
+        name: v1.std.core.let_binding_name_at(texpr: expr, source_indices: si),
+        value_expr: v1.std.core.let_value(texpr: expr),
+        env: env,
         state_param: state_param,
-        env: final_env,
         parser_always_advancing: parser_always_advancing,
         consumed_true_set: consumed_true_set,
-      si: si)
+        si: si)
+      match v1.std.core.let_body(texpr: expr) {
+        Present { value: body } =>
+          step(body, next_env, consumed_true_set)
+        Absent => std.termination.DescentUnknown
+      }
+
+    v1.std.core.ExprBlock =>
+      let stmts = expr.children
+      match stmts |> last {
+        Absent => std.termination.DescentUnknown
+        Present { value: last_stmt } =>
+          let leading = stmts |> take(n: (stmts |> count) - 1)
+          let final_env = leading |> fold(init: env, f: (acc_env, stmt) =>
+            match stmt.expr_data {
+              v1.std.core.ExprLet =>
+                match v1.std.core.let_body(texpr: stmt) {
+                  Absent =>
+                    parser_env_with_binding(
+                      name: v1.std.core.let_binding_name_at(texpr: stmt, source_indices: si),
+                      value_expr: v1.std.core.let_value(texpr: stmt),
+                      env: acc_env,
+                      state_param: state_param,
+                      parser_always_advancing: parser_always_advancing,
+                      consumed_true_set: consumed_true_set,
+                      si: si)
+                  Present { value: _ } => acc_env
+                }
+              _ => acc_env
+            }
+          )
+          step(last_stmt, final_env, consumed_true_set)
+      }
+
+    _ => std.termination.DescentUnknown
   }
 }
 
@@ -761,87 +752,17 @@ fn parser_success_progress(expr: v1.std.core.Node, state_param: ParserStateParam
         Absent => std.termination.DescentUnknown
       }
 
-    v1.std.core.ExprIf =>
-      let cond = v1.std.core.if_condition(texpr: expr)
-      let then_consumed = match v1.compiler.parse.parser_progress_flag_var(expr: cond, source_indices: si) {
-        Present { value: name } => map_insert(consumed_true_set, name, true)
-        Absent => consumed_true_set
-      }
-      let then_progress = parser_success_progress(
-        expr: v1.std.core.if_then_branch(texpr: expr),
-        state_param: state_param,
-        env: env,
+    _ =>
+      parser_branch_progress(
+        expr: expr, state_param: state_param, env: env,
         parser_always_advancing: parser_always_advancing,
-        consumed_true_set: then_consumed,
-      si: si)
-      let else_progress = match v1.std.core.if_else_branch(texpr: expr) {
-        Present { value: eb } =>
+        consumed_true_set: consumed_true_set, si: si,
+        step: (child, local_env, consumed) =>
           parser_success_progress(
-            expr: eb,
-            state_param: state_param,
-            env: env,
+            expr: child, state_param: state_param, env: local_env,
             parser_always_advancing: parser_always_advancing,
-            consumed_true_set: consumed_true_set,
-          si: si)
-        Absent => std.termination.DescentUnknown
-      }
-      std.termination.descent_evidence_lattice_meet(a: then_progress, b: else_progress)
-
-    v1.std.core.ExprLet =>
-      let next_env = parser_env_with_binding(
-        name: v1.std.core.let_binding_name_at(texpr: expr, source_indices: si),
-        value_expr: v1.std.core.let_value(texpr: expr),
-        env: env,
-        state_param: state_param,
-        parser_always_advancing: parser_always_advancing,
-        consumed_true_set: consumed_true_set,
-      si: si)
-      match v1.std.core.let_body(texpr: expr) {
-        Present { value: body } =>
-          parser_success_progress(
-            expr: body,
-            state_param: state_param,
-            env: next_env,
-            parser_always_advancing: parser_always_advancing,
-            consumed_true_set: consumed_true_set,
-          si: si)
-        Absent => std.termination.DescentUnknown
-      }
-
-    v1.std.core.ExprBlock =>
-      let prefix = expr.children |> reverse |> skip(1) |> reverse
-      let acc = prefix |> fold(init: ParserProgressAcc { edges: [], env: env }, f: (acc, stmt) =>
-        match stmt.expr_data {
-          v1.std.core.ExprLet =>
-            match v1.std.core.let_body(texpr: stmt) {
-              Absent =>
-                let next_env = parser_env_with_binding(
-                  name: v1.std.core.let_binding_name_at(texpr: stmt, source_indices: si),
-                  value_expr: v1.std.core.let_value(texpr: stmt),
-                  env: acc.env,
-                  state_param: state_param,
-                  parser_always_advancing: parser_always_advancing,
-                  consumed_true_set: consumed_true_set,
-                si: si)
-                ParserProgressAcc { edges: acc.edges, env: next_env }
-              Present { value: _ } => acc
-            }
-          _ => acc
-        }
+            consumed_true_set: consumed, si: si)
       )
-      match expr.children |> last {
-        Present { value: last_stmt } =>
-          parser_success_progress(
-            expr: last_stmt,
-            state_param: state_param,
-            env: acc.env,
-            parser_always_advancing: parser_always_advancing,
-            consumed_true_set: consumed_true_set,
-          si: si)
-        Absent => std.termination.DescentUnknown
-      }
-
-    _ => std.termination.DescentUnknown
   }
 }
 
@@ -1047,151 +968,91 @@ fn classify_parser_scc_recursion_pattern(members: List<String>, func_index: Map<
   }
 }
 
+type CallPathTarget
+  = CountSelfCalls { name: String }
+  | CountMemberCalls { members: Map<String, Bool> }
+
 fn max_path_self_calls(body: v1.std.core.Node, func_name: String, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  max_path_self_calls_with_cont(body: body, func_name: func_name, continue_calls: 0, si: si)
-}
-
-fn max_path_self_calls_with_cont(body: v1.std.core.Node, func_name: String, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  match body.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let f = v1.std.core.expr_call_func_at(texpr: body, source_indices: si)
-      let own = if f == func_name { 1 } else { 0 }
-      let arg_calls = body.children |> fold(init: 0, f: (acc, child) =>
-        let val = v1.std.core.arg_value(n: child)
-        match val.expr_data {
-          v1.std.core.ExprLambda => acc + max_path_self_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), func_name: func_name, continue_calls: 0, si: si)
-          _ => acc + max_path_self_calls_with_cont(body: val, func_name: func_name, continue_calls: 0, si: si)
-        }
-      )
-      own + arg_calls + continue_calls
-
-    v1.std.core.ExprMatch =>
-      let scrut_calls = max_path_self_calls_with_cont(body: v1.std.core.match_scrutinee(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let max_arm = v1.std.core.match_arm_nodes(texpr: body) |> fold(init: continue_calls, f: (acc, arm_node) =>
-        let arm_calls = max_path_self_calls_with_cont(body: v1.std.core.arm_body(n: arm_node), func_name: func_name, continue_calls: continue_calls, si: si)
-        if arm_calls > acc { arm_calls } else { acc }
-      )
-      scrut_calls + max_arm
-
-    v1.std.core.ExprIf =>
-      let cond_calls = max_path_self_calls_with_cont(body: v1.std.core.if_condition(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let then_calls = max_path_self_calls_with_cont(body: v1.std.core.if_then_branch(texpr: body), func_name: func_name, continue_calls: continue_calls, si: si)
-      let else_calls = match v1.std.core.if_else_branch(texpr: body) {
-        Present { value: eb } => max_path_self_calls_with_cont(body: eb, func_name: func_name, continue_calls: continue_calls, si: si)
-        Absent => continue_calls
-      }
-      let branch_max = if then_calls > else_calls { then_calls } else { else_calls }
-      cond_calls + branch_max
-
-    v1.std.core.ExprForEach =>
-
-      max_path_self_calls_with_cont(body: v1.std.core.foreach_collection(texpr: body), func_name: func_name, continue_calls: 0, si: si) + continue_calls
-
-    v1.std.core.ExprLet =>
-      let val_calls = max_path_self_calls_with_cont(body: v1.std.core.let_value(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let body_calls = match v1.std.core.let_body(texpr: body) {
-        Present { value: b } => max_path_self_calls_with_cont(body: b, func_name: func_name, continue_calls: continue_calls, si: si)
-        Absent => continue_calls
-      }
-      val_calls + body_calls
-
-    v1.std.core.ExprBlock =>
-      body.children |> reverse |> fold(init: continue_calls, f: (acc, stmt) =>
-        max_path_self_calls_with_cont(body: stmt, func_name: func_name, continue_calls: acc, si: si)
-      )
-
-    v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      let recv_calls = max_path_self_calls_with_cont(body: v1.std.core.method_receiver(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-      let arg_calls = v1.std.core.method_arg_nodes(texpr: body) |> fold(init: 0, f: (acc, arg_node) =>
-        let val = v1.std.core.arg_value(n: arg_node)
-        match val.expr_data {
-          v1.std.core.ExprLambda => acc + max_path_self_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), func_name: func_name, continue_calls: 0, si: si)
-          _ => acc + max_path_self_calls_with_cont(body: val, func_name: func_name, continue_calls: 0, si: si)
-        }
-      )
-      recv_calls + arg_calls + continue_calls
-
-    v1.std.core.ExprReturn =>
-      max_path_self_calls_with_cont(body: v1.std.core.return_value(texpr: body), func_name: func_name, continue_calls: 0, si: si)
-
-    _ =>
-      body.children |> fold(init: 0, f: (acc, child) =>
-        acc + max_path_self_calls_with_cont(body: child, func_name: func_name, continue_calls: 0, si: si)
-      ) + continue_calls
-  }
-}
-
-fn max_path_self_calls_block(stmts: List<v1.std.core.Node>, func_name: String, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  stmts |> reverse |> fold(init: continue_calls, f: (acc, stmt) =>
-    max_path_self_calls_with_cont(body: stmt, func_name: func_name, continue_calls: acc, si: si)
-  )
+  max_path_calls_with_cont(body: body, target: CountSelfCalls { name: func_name }, continue_calls: 0, si: si)
 }
 
 fn max_path_target_calls(body: v1.std.core.Node, target_set: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  max_path_target_calls_with_cont(body: body, target_set: target_set, continue_calls: 0, si: si)
+  max_path_calls_with_cont(body: body, target: CountMemberCalls { members: target_set }, continue_calls: 0, si: si)
 }
 
-fn max_path_target_calls_with_cont(body: v1.std.core.Node, target_set: Map<String, Bool>, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
+fn max_path_calls_with_cont(body: v1.std.core.Node, target: CallPathTarget, continue_calls: Int, si: Map<String, v1.std.core.NewlineIndex>) -> Int {
   match body.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
       let f = v1.std.core.expr_call_func_at(texpr: body, source_indices: si)
-      let own = if set_has(m: target_set, key: f) { 1 } else { 0 }
+      let counted = match target {
+        CountSelfCalls { name: name } => f == name
+        CountMemberCalls { members: members } => set_has(m: members, key: f)
+      }
+      let own = if counted { 1 } else { 0 }
       let arg_calls = body.children |> fold(init: 0, f: (acc, child) =>
-        acc + max_path_target_calls_with_cont(body: v1.std.core.arg_value(n: child), target_set: target_set, continue_calls: 0, si: si)
+        let val = v1.std.core.arg_value(n: child)
+        let arg = match target {
+          CountSelfCalls { name: _ } => match val.expr_data {
+            v1.std.core.ExprLambda => v1.std.core.lambda_body(texpr: val)
+            _ => val
+          }
+          CountMemberCalls { members: _ } => val
+        }
+        acc + max_path_calls_with_cont(body: arg, target: target, continue_calls: 0, si: si)
       )
       own + arg_calls + continue_calls
 
     v1.std.core.ExprMatch =>
-      let scrut_calls = max_path_target_calls_with_cont(body: v1.std.core.match_scrutinee(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      let scrut_calls = max_path_calls_with_cont(body: v1.std.core.match_scrutinee(texpr: body), target: target, continue_calls: 0, si: si)
       let max_arm = v1.std.core.match_arm_nodes(texpr: body) |> fold(init: continue_calls, f: (acc, arm_node) =>
-        let arm_calls = max_path_target_calls_with_cont(body: v1.std.core.arm_body(n: arm_node), target_set: target_set, continue_calls: continue_calls, si: si)
+        let arm_calls = max_path_calls_with_cont(body: v1.std.core.arm_body(n: arm_node), target: target, continue_calls: continue_calls, si: si)
         if arm_calls > acc { arm_calls } else { acc }
       )
       scrut_calls + max_arm
 
     v1.std.core.ExprIf =>
-      let cond_calls = max_path_target_calls_with_cont(body: v1.std.core.if_condition(texpr: body), target_set: target_set, continue_calls: 0, si: si)
-      let then_calls = max_path_target_calls_with_cont(body: v1.std.core.if_then_branch(texpr: body), target_set: target_set, continue_calls: continue_calls, si: si)
+      let cond_calls = max_path_calls_with_cont(body: v1.std.core.if_condition(texpr: body), target: target, continue_calls: 0, si: si)
+      let then_calls = max_path_calls_with_cont(body: v1.std.core.if_then_branch(texpr: body), target: target, continue_calls: continue_calls, si: si)
       let else_calls = match v1.std.core.if_else_branch(texpr: body) {
-        Present { value: eb } => max_path_target_calls_with_cont(body: eb, target_set: target_set, continue_calls: continue_calls, si: si)
+        Present { value: eb } => max_path_calls_with_cont(body: eb, target: target, continue_calls: continue_calls, si: si)
         Absent => continue_calls
       }
       let branch_max = if then_calls > else_calls { then_calls } else { else_calls }
       cond_calls + branch_max
 
     v1.std.core.ExprForEach =>
-      max_path_target_calls_with_cont(body: v1.std.core.foreach_collection(texpr: body), target_set: target_set, continue_calls: 0, si: si) + continue_calls
+      max_path_calls_with_cont(body: v1.std.core.foreach_collection(texpr: body), target: target, continue_calls: 0, si: si) + continue_calls
 
     v1.std.core.ExprLet =>
-      let val_calls = max_path_target_calls_with_cont(body: v1.std.core.let_value(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      let val_calls = max_path_calls_with_cont(body: v1.std.core.let_value(texpr: body), target: target, continue_calls: 0, si: si)
       let body_calls = match v1.std.core.let_body(texpr: body) {
-        Present { value: b } => max_path_target_calls_with_cont(body: b, target_set: target_set, continue_calls: continue_calls, si: si)
+        Present { value: b } => max_path_calls_with_cont(body: b, target: target, continue_calls: continue_calls, si: si)
         Absent => continue_calls
       }
       val_calls + body_calls
 
     v1.std.core.ExprBlock =>
       body.children |> reverse |> fold(init: continue_calls, f: (acc, stmt) =>
-        max_path_target_calls_with_cont(body: stmt, target_set: target_set, continue_calls: acc, si: si)
+        max_path_calls_with_cont(body: stmt, target: target, continue_calls: acc, si: si)
       )
 
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      let recv_calls = max_path_target_calls_with_cont(body: v1.std.core.method_receiver(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      let recv_calls = max_path_calls_with_cont(body: v1.std.core.method_receiver(texpr: body), target: target, continue_calls: 0, si: si)
       let arg_calls = v1.std.core.method_arg_nodes(texpr: body) |> fold(init: 0, f: (acc, arg_node) =>
         let val = v1.std.core.arg_value(n: arg_node)
         match val.expr_data {
-          v1.std.core.ExprLambda => acc + max_path_target_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), target_set: target_set, continue_calls: 0, si: si)
-          _ => acc + max_path_target_calls_with_cont(body: val, target_set: target_set, continue_calls: 0, si: si)
+          v1.std.core.ExprLambda => acc + max_path_calls_with_cont(body: v1.std.core.lambda_body(texpr: val), target: target, continue_calls: 0, si: si)
+          _ => acc + max_path_calls_with_cont(body: val, target: target, continue_calls: 0, si: si)
         }
       )
       recv_calls + arg_calls + continue_calls
 
     v1.std.core.ExprReturn =>
-      max_path_target_calls_with_cont(body: v1.std.core.return_value(texpr: body), target_set: target_set, continue_calls: 0, si: si)
+      max_path_calls_with_cont(body: v1.std.core.return_value(texpr: body), target: target, continue_calls: 0, si: si)
 
     _ =>
       body.children |> fold(init: continue_calls, f: (acc, child) =>
-        acc + max_path_target_calls_with_cont(body: child, target_set: target_set, continue_calls: 0, si: si)
+        acc + max_path_calls_with_cont(body: child, target: target, continue_calls: 0, si: si)
       )
   }
 }
@@ -2426,68 +2287,6 @@ fn build_call_graph(func_entries: List<FuncEntry>, si: Map<String, v1.std.core.N
   }
 }
 
-fn classify_scc_call_progress(arg_expr: v1.std.core.Node, param_name: String, descent_vars: Map<String, Bool>, si: Map<String, v1.std.core.NewlineIndex>) -> std.termination.DescentEvidence {
-  if is_child_descent_expr(expr: arg_expr, param_name: param_name, vars: descent_vars, si: si) {
-    std.termination.Strict
-  } else if is_list_shrink_expr(expr: arg_expr, param_name: param_name, si: si) {
-    std.termination.Strict
-  } else {
-    match arg_expr.expr_data {
-      v1.std.core.ExprVar { binding_kind: _ } =>
-        let vname = v1.std.core.expr_var_name_at(texpr: arg_expr, source_indices: si)
-        if set_has(m: descent_vars, key: vname) { std.termination.Strict }
-        else if vname == param_name { std.termination.NonIncreasing }
-        else { std.termination.DescentUnknown }
-
-      v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-        if is_tree_size_preserving_wrapper(expr: arg_expr, si: si) {
-          classify_scc_call_progress(arg_expr: wrapper_inner_arg(expr: arg_expr), param_name: param_name, descent_vars: descent_vars, si: si)
-        } else if is_sub_value_extractor(expr: arg_expr, si: si) {
-
-          let inner_progress = classify_scc_call_progress(arg_expr: extractor_inner_arg(expr: arg_expr), param_name: param_name, descent_vars: descent_vars, si: si)
-          match inner_progress {
-            std.termination.NonIncreasing => std.termination.Strict
-            _ => inner_progress
-          }
-        } else if is_list_passthrough_call(expr: arg_expr, si: si) {
-
-          match list_passthrough_inner_arg(expr: arg_expr, si: si) {
-            Present { value: inner } =>
-              classify_scc_call_progress(arg_expr: inner, param_name: param_name, descent_vars: descent_vars, si: si)
-            Absent => std.termination.DescentUnknown
-          }
-        } else { std.termination.DescentUnknown }
-
-      v1.std.core.ExprFieldAccess =>
-        let base = v1.std.core.field_access_base(texpr: arg_expr)
-        match base.expr_data {
-          v1.std.core.ExprVar { binding_kind: _ } =>
-            let bname = v1.std.core.expr_var_name_at(texpr: base, source_indices: si)
-            if set_has(m: descent_vars, key: bname) || bname == param_name { std.termination.Strict }
-            else {
-
-              let field = v1.std.core.field_access_field_at(texpr: arg_expr, source_indices: si)
-              if field == param_name { std.termination.NonIncreasing }
-              else { std.termination.DescentUnknown }
-            }
-          _ => std.termination.DescentUnknown
-        }
-
-      v1.std.core.ExprMethodCall { method_semantics: ms } =>
-        if is_generalized_shrink(expr: arg_expr, si: si) {
-          let recv = v1.std.core.method_receiver(texpr: arg_expr)
-          let recv_progress = classify_scc_call_progress(arg_expr: recv, param_name: param_name, descent_vars: descent_vars, si: si)
-          match recv_progress {
-            std.termination.Strict => std.termination.Strict
-            std.termination.NonIncreasing => std.termination.Strict
-            std.termination.DescentUnknown => std.termination.DescentUnknown
-          }
-        } else { std.termination.DescentUnknown }
-      _ => std.termination.DescentUnknown
-    }
-  }
-}
-
 fn collect_scc_child_edges(body: v1.std.core.Node, caller: String, param_name: String, descent_vars: Map<String, Bool>, target_set: Map<String, Bool>, check_child: Bool, check_list: Bool, scc_measure_params: Map<String, Map<String, String>>, si: Map<String, v1.std.core.NewlineIndex>) -> List<ParserProgressEdge> {
   match body.expr_data {
     v1.std.core.ExprLambda => []
@@ -2507,7 +2306,9 @@ fn collect_scc_child_edges(body: v1.std.core.Node, caller: String, param_name: S
             Absent => false
           }
           if targets_measure {
-            let arg_progress = classify_scc_call_progress(arg_expr: v1.std.core.arg_value(n: arg_node), param_name: param_name, descent_vars: descent_vars, si: si)
+            let arg_progress = classify_self_call_evidence(
+              arg_expr: v1.std.core.arg_value(n: arg_node), param_name: param_name, descent_vars: descent_vars,
+              check_child: true, check_list: true, si: si)
             match arg_progress {
               std.termination.Strict => std.termination.Strict
               std.termination.NonIncreasing => match acc { std.termination.Strict => acc  _ => std.termination.NonIncreasing }

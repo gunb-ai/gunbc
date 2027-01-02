@@ -351,7 +351,7 @@ pub fn parser_state_base_var(
 ) -> Option<String> {
     match (*expr.expr_data.clone()).clone() {
         crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-            match expr.children.clone().first().cloned() {
+            match expr.children.first().cloned() {
                 Some(base) => match (*base.expr_data.clone()).clone() {
                     crate::v1_std_core::ExprData::ExprVar {
                         binding_kind: _, ..
@@ -518,58 +518,6 @@ pub fn parser_state_expr_progress(
                     std::option::Option::None => DescentEvidence::DescentUnknown,
                 }
             }
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond = crate::v1_std_core::if_condition(expr.clone());
-                let then_consumed =
-                    match crate::v1_compiler_parse::parser_progress_flag_var(cond, si.clone()) {
-                        Some(name) => {
-                            v1_rt::rc_map_insert(consumed_true_set.clone(), name.clone(), true)
-                        }
-                        std::option::Option::None => consumed_true_set.clone(),
-                    };
-                let then_progress = parser_state_expr_progress(
-                    crate::v1_std_core::if_then_branch(expr.clone()),
-                    state_param.clone(),
-                    env.clone(),
-                    parser_always_advancing.clone(),
-                    then_consumed,
-                    si.clone(),
-                );
-                let else_progress = match crate::v1_std_core::if_else_branch(expr.clone()) {
-                    Some(eb) => parser_state_expr_progress(
-                        eb.clone(),
-                        state_param.clone(),
-                        env.clone(),
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                };
-                crate::std_termination::descent_evidence_lattice_meet(then_progress, else_progress)
-            }
-            crate::v1_std_core::ExprData::ExprLet => {
-                let next_env = parser_env_with_binding(
-                    crate::v1_std_core::let_binding_name_at(expr.clone(), si.clone()),
-                    crate::v1_std_core::let_value(expr.clone()),
-                    env.clone(),
-                    state_param.clone(),
-                    parser_always_advancing.clone(),
-                    consumed_true_set.clone(),
-                    si.clone(),
-                );
-                match crate::v1_std_core::let_body(expr.clone()) {
-                    Some(body) => parser_state_expr_progress(
-                        body.clone(),
-                        state_param.clone(),
-                        next_env,
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                }
-            }
             crate::v1_std_core::ExprData::ExprMatch => {
                 let arm_progresses = Rc::new(
                     crate::v1_std_core::match_arm_nodes(expr.clone())
@@ -587,7 +535,7 @@ pub fn parser_state_expr_progress(
                         })
                         .collect::<Vec<_>>(),
                 );
-                match arm_progresses.clone().first().cloned() {
+                match arm_progresses.first().cloned() {
                     Some(initial) => arm_progresses.iter().cloned().fold(
                         initial.clone(),
                         |acc: DescentEvidence, p: DescentEvidence| {
@@ -597,65 +545,112 @@ pub fn parser_state_expr_progress(
                     std::option::Option::None => DescentEvidence::DescentUnknown,
                 }
             }
-            crate::v1_std_core::ExprData::ExprBlock => parser_block_state_progress(
-                expr.children.clone(),
+            _ => parser_branch_progress(
+                expr.clone(),
                 state_param.clone(),
                 env.clone(),
                 parser_always_advancing.clone(),
                 consumed_true_set.clone(),
                 si.clone(),
+                |child, local_env, consumed| {
+                    parser_state_expr_progress(
+                        child,
+                        state_param.clone(),
+                        local_env,
+                        parser_always_advancing.clone(),
+                        consumed,
+                        si.clone(),
+                    )
+                },
             ),
-            _ => DescentEvidence::DescentUnknown,
         }
     })
 }
 
-pub fn parser_block_state_progress(
-    stmts: Rc<Vec<Rc<Node>>>,
+pub fn parser_branch_progress(
+    expr: Rc<Node>,
     state_param: Rc<ParserStateParam>,
     env: Rc<ParserProgressEnv>,
     parser_always_advancing: Rc<HashMap<String, bool>>,
     consumed_true_set: Rc<HashMap<String, bool>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    step: impl Fn(Rc<Node>, Rc<ParserProgressEnv>, Rc<HashMap<String, bool>>) -> DescentEvidence + Clone,
 ) -> DescentEvidence {
-    match stmts.clone().last().cloned() {
-        std::option::Option::None => DescentEvidence::DescentUnknown,
-        Some(last_stmt) => {
-            let leading = Rc::new(v1_rt::list_take(
-                &stmts.clone(),
-                v1_rt::int_sub((stmts.clone().len() as i64), 1),
-            ));
-            let final_env = leading.iter().cloned().fold(
-                env.clone(),
-                |acc_env: Rc<ParserProgressEnv>, stmt: Rc<Node>| match (*stmt.expr_data.clone())
-                    .clone()
-                {
-                    crate::v1_std_core::ExprData::ExprLet => {
-                        match crate::v1_std_core::let_body(stmt.clone()) {
-                            std::option::Option::None => parser_env_with_binding(
-                                crate::v1_std_core::let_binding_name_at(stmt.clone(), si.clone()),
-                                crate::v1_std_core::let_value(stmt.clone()),
-                                acc_env.clone(),
-                                state_param.clone(),
-                                parser_always_advancing.clone(),
-                                consumed_true_set.clone(),
-                                si.clone(),
-                            ),
-                            Some(_) => acc_env.clone(),
-                        }
+    match (*expr.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprIf => {
+            let cond = crate::v1_std_core::if_condition(expr.clone());
+            let then_consumed =
+                match crate::v1_compiler_parse::parser_progress_flag_var(cond, si.clone()) {
+                    Some(name) => {
+                        v1_rt::rc_map_insert(consumed_true_set.clone(), name.clone(), true)
                     }
-                    _ => acc_env.clone(),
-                },
+                    std::option::Option::None => consumed_true_set.clone(),
+                };
+            let then_progress = step(
+                crate::v1_std_core::if_then_branch(expr.clone()),
+                env.clone(),
+                then_consumed,
             );
-            parser_state_expr_progress(
-                last_stmt.clone(),
+            let else_progress = match crate::v1_std_core::if_else_branch(expr.clone()) {
+                Some(eb) => step(eb.clone(), env.clone(), consumed_true_set.clone()),
+                std::option::Option::None => DescentEvidence::DescentUnknown,
+            };
+            crate::std_termination::descent_evidence_lattice_meet(then_progress, else_progress)
+        }
+        crate::v1_std_core::ExprData::ExprLet => {
+            let next_env = parser_env_with_binding(
+                crate::v1_std_core::let_binding_name_at(expr.clone(), si.clone()),
+                crate::v1_std_core::let_value(expr.clone()),
+                env.clone(),
                 state_param.clone(),
-                final_env,
                 parser_always_advancing.clone(),
                 consumed_true_set.clone(),
                 si.clone(),
-            )
+            );
+            match crate::v1_std_core::let_body(expr.clone()) {
+                Some(body) => step(body.clone(), next_env, consumed_true_set.clone()),
+                std::option::Option::None => DescentEvidence::DescentUnknown,
+            }
         }
+        crate::v1_std_core::ExprData::ExprBlock => {
+            let stmts = expr.children.clone();
+            match stmts.last().cloned() {
+                std::option::Option::None => DescentEvidence::DescentUnknown,
+                Some(last_stmt) => {
+                    let leading = Rc::new(v1_rt::list_take(
+                        &stmts.clone(),
+                        v1_rt::int_sub((stmts.len() as i64), 1),
+                    ));
+                    let final_env = leading.iter().cloned().fold(
+                        env.clone(),
+                        |acc_env: Rc<ParserProgressEnv>, stmt: Rc<crate::v1_std_core::Node>| {
+                            match (*stmt.expr_data.clone()).clone() {
+                                crate::v1_std_core::ExprData::ExprLet => {
+                                    match crate::v1_std_core::let_body(stmt.clone()) {
+                                        std::option::Option::None => parser_env_with_binding(
+                                            crate::v1_std_core::let_binding_name_at(
+                                                stmt.clone(),
+                                                si.clone(),
+                                            ),
+                                            crate::v1_std_core::let_value(stmt.clone()),
+                                            acc_env.clone(),
+                                            state_param.clone(),
+                                            parser_always_advancing.clone(),
+                                            consumed_true_set.clone(),
+                                            si.clone(),
+                                        ),
+                                        Some(_) => acc_env.clone(),
+                                    }
+                                }
+                                _ => acc_env.clone(),
+                            }
+                        },
+                    );
+                    step(last_stmt.clone(), final_env, consumed_true_set.clone())
+                }
+            }
+        }
+        _ => DescentEvidence::DescentUnknown,
     }
 }
 
@@ -1217,111 +1212,24 @@ pub fn parser_success_progress(
                     std::option::Option::None => DescentEvidence::DescentUnknown,
                 }
             }
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond = crate::v1_std_core::if_condition(expr.clone());
-                let then_consumed =
-                    match crate::v1_compiler_parse::parser_progress_flag_var(cond, si.clone()) {
-                        Some(name) => {
-                            v1_rt::rc_map_insert(consumed_true_set.clone(), name.clone(), true)
-                        }
-                        std::option::Option::None => consumed_true_set.clone(),
-                    };
-                let then_progress = parser_success_progress(
-                    crate::v1_std_core::if_then_branch(expr.clone()),
-                    state_param.clone(),
-                    env.clone(),
-                    parser_always_advancing.clone(),
-                    then_consumed,
-                    si.clone(),
-                );
-                let else_progress = match crate::v1_std_core::if_else_branch(expr.clone()) {
-                    Some(eb) => parser_success_progress(
-                        eb.clone(),
+            _ => parser_branch_progress(
+                expr.clone(),
+                state_param.clone(),
+                env.clone(),
+                parser_always_advancing.clone(),
+                consumed_true_set.clone(),
+                si.clone(),
+                |child, local_env, consumed| {
+                    parser_success_progress(
+                        child,
                         state_param.clone(),
-                        env.clone(),
+                        local_env,
                         parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
+                        consumed,
                         si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                };
-                crate::std_termination::descent_evidence_lattice_meet(then_progress, else_progress)
-            }
-            crate::v1_std_core::ExprData::ExprLet => {
-                let next_env = parser_env_with_binding(
-                    crate::v1_std_core::let_binding_name_at(expr.clone(), si.clone()),
-                    crate::v1_std_core::let_value(expr.clone()),
-                    env.clone(),
-                    state_param.clone(),
-                    parser_always_advancing.clone(),
-                    consumed_true_set.clone(),
-                    si.clone(),
-                );
-                match crate::v1_std_core::let_body(expr.clone()) {
-                    Some(body) => parser_success_progress(
-                        body.clone(),
-                        state_param.clone(),
-                        next_env.clone(),
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                }
-            }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                let prefix = v1_rt::reverse(Rc::new(v1_rt::list_skip(
-                    &v1_rt::reverse(expr.children.clone()),
-                    1,
-                )));
-                let acc =
-                    prefix.iter().cloned().fold(
-                        Rc::new(ParserProgressAcc {
-                            edges: Rc::new(vec![]),
-                            env: env.clone(),
-                        }),
-                        |acc: Rc<ParserProgressAcc>, stmt: Rc<crate::v1_std_core::Node>| {
-                            match (*stmt.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprLet => {
-                                    match crate::v1_std_core::let_body(stmt.clone()) {
-                                        std::option::Option::None => {
-                                            let next_env = parser_env_with_binding(
-                                                crate::v1_std_core::let_binding_name_at(
-                                                    stmt.clone(),
-                                                    si.clone(),
-                                                ),
-                                                crate::v1_std_core::let_value(stmt.clone()),
-                                                acc.env.clone(),
-                                                state_param.clone(),
-                                                parser_always_advancing.clone(),
-                                                consumed_true_set.clone(),
-                                                si.clone(),
-                                            );
-                                            Rc::new(ParserProgressAcc {
-                                                edges: acc.edges.clone(),
-                                                env: next_env.clone(),
-                                            })
-                                        }
-                                        Some(_) => acc.clone(),
-                                    }
-                                }
-                                _ => acc.clone(),
-                            }
-                        },
-                    );
-                match expr.children.clone().last().cloned() {
-                    Some(last_stmt) => parser_success_progress(
-                        last_stmt.clone(),
-                        state_param.clone(),
-                        acc.env.clone(),
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                }
-            }
-            _ => DescentEvidence::DescentUnknown,
+                    )
+                },
+            ),
         }
     })
 }
@@ -1377,7 +1285,7 @@ pub fn infer_parser_always_advancing_members_worklist(
             let reverse_graph = __tco_loop_reverse_graph;
             let proven = __tco_loop_proven;
             let si = __tco_loop_si;
-            match queue.clone().first().cloned() {
+            match queue.first().cloned() {
                 Some(name) => {
                     let rest = Rc::new(v1_rt::list_skip(&queue.clone(), 1));
                     if set_has(proven.clone(), name.clone()) {
@@ -1730,7 +1638,7 @@ pub fn classify_parser_scc_recursion_pattern(
             },
         );
         let edges = collect_parser_edges_for_scc(members.clone(), func_index, scc_name_set, si);
-        if ((edges.clone().len() as i64) == 0) {
+        if ((edges.len() as i64) == 0) {
             std::option::Option::None
         } else {
             {
@@ -1754,233 +1662,25 @@ pub fn classify_parser_scc_recursion_pattern(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CallPathTarget {
+    CountSelfCalls { name: String },
+    CountMemberCalls { members: Rc<HashMap<String, bool>> },
+}
+
 pub fn max_path_self_calls(
     body: Rc<Node>,
     func_name: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> i64 {
-    max_path_self_calls_with_cont(body, func_name, 0, si)
-}
-
-pub fn max_path_self_calls_with_cont(
-    body: Rc<Node>,
-    func_name: String,
-    continue_calls: i64,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> i64 {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*body.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                let f = crate::v1_std_core::expr_call_func_at(body.clone(), si.clone());
-                let own = if (f.clone() == func_name.clone()) {
-                    1
-                } else {
-                    0
-                };
-                let arg_calls = body.children.clone().iter().cloned().fold(
-                    0,
-                    |acc: i64, child: Rc<crate::v1_std_core::Node>| {
-                        let val = crate::v1_std_core::arg_value(child.clone());
-                        match (*val.expr_data.clone()).clone() {
-                            crate::v1_std_core::ExprData::ExprLambda => v1_rt::int_add(
-                                acc.clone(),
-                                max_path_self_calls_with_cont(
-                                    crate::v1_std_core::lambda_body(val.clone()),
-                                    func_name.clone(),
-                                    0,
-                                    si.clone(),
-                                ),
-                            ),
-                            _ => v1_rt::int_add(
-                                acc.clone(),
-                                max_path_self_calls_with_cont(
-                                    val.clone(),
-                                    func_name.clone(),
-                                    0,
-                                    si.clone(),
-                                ),
-                            ),
-                        }
-                    },
-                );
-                v1_rt::int_add(
-                    v1_rt::int_add(own.clone(), arg_calls.clone()),
-                    continue_calls.clone(),
-                )
-            }
-            crate::v1_std_core::ExprData::ExprMatch => {
-                let scrut_calls = max_path_self_calls_with_cont(
-                    crate::v1_std_core::match_scrutinee(body.clone()),
-                    func_name.clone(),
-                    0,
-                    si.clone(),
-                );
-                let max_arm = crate::v1_std_core::match_arm_nodes(body.clone())
-                    .iter()
-                    .cloned()
-                    .fold(continue_calls.clone(), |acc: i64, arm_node: Rc<Node>| {
-                        let arm_calls = max_path_self_calls_with_cont(
-                            crate::v1_std_core::arm_body(arm_node.clone()),
-                            func_name.clone(),
-                            continue_calls.clone(),
-                            si.clone(),
-                        );
-                        if (arm_calls.clone() > acc.clone()) {
-                            arm_calls.clone()
-                        } else {
-                            acc.clone()
-                        }
-                    });
-                v1_rt::int_add(scrut_calls.clone(), max_arm.clone())
-            }
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond_calls = max_path_self_calls_with_cont(
-                    crate::v1_std_core::if_condition(body.clone()),
-                    func_name.clone(),
-                    0,
-                    si.clone(),
-                );
-                let then_calls = max_path_self_calls_with_cont(
-                    crate::v1_std_core::if_then_branch(body.clone()),
-                    func_name.clone(),
-                    continue_calls.clone(),
-                    si.clone(),
-                );
-                let else_calls = match crate::v1_std_core::if_else_branch(body.clone()) {
-                    Some(eb) => max_path_self_calls_with_cont(
-                        eb.clone(),
-                        func_name.clone(),
-                        continue_calls.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => continue_calls.clone(),
-                };
-                let branch_max = if (then_calls.clone() > else_calls.clone()) {
-                    then_calls.clone()
-                } else {
-                    else_calls.clone()
-                };
-                v1_rt::int_add(cond_calls.clone(), branch_max.clone())
-            }
-            crate::v1_std_core::ExprData::ExprForEach => v1_rt::int_add(
-                max_path_self_calls_with_cont(
-                    crate::v1_std_core::foreach_collection(body.clone()),
-                    func_name.clone(),
-                    0,
-                    si.clone(),
-                ),
-                continue_calls.clone(),
-            ),
-            crate::v1_std_core::ExprData::ExprLet => {
-                let val_calls = max_path_self_calls_with_cont(
-                    crate::v1_std_core::let_value(body.clone()),
-                    func_name.clone(),
-                    0,
-                    si.clone(),
-                );
-                let body_calls = match crate::v1_std_core::let_body(body.clone()) {
-                    Some(b) => max_path_self_calls_with_cont(
-                        b.clone(),
-                        func_name.clone(),
-                        continue_calls.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => continue_calls.clone(),
-                };
-                v1_rt::int_add(val_calls.clone(), body_calls.clone())
-            }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                v1_rt::reverse(body.children.clone()).iter().cloned().fold(
-                    continue_calls.clone(),
-                    |acc: i64, stmt: Rc<crate::v1_std_core::Node>| {
-                        max_path_self_calls_with_cont(
-                            stmt.clone(),
-                            func_name.clone(),
-                            acc,
-                            si.clone(),
-                        )
-                    },
-                )
-            }
-            crate::v1_std_core::ExprData::ExprMethodCall {
-                method_semantics: _,
-                ..
-            } => {
-                let recv_calls = max_path_self_calls_with_cont(
-                    crate::v1_std_core::method_receiver(body.clone()),
-                    func_name.clone(),
-                    0,
-                    si.clone(),
-                );
-                let arg_calls = crate::v1_std_core::method_arg_nodes(body.clone())
-                    .iter()
-                    .cloned()
-                    .fold(0, |acc: i64, arg_node: Rc<Node>| {
-                        let val = crate::v1_std_core::arg_value(arg_node.clone());
-                        match (*val.expr_data.clone()).clone() {
-                            crate::v1_std_core::ExprData::ExprLambda => v1_rt::int_add(
-                                acc.clone(),
-                                max_path_self_calls_with_cont(
-                                    crate::v1_std_core::lambda_body(val.clone()),
-                                    func_name.clone(),
-                                    0,
-                                    si.clone(),
-                                ),
-                            ),
-                            _ => v1_rt::int_add(
-                                acc.clone(),
-                                max_path_self_calls_with_cont(
-                                    val.clone(),
-                                    func_name.clone(),
-                                    0,
-                                    si.clone(),
-                                ),
-                            ),
-                        }
-                    });
-                v1_rt::int_add(
-                    v1_rt::int_add(recv_calls.clone(), arg_calls.clone()),
-                    continue_calls.clone(),
-                )
-            }
-            crate::v1_std_core::ExprData::ExprReturn => max_path_self_calls_with_cont(
-                crate::v1_std_core::return_value(body.clone()),
-                func_name.clone(),
-                0,
-                si.clone(),
-            ),
-            _ => v1_rt::int_add(
-                body.children.clone().iter().cloned().fold(
-                    0,
-                    |acc: i64, child: Rc<crate::v1_std_core::Node>| {
-                        v1_rt::int_add(
-                            acc,
-                            max_path_self_calls_with_cont(
-                                child.clone(),
-                                func_name.clone(),
-                                0,
-                                si.clone(),
-                            ),
-                        )
-                    },
-                ),
-                continue_calls.clone(),
-            ),
-        }
-    })
-}
-
-pub fn max_path_self_calls_block(
-    stmts: Rc<Vec<Rc<Node>>>,
-    func_name: String,
-    continue_calls: i64,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> i64 {
-    v1_rt::reverse(stmts.clone()).iter().cloned().fold(
-        continue_calls.clone(),
-        |acc: i64, stmt: Rc<Node>| {
-            max_path_self_calls_with_cont(stmt.clone(), func_name.clone(), acc, si.clone())
-        },
+    max_path_calls_with_cont(
+        body,
+        Rc::new(CallPathTarget::CountSelfCalls {
+            name: func_name.clone(),
+        }),
+        0,
+        si,
     )
 }
 
@@ -1989,12 +1689,19 @@ pub fn max_path_target_calls(
     target_set: Rc<HashMap<String, bool>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> i64 {
-    max_path_target_calls_with_cont(body, target_set, 0, si)
+    max_path_calls_with_cont(
+        body,
+        Rc::new(CallPathTarget::CountMemberCalls {
+            members: target_set.clone(),
+        }),
+        0,
+        si,
+    )
 }
 
-pub fn max_path_target_calls_with_cont(
+pub fn max_path_calls_with_cont(
     body: Rc<Node>,
-    target_set: Rc<HashMap<String, bool>>,
+    target: Rc<CallPathTarget>,
     continue_calls: i64,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> i64 {
@@ -2002,18 +1709,39 @@ pub fn max_path_target_calls_with_cont(
         match (*body.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::ExprCall { .. } => {
                 let f = crate::v1_std_core::expr_call_func_at(body.clone(), si.clone());
-                let own = if set_has(target_set.clone(), f) { 1 } else { 0 };
+                let counted = match (*target.clone()).clone() {
+                    crate::v1_compiler_complexity::CallPathTarget::CountSelfCalls {
+                        name: name,
+                        ..
+                    } => (f.clone() == name.clone()),
+                    crate::v1_compiler_complexity::CallPathTarget::CountMemberCalls {
+                        members: members,
+                        ..
+                    } => set_has(members.clone(), f.clone()),
+                };
+                let own = if counted.clone() { 1 } else { 0 };
                 let arg_calls = body.children.clone().iter().cloned().fold(
                     0,
                     |acc: i64, child: Rc<crate::v1_std_core::Node>| {
+                        let val = crate::v1_std_core::arg_value(child.clone());
+                        let arg = match (*target.clone()).clone() {
+                            crate::v1_compiler_complexity::CallPathTarget::CountSelfCalls {
+                                name: _,
+                                ..
+                            } => match (*val.expr_data.clone()).clone() {
+                                crate::v1_std_core::ExprData::ExprLambda => {
+                                    crate::v1_std_core::lambda_body(val.clone())
+                                }
+                                _ => val.clone(),
+                            },
+                            crate::v1_compiler_complexity::CallPathTarget::CountMemberCalls {
+                                members: _,
+                                ..
+                            } => val.clone(),
+                        };
                         v1_rt::int_add(
                             acc,
-                            max_path_target_calls_with_cont(
-                                crate::v1_std_core::arg_value(child.clone()),
-                                target_set.clone(),
-                                0,
-                                si.clone(),
-                            ),
+                            max_path_calls_with_cont(arg.clone(), target.clone(), 0, si.clone()),
                         )
                     },
                 );
@@ -2023,9 +1751,9 @@ pub fn max_path_target_calls_with_cont(
                 )
             }
             crate::v1_std_core::ExprData::ExprMatch => {
-                let scrut_calls = max_path_target_calls_with_cont(
+                let scrut_calls = max_path_calls_with_cont(
                     crate::v1_std_core::match_scrutinee(body.clone()),
-                    target_set.clone(),
+                    target.clone(),
                     0,
                     si.clone(),
                 );
@@ -2033,9 +1761,9 @@ pub fn max_path_target_calls_with_cont(
                     .iter()
                     .cloned()
                     .fold(continue_calls.clone(), |acc: i64, arm_node: Rc<Node>| {
-                        let arm_calls = max_path_target_calls_with_cont(
+                        let arm_calls = max_path_calls_with_cont(
                             crate::v1_std_core::arm_body(arm_node.clone()),
-                            target_set.clone(),
+                            target.clone(),
                             continue_calls.clone(),
                             si.clone(),
                         );
@@ -2048,22 +1776,22 @@ pub fn max_path_target_calls_with_cont(
                 v1_rt::int_add(scrut_calls.clone(), max_arm.clone())
             }
             crate::v1_std_core::ExprData::ExprIf => {
-                let cond_calls = max_path_target_calls_with_cont(
+                let cond_calls = max_path_calls_with_cont(
                     crate::v1_std_core::if_condition(body.clone()),
-                    target_set.clone(),
+                    target.clone(),
                     0,
                     si.clone(),
                 );
-                let then_calls = max_path_target_calls_with_cont(
+                let then_calls = max_path_calls_with_cont(
                     crate::v1_std_core::if_then_branch(body.clone()),
-                    target_set.clone(),
+                    target.clone(),
                     continue_calls.clone(),
                     si.clone(),
                 );
                 let else_calls = match crate::v1_std_core::if_else_branch(body.clone()) {
-                    Some(eb) => max_path_target_calls_with_cont(
+                    Some(eb) => max_path_calls_with_cont(
                         eb.clone(),
-                        target_set.clone(),
+                        target.clone(),
                         continue_calls.clone(),
                         si.clone(),
                     ),
@@ -2077,25 +1805,25 @@ pub fn max_path_target_calls_with_cont(
                 v1_rt::int_add(cond_calls.clone(), branch_max.clone())
             }
             crate::v1_std_core::ExprData::ExprForEach => v1_rt::int_add(
-                max_path_target_calls_with_cont(
+                max_path_calls_with_cont(
                     crate::v1_std_core::foreach_collection(body.clone()),
-                    target_set.clone(),
+                    target.clone(),
                     0,
                     si.clone(),
                 ),
                 continue_calls.clone(),
             ),
             crate::v1_std_core::ExprData::ExprLet => {
-                let val_calls = max_path_target_calls_with_cont(
+                let val_calls = max_path_calls_with_cont(
                     crate::v1_std_core::let_value(body.clone()),
-                    target_set.clone(),
+                    target.clone(),
                     0,
                     si.clone(),
                 );
                 let body_calls = match crate::v1_std_core::let_body(body.clone()) {
-                    Some(b) => max_path_target_calls_with_cont(
+                    Some(b) => max_path_calls_with_cont(
                         b.clone(),
-                        target_set.clone(),
+                        target.clone(),
                         continue_calls.clone(),
                         si.clone(),
                     ),
@@ -2107,12 +1835,7 @@ pub fn max_path_target_calls_with_cont(
                 v1_rt::reverse(body.children.clone()).iter().cloned().fold(
                     continue_calls.clone(),
                     |acc: i64, stmt: Rc<crate::v1_std_core::Node>| {
-                        max_path_target_calls_with_cont(
-                            stmt.clone(),
-                            target_set.clone(),
-                            acc,
-                            si.clone(),
-                        )
+                        max_path_calls_with_cont(stmt.clone(), target.clone(), acc, si.clone())
                     },
                 )
             }
@@ -2120,9 +1843,9 @@ pub fn max_path_target_calls_with_cont(
                 method_semantics: _,
                 ..
             } => {
-                let recv_calls = max_path_target_calls_with_cont(
+                let recv_calls = max_path_calls_with_cont(
                     crate::v1_std_core::method_receiver(body.clone()),
-                    target_set.clone(),
+                    target.clone(),
                     0,
                     si.clone(),
                 );
@@ -2134,18 +1857,18 @@ pub fn max_path_target_calls_with_cont(
                         match (*val.expr_data.clone()).clone() {
                             crate::v1_std_core::ExprData::ExprLambda => v1_rt::int_add(
                                 acc.clone(),
-                                max_path_target_calls_with_cont(
+                                max_path_calls_with_cont(
                                     crate::v1_std_core::lambda_body(val.clone()),
-                                    target_set.clone(),
+                                    target.clone(),
                                     0,
                                     si.clone(),
                                 ),
                             ),
                             _ => v1_rt::int_add(
                                 acc.clone(),
-                                max_path_target_calls_with_cont(
+                                max_path_calls_with_cont(
                                     val.clone(),
-                                    target_set.clone(),
+                                    target.clone(),
                                     0,
                                     si.clone(),
                                 ),
@@ -2157,9 +1880,9 @@ pub fn max_path_target_calls_with_cont(
                     continue_calls.clone(),
                 )
             }
-            crate::v1_std_core::ExprData::ExprReturn => max_path_target_calls_with_cont(
+            crate::v1_std_core::ExprData::ExprReturn => max_path_calls_with_cont(
                 crate::v1_std_core::return_value(body.clone()),
-                target_set.clone(),
+                target.clone(),
                 0,
                 si.clone(),
             ),
@@ -2168,12 +1891,7 @@ pub fn max_path_target_calls_with_cont(
                 |acc: i64, child: Rc<crate::v1_std_core::Node>| {
                     v1_rt::int_add(
                         acc,
-                        max_path_target_calls_with_cont(
-                            child.clone(),
-                            target_set.clone(),
-                            0,
-                            si.clone(),
-                        ),
+                        max_path_calls_with_cont(child.clone(), target.clone(), 0, si.clone()),
                     )
                 },
             ),
@@ -2656,7 +2374,7 @@ pub fn is_tree_size_preserving_wrapper(
 }
 
 pub fn wrapper_inner_arg(expr: Rc<Node>) -> Rc<Node> {
-    match expr.children.clone().first().cloned() {
+    match expr.children.first().cloned() {
         Some(arg_node) => crate::v1_std_core::arg_value(arg_node.clone()),
         std::option::Option::None => expr,
     }
@@ -2673,7 +2391,7 @@ pub fn is_sub_value_extractor(expr: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineI
 }
 
 pub fn extractor_inner_arg(expr: Rc<Node>) -> Rc<Node> {
-    match expr.children.clone().first().cloned() {
+    match expr.children.first().cloned() {
         Some(arg_node) => crate::v1_std_core::arg_value(arg_node.clone()),
         std::option::Option::None => expr,
     }
@@ -3017,19 +2735,17 @@ pub fn expr_contains_descent(
                         std::option::Option::None => false,
                     })
                 }
-                crate::v1_std_core::ExprData::ExprBlock => {
-                    match expr.children.clone().last().cloned() {
-                        Some(last_stmt) => expr_contains_descent(
-                            last_stmt.clone(),
-                            param_name.clone(),
-                            vars.clone(),
-                            check_child.clone(),
-                            check_list.clone(),
-                            si.clone(),
-                        ),
-                        std::option::Option::None => false,
-                    }
-                }
+                crate::v1_std_core::ExprData::ExprBlock => match expr.children.last().cloned() {
+                    Some(last_stmt) => expr_contains_descent(
+                        last_stmt.clone(),
+                        param_name.clone(),
+                        vars.clone(),
+                        check_child.clone(),
+                        check_list.clone(),
+                        si.clone(),
+                    ),
+                    std::option::Option::None => false,
+                },
                 crate::v1_std_core::ExprData::ExprVar {
                     binding_kind: _, ..
                 } => set_has(
@@ -3485,19 +3201,17 @@ pub fn collect_descent_vars(
                     )
                 },
             ),
-            crate::v1_std_core::ExprData::ExprReturn => {
-                match body.children.clone().first().cloned() {
-                    Some(inner) => collect_descent_vars(
-                        inner.clone(),
-                        param_name.clone(),
-                        vars.clone(),
-                        check_child.clone(),
-                        check_list.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => vars.clone(),
-                }
-            }
+            crate::v1_std_core::ExprData::ExprReturn => match body.children.first().cloned() {
+                Some(inner) => collect_descent_vars(
+                    inner.clone(),
+                    param_name.clone(),
+                    vars.clone(),
+                    check_child.clone(),
+                    check_list.clone(),
+                    si.clone(),
+                ),
+                std::option::Option::None => vars.clone(),
+            },
             _ => vars.clone(),
         }
     })
@@ -4633,7 +4347,7 @@ pub fn construct_termination_proof(
                         v1_rt::rc_empty_map::<String, bool>(),
                         si.clone(),
                     );
-                    if (((edges.clone().len() as i64) > 0)
+                    if (((edges.len() as i64) > 0)
                         && edges
                             .iter()
                             .cloned()
@@ -4791,7 +4505,7 @@ pub fn construct_branching_termination_proof(
 }
 
 pub fn proof_to_call_pattern(proof: Rc<TerminationProof>) -> Rc<CallPattern> {
-    match proof.dimensions.clone().first().cloned() {
+    match proof.dimensions.first().cloned() {
         Some(dim) => match (*dim.clone()).clone() {
             crate::std_termination::RankingDimension::TreeSize { param: p, .. } => {
                 Rc::new(CallPattern::ChildAccessorCall {
@@ -4832,7 +4546,7 @@ pub fn classify_recursion_pattern(
         let path_calls = max_path_self_calls(body.clone(), func_name.clone(), si.clone());
         if (path_calls.clone() == 0) {
             {
-                let outer = match params.clone().first().cloned() {
+                let outer = match params.first().cloned() {
                     Some(p0) => crate::v1_std_core::param_node_name_at(p0.clone(), si.clone()),
                     std::option::Option::None => "_fold_body".to_string(),
                 };
@@ -4844,7 +4558,7 @@ pub fn classify_recursion_pattern(
             {
                 let all_evidence =
                     collect_self_call_evidence(body.clone(), func_name.clone(), si.clone());
-                let has_evidence = ((all_evidence.clone().len() as i64) > 0);
+                let has_evidence = ((all_evidence.len() as i64) > 0);
                 let all_structural = (has_evidence.clone()
                     && all_evidence.iter().cloned().all(|call_ev| {
                         call_ev
@@ -4931,8 +4645,8 @@ pub fn classify_recursion_pattern(
                                         .flat_map(v1_rt::take_owned)
                                         .collect::<Vec<_>>(),
                                 );
-                                match tree_rels.clone().first().cloned() {
-                                    Some(_) => tree_rels.clone().first().cloned(),
+                                match tree_rels.first().cloned() {
+                                    Some(_) => tree_rels.first().cloned(),
                                     std::option::Option::None => {
                                         let mut __result = std::option::Option::None;
                                         for call_ev in all_evidence.iter().cloned() {
@@ -5006,7 +4720,7 @@ pub fn classify_recursion_pattern(
                         );
                         let proof_safe_for_branching = match proof.clone() {
                             Some(p) => {
-                                if ((p.dimensions.clone().len() as i64) == 0) {
+                                if ((p.dimensions.len() as i64) == 0) {
                                     false
                                 } else {
                                     p.dimensions.clone().iter().cloned().all(|dim| {
@@ -5033,7 +4747,7 @@ pub fn classify_recursion_pattern(
                             };
                         let branching_proof_safe = match branching_proof.clone() {
                             Some(bp) => {
-                                if ((bp.dimensions.clone().len() as i64) == 0) {
+                                if ((bp.dimensions.len() as i64) == 0) {
                                     false
                                 } else {
                                     bp.dimensions.clone().iter().cloned().all(|dim| {
@@ -5148,7 +4862,7 @@ pub fn bounded_scc_cost(
             std::option::Option::None => Rc::new(CostExpr::CostUnknown {
                 reason: [
                     "same-argument mutual recursion in ",
-                    (match members.clone().first().cloned() {
+                    (match members.first().cloned() {
                         Some(n) => n.clone(),
                         std::option::Option::None => "scc".to_string(),
                     })
@@ -5297,148 +5011,6 @@ pub fn build_call_graph(
     }
 }
 
-pub fn classify_scc_call_progress(
-    arg_expr: Rc<Node>,
-    param_name: String,
-    descent_vars: Rc<HashMap<String, bool>>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> DescentEvidence {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if is_child_descent_expr(
-            arg_expr.clone(),
-            param_name.clone(),
-            descent_vars.clone(),
-            si.clone(),
-        ) {
-            DescentEvidence::Strict
-        } else {
-            if is_list_shrink_expr(arg_expr.clone(), param_name.clone(), si.clone()) {
-                DescentEvidence::Strict
-            } else {
-                match (*arg_expr.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprVar {
-                        binding_kind: _, ..
-                    } => {
-                        let vname =
-                            crate::v1_std_core::expr_var_name_at(arg_expr.clone(), si.clone());
-                        if set_has(descent_vars.clone(), vname.clone()) {
-                            DescentEvidence::Strict
-                        } else {
-                            if (vname.clone() == param_name.clone()) {
-                                DescentEvidence::NonIncreasing
-                            } else {
-                                DescentEvidence::DescentUnknown
-                            }
-                        }
-                    }
-                    crate::v1_std_core::ExprData::ExprCall { .. } => {
-                        if is_tree_size_preserving_wrapper(arg_expr.clone(), si.clone()) {
-                            classify_scc_call_progress(
-                                wrapper_inner_arg(arg_expr.clone()),
-                                param_name.clone(),
-                                descent_vars.clone(),
-                                si.clone(),
-                            )
-                        } else {
-                            if is_sub_value_extractor(arg_expr.clone(), si.clone()) {
-                                {
-                                    let inner_progress = classify_scc_call_progress(
-                                        extractor_inner_arg(arg_expr.clone()),
-                                        param_name.clone(),
-                                        descent_vars.clone(),
-                                        si.clone(),
-                                    );
-                                    match inner_progress.clone() {
-                                        crate::std_termination::DescentEvidence::NonIncreasing => {
-                                            DescentEvidence::Strict
-                                        }
-                                        _ => inner_progress.clone(),
-                                    }
-                                }
-                            } else {
-                                if is_list_passthrough_call(arg_expr.clone(), si.clone()) {
-                                    match list_passthrough_inner_arg(arg_expr.clone(), si.clone()) {
-                                        Some(inner) => classify_scc_call_progress(
-                                            inner.clone(),
-                                            param_name.clone(),
-                                            descent_vars.clone(),
-                                            si.clone(),
-                                        ),
-                                        std::option::Option::None => {
-                                            DescentEvidence::DescentUnknown
-                                        }
-                                    }
-                                } else {
-                                    DescentEvidence::DescentUnknown
-                                }
-                            }
-                        }
-                    }
-                    crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-                        let base = crate::v1_std_core::field_access_base(arg_expr.clone());
-                        match (*base.expr_data.clone()).clone() {
-                            crate::v1_std_core::ExprData::ExprVar {
-                                binding_kind: _, ..
-                            } => {
-                                let bname =
-                                    crate::v1_std_core::expr_var_name_at(base.clone(), si.clone());
-                                if (set_has(descent_vars.clone(), bname.clone())
-                                    || (bname.clone() == param_name.clone()))
-                                {
-                                    DescentEvidence::Strict
-                                } else {
-                                    {
-                                        let field = crate::v1_std_core::field_access_field_at(
-                                            arg_expr.clone(),
-                                            si.clone(),
-                                        );
-                                        if (field.clone() == param_name.clone()) {
-                                            DescentEvidence::NonIncreasing
-                                        } else {
-                                            DescentEvidence::DescentUnknown
-                                        }
-                                    }
-                                }
-                            }
-                            _ => DescentEvidence::DescentUnknown,
-                        }
-                    }
-                    crate::v1_std_core::ExprData::ExprMethodCall {
-                        method_semantics: ms,
-                        ..
-                    } => {
-                        if is_generalized_shrink(arg_expr.clone(), si.clone()) {
-                            {
-                                let recv = crate::v1_std_core::method_receiver(arg_expr.clone());
-                                let recv_progress = classify_scc_call_progress(
-                                    recv,
-                                    param_name.clone(),
-                                    descent_vars.clone(),
-                                    si.clone(),
-                                );
-                                match recv_progress.clone() {
-                                    crate::std_termination::DescentEvidence::Strict => {
-                                        DescentEvidence::Strict
-                                    }
-                                    crate::std_termination::DescentEvidence::NonIncreasing => {
-                                        DescentEvidence::Strict
-                                    }
-                                    crate::std_termination::DescentEvidence::DescentUnknown => {
-                                        DescentEvidence::DescentUnknown
-                                    }
-                                }
-                            }
-                        } else {
-                            DescentEvidence::DescentUnknown
-                        }
-                    }
-                    _ => DescentEvidence::DescentUnknown,
-                }
-            }
-        }
-    })
-}
-
 pub fn collect_scc_child_edges(
     body: Rc<Node>,
     caller: String,
@@ -5479,10 +5051,12 @@ pub fn collect_scc_child_edges(
                                 };
                                 if targets_measure.clone() {
                                     {
-                                        let arg_progress = classify_scc_call_progress(
+                                        let arg_progress = classify_self_call_evidence(
                                             crate::v1_std_core::arg_value(arg_node.clone()),
                                             param_name.clone(),
                                             descent_vars.clone(),
+                                            true,
+                                            true,
                                             si.clone(),
                                         );
                                         match arg_progress.clone() {
@@ -6057,7 +5631,7 @@ pub fn collect_scc_tree_parser_dim_edges(
             scc_name_set.clone(),
             si.clone(),
         );
-        if ((all_parser_edges.clone().len() as i64) == 0) {
+        if ((all_parser_edges.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             Rc::new(
@@ -6157,14 +5731,14 @@ pub fn collect_scc_cx_l2_tree_edges(
     Rc::new(members.iter().cloned().map(|name| match v1_rt::map_get(&func_index, name.clone()) {
     Some(entry) => {
         let self_evidence = collect_self_call_evidence(entry.body.clone(), name.clone(), si.clone());
-let self_has_calls = ((self_evidence.clone().len() as i64) > 0);
+let self_has_calls = ((self_evidence.len() as i64) > 0);
 let self_all_structural = (self_has_calls.clone() && self_evidence.iter().cloned().all(|call_ev| call_ev.iter().cloned().any(|rel| match (*rel.clone()).clone() {
     crate::std_induction::SubValueRelation::StrictSubValue { .. } => true,
     crate::std_induction::SubValueRelation::IteratedSubValue { field: _, .. } => true,
     crate::std_induction::SubValueRelation::ArithmeticDescent { .. } => true,
     _ => false,
 })));
-let descending_param = match self_evidence.clone().first().cloned() {
+let descending_param = match self_evidence.first().cloned() {
     Some(call_ev) => call_ev.iter().cloned().fold("".to_string(), |found: String, rel: Rc<SubValueRelation>| if (found.clone() != "".to_string()) {
             found.clone()
         } else {
@@ -6212,7 +5786,7 @@ Rc::new(vec![Rc::new(crate::std_termination::ProofEdge {
 let other_members = Rc::new(Rc::new(v1_rt::map_keys(&scc_name_set)).iter().cloned().filter_map(|m| if (m.clone() != name.clone()) { std::option::Option::Some(m) } else { std::option::Option::None }).collect::<Vec<_>>());
 let cross_edges = Rc::new(other_members.iter().cloned().map(|callee| {
             let callee_evidence = collect_callee_evidence(entry.body.clone(), callee.clone(), si.clone());
-if ((callee_evidence.clone().len() as i64) > 0) {
+if ((callee_evidence.len() as i64) > 0) {
                 {
                     let ev = derive_edge_evidence(callee_evidence.clone());
 Rc::new(vec![Rc::new(crate::std_termination::ProofEdge {
@@ -6242,7 +5816,7 @@ pub fn scc_descending_param(
         match v1_rt::map_get(&func_index, name.clone()) {
     Some(entry) => {
             let evidence = collect_self_call_evidence(entry.body.clone(), name.clone(), si.clone());
-match evidence.clone().first().cloned() {
+match evidence.first().cloned() {
     Some(call_ev) => call_ev.iter().cloned().fold("".to_string(), |p: String, rel: Rc<SubValueRelation>| if (p.clone() != "".to_string()) {
                 p.clone()
             } else {
@@ -6279,7 +5853,7 @@ pub fn construct_scc_termination_proof(
             cx_l2_edges
                 .iter()
                 .cloned()
-                .all(|e| match e.evidence.clone().first().cloned() {
+                .all(|e| match e.evidence.first().cloned() {
                     Some(crate::std_termination::DescentEvidence::DescentUnknown) => false,
                     _ => true,
                 });
@@ -6293,7 +5867,7 @@ pub fn construct_scc_termination_proof(
                 },
             })]),
         });
-        if ((cx_l2_all_known.clone() && ((cx_l2_edges.clone().len() as i64) > 0))
+        if ((cx_l2_all_known.clone() && ((cx_l2_edges.len() as i64) > 0))
             && (proof_has_non_descending_cycle(
                 cx_l2_proof.clone(),
                 members.clone(),
@@ -6316,7 +5890,7 @@ pub fn construct_scc_termination_proof(
                     tree_edges
                         .iter()
                         .cloned()
-                        .all(|e| match e.evidence.clone().first().cloned() {
+                        .all(|e| match e.evidence.first().cloned() {
                             Some(crate::std_termination::DescentEvidence::DescentUnknown) => false,
                             _ => true,
                         });
@@ -6325,7 +5899,7 @@ pub fn construct_scc_termination_proof(
                         param: "scc".to_string(),
                     })]),
                 });
-                if ((tree_all_known.clone() && ((tree_edges.clone().len() as i64) > 0))
+                if ((tree_all_known.clone() && ((tree_edges.len() as i64) > 0))
                     && (proof_has_non_descending_cycle(
                         tree_proof.clone(),
                         members.clone(),
@@ -6344,20 +5918,22 @@ pub fn construct_scc_termination_proof(
                             si.clone(),
                             measure_params.clone(),
                         );
-                        let list_all_known = list_edges.iter().cloned().all(|e| {
-                            match e.evidence.clone().first().cloned() {
-                                Some(crate::std_termination::DescentEvidence::DescentUnknown) => {
-                                    false
-                                }
-                                _ => true,
-                            }
-                        });
+                        let list_all_known =
+                            list_edges
+                                .iter()
+                                .cloned()
+                                .all(|e| match e.evidence.first().cloned() {
+                                    Some(
+                                        crate::std_termination::DescentEvidence::DescentUnknown,
+                                    ) => false,
+                                    _ => true,
+                                });
                         let list_proof = Rc::new(crate::std_termination::TerminationProof {
                             dimensions: Rc::new(vec![Rc::new(RankingDimension::ListLength {
                                 param: "scc".to_string(),
                             })]),
                         });
-                        if ((list_all_known.clone() && ((list_edges.clone().len() as i64) > 0))
+                        if ((list_all_known.clone() && ((list_edges.len() as i64) > 0))
                             && (proof_has_non_descending_cycle(
                                 list_proof.clone(),
                                 members.clone(),
@@ -6375,7 +5951,7 @@ pub fn construct_scc_termination_proof(
                                 );
                                 let parser_all_known =
                                     parser_edges.iter().cloned().all(|e| {
-                                        match e.evidence.clone().first().cloned() {
+                                        match e.evidence.first().cloned() {
     Some(crate::std_termination::DescentEvidence::DescentUnknown) => false,
     _ => true,
 }
@@ -6388,8 +5964,7 @@ pub fn construct_scc_termination_proof(
                                             },
                                         )]),
                                     });
-                                if ((parser_all_known.clone()
-                                    && ((parser_edges.clone().len() as i64) > 0))
+                                if ((parser_all_known.clone() && ((parser_edges.len() as i64) > 0))
                                     && (proof_has_non_descending_cycle(
                                         parser_proof.clone(),
                                         members.clone(),
@@ -6407,7 +5982,7 @@ pub fn construct_scc_termination_proof(
                                             measure_params.clone(),
                                         );
                                         let lex_all_known = lex_edges.iter().cloned().all(|e| {
-                                            match e.evidence.clone().first().cloned() {
+                                            match e.evidence.first().cloned() {
     Some(ev) => match ev.clone() {
     crate::std_termination::DescentEvidence::DescentUnknown => false,
     _ => true,
@@ -6427,7 +6002,7 @@ pub fn construct_scc_termination_proof(
                                                 ]),
                                             });
                                         if ((lex_all_known.clone()
-                                            && ((lex_edges.clone().len() as i64) > 0))
+                                            && ((lex_edges.len() as i64) > 0))
                                             && (proof_has_non_descending_cycle(
                                                 lex_proof.clone(),
                                                 members.clone(),
@@ -6447,7 +6022,7 @@ pub fn construct_scc_termination_proof(
                                                     );
                                                 let tp_all_known =
                                                     tree_parser_edges.iter().cloned().all(|e| {
-                                                        match e.evidence.clone().first().cloned() {
+                                                        match e.evidence.first().cloned() {
     Some(ev) => match ev.clone() {
     crate::std_termination::DescentEvidence::DescentUnknown => false,
     _ => true,
@@ -6470,8 +6045,7 @@ pub fn construct_scc_termination_proof(
                                                     },
                                                 );
                                                 if ((tp_all_known.clone()
-                                                    && ((tree_parser_edges.clone().len() as i64)
-                                                        > 0))
+                                                    && ((tree_parser_edges.len() as i64) > 0))
                                                     && (proof_has_non_descending_cycle(
                                                         tp_proof.clone(),
                                                         members.clone(),
@@ -6546,7 +6120,7 @@ pub fn classify_scc_recursion_pattern(
                     });
                     if all_arithmetic.clone() {
                         {
-                            let ring_param = match members.clone().first().cloned() {
+                            let ring_param = match members.first().cloned() {
                                 Some(m0) => match v1_rt::map_get(&scc_measure_params, m0.clone()) {
                                     Some(pmap) => match Rc::new(v1_rt::map_keys(&pmap))
                                         .first()
@@ -6641,7 +6215,7 @@ pub fn build_scc_index(
                                 .collect::<Vec<_>>(),
                         );
                         let next_assigned = component.visited.clone();
-                        if ((members.clone().len() as i64) > 1) {
+                        if ((members.len() as i64) > 1) {
                             {
                                 let info = Rc::new(SccInfo {
                                     members: members.clone(),
@@ -7010,7 +6584,7 @@ pub fn receiver_size_var(
                     method_semantics: method_semantics,
                     ..
                 } => {
-                    let inner_recv = match recv.children.clone().first().cloned() {
+                    let inner_recv = match recv.children.first().cloned() {
                         Some(r) => r.clone(),
                         std::option::Option::None => recv.clone(),
                     };
@@ -7861,14 +7435,14 @@ pub struct Legend {
 pub fn build_legend(size_names: Rc<Vec<String>>) -> Rc<Legend> {
     {
         let unique = deduplicate(size_names);
-        if ((unique.clone().len() as i64) == 0) {
+        if ((unique.len() as i64) == 0) {
             Rc::new(Legend {
                 substitution: v1_rt::rc_empty_map::<String, String>(),
                 suffix: "".to_string(),
             })
         } else {
-            if ((unique.clone().len() as i64) == 1) {
-                match unique.clone().first().cloned() {
+            if ((unique.len() as i64) == 1) {
+                match unique.first().cloned() {
                     Some(name) => Rc::new(Legend {
                         substitution: v1_rt::rc_map_insert(
                             v1_rt::rc_empty_map::<String, String>(),
@@ -8810,7 +8384,7 @@ pub fn get_or_compute_summary(
                     Some(info) => info.members.clone(),
                     std::option::Option::None => Rc::new(vec![]),
                 };
-                let is_scc = ((scc_members.clone().len() as i64) > 1);
+                let is_scc = ((scc_members.len() as i64) > 1);
                 let bounded = match target.clone() {
                     Some(t) => {
                         if is_scc.clone() {
@@ -9260,7 +8834,7 @@ pub fn analyze_structural_bounds(
 ) -> Rc<Vec<Rc<StructuralBoundResult>>> {
     func_entries.iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<StructuralBoundResult>>>, entry: Rc<FuncEntry>| {
         let all_calls = collect_self_call_evidence(entry.body.clone(), entry.name.clone(), si.clone());
-if ((all_calls.clone().len() as i64) == 0) {
+if ((all_calls.len() as i64) == 0) {
             acc.clone()
         } else {
             {

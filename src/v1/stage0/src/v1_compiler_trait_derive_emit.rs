@@ -88,7 +88,7 @@ pub fn v1_coproduct_all_variants_nullary(children: Rc<Vec<Rc<Node>>>) -> bool {
     children
         .iter()
         .cloned()
-        .all(|v| ((v.children.clone().len() as i64) == 0))
+        .all(|v| ((v.children.len() as i64) == 0))
 }
 
 pub fn v1_repr_grounding_derive_elem_shape_from_coproduct_children(
@@ -107,8 +107,8 @@ pub fn rust_nominal_identity_carrier_shape_eligible(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     ((((crate::v1_std_core::authored_name_at(source_indices, n.clone()) == "Symbol".to_string())
-        && ((n.children.clone().len() as i64) == 0))
-        && ((n.params.clone().len() as i64) == 0))
+        && ((n.children.len() as i64) == 0))
+        && ((n.params.len() as i64) == 0))
         && (n.connective.clone() == Connective::NoConnective))
 }
 
@@ -116,10 +116,10 @@ pub fn rust_symbol_wrapped_ord_carrier_shape_eligible(
     children: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    if ((children.clone().len() as i64) != 1) {
+    if ((children.len() as i64) != 1) {
         false
     } else {
-        match children.clone().first().cloned() {
+        match children.first().cloned() {
             Some(child) => rust_nominal_identity_carrier_shape_eligible(
                 crate::v1_compiler_infer_types::child_type_node(child.clone()),
                 source_indices,
@@ -228,7 +228,7 @@ pub fn v1_map_key_head_type_exprs(
             .clone()
         {
             crate::v1_compiler_trait_derive_emit::KeyedMapVerdict::KeyedMap => {
-                match type_expr.children.clone().first().cloned() {
+                match type_expr.children.first().cloned() {
                     Some(key_child) => {
                         Rc::new(vec![crate::v1_compiler_infer_types::child_type_node(
                             key_child.clone(),
@@ -507,7 +507,7 @@ pub fn v1_map_key_required_type_names(
             seeded,
             declared_type_names.clone(),
             type_decl_items.clone(),
-            v1_rt::int_add((declared_type_names.clone().len() as i64), 1),
+            v1_rt::int_add((declared_type_names.len() as i64), 1),
             source_indices.clone(),
         )
     }
@@ -548,7 +548,7 @@ pub fn v1_freemonoid_unroutable_row_refusal() -> String {
     Some(_) => false,
     std::option::Option::None => true,
 } { std::option::Option::Some(row) } else { std::option::Option::None }).collect::<Vec<_>>());
-        if ((unroutable.clone().len() as i64) == 0) {
+        if ((unroutable.len() as i64) == 0) {
             "".to_string()
         } else {
             v1_trait_derive_refuse("trait_derive_emit: a rust_vec_freemonoid_supplemental_generic_bound_rows row names a derive trait this realization cannot route (neither hand-written impl nor serde bound attr) — extend v1_freemonoid_row_route rather than skipping the row".to_string())
@@ -661,7 +661,7 @@ pub fn v1_item_header_bound_spellings(
     }
 }
 
-pub fn v1_freemonoid_impl_type_params(
+pub fn v1_supplemental_impl_type_params(
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
     fm_params: Rc<Vec<String>>,
@@ -671,7 +671,7 @@ pub fn v1_freemonoid_impl_type_params(
     derive_trait: RustCapability,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    if ((generic_param_names.clone().len() as i64) == 0) {
+    if ((generic_param_names.len() as i64) == 0) {
         "".to_string()
     } else {
         {
@@ -713,7 +713,7 @@ pub fn v1_freemonoid_impl_type_params(
                                 header.clone(),
                                 v1_rt::concat(supplemental.clone(), structural.clone()),
                             ));
-                        if ((parts.clone().len() as i64) == 0) {
+                        if ((parts.len() as i64) == 0) {
                             pascal.clone()
                         } else {
                             [
@@ -732,7 +732,7 @@ pub fn v1_freemonoid_impl_type_params(
 }
 
 pub fn v1_freemonoid_bare_type_args(generic_param_names: Rc<Vec<String>>) -> String {
-    if ((generic_param_names.clone().len() as i64) == 0) {
+    if ((generic_param_names.len() as i64) == 0) {
         "".to_string()
     } else {
         [
@@ -869,7 +869,7 @@ pub fn v1_type_expr_is_finite_power_set_carrier(
     type_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (((type_expr.children.clone().len() as i64) > 0)
+    (((type_expr.children.len() as i64) > 0)
         && crate::v1_compiler_infer_types::node_is_finite_power_set_algebra_spelling(
             type_expr.clone(),
             source_indices,
@@ -882,7 +882,7 @@ pub fn v1_set_unroutable_row_refusal() -> String {
     Some(_) => false,
     std::option::Option::None => true,
 } { std::option::Option::Some(row) } else { std::option::Option::None }).collect::<Vec<_>>());
-        if ((unroutable.clone().len() as i64) == 0) {
+        if ((unroutable.len() as i64) == 0) {
             "".to_string()
         } else {
             v1_trait_derive_refuse("trait_derive_emit: a rust_btree_set_supplemental_generic_bound_rows row names a derive trait this realization cannot route (neither hand-written impl nor serde bound attr) — extend v1_freemonoid_row_route rather than skipping the row".to_string())
@@ -1000,7 +1000,7 @@ pub fn v1_set_serde_bound_attr_for_traits(
     generic_param_names: Rc<Vec<String>>,
     set_params: Rc<Vec<String>>,
 ) -> String {
-    if ((set_params.clone().len() as i64) == 0) {
+    if ((set_params.len() as i64) == 0) {
         "".to_string()
     } else {
         {
@@ -1030,7 +1030,7 @@ pub fn v1_set_serde_bound_attr_for_traits(
     }
 }
 
-pub fn v1_freemonoid_struct_debug_impl(
+pub fn v1_supplemental_struct_debug_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1041,7 +1041,7 @@ pub fn v1_freemonoid_struct_debug_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
@@ -1076,7 +1076,7 @@ pub fn v1_freemonoid_struct_debug_impl(
     }
 }
 
-pub fn v1_freemonoid_struct_partial_eq_impl(
+pub fn v1_supplemental_struct_partial_eq_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1087,7 +1087,7 @@ pub fn v1_freemonoid_struct_partial_eq_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
@@ -1111,7 +1111,7 @@ pub fn v1_freemonoid_struct_partial_eq_impl(
                 })
                 .collect::<Vec<_>>(),
         );
-        let body = if ((comparisons.clone().len() as i64) == 0) {
+        let body = if ((comparisons.len() as i64) == 0) {
             "true".to_string()
         } else {
             comparisons.clone().join(&" && ".to_string())
@@ -1130,7 +1130,7 @@ pub fn v1_freemonoid_struct_partial_eq_impl(
     }
 }
 
-pub fn v1_freemonoid_enum_debug_impl(
+pub fn v1_supplemental_enum_debug_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1141,7 +1141,7 @@ pub fn v1_freemonoid_enum_debug_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
@@ -1163,7 +1163,7 @@ pub fn v1_freemonoid_enum_debug_impl(
                             variant.clone(),
                         ),
                     );
-                    if ((variant.children.clone().len() as i64) == 0) {
+                    if ((variant.children.len() as i64) == 0) {
                         [
                             "            Self::",
                             (vname).as_str(),
@@ -1224,7 +1224,7 @@ pub fn v1_freemonoid_enum_debug_impl(
     }
 }
 
-pub fn v1_freemonoid_enum_partial_eq_impl(
+pub fn v1_supplemental_enum_partial_eq_impl(
     name: String,
     generic_param_names: Rc<Vec<String>>,
     header_clone_param_names: Rc<Vec<String>>,
@@ -1235,7 +1235,7 @@ pub fn v1_freemonoid_enum_partial_eq_impl(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let tp = v1_freemonoid_impl_type_params(
+        let tp = v1_supplemental_impl_type_params(
             generic_param_names.clone(),
             header_clone_param_names,
             fm_params,
@@ -1257,7 +1257,7 @@ pub fn v1_freemonoid_enum_partial_eq_impl(
                             variant.clone(),
                         ),
                     );
-                    if ((variant.children.clone().len() as i64) == 0) {
+                    if ((variant.children.len() as i64) == 0) {
                         [
                             "            (Self::",
                             (vname).as_str(),
@@ -1330,286 +1330,7 @@ pub fn v1_freemonoid_enum_partial_eq_impl(
                 })
                 .collect::<Vec<_>>(),
         );
-        let catchall = if ((children.clone().len() as i64) > 1) {
-            "\n            _ => false,".to_string()
-        } else {
-            "".to_string()
-        };
-        [
-            "impl",
-            (tp).as_str(),
-            " PartialEq for ",
-            (name).as_str(),
-            (args).as_str(),
-            " {\n    fn eq(&self, other: &Self) -> bool {\n        match (self, other) {\n",
-            (arms.clone().join(&"\n".to_string())).as_str(),
-            (catchall).as_str(),
-            "\n        }\n    }\n}",
-        ]
-        .concat()
-    }
-}
-
-pub fn v1_set_impl_type_params(
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    structural_spelling: String,
-    derive_trait: RustCapability,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    if ((generic_param_names.clone().len() as i64) == 0) {
-        "".to_string()
-    } else {
-        {
-            let entries = Rc::new(
-                generic_param_names
-                    .iter()
-                    .cloned()
-                    .map(|p| {
-                        let pascal = crate::v1_compiler_emit_core_support::to_pascal(p.clone());
-                        let header = v1_item_header_bound_spellings(
-                            p.clone(),
-                            header_clone_param_names.clone(),
-                        );
-                        let supplemental =
-                            if set_params.iter().cloned().any(|f| (f.clone() == p.clone())) {
-                                Rc::new(vec![v1_set_supplemental_bound_spelling_for(
-                                    derive_trait.clone(),
-                                )])
-                            } else {
-                                Rc::new(vec![])
-                            };
-                        let structural = if v1_freemonoid_param_in_fields(
-                            p.clone(),
-                            field_type_exprs.clone(),
-                            source_indices.clone(),
-                        ) {
-                            Rc::new(vec![structural_spelling.clone()])
-                        } else {
-                            Rc::new(vec![])
-                        };
-                        let parts =
-                            crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
-                                header.clone(),
-                                v1_rt::concat(supplemental.clone(), structural.clone()),
-                            ));
-                        if ((parts.clone().len() as i64) == 0) {
-                            pascal.clone()
-                        } else {
-                            [
-                                (pascal).as_str(),
-                                ": ",
-                                (parts.clone().join(&" + ".to_string())).as_str(),
-                            ]
-                            .concat()
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            );
-            ["<", (entries.clone().join(&", ".to_string())).as_str(), ">"].concat()
-        }
-    }
-}
-
-pub fn v1_set_enum_debug_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
-            field_type_exprs,
-            "std::fmt::Debug".to_string(),
-            RustCapability::RustDebug,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let arms = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|variant| {
-                    let vname = crate::v1_compiler_emit_core_support::to_pascal(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            variant.clone(),
-                        ),
-                    );
-                    if ((variant.children.clone().len() as i64) == 0) {
-                        [
-                            "            Self::",
-                            (vname).as_str(),
-                            " => f.write_str(\"",
-                            (vname).as_str(),
-                            "\"),",
-                        ]
-                        .concat()
-                    } else {
-                        {
-                            let fields = Rc::new(
-                                variant
-                                    .children
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .map(|f| {
-                                        crate::v1_compiler_emit_core_support::emit_ident(
-                                            crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                f.clone(),
-                                            ),
-                                            RenderTarget::Rust,
-                                        )
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
-                            let bindings = fields.clone().join(&", ".to_string());
-                            let field_calls = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| {
-                                        [".field(\"", (fi).as_str(), "\", ", (fi).as_str(), ")"]
-                                            .concat()
-                                    })
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&"".to_string());
-                            [
-                                "            Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (bindings).as_str(),
-                                " } => f.debug_struct(\"",
-                                (vname).as_str(),
-                                "\")",
-                                (field_calls).as_str(),
-                                ".finish(),",
-                            ]
-                            .concat()
-                        }
-                    }
-                })
-                .collect::<Vec<_>>(),
-        );
-        ["impl", (tp).as_str(), " std::fmt::Debug for ", (name).as_str(), (args).as_str(), " {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        match self {\n", (arms.clone().join(&"\n".to_string())).as_str(), "\n        }\n    }\n}"].concat()
-    }
-}
-
-pub fn v1_set_enum_partial_eq_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
-            field_type_exprs,
-            "PartialEq".to_string(),
-            RustCapability::RustPartialEq,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let arms = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|variant| {
-                    let vname = crate::v1_compiler_emit_core_support::to_pascal(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            variant.clone(),
-                        ),
-                    );
-                    if ((variant.children.clone().len() as i64) == 0) {
-                        [
-                            "            (Self::",
-                            (vname).as_str(),
-                            ", Self::",
-                            (vname).as_str(),
-                            ") => true,",
-                        ]
-                        .concat()
-                    } else {
-                        {
-                            let fields = Rc::new(
-                                variant
-                                    .children
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .map(|f| {
-                                        crate::v1_compiler_emit_core_support::emit_ident(
-                                            crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                f.clone(),
-                                            ),
-                                            RenderTarget::Rust,
-                                        )
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
-                            let a_bindings = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| [(fi).as_str(), ": a_", (fi).as_str()].concat())
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&", ".to_string());
-                            let b_bindings = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| [(fi).as_str(), ": b_", (fi).as_str()].concat())
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&", ".to_string());
-                            let comparisons = Rc::new(
-                                fields
-                                    .iter()
-                                    .cloned()
-                                    .map(|fi| {
-                                        ["a_", (fi).as_str(), " == b_", (fi).as_str()].concat()
-                                    })
-                                    .collect::<Vec<_>>(),
-                            )
-                            .join(&" && ".to_string());
-                            [
-                                "            (Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (a_bindings).as_str(),
-                                " }, Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (b_bindings).as_str(),
-                                " }) => ",
-                                (comparisons).as_str(),
-                                ",",
-                            ]
-                            .concat()
-                        }
-                    }
-                })
-                .collect::<Vec<_>>(),
-        );
-        let catchall = if ((children.clone().len() as i64) > 1) {
+        let catchall = if ((children.len() as i64) > 1) {
             "\n            _ => false,".to_string()
         } else {
             "".to_string()
@@ -1649,9 +1370,9 @@ pub fn v1_ord_propagated_zip_loop(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match decl_params.clone().first().cloned() {
+        match decl_params.first().cloned() {
             std::option::Option::None => false,
-            Some(decl_param) => match type_args.clone().first().cloned() {
+            Some(decl_param) => match type_args.first().cloned() {
                 std::option::Option::None => false,
                 Some(type_arg) => {
                     let slot_name = crate::v1_std_core::generic_param_name_at(
@@ -1764,102 +1485,6 @@ pub fn v1_fn_signature_set_element_param_names(
                 })
                 .collect::<Vec<_>>(),
         )
-    }
-}
-
-pub fn v1_set_struct_debug_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
-            field_type_exprs,
-            "std::fmt::Debug".to_string(),
-            RustCapability::RustDebug,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let field_calls = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|f| {
-                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                        RenderTarget::Rust,
-                    );
-                    [
-                        ".field(\"",
-                        (ident).as_str(),
-                        "\", &self.",
-                        (ident).as_str(),
-                        ")",
-                    ]
-                    .concat()
-                })
-                .collect::<Vec<_>>(),
-        );
-        ["impl", (tp).as_str(), " std::fmt::Debug for ", (name).as_str(), (args).as_str(), " {\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {\n        f.debug_struct(\"", (name).as_str(), "\")", (field_calls.clone().join(&"".to_string())).as_str(), ".finish()\n    }\n}"].concat()
-    }
-}
-
-pub fn v1_set_struct_partial_eq_impl(
-    name: String,
-    generic_param_names: Rc<Vec<String>>,
-    header_clone_param_names: Rc<Vec<String>>,
-    set_params: Rc<Vec<String>>,
-    children: Rc<Vec<Rc<Node>>>,
-    field_type_exprs: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let tp = v1_set_impl_type_params(
-            generic_param_names.clone(),
-            header_clone_param_names,
-            set_params,
-            field_type_exprs,
-            "PartialEq".to_string(),
-            RustCapability::RustPartialEq,
-            source_indices.clone(),
-        );
-        let args = v1_freemonoid_bare_type_args(generic_param_names.clone());
-        let comparisons = Rc::new(
-            children
-                .iter()
-                .cloned()
-                .map(|f| {
-                    let ident = crate::v1_compiler_emit_core_support::emit_ident(
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                        RenderTarget::Rust,
-                    );
-                    ["self.", (ident).as_str(), " == other.", (ident).as_str()].concat()
-                })
-                .collect::<Vec<_>>(),
-        );
-        let body = if ((comparisons.clone().len() as i64) == 0) {
-            "true".to_string()
-        } else {
-            comparisons.clone().join(&" && ".to_string())
-        };
-        [
-            "impl",
-            (tp).as_str(),
-            " PartialEq for ",
-            (name).as_str(),
-            (args).as_str(),
-            " {\n    fn eq(&self, other: &Self) -> bool {\n        ",
-            (body).as_str(),
-            "\n    }\n}",
-        ]
-        .concat()
     }
 }
 
@@ -1986,7 +1611,7 @@ pub fn v1_emit_enum_derives(
                 source_indices.clone(),
             )
         };
-        if ((fm_params.clone().len() as i64) > 0) {
+        if ((fm_params.len() as i64) > 0) {
             return [(v1_freemonoid_unroutable_row_refusal()).as_str(), (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(v1_freemonoid_filter_hand_written(crate::extdeps_languages_rust_capabilities::rust_traits_for_construction_contract(crate::extdeps_languages_rust_capabilities::payload_coproduct_derive_traits(), deserialize_forbidden.clone())))).as_str(), "\n", (v1_freemonoid_serde_bound_attr(generic_param_names.clone(), fm_params.clone(), ord_params)).as_str()].concat();
         }
         let set_params = if map_key_required.clone() {
@@ -2018,7 +1643,7 @@ pub fn v1_emit_enum_derives(
                 ),
                 deserialize_forbidden.clone(),
             );
-        let set_row_refusal = if ((set_params.clone().len() as i64) > 0) {
+        let set_row_refusal = if ((set_params.len() as i64) > 0) {
             v1_set_unroutable_row_refusal()
         } else {
             "".to_string()
@@ -2026,7 +1651,7 @@ pub fn v1_emit_enum_derives(
         match shape.clone() {
     crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::ReprDeriveElemNullaryEnumCopy => if crate::std_trait_derive_shape::repr_grounding_derive_completeness_predicate(crate::extdeps_languages_rust_capabilities::rust_capability_shape_table(), nullary_traits.clone(), shape.clone()) {
             {
-                let derived_traits = if ((set_params.clone().len() as i64) > 0) {
+                let derived_traits = if ((set_params.len() as i64) > 0) {
                     v1_set_filter_hand_written(nullary_traits.clone())
                 } else {
                     nullary_traits.clone()
@@ -2038,7 +1663,7 @@ pub fn v1_emit_enum_derives(
         },
     crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::ReprDeriveElemPayloadCoproduct => if crate::std_trait_derive_shape::repr_grounding_derive_completeness_predicate(crate::extdeps_languages_rust_capabilities::rust_capability_shape_table(), payload_traits.clone(), shape.clone()) {
             {
-                let derived_traits = if ((set_params.clone().len() as i64) > 0) {
+                let derived_traits = if ((set_params.len() as i64) > 0) {
                     v1_set_filter_hand_written(payload_traits.clone())
                 } else {
                     payload_traits.clone()
@@ -2109,7 +1734,7 @@ pub fn v1_generic_param_used_as_bare_value_param_type(
         (((crate::v1_std_core::authored_name_at(source_indices.clone(), te.clone())
             == param_name.clone())
             && (te.connective.clone() == Connective::NoConnective))
-            && ((te.children.clone().len() as i64) == 0))
+            && ((te.children.len() as i64) == 0))
     })
 }
 
@@ -2170,78 +1795,72 @@ pub fn v1_phantom_only_param_names_contains(names: Rc<Vec<String>>, param_name: 
         .any(|n| (n.clone() == param_name.clone()))
 }
 
-pub fn v1_declared_type_app_mentions_param_non_phantom_loop(
-    param_name: String,
-    decl_params: Rc<Vec<Rc<Node>>>,
-    type_args: Rc<Vec<Rc<Node>>>,
-    phantom_slot_names: Rc<Vec<String>>,
-    bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
-    type_decl_items: Rc<TypeDeclIndex>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match decl_params.clone().first().cloned() {
-            std::option::Option::None => false,
-            Some(decl_param) => match type_args.clone().first().cloned() {
-                std::option::Option::None => false,
-                Some(type_arg) => {
-                    let slot_name = crate::v1_std_core::generic_param_name_at(
-                        decl_param.clone(),
-                        source_indices.clone(),
-                    );
-                    let arg_expr = v1_wf_child_type_node(type_arg.clone(), source_indices.clone());
-                    let slot_is_phantom =
-                        v1_phantom_only_param_names_contains(phantom_slot_names.clone(), slot_name);
-                    let here = if slot_is_phantom.clone() {
-                        false
-                    } else {
-                        v1_type_expr_mentions_param_non_phantom(
-                            param_name.clone(),
-                            arg_expr,
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        )
-                    };
-                    (here.clone()
-                        || v1_declared_type_app_mentions_param_non_phantom_loop(
-                            param_name.clone(),
-                            Rc::new(v1_rt::list_skip(&decl_params.clone(), 1)),
-                            Rc::new(v1_rt::list_skip(&type_args.clone(), 1)),
-                            phantom_slot_names.clone(),
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        ))
-                }
-            },
-        }
-    })
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum ParamUseSite {
+    ParameterInSignature,
+    ParameterInCloneImpl,
 }
 
-pub fn v1_declared_type_app_mentions_param_non_phantom(
+pub fn v1_type_expr_uses_param(
     param_name: String,
-    decl_name: String,
-    decl: Rc<Node>,
-    type_args: Rc<Vec<Rc<Node>>>,
+    type_expr: Rc<Node>,
     bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    use_site: ParamUseSite,
 ) -> bool {
-    v1_declared_type_app_mentions_param_non_phantom_loop(
-        param_name,
-        decl.params.clone(),
-        type_args,
-        v1_item_phantom_only_param_names(
-            decl_name,
-            decl.clone(),
-            bounds.clone(),
-            source_indices.clone(),
-        ),
-        bounds.clone(),
-        type_decl_items,
-        source_indices.clone(),
-    )
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if ((type_expr.children.len() as i64) == 0) {
+            v1_type_expr_is_bare_param(
+                param_name.clone(),
+                type_expr.clone(),
+                source_indices.clone(),
+            )
+        } else {
+            {
+                let signature_container = ((use_site.clone()
+                    == ParamUseSite::ParameterInSignature)
+                    && crate::std_types::is_container_type(crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        type_expr.clone(),
+                    )));
+                let args = if signature_container.clone() {
+                    type_expr.children.clone()
+                } else {
+                    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items.clone(), type_expr.clone(), source_indices.clone())).clone() {
+    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => {
+                        let phantom = v1_item_phantom_only_param_names(identity.clone(), decl.clone(), bounds.clone(), source_indices.clone());
+Rc::new(type_expr.children.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).map(|pair| match decl.params.clone().get((pair.0.clone()) as usize).cloned() {
+    Some(slot) => {
+                            let name = crate::v1_std_core::generic_param_name_at(slot.clone(), source_indices.clone());
+if v1_phantom_only_param_names_contains(phantom.clone(), name.clone()) {
+                                Rc::new(vec![])
+                            } else {
+                                Rc::new(vec![pair.1.clone()])
+                            }
+},
+    std::option::Option::None => Rc::new(vec![]),
+}).flat_map(v1_rt::take_owned).collect::<Vec<_>>())
+},
+    _ => type_expr.children.clone(),
+}
+                };
+                args.iter().cloned().any(|c| {
+                    v1_type_expr_uses_param(
+                        param_name.clone(),
+                        v1_wf_child_type_node(c.clone(), source_indices.clone()),
+                        bounds.clone(),
+                        type_decl_items.clone(),
+                        source_indices.clone(),
+                        use_site.clone(),
+                    )
+                })
+            }
+        }
+    })
 }
 
 pub fn v1_type_expr_mentions_param_non_phantom(
@@ -2251,40 +1870,14 @@ pub fn v1_type_expr_mentions_param_non_phantom(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if v1_type_expr_is_bare_param(
-            param_name.clone(),
-            type_expr.clone(),
-            source_indices.clone(),
-        ) {
-            true
-        } else {
-            {
-                let name =
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), type_expr.clone());
-                if (crate::std_types::is_container_type(name)
-                    && type_expr.children.clone().iter().cloned().any(|c| {
-                        v1_type_expr_mentions_param_non_phantom(
-                            param_name.clone(),
-                            v1_wf_child_type_node(c.clone(), source_indices.clone()),
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        )
-                    }))
-                {
-                    true
-                } else {
-                    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items.clone(), type_expr.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => v1_declared_type_app_mentions_param_non_phantom(param_name.clone(), identity.clone(), decl.clone(), type_expr.children.clone(), bounds.clone(), type_decl_items.clone(), source_indices.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_mentions_param_non_phantom(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_mentions_param_non_phantom(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_mentions_param_non_phantom(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-}
-                }
-            }
-        }
-    })
+    v1_type_expr_uses_param(
+        param_name,
+        type_expr,
+        bounds,
+        type_decl_items,
+        source_indices,
+        ParamUseSite::ParameterInSignature,
+    )
 }
 
 pub fn v1_fn_phantom_only_generic_param_names(
@@ -2583,7 +2176,7 @@ pub fn v1_generic_param_cloned_by_returned_closure(
     ret: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (((ret.params.clone().len() as i64) > 0)
+    (((ret.params.len() as i64) > 0)
         && (value_params.iter().cloned().any(|vp| {
             v1_arrow_type_expr_mentions_param(
                 param_name.clone(),
@@ -2602,7 +2195,7 @@ pub fn v1_arrow_type_expr_mentions_param(
     type_expr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    if ((type_expr.params.clone().len() as i64) == 0) {
+    if ((type_expr.params.len() as i64) == 0) {
         false
     } else {
         {
@@ -2647,7 +2240,7 @@ pub fn v1_field_type_expr_needs_clone_bound_for_param_narrow(
         let name = crate::v1_std_core::authored_name_at(source_indices.clone(), type_expr.clone());
         if (((name.clone() == param_name.clone())
             && (type_expr.connective.clone() == Connective::NoConnective))
-            && ((type_expr.children.clone().len() as i64) == 0))
+            && ((type_expr.children.len() as i64) == 0))
         {
             true
         } else {
@@ -2711,7 +2304,7 @@ pub fn v1_type_expr_is_bare_param(
     (((crate::v1_std_core::authored_name_at(source_indices, type_expr.clone())
         == param_name.clone())
         && (type_expr.connective.clone() == Connective::NoConnective))
-        && ((type_expr.children.clone().len() as i64) == 0))
+        && ((type_expr.children.len() as i64) == 0))
 }
 
 pub fn v1_type_expr_head_is_known(
@@ -2753,7 +2346,7 @@ pub fn v1_type_expr_clone_undecided_head(
         let name = crate::v1_std_core::qualified_last_segment(
             crate::v1_std_core::authored_name_at(source_indices.clone(), type_expr.clone()),
         );
-        if ((type_expr.children.clone().len() as i64) == 0) {
+        if ((type_expr.children.len() as i64) == 0) {
             "".to_string()
         } else {
             if (v1_type_expr_head_is_known(
@@ -2792,99 +2385,13 @@ pub fn v1_type_expr_clone_impl_needs_param(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if v1_type_expr_is_bare_param(
-            param_name.clone(),
-            type_expr.clone(),
-            source_indices.clone(),
-        ) {
-            true
-        } else {
-            if ((type_expr.children.clone().len() as i64) == 0) {
-                false
-            } else {
-                match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items.clone(), type_expr.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => v1_declared_type_app_clone_impl_needs_param(param_name.clone(), identity.clone(), decl.clone(), type_expr.children.clone(), bounds.clone(), type_decl_items.clone(), source_indices.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_clone_impl_needs_param(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_clone_impl_needs_param(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_clone_impl_needs_param(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-}
-            }
-        }
-    })
-}
-
-pub fn v1_declared_type_app_clone_impl_needs_param_loop(
-    param_name: String,
-    decl_params: Rc<Vec<Rc<Node>>>,
-    type_args: Rc<Vec<Rc<Node>>>,
-    phantom_slot_names: Rc<Vec<String>>,
-    bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
-    type_decl_items: Rc<TypeDeclIndex>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match decl_params.clone().first().cloned() {
-            std::option::Option::None => false,
-            Some(decl_param) => match type_args.clone().first().cloned() {
-                std::option::Option::None => false,
-                Some(type_arg) => {
-                    let slot_name = crate::v1_std_core::generic_param_name_at(
-                        decl_param.clone(),
-                        source_indices.clone(),
-                    );
-                    let arg_expr = v1_wf_child_type_node(type_arg.clone(), source_indices.clone());
-                    let slot_is_phantom =
-                        v1_phantom_only_param_names_contains(phantom_slot_names.clone(), slot_name);
-                    let here = if slot_is_phantom.clone() {
-                        false
-                    } else {
-                        v1_type_expr_clone_impl_needs_param(
-                            param_name.clone(),
-                            arg_expr,
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        )
-                    };
-                    (here.clone()
-                        || v1_declared_type_app_clone_impl_needs_param_loop(
-                            param_name.clone(),
-                            Rc::new(v1_rt::list_skip(&decl_params.clone(), 1)),
-                            Rc::new(v1_rt::list_skip(&type_args.clone(), 1)),
-                            phantom_slot_names.clone(),
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        ))
-                }
-            },
-        }
-    })
-}
-
-pub fn v1_declared_type_app_clone_impl_needs_param(
-    param_name: String,
-    decl_name: String,
-    decl: Rc<Node>,
-    type_args: Rc<Vec<Rc<Node>>>,
-    bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
-    type_decl_items: Rc<TypeDeclIndex>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    v1_declared_type_app_clone_impl_needs_param_loop(
+    v1_type_expr_uses_param(
         param_name,
-        decl.params.clone(),
-        type_args,
-        v1_item_phantom_only_param_names(
-            decl_name,
-            decl.clone(),
-            bounds.clone(),
-            source_indices.clone(),
-        ),
-        bounds.clone(),
+        type_expr,
+        bounds,
         type_decl_items,
-        source_indices.clone(),
+        source_indices,
+        ParamUseSite::ParameterInCloneImpl,
     )
 }
 
@@ -2898,9 +2405,9 @@ pub fn v1_declared_arg_positions_need_clone_param(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match decl_params.clone().first().cloned() {
+        match decl_params.first().cloned() {
             std::option::Option::None => false,
-            Some(decl_param) => match type_args.clone().first().cloned() {
+            Some(decl_param) => match type_args.first().cloned() {
                 std::option::Option::None => false,
                 Some(type_arg) => {
                     let here = (v1_rt::set_contains(
@@ -2966,7 +2473,7 @@ pub fn v1_type_expr_wf_needs_clone_param(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if ((type_expr.children.clone().len() as i64) == 0) {
+        if ((type_expr.children.len() as i64) == 0) {
             false
         } else {
             {
@@ -3055,7 +2562,7 @@ pub fn v1_item_field_type_exprs(
                 .collect::<Vec<_>>(),
         )
     } else {
-        if ((item.children.clone().len() as i64) > 0) {
+        if ((item.children.len() as i64) > 0) {
             Rc::new(
                 item.children
                     .clone()
@@ -3079,7 +2586,7 @@ pub fn v1_item_field_type_expr_wf_needs_clone_param(
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let callable_components = v1_callable_type_expr_component_type_exprs(type_expr.clone());
-        if ((callable_components.clone().len() as i64) > 0) {
+        if ((callable_components.len() as i64) > 0) {
             callable_components.iter().cloned().any(|c| {
                 v1_item_field_type_expr_wf_needs_clone_param(
                     param_name.clone(),
@@ -3410,7 +2917,7 @@ pub fn v1_generic_declared_type_names(type_decl_items: Rc<TypeDeclIndex>) -> Rc<
             .cloned()
             .filter_map(|n| {
                 if match v1_rt::map_get(&type_decl_items.by_identity.clone(), n.clone()) {
-                    Some(item) => ((item.params.clone().len() as i64) > 0),
+                    Some(item) => ((item.params.len() as i64) > 0),
                     std::option::Option::None => false,
                 } {
                     std::option::Option::Some(n)
@@ -3465,7 +2972,7 @@ pub fn v1_generic_param_bounds(
             generic_type_names.clone(),
             type_decl_items.clone(),
             seeded.bounds.clone(),
-            v1_rt::int_add((generic_type_names.clone().len() as i64), 1),
+            v1_rt::int_add((generic_type_names.len() as i64), 1),
             source_indices.clone(),
         )
     }
@@ -3546,7 +3053,7 @@ pub fn v1_emit_type_params_with_bounds(
     bounds_by_param: Rc<HashMap<String, Rc<Vec<String>>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    if ((params.clone().len() as i64) == 0) {
+    if ((params.len() as i64) == 0) {
         "".to_string()
     } else {
         {
@@ -3562,7 +3069,7 @@ pub fn v1_emit_type_params_with_bounds(
                         let pascal = crate::v1_compiler_emit_core_support::to_pascal(pname.clone());
                         match v1_rt::map_get(&bounds_by_param, pname.clone()) {
                             Some(traits) => {
-                                if ((traits.clone().len() as i64) == 0) {
+                                if ((traits.len() as i64) == 0) {
                                     pascal.clone()
                                 } else {
                                     [
@@ -3649,7 +3156,7 @@ pub fn v1_map_key_nested_names_in_type_expr(
             .clone()
         {
             crate::v1_compiler_trait_derive_emit::KeyedMapVerdict::KeyedMap => {
-                match type_expr.children.clone().first().cloned() {
+                match type_expr.children.first().cloned() {
                     Some(key_child) => {
                         v1_type_expr_all_names(key_child.clone(), source_indices.clone())
                     }
@@ -3817,7 +3324,7 @@ pub fn v1_emit_struct_from_capability_table(
                 .map(|f| crate::v1_compiler_infer_types::child_type_node(f.clone()))
                 .collect::<Vec<_>>(),
         );
-        let fm_params = if (((has_fn_fields.clone() || map_key_required.clone())
+        let skip_supplemental = (((has_fn_fields.clone() || map_key_required.clone())
             || rust_symbol_wrapped_ord_carrier_shape_eligible(
                 children.clone(),
                 source_indices.clone(),
@@ -3825,7 +3332,8 @@ pub fn v1_emit_struct_from_capability_table(
             || crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(
                 module_path.clone(),
                 name.clone(),
-            )) {
+            ));
+        let fm_params = if skip_supplemental.clone() {
             Rc::new(vec![])
         } else {
             v1_freemonoid_element_params(
@@ -3836,15 +3344,7 @@ pub fn v1_emit_struct_from_capability_table(
                 source_indices.clone(),
             )
         };
-        let ord_params = if (((has_fn_fields.clone() || map_key_required.clone())
-            || rust_symbol_wrapped_ord_carrier_shape_eligible(
-                children.clone(),
-                source_indices.clone(),
-            ))
-            || crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(
-                module_path.clone(),
-                name.clone(),
-            )) {
+        let ord_params = if skip_supplemental.clone() {
             Rc::new(vec![])
         } else {
             crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
@@ -3861,26 +3361,47 @@ pub fn v1_emit_struct_from_capability_table(
                 ),
             ))
         };
-        if ((fm_params.clone().len() as i64) > 0) {
+        if (((fm_params.len() as i64) > 0) || ((ord_params.len() as i64) > 0)) {
             {
                 let base = if declared_shared.clone() {
                     v1_record_derive_traits_heap_for_construction(deserialize_forbidden.clone())
                 } else {
                     v1_record_derive_traits_copy_for_construction(deserialize_forbidden.clone())
                 };
+                let supplemental = if ((fm_params.len() as i64) > 0) {
+                    [
+                        (v1_freemonoid_unroutable_row_refusal()).as_str(),
+                        (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
+                            v1_freemonoid_filter_hand_written(base.clone()),
+                        ))
+                        .as_str(),
+                        "\n",
+                        (v1_freemonoid_serde_bound_attr(
+                            generic_param_names.clone(),
+                            fm_params.clone(),
+                            ord_params.clone(),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat()
+                } else {
+                    [
+                        (v1_set_unroutable_row_refusal()).as_str(),
+                        (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
+                            v1_set_filter_hand_written(base.clone()),
+                        ))
+                        .as_str(),
+                        (v1_set_serde_bound_attr_for_traits(
+                            base.clone(),
+                            generic_param_names.clone(),
+                            ord_params.clone(),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat()
+                };
                 let derive_attr = [
-                    (v1_freemonoid_unroutable_row_refusal()).as_str(),
-                    (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                        v1_freemonoid_filter_hand_written(base.clone()),
-                    ))
-                    .as_str(),
-                    "\n",
-                    (v1_freemonoid_serde_bound_attr(
-                        generic_param_names.clone(),
-                        fm_params.clone(),
-                        ord_params.clone(),
-                    ))
-                    .as_str(),
+                    (supplemental).as_str(),
                     (trait_derive_emit_emitted_record_closedness_attr(
                         module_path.clone(),
                         name.clone(),
@@ -3891,7 +3412,7 @@ pub fn v1_emit_struct_from_capability_table(
                 .concat();
                 let impl_bodies = [
                     "\n\n",
-                    (v1_freemonoid_struct_debug_impl(
+                    (v1_supplemental_struct_debug_impl(
                         name.clone(),
                         generic_param_names.clone(),
                         header_clone_param_names.clone(),
@@ -3903,7 +3424,7 @@ pub fn v1_emit_struct_from_capability_table(
                     ))
                     .as_str(),
                     "\n\n",
-                    (v1_freemonoid_struct_partial_eq_impl(
+                    (v1_supplemental_struct_partial_eq_impl(
                         name.clone(),
                         generic_param_names.clone(),
                         header_clone_param_names.clone(),
@@ -3922,96 +3443,35 @@ pub fn v1_emit_struct_from_capability_table(
                 })
             }
         } else {
-            if ((ord_params.clone().len() as i64) > 0) {
-                {
-                    let base = if declared_shared.clone() {
-                        v1_record_derive_traits_heap_for_construction(deserialize_forbidden.clone())
-                    } else {
-                        v1_record_derive_traits_copy_for_construction(deserialize_forbidden.clone())
-                    };
-                    let set_row_refusal = v1_set_unroutable_row_refusal();
-                    let derived_traits = v1_set_filter_hand_written(base.clone());
-                    let derive_attr = [
-                        (set_row_refusal).as_str(),
-                        (crate::extdeps_languages_rust_emit::rust_trait_derive_attr_from_traits(
-                            derived_traits,
-                        ))
-                        .as_str(),
-                        (v1_set_serde_bound_attr_for_traits(
-                            base.clone(),
-                            generic_param_names.clone(),
-                            ord_params.clone(),
-                        ))
-                        .as_str(),
-                        (trait_derive_emit_emitted_record_closedness_attr(
-                            module_path.clone(),
-                            name.clone(),
-                            deserialize_forbidden.clone(),
-                        ))
-                        .as_str(),
-                    ]
-                    .concat();
-                    let impl_bodies = [
-                        "\n\n",
-                        (v1_set_struct_debug_impl(
-                            name.clone(),
-                            generic_param_names.clone(),
-                            header_clone_param_names.clone(),
-                            ord_params.clone(),
-                            children.clone(),
-                            field_type_exprs.clone(),
-                            source_indices.clone(),
-                        ))
-                        .as_str(),
-                        "\n\n",
-                        (v1_set_struct_partial_eq_impl(
-                            name.clone(),
-                            generic_param_names.clone(),
-                            header_clone_param_names.clone(),
-                            ord_params.clone(),
-                            children.clone(),
-                            field_type_exprs.clone(),
-                            source_indices.clone(),
-                        ))
-                        .as_str(),
-                    ]
-                    .concat();
-                    Rc::new(StructCapabilityEmit {
-                        derive_attr: derive_attr.clone(),
-                        impl_bodies: impl_bodies.clone(),
-                    })
-                }
-            } else {
-                {
-                    let derive_attr = [
-                        (v1_emit_struct_derives(
-                            name.clone(),
-                            children.clone(),
-                            declared_shared.clone(),
-                            has_fn_fields.clone(),
-                            map_key_required.clone(),
-                            deserialize_forbidden.clone(),
-                            source_indices.clone(),
-                        ))
-                        .as_str(),
-                        (trait_derive_emit_emitted_record_closedness_attr(
-                            module_path.clone(),
-                            name.clone(),
-                            deserialize_forbidden.clone(),
-                        ))
-                        .as_str(),
-                    ]
-                    .concat();
-                    let impl_bodies = if (crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(module_path.clone(), name.clone()) && crate::std_trait_derive_shape::repr_grounding_derive_completeness_predicate(crate::extdeps_languages_rust_capabilities::rust_capability_shape_table(), crate::extdeps_languages_rust_capabilities::kernel_int_arithmetic_traits(), ReprGroundingDeriveElemShape::ReprDeriveElemKernelInt)) {
-                        crate::extdeps_languages_rust_emit::rust_supplemental_impls_group_completion(((header_clone_param_names.clone().len() as i64) > 0))
-                    } else {
-                        "".to_string()
-                    };
-                    Rc::new(StructCapabilityEmit {
-                        derive_attr: derive_attr.clone(),
-                        impl_bodies: impl_bodies.clone(),
-                    })
-                }
+            {
+                let derive_attr = [
+                    (v1_emit_struct_derives(
+                        name.clone(),
+                        children.clone(),
+                        declared_shared.clone(),
+                        has_fn_fields.clone(),
+                        map_key_required.clone(),
+                        deserialize_forbidden.clone(),
+                        source_indices.clone(),
+                    ))
+                    .as_str(),
+                    (trait_derive_emit_emitted_record_closedness_attr(
+                        module_path.clone(),
+                        name.clone(),
+                        deserialize_forbidden.clone(),
+                    ))
+                    .as_str(),
+                ]
+                .concat();
+                let impl_bodies = if (crate::std_trait_derive_shape::repr_grounding_group_completion_carrier(module_path.clone(), name.clone()) && crate::std_trait_derive_shape::repr_grounding_derive_completeness_predicate(crate::extdeps_languages_rust_capabilities::rust_capability_shape_table(), crate::extdeps_languages_rust_capabilities::kernel_int_arithmetic_traits(), ReprGroundingDeriveElemShape::ReprDeriveElemKernelInt)) {
+                    crate::extdeps_languages_rust_emit::rust_supplemental_impls_group_completion(((header_clone_param_names.len() as i64) > 0))
+                } else {
+                    "".to_string()
+                };
+                Rc::new(StructCapabilityEmit {
+                    derive_attr: derive_attr.clone(),
+                    impl_bodies: impl_bodies.clone(),
+                })
             }
         }
     }
@@ -4057,16 +3517,15 @@ pub fn v1_emit_enum_supplemental_impls(
             type_decl_items,
             source_indices.clone(),
         );
-        let set_params = v1_set_element_params(
+        let ord_params = v1_set_element_params(
             generic_param_names.clone(),
             field_type_exprs.clone(),
             source_indices.clone(),
         );
-        let ord_params = set_params.clone();
-        if ((fm_params.clone().len() as i64) > 0) {
+        if (((fm_params.len() as i64) > 0) || ((ord_params.len() as i64) > 0)) {
             [
                 "\n\n",
-                (v1_freemonoid_enum_debug_impl(
+                (v1_supplemental_enum_debug_impl(
                     name.clone(),
                     generic_param_names.clone(),
                     header_clone_param_names.clone(),
@@ -4078,7 +3537,7 @@ pub fn v1_emit_enum_supplemental_impls(
                 ))
                 .as_str(),
                 "\n\n",
-                (v1_freemonoid_enum_partial_eq_impl(
+                (v1_supplemental_enum_partial_eq_impl(
                     name.clone(),
                     generic_param_names.clone(),
                     header_clone_param_names.clone(),
@@ -4092,35 +3551,7 @@ pub fn v1_emit_enum_supplemental_impls(
             ]
             .concat()
         } else {
-            if ((set_params.clone().len() as i64) > 0) {
-                [
-                    "\n\n",
-                    (v1_set_enum_debug_impl(
-                        name.clone(),
-                        generic_param_names.clone(),
-                        header_clone_param_names.clone(),
-                        set_params.clone(),
-                        children.clone(),
-                        field_type_exprs.clone(),
-                        source_indices.clone(),
-                    ))
-                    .as_str(),
-                    "\n\n",
-                    (v1_set_enum_partial_eq_impl(
-                        name.clone(),
-                        generic_param_names.clone(),
-                        header_clone_param_names.clone(),
-                        set_params.clone(),
-                        children.clone(),
-                        field_type_exprs.clone(),
-                        source_indices.clone(),
-                    ))
-                    .as_str(),
-                ]
-                .concat()
-            } else {
-                "".to_string()
-            }
+            "".to_string()
         }
     }
 }
@@ -4190,7 +3621,7 @@ pub fn v1_shared_codec_family_in_graph(
 }
 
 pub fn v1_shared_codec_bare_generics(generic_param_names: Rc<Vec<String>>) -> String {
-    if ((generic_param_names.clone().len() as i64) == 0) {
+    if ((generic_param_names.len() as i64) == 0) {
         "".to_string()
     } else {
         [
@@ -4217,7 +3648,7 @@ pub fn v1_shared_codec_is_alias_item(
     (((((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
         && (item.connective.clone() == Connective::NoConnective))
         && (item.body.clone() == std::option::Option::None))
-        && ((item.children.clone().len() as i64) == 0))
+        && ((item.children.len() as i64) == 0))
         && crate::v1_compiler_emit_core_support::is_type_alias_return_node(
             crate::v1_compiler_infer_types::resolved_type(item.clone()),
             source_indices,
@@ -4441,7 +3872,7 @@ pub fn v1_shared_codec_absorb_round(
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((fresh.clone().len() as i64) == 0) {
+        if ((fresh.len() as i64) == 0) {
             Rc::new(SharedCodecRound {
                 members: round.members.clone(),
                 names: round.names.clone(),
@@ -4511,7 +3942,7 @@ pub fn v1_shared_codec_member_fixpoint(
                 type_decl_items.clone(),
                 source_indices.clone(),
             );
-            if ((!next_round.grew.clone() || ((next_round.next.clone().len() as i64) == 0))
+            if ((!next_round.grew.clone() || ((next_round.next.len() as i64) == 0))
                 || (remaining.clone() <= 0))
             {
                 break next_round.clone();
@@ -4602,7 +4033,7 @@ pub fn v1_shared_codec_derive(
                         crate::v1_compiler_emit_core_support::to_pascal(
                             (r.decl_name.clone()).to_string(),
                         ),
-                    ) && ((round.uncovered.clone().len() as i64) == 0))
+                    ) && ((round.uncovered.len() as i64) == 0))
                     {
                         Rc::new(vec![])
                     } else {
@@ -4618,7 +4049,7 @@ pub fn v1_shared_codec_derive(
                 .collect::<Vec<_>>(),
         );
         Rc::new(SharedCodecDerivation {
-            members: if ((round.uncovered.clone().len() as i64) > 0) {
+            members: if ((round.uncovered.len() as i64) > 0) {
                 v1_rt::rc_empty_set::<String>()
             } else {
                 round.members.clone()
@@ -4718,7 +4149,7 @@ pub fn v1_shared_codec_impl(
                                     })
                                     .collect::<Vec<_>>(),
                             );
-                            let payload = if ((fields.clone().len() as i64) == 0) {
+                            let payload = if ((fields.len() as i64) == 0) {
                                 "".to_string()
                             } else {
                                 [
@@ -4744,7 +4175,7 @@ pub fn v1_shared_codec_impl(
                     "enum ",
                     (qualified).as_str(),
                     " [",
-                    ((children.clone().len() as i64).to_string()).as_str(),
+                    ((children.len() as i64).to_string()).as_str(),
                     "] {\n",
                     (variants.clone().join(&"".to_string())).as_str(),
                     "    }",
@@ -4796,7 +4227,7 @@ pub fn v1_shared_codec_impl(
                     })
                     .collect::<Vec<_>>(),
                 );
-                let defaults = if ((markers.clone().len() as i64) == 0) {
+                let defaults = if ((markers.len() as i64) == 0) {
                     "".to_string()
                 } else {
                     [
@@ -4874,17 +4305,17 @@ pub fn v1_shared_codec_impls_source(
         } else {
             "// FAMILY ABSENT: this graph declares none of the derive roots (v1_shared_codec_family_in_graph),\n// so it stores no resolved program and the codec family is empty here.\n".to_string()
         };
-        let refusal =
-            if (family_in_graph.clone() && ((derivation.refused_roots.clone().len() as i64) > 0)) {
-                [
-                    "compile_error!(\"",
-                    (v1_shared_codec_refusal_text(derivation.clone())).as_str(),
-                    "\");\n",
-                ]
-                .concat()
-            } else {
-                "".to_string()
-            };
+        let refusal = if (family_in_graph.clone() && ((derivation.refused_roots.len() as i64) > 0))
+        {
+            [
+                "compile_error!(\"",
+                (v1_shared_codec_refusal_text(derivation.clone())).as_str(),
+                "\");\n",
+            ]
+            .concat()
+        } else {
+            "".to_string()
+        };
         let bodies = Rc::new(member_names.iter().cloned().map(|name| if ((crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), name.clone()).len() as i64) == 0) {
             Rc::new(vec![v1_trait_derive_refuse(["SHARED-CODEC DERIVE: member ", (name).as_str(), " names no type declaration in the graph."].concat())])
         } else {
@@ -4905,11 +4336,11 @@ if (owner_module.clone() == "".to_string()) {
 let param_names = Rc::new(item.params.clone().iter().cloned().map(|p| crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())).collect::<Vec<_>>());
 let is_coproduct = crate::v1_compiler_infer_types::is_coproduct_type(item.clone());
 let unused = Rc::new(param_names.iter().cloned().filter_map(|p| if !item.children.clone().iter().cloned().any(|child| child.children.clone().iter().cloned().any(|f| ((crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), crate::v1_std_core::field_node_type_expr(f.clone()))) != "PhantomData".to_string()) && v1_shared_codec_node_mentions(crate::v1_std_core::field_node_type_expr(f.clone()), p.clone(), source_indices.clone())))) { std::option::Option::Some(p) } else { std::option::Option::None }).collect::<Vec<_>>());
-let positional = (is_coproduct.clone() && item.children.clone().iter().cloned().any(|v| (((v.children.clone().len() as i64) == 1) && match v.children.clone().first().cloned() {
+let positional = (is_coproduct.clone() && item.children.clone().iter().cloned().any(|v| (((v.children.len() as i64) == 1) && match v.children.first().cloned() {
     Some(f) => (crate::v1_std_core::field_node_name_at(f.clone(), source_indices.clone()) == "0".to_string()),
     std::option::Option::None => false,
 })));
-if ((unused.clone().len() as i64) > 0) {
+if ((unused.len() as i64) > 0) {
                                     Rc::new(vec![v1_trait_derive_refuse(["SHARED-CODEC DERIVE: ", (name).as_str(), " carries an unused generic parameter outside its marker fields (no data names it); it cannot be stored."].concat())])
                                 } else {
                                     if positional.clone() {
@@ -4926,7 +4357,7 @@ if ((unused.clone().len() as i64) > 0) {
     std::option::Option::None => Rc::new(vec![v1_trait_derive_refuse(["SHARED-CODEC DERIVE: member ", (name).as_str(), " has a declaration this index cannot render."].concat())]),
 }).flat_map(v1_rt::take_owned).collect::<Vec<_>>())
         }).flat_map(v1_rt::take_owned).collect::<Vec<_>>());
-        ["// GENERATED by the shared-codec derive (v1.compiler.trait_derive_emit) -- do not edit.\n// One file, mounted into the crate the codec family belongs to -- v1-stage0-v1-infer for the\n// stage0 seed tree (gunbc.stage0.stage0_crate_partition stage0_resolved_program_codec_modules):\n// the crate whose re-export surface reaches every module the closure names, and the crate the\n// trait is local to, which is what coherence asks of implementations whose type arguments are\n// all foreign. Never the foundation crate (it cannot reference the layered crates the graph\n// types are declared in) and never the host shell (there the trait would be foreign too).\n// Family: the codec closure of the resolved-program roots (\n// gunbc.design_ruling.resolved_program_reuse_operator_ruled_2026_12_05, hold released by\n// resolved_program_store_host_wiring_hold_lifted_2026_12_09).\n", (absence_mark).as_str(), (uncovered_marks).as_str(), (refusal).as_str(), (if ((bodies.clone().len() as i64) == 0) {
+        ["// GENERATED by the shared-codec derive (v1.compiler.trait_derive_emit) -- do not edit.\n// One file, mounted into the crate the codec family belongs to -- v1-stage0-v1-infer for the\n// stage0 seed tree (gunbc.stage0.stage0_crate_partition stage0_resolved_program_codec_modules):\n// the crate whose re-export surface reaches every module the closure names, and the crate the\n// trait is local to, which is what coherence asks of implementations whose type arguments are\n// all foreign. Never the foundation crate (it cannot reference the layered crates the graph\n// types are declared in) and never the host shell (there the trait would be foreign too).\n// Family: the codec closure of the resolved-program roots (\n// gunbc.design_ruling.resolved_program_reuse_operator_ruled_2026_12_05, hold released by\n// resolved_program_store_host_wiring_hold_lifted_2026_12_09).\n", (absence_mark).as_str(), (uncovered_marks).as_str(), (refusal).as_str(), (if ((bodies.len() as i64) == 0) {
             "".to_string()
         } else {
             v1_shared_codec_rules()
@@ -4938,3 +4369,7 @@ if ((unused.clone().len() as i64) > 0) {
 pub struct FreeMonoidHandWrittenImpl;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FreeMonoidSerdeBoundAttr;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParameterInSignature;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParameterInCloneImpl;

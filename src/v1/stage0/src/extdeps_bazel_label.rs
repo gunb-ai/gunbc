@@ -248,7 +248,7 @@ pub fn parse_label_body(body: String, original: String) -> Rc<LabelParse> {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
         );
-        let part_count = (parts.clone().len() as i64);
+        let part_count = (parts.len() as i64);
         if (part_count.clone() > 2) {
             Rc::new(LabelParse::LabelRefused {
                 cause: Rc::new(LabelRefusal::MultipleColonSeparators {
@@ -257,14 +257,14 @@ pub fn parse_label_body(body: String, original: String) -> Rc<LabelParse> {
             })
         } else {
             {
-                let package_text_head = match parts.clone().first().cloned() {
+                let package_text_head = match parts.first().cloned() {
                     Some(v) => v.clone(),
                     std::option::Option::None => "".to_string(),
                 };
                 if (v1_rt::string_length(&package_text_head) == 0) {
                     {
                         let target_text = if (part_count.clone() == 2) {
-                            match parts.clone().last().cloned() {
+                            match parts.last().cloned() {
                                 Some(v) => v.clone(),
                                 std::option::Option::None => "".to_string(),
                             }
@@ -280,7 +280,7 @@ pub fn parse_label_body(body: String, original: String) -> Rc<LabelParse> {
 }),
     crate::extdeps_bazel_label::PackageSegmentsParse::PackageSegmentsOk { segments: segs, .. } => {
                         let target_text = if (part_count.clone() == 2) {
-                            match parts.clone().last().cloned() {
+                            match parts.last().cloned() {
     Some(v) => v.clone(),
     std::option::Option::None => "".to_string(),
 }

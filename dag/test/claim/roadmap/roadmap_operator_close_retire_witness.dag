@@ -381,6 +381,7 @@ test fn an_unmerged_pr_and_an_absent_pr_refuse_carrying_their_facts() -> Bool {
 }
 
 test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_child() -> Bool {
+  let child_node = test.claim.roadmap.roadmap_operator_close_retire_witness.operator_node("node-child")
   wet(fn_with: fn(instance) {
     match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
       instance: instance,
@@ -419,9 +420,9 @@ test fn a_merged_pr_close_lands_durably_reads_closed_on_reload_and_frees_its_chi
         })
         let parents = std.algebra.map_insert(std.algebra.empty_map(), "node-child", ["node-merged-ok" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId])
         let e6 = claim("a dependent becomes ready once the parent is accepted",
-          count(gunbc.roadmap.roadmap_authority.unmet_parents_in(n: operator_node("node-child"), parents: parents, accepted: accepted)) == 0)
+          count(gunbc.roadmap.roadmap_authority.unmet_parents_in(n: child_node, parents: parents, accepted: accepted)) == 0)
         let e7 = claim("with no acceptance the same child stays blocked",
-          count(gunbc.roadmap.roadmap_authority.unmet_parents_in(n: operator_node("node-child"), parents: parents, accepted: empty_set())) == 1)
+          count(gunbc.roadmap.roadmap_authority.unmet_parents_in(n: child_node, parents: parents, accepted: empty_set())) == 1)
         e1 && e2 && e3 && twin && e6 && e7 && e8
       }
       gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: r } => claim("the merged-PR close refused", false)

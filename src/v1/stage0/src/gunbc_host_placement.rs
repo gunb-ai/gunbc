@@ -16,7 +16,7 @@ pub fn without_initial_empty(parts: Rc<Vec<String>>) -> Rc<Vec<String>> {
         .iter()
         .cloned()
         .fold(Rc::new(vec![]), |kept: Rc<Vec<String>>, part: String| {
-            if (((kept.clone().len() as i64) == 0) && (part.clone() == "".to_string())) {
+            if (((kept.len() as i64) == 0) && (part.clone() == "".to_string())) {
                 kept.clone()
             } else {
                 v1_rt::rc_list_push(kept.clone(), part.clone())
@@ -123,7 +123,7 @@ let requested = match target.clone() {
     Some(name) => name.clone(),
     std::option::Option::None => remote_compile_target(),
 };
-if ((unserved.clone().len() as i64) > 0) {
+if ((unserved.len() as i64) > 0) {
                 Rc::new(CliCompilePlacement::CliCompileRefused {
     reason: ["a remote compile check reads --source-root dag --source-root src/v2 only, and this request names ", (unserved.clone().join(&", ".to_string())).as_str(), "; drop it, or pass --local to check here"].concat(),
 })

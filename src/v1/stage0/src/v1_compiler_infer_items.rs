@@ -83,7 +83,7 @@ pub struct ItemInfo {
 }
 
 pub fn item_is_effectful_callee(info: Rc<ItemInfo>) -> bool {
-    (((info.service_names.clone().len() as i64) > 0)
+    (((info.service_names.len() as i64) > 0)
         || ((item_resource_names(info.clone()).len() as i64) > 0))
 }
 
@@ -231,7 +231,7 @@ pub fn inferred_to_outputs(
                     }
                 } else {
                     if ((rt.connective.clone() == Connective::Conj)
-                        && ((rt.children.clone().len() as i64) == 0))
+                        && ((rt.children.len() as i64) == 0))
                     {
                         Rc::new(vec![])
                     } else {
@@ -267,7 +267,7 @@ pub fn item_kind(item: Rc<Node>) -> ItemKind {
                     ItemKind::ServiceItem
                 } else {
                     if ((item.body.clone() != std::option::Option::None)
-                        && ((item.params.clone().len() as i64) > 0))
+                        && ((item.params.len() as i64) > 0))
                     {
                         ItemKind::FnItem
                     } else {

@@ -87,7 +87,8 @@ fn emit_simple_expr(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderT
         v1.std.core.ExprLiteral { value: LitStr { value: text } } => v1.std.core.Text { value: text }
         _ => v1.std.core.Interpolation { expr: v1.std.core.arg_value(n: child) }
       })
-      emit_simple_string_interp(parts: ps, target: target, source_indices: source_indices)
+      emit_typed_string_interp_unified(parts: ps, target: target,
+        recurse: e => emit_simple_expr(expr: e, target: target, source_indices: source_indices))
     v1.std.core.ExprListLit =>
       match target {
         v1.compiler.artifact.Go => v1.compiler.emit_core_support.emit_error_expr(message: "list literal in simple expr not yet supported for Go", target: target)
@@ -105,42 +106,6 @@ fn emit_simple_expr(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderT
           concat("{", field_strs |> join(separator: ", "), "}")
       }
     _ => v1.compiler.emit_core_support.emit_error_expr(message: "unsupported simple expr in test/mock binding", target: target)
-  }
-}
-
-fn emit_simple_string_interp(parts: List<v1.std.core.StringPart>, target: v1.compiler.artifact.RenderTarget, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  let interp = spec.string_interp
-  let has_interpolations = parts |> any(p => match p { v1.std.core.Interpolation { expr: _ } => true  _ => false })
-  match interp.style {
-    v1.compiler.languages.FormatArgs { placeholder: ph } =>
-      let fmt_parts = parts |> map(p => match p {
-        v1.std.core.Text { value: v } =>
-          let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          let escaped = if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
-          InterpPart { format_segment: escaped, arg_expr: "" }
-        v1.std.core.Interpolation { expr: e } =>
-          InterpPart { format_segment: ph, arg_expr: emit_simple_expr(expr: e, target: target, source_indices: source_indices) }
-      })
-      let fmt_str = fmt_parts |> map(p => p.format_segment) |> join(separator: "")
-      let args = fmt_parts
-        |> map(p => p.arg_expr)
-        |> filter(a => a != "")
-      if args |> count == 0 {
-        v1.compiler.emit_core_support.apply_type_template1(template: interp.plain_template, arg0: fmt_str)
-      } else {
-        let args_str = args |> join(separator: ", ")
-        v1.compiler.emit_core_support.apply_type_template2(template: interp.format_template, arg0: fmt_str, arg1: args_str)
-      }
-    v1.compiler.languages.InlineExpr =>
-      let segments = parts |> map(p => match p {
-        v1.std.core.Text { value: v } =>
-          let base = v1.compiler.emit_core_support.escape_string_literal_body(s: v)
-          if has_interpolations { extdeps.languages.string_literal.apply_string_escape_pairs(s: base, pairs: interp.escape_pairs) } else { base }
-        v1.std.core.Interpolation { expr: e } =>
-          concat("{", emit_simple_expr(expr: e, target: target, source_indices: source_indices), "}")
-      })
-      v1.compiler.emit_core_support.apply_type_template1(template: interp.format_template, arg0: segments |> join(separator: ""))
   }
 }
 

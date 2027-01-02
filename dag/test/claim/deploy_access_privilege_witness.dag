@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data privilege_mutation_marker: String = "host-mutation-privilege-marker-7f3a"
 
 fn host_os_target() -> gunbc.host.host_effect.NodeControlPlane {
-  gunbc.host.host_effect.HostOs { node: srv1_host }
+  gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host }
 }
 
 test fn witness_modeled_unprivileged_fixture_is_denied() -> Bool {
@@ -72,7 +72,7 @@ test fn witness_unprivileged_mutation_directive_is_refused_terminal() -> Bool {
 }
 
 test fn witness_privileged_fixture_receipt_applies() -> Bool {
-  reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply_gated(
+  std.realization_reconcile.reconciliation_converged(r: gunbc.host.host_effect_realize.host_effect_apply_gated(
     access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
     target: host_os_target(),
     effect: gunbc.host.host_effect.Srv3ReceiptEmit { lines: [privilege_mutation_marker] },

@@ -16,19 +16,12 @@ fn read_paths() -> std.types.List<String> {
   [test.claim.test_request_reads_witness.first_path, test.claim.test_request_reads_witness.second_path, "dag/test/claim/reads_not_a_directory.dag", "README.md"]
 }
 
-fn read_candidate(path: String, content: String) -> gunbc.compute.test_selection.ClaimCandidate {
-  gunbc.compute.test_selection.classify_claim_candidate(path: path, content: content)
+fn read_file(path: String, content: String) -> gunbc.compute.test_selection.ClaimFile {
+  gunbc.compute.test_selection.ClaimFile { path: path, heads: v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: path, source: content) }
 }
 
-fn read_candidates() -> std.types.List<gunbc.compute.test_selection.ClaimCandidate> {
-  [test.claim.test_request_reads_witness.read_candidate(path: test.claim.test_request_reads_witness.first_path, content: test.claim.test_request_reads_witness.first_source), test.claim.test_request_reads_witness.read_candidate(path: test.claim.test_request_reads_witness.second_path, content: test.claim.test_request_reads_witness.second_source)]
-}
-
-fn read_marked() -> std.types.List<gunbc.compute.test_selection.MarkedFile> {
-  [
-    gunbc.compute.test_selection.MarkedFile { path: test.claim.test_request_reads_witness.first_path, names: gunbc.compute.test_selection.names_in_text(content: test.claim.test_request_reads_witness.first_source) },
-    gunbc.compute.test_selection.MarkedFile { path: test.claim.test_request_reads_witness.second_path, names: gunbc.compute.test_selection.names_in_text(content: test.claim.test_request_reads_witness.second_source) },
-  ]
+fn read_files() -> std.types.List<gunbc.compute.test_selection.ClaimFile> {
+  [test.claim.test_request_reads_witness.read_file(path: test.claim.test_request_reads_witness.first_path, content: test.claim.test_request_reads_witness.first_source), test.claim.test_request_reads_witness.read_file(path: test.claim.test_request_reads_witness.second_path, content: test.claim.test_request_reads_witness.second_source)]
 }
 
 fn read_claim_module(path: String, functions: std.types.List<std.types.NonEmptyStr>) -> gunbc.compute.remote_build.RemoteClaimModule {
@@ -70,7 +63,7 @@ fn read_answer_run() -> gunbc.compute.remote_build_client.RemoteTestRounds? {
     gunbc.compute.remote_build_client.RemoteTestPatternRefused { operand: _, cause: _ } => none
     gunbc.compute.remote_build_client.RemoteTestPatternsAdmitted { patterns } => {
       let answer = gunbc.compute.remote_build_client.remote_test_answer_after_reading(
-        patterns: patterns, commit: test.claim.test_request_reads_witness.read_commit, paths: test.claim.test_request_reads_witness.read_paths(), candidates: test.claim.test_request_reads_witness.read_candidates(), marked: test.claim.test_request_reads_witness.read_marked(),
+        patterns: patterns, commit: test.claim.test_request_reads_witness.read_commit, paths: test.claim.test_request_reads_witness.read_paths(), files: test.claim.test_request_reads_witness.read_files(),
         send: (operations, commit) => test.claim.test_request_reads_witness.read_send(operations: operations, commit: commit))
       std.optional.Present { value: answer.run }
     }

@@ -18,12 +18,12 @@ pub fn module_path_owner_binding_decide(
     owners: Rc<Vec<String>>,
 ) -> Rc<ModulePathBindingProjection> {
     {
-        let owner_count = (owners.clone().len() as i64);
+        let owner_count = (owners.len() as i64);
         if (owner_count.clone() == 0) {
             Rc::new(ModulePathBindingProjection::ModulePathBindingMiss)
         } else {
             if (owner_count.clone() == 1) {
-                match owners.clone().first().cloned() {
+                match owners.first().cloned() {
                     Some(owner) => Rc::new(ModulePathBindingProjection::ModulePathBindingHit {
                         owner: owner.clone(),
                     }),

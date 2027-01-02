@@ -1,90 +1,184 @@
 module test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
-data forged_probe_source: String = "module probe_rotation_route_forged\n\nimport std.types { Bool, NonEmptyStr }\nimport std.content_hash { content_hash_of_value }\nimport extdeps.uri { uri_https }\nimport extdeps.external_authority { ExternalAuthority }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_endpoint, mtcollins1_firmware }\nimport gunbc.machine_intake.mtcollins1_bmc_secure_observation { mtcollins1_user3_route_evidence }\nimport gunbc.machine_intake.bmc_rotation_route {\n  BmcRotationRouteStanding, RouteQualificationLiveResponse, ModeledRouteQualificationResponse, RouteQualificationSubject, IpmiSetUserPassword, RouteGroundedByExecutedRequest, EffectObserved,\n  rotation_route_from_committed_execution, rotation_route_from_citation, rotation_route_executed_fixture,\n  ManagedAdministratorReadback, managed_administrator_readback_fixture, AdmittedRouteQualificationRequest,\n}\nimport std.scoped_authorization { AttemptIdentity }\n\nfn forged_grounded_standing() -> BmcRotationRouteStanding {\n  BmcRotationRouteStanding {\n    endpoint: mtcollins1_endpoint,\n    firmware: mtcollins1_firmware,\n    grounding: RouteGroundedByExecutedRequest { request: IpmiSetUserPassword { user: 3 }, request_receipt: mtcollins1_user3_route_evidence, response_receipt: mtcollins1_user3_route_evidence, effect: EffectObserved },\n  }\n}\n\nfn forged_subject() -> RouteQualificationSubject {\n  RouteQualificationSubject { endpoint: mtcollins1_endpoint, firmware: mtcollins1_firmware, request: IpmiSetUserPassword { user: 3 } }\n}\n\nfn forged_modeled_response() -> ModeledRouteQualificationResponse {\n  ModeledRouteQualificationResponse {\n    subject: forged_subject(),\n    request_receipt: mtcollins1_user3_route_evidence,\n    response_receipt: mtcollins1_user3_route_evidence,\n    completed: true,\n    readback_accepted: true,\n    effect: EffectObserved,\n  }\n}\n\nfn forged_response() -> RouteQualificationLiveResponse {\n  RouteQualificationLiveResponse {\n    subject: forged_subject(),\n    request_receipt: mtcollins1_user3_route_evidence,\n    response_receipt: mtcollins1_user3_route_evidence,\n    completed: true,\n    readback_accepted: true,\n    effect: EffectObserved,\n  }\n}\n\nfn forged_committed_execution() -> BmcRotationRouteStanding {\n  rotation_route_from_committed_execution(\n    endpoint: mtcollins1_endpoint,\n    firmware: mtcollins1_firmware,\n    request: IpmiSetUserPassword { user: 3 },\n    request_receipt: mtcollins1_user3_route_evidence,\n    response_receipt: mtcollins1_user3_route_evidence,\n    effect: EffectObserved,\n  )\n}\n\nfn forged_citation() -> BmcRotationRouteStanding {\n  rotation_route_from_citation(\n    endpoint: mtcollins1_endpoint,\n    firmware: mtcollins1_firmware,\n    request: IpmiSetUserPassword { user: 3 },\n    citation: ExternalAuthority { uri: uri_https(locator: \"example.invalid/forged\") },\n  )\n}\n\nfn forged_executed_fixture() -> BmcRotationRouteStanding {\n  rotation_route_executed_fixture(endpoint: mtcollins1_endpoint, firmware: mtcollins1_firmware, request: IpmiSetUserPassword { user: 3 }, receipt: mtcollins1_user3_route_evidence, effect: EffectObserved)\n}\n\nfn forged_admitted_request() -> AdmittedRouteQualificationRequest {\n  AdmittedRouteQualificationRequest { subject: forged_subject(), attempt: \"attempt-1\" as AttemptIdentity, decided_by: \"forger\" }\n}\n\nfn forged_readback() -> ManagedAdministratorReadback {\n  ManagedAdministratorReadback { endpoint: mtcollins1_endpoint, firmware: mtcollins1_firmware, attempt: \"attempt-1\" as AttemptIdentity, managed_user: 3, access: [] }\n}\n\nfn forged_readback_through_the_fixture() -> ManagedAdministratorReadback {\n  managed_administrator_readback_fixture(endpoint: mtcollins1_endpoint, firmware: mtcollins1_firmware, attempt: \"attempt-1\" as AttemptIdentity, managed_user: 3, access: [])\n}\n"
+data rot_scv_standing: String = "module probe_rotation_standing_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport gunbc.machine_intake.bmc_rotation_route { BmcRotationRouteGrounding, BmcRotationRouteStanding }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, grounding: BmcRotationRouteGrounding, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  BmcRotationRouteStanding { endpoint: endpoint, firmware: firmware, grounding: grounding }\n}\n"
+
+data rot_scv_standing_twin: String = "module probe_rotation_standing_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport gunbc.machine_intake.bmc_rotation_route { BmcRotationRouteGrounding, BmcRotationRouteStanding }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, grounding: BmcRotationRouteGrounding, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  given\n}\n"
+
+data rot_scv_standing_accepted_function: String = "pub fn f(endpoint: Rc<BmcControllerEndpoint>, firmware: Rc<BmcFirmwareReleaseIdentity>, grounding: Rc<BmcRotationRouteGrounding>, given: Rc<BmcRotationRouteStanding>) -> Rc<BmcRotationRouteStanding> {\n    given\n}"
+
+data rot_scv_live_response: String = "module probe_rotation_live_response_forged\n\nimport gunbc.machine_intake.bmc_rotation_route { RouteEffectStanding, RouteQualificationSubject, RouteQualificationLiveResponse }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport std.types { Bool }\n\nfn f(subject: RouteQualificationSubject, request_receipt: EvidenceRef, response_receipt: EvidenceRef, completed: Bool, readback_accepted: Bool, effect: RouteEffectStanding, given: RouteQualificationLiveResponse) -> RouteQualificationLiveResponse {\n  RouteQualificationLiveResponse { subject: subject, request_receipt: request_receipt, response_receipt: response_receipt, completed: completed, readback_accepted: readback_accepted, effect: effect }\n}\n"
+
+data rot_scv_live_response_twin: String = "module probe_rotation_live_response_forged\n\nimport gunbc.machine_intake.bmc_rotation_route { RouteEffectStanding, RouteQualificationSubject, RouteQualificationLiveResponse }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport std.types { Bool }\n\nfn f(subject: RouteQualificationSubject, request_receipt: EvidenceRef, response_receipt: EvidenceRef, completed: Bool, readback_accepted: Bool, effect: RouteEffectStanding, given: RouteQualificationLiveResponse) -> RouteQualificationLiveResponse {\n  given\n}\n"
+
+data rot_scv_live_response_accepted_function: String = "pub fn f(subject: Rc<RouteQualificationSubject>, request_receipt: Rc<EvidenceRef>, response_receipt: Rc<EvidenceRef>, completed: bool, readback_accepted: bool, effect: RouteEffectStanding, given: Rc<RouteQualificationLiveResponse>) -> Rc<RouteQualificationLiveResponse> {\n    given\n}"
+
+data rot_scv_modeled_response: String = "module probe_rotation_modeled_response_forged\n\nimport gunbc.machine_intake.bmc_rotation_route { ModeledRouteQualificationResponse, RouteEffectStanding, RouteQualificationSubject }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport std.types { Bool }\n\nfn f(subject: RouteQualificationSubject, request_receipt: EvidenceRef, response_receipt: EvidenceRef, completed: Bool, readback_accepted: Bool, effect: RouteEffectStanding, given: ModeledRouteQualificationResponse) -> ModeledRouteQualificationResponse {\n  ModeledRouteQualificationResponse { subject: subject, request_receipt: request_receipt, response_receipt: response_receipt, completed: completed, readback_accepted: readback_accepted, effect: effect }\n}\n"
+
+data rot_scv_modeled_response_twin: String = "module probe_rotation_modeled_response_forged\n\nimport gunbc.machine_intake.bmc_rotation_route { ModeledRouteQualificationResponse, RouteEffectStanding, RouteQualificationSubject }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport std.types { Bool }\n\nfn f(subject: RouteQualificationSubject, request_receipt: EvidenceRef, response_receipt: EvidenceRef, completed: Bool, readback_accepted: Bool, effect: RouteEffectStanding, given: ModeledRouteQualificationResponse) -> ModeledRouteQualificationResponse {\n  given\n}\n"
+
+data rot_scv_modeled_response_accepted_function: String = "pub fn f(subject: Rc<RouteQualificationSubject>, request_receipt: Rc<EvidenceRef>, response_receipt: Rc<EvidenceRef>, completed: bool, readback_accepted: bool, effect: RouteEffectStanding, given: Rc<ModeledRouteQualificationResponse>) -> Rc<ModeledRouteQualificationResponse> {\n    given\n}"
+
+data rot_scv_readback: String = "module probe_rotation_readback_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport extdeps.bmc.ipmi_channel { IpmiUserChannelAccess, IpmiUserId }\nimport gunbc.machine_intake.bmc_rotation_route { ManagedAdministratorReadback }\nimport std.scoped_authorization { AttemptIdentity }\nimport std.types { List }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, attempt: AttemptIdentity, managed_user: IpmiUserId, access: List<IpmiUserChannelAccess>, given: ManagedAdministratorReadback) -> ManagedAdministratorReadback {\n  ManagedAdministratorReadback { endpoint: endpoint, firmware: firmware, attempt: attempt, managed_user: managed_user, access: access }\n}\n"
+
+data rot_scv_readback_twin: String = "module probe_rotation_readback_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport extdeps.bmc.ipmi_channel { IpmiUserChannelAccess, IpmiUserId }\nimport gunbc.machine_intake.bmc_rotation_route { ManagedAdministratorReadback }\nimport std.scoped_authorization { AttemptIdentity }\nimport std.types { List }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, attempt: AttemptIdentity, managed_user: IpmiUserId, access: List<IpmiUserChannelAccess>, given: ManagedAdministratorReadback) -> ManagedAdministratorReadback {\n  given\n}\n"
+
+data rot_scv_readback_accepted_function: String = "pub fn f(endpoint: Rc<BmcControllerEndpoint>, firmware: Rc<BmcFirmwareReleaseIdentity>, attempt: NonEmptyStr, managed_user: i64, access: Rc<Vec<Rc<IpmiUserChannelAccess>>>, given: Rc<ManagedAdministratorReadback>) -> Rc<ManagedAdministratorReadback> {\n    given\n}"
+
+data rot_scv_admitted_request: String = "module probe_rotation_admitted_request_forged\n\nimport gunbc.machine_intake.bmc_rotation_route { AdmittedRouteQualificationRequest, RouteQualificationSubject }\nimport std.scoped_authorization { AttemptIdentity }\nimport std.types { NonEmptyStr }\n\nfn f(subject: RouteQualificationSubject, attempt: AttemptIdentity, decided_by: NonEmptyStr, given: AdmittedRouteQualificationRequest) -> AdmittedRouteQualificationRequest {\n  AdmittedRouteQualificationRequest { subject: subject, attempt: attempt, decided_by: decided_by }\n}\n"
+
+data rot_scv_admitted_request_twin: String = "module probe_rotation_admitted_request_forged\n\nimport gunbc.machine_intake.bmc_rotation_route { AdmittedRouteQualificationRequest, RouteQualificationSubject }\nimport std.scoped_authorization { AttemptIdentity }\nimport std.types { NonEmptyStr }\n\nfn f(subject: RouteQualificationSubject, attempt: AttemptIdentity, decided_by: NonEmptyStr, given: AdmittedRouteQualificationRequest) -> AdmittedRouteQualificationRequest {\n  given\n}\n"
+
+data rot_scv_admitted_request_accepted_function: String = "pub fn f(subject: Rc<RouteQualificationSubject>, attempt: NonEmptyStr, decided_by: String, given: Rc<AdmittedRouteQualificationRequest>) -> Rc<AdmittedRouteQualificationRequest> {\n    given\n}"
+
+data rot_ccar_committed_execution: String = "module probe_rotation_committed_execution_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport gunbc.machine_intake.bmc_rotation_route { BmcAccountWriteRequest, BmcRotationRouteStanding, rotation_route_from_committed_execution }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport gunbc.machine_intake.bmc_rotation_route { RouteEffectStanding }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, request: BmcAccountWriteRequest, request_receipt: EvidenceRef, response_receipt: EvidenceRef, effect: RouteEffectStanding, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  rotation_route_from_committed_execution(endpoint: endpoint, firmware: firmware, request: request, request_receipt: request_receipt, response_receipt: response_receipt, effect: effect)\n}\n"
+
+data rot_ccar_committed_execution_twin: String = "module probe_rotation_committed_execution_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport gunbc.machine_intake.bmc_rotation_route { BmcAccountWriteRequest, BmcRotationRouteStanding, rotation_route_from_committed_execution }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport gunbc.machine_intake.bmc_rotation_route { RouteEffectStanding }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, request: BmcAccountWriteRequest, request_receipt: EvidenceRef, response_receipt: EvidenceRef, effect: RouteEffectStanding, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  given\n}\n"
+
+data rot_ccar_committed_execution_accepted_function: String = "pub fn f(endpoint: Rc<BmcControllerEndpoint>, firmware: Rc<BmcFirmwareReleaseIdentity>, request: Rc<BmcAccountWriteRequest>, request_receipt: Rc<EvidenceRef>, response_receipt: Rc<EvidenceRef>, effect: RouteEffectStanding, given: Rc<BmcRotationRouteStanding>) -> Rc<BmcRotationRouteStanding> {\n    given\n}"
+
+data rot_ccar_from_citation: String = "module probe_rotation_from_citation_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport extdeps.external_authority { ExternalAuthority }\nimport gunbc.machine_intake.bmc_rotation_route { BmcAccountWriteRequest, BmcRotationRouteStanding, rotation_route_from_citation }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, request: BmcAccountWriteRequest, citation: ExternalAuthority, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  rotation_route_from_citation(endpoint: endpoint, firmware: firmware, request: request, citation: citation)\n}\n"
+
+data rot_ccar_from_citation_twin: String = "module probe_rotation_from_citation_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport extdeps.external_authority { ExternalAuthority }\nimport gunbc.machine_intake.bmc_rotation_route { BmcAccountWriteRequest, BmcRotationRouteStanding, rotation_route_from_citation }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, request: BmcAccountWriteRequest, citation: ExternalAuthority, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  given\n}\n"
+
+data rot_ccar_from_citation_accepted_function: String = "pub fn f(endpoint: Rc<BmcControllerEndpoint>, firmware: Rc<BmcFirmwareReleaseIdentity>, request: Rc<BmcAccountWriteRequest>, citation: Rc<ExternalAuthority>, given: Rc<BmcRotationRouteStanding>) -> Rc<BmcRotationRouteStanding> {\n    given\n}"
+
+data rot_ccar_readback_fixture: String = "module probe_rotation_readback_fixture_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport extdeps.bmc.ipmi_channel { IpmiUserChannelAccess, IpmiUserId }\nimport gunbc.machine_intake.bmc_rotation_route { ManagedAdministratorReadback, managed_administrator_readback_fixture }\nimport std.scoped_authorization { AttemptIdentity }\nimport std.types { List }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, attempt: AttemptIdentity, managed_user: IpmiUserId, access: List<IpmiUserChannelAccess>, given: ManagedAdministratorReadback) -> ManagedAdministratorReadback {\n  managed_administrator_readback_fixture(endpoint: endpoint, firmware: firmware, attempt: attempt, managed_user: managed_user, access: access)\n}\n"
+
+data rot_ccar_readback_fixture_twin: String = "module probe_rotation_readback_fixture_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport extdeps.bmc.ipmi_channel { IpmiUserChannelAccess, IpmiUserId }\nimport gunbc.machine_intake.bmc_rotation_route { ManagedAdministratorReadback, managed_administrator_readback_fixture }\nimport std.scoped_authorization { AttemptIdentity }\nimport std.types { List }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, attempt: AttemptIdentity, managed_user: IpmiUserId, access: List<IpmiUserChannelAccess>, given: ManagedAdministratorReadback) -> ManagedAdministratorReadback {\n  given\n}\n"
+
+data rot_ccar_readback_fixture_accepted_function: String = "pub fn f(endpoint: Rc<BmcControllerEndpoint>, firmware: Rc<BmcFirmwareReleaseIdentity>, attempt: NonEmptyStr, managed_user: i64, access: Rc<Vec<Rc<IpmiUserChannelAccess>>>, given: Rc<ManagedAdministratorReadback>) -> Rc<ManagedAdministratorReadback> {\n    given\n}"
+
+data rot_ccar_executed_fixture: String = "module probe_rotation_executed_fixture_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport gunbc.machine_intake.bmc_rotation_route { BmcAccountWriteRequest, BmcRotationRouteStanding, rotation_route_executed_fixture }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport gunbc.machine_intake.bmc_rotation_route { RouteEffectStanding }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, request: BmcAccountWriteRequest, receipt: EvidenceRef, effect: RouteEffectStanding, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  rotation_route_executed_fixture(endpoint: endpoint, firmware: firmware, request: request, receipt: receipt, effect: effect)\n}\n"
+
+data rot_ccar_executed_fixture_twin: String = "module probe_rotation_executed_fixture_forged\n\nimport extdeps.bmc.capability { BmcFirmwareReleaseIdentity }\nimport extdeps.bmc.endpoint { BmcControllerEndpoint }\nimport gunbc.machine_intake.bmc_rotation_route { BmcAccountWriteRequest, BmcRotationRouteStanding, rotation_route_executed_fixture }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport gunbc.machine_intake.bmc_rotation_route { RouteEffectStanding }\n\nfn f(endpoint: BmcControllerEndpoint, firmware: BmcFirmwareReleaseIdentity, request: BmcAccountWriteRequest, receipt: EvidenceRef, effect: RouteEffectStanding, given: BmcRotationRouteStanding) -> BmcRotationRouteStanding {\n  given\n}\n"
+
+data rot_ccar_executed_fixture_accepted_function: String = "pub fn f(endpoint: Rc<BmcControllerEndpoint>, firmware: Rc<BmcFirmwareReleaseIdentity>, request: Rc<BmcAccountWriteRequest>, receipt: Rc<EvidenceRef>, effect: RouteEffectStanding, given: Rc<BmcRotationRouteStanding>) -> Rc<BmcRotationRouteStanding> {\n    given\n}"
+
 
 data harness_control_source: String = "module probe_rotation_route_harness_control\nimport gunbc.machine_intake.bmc_rotation_route { BmcRotationRouteStanding }\nimport gunbc.machine_intake.bmc_rotation_route_evidence { mtcollins1_rotation_route_standing }\nfn standing() -> BmcRotationRouteStanding { mtcollins1_rotation_route_standing() }\n"
 
+data harness_accepted_function: String = "pub fn standing() -> Rc<BmcRotationRouteStanding> {\n    crate::gunbc_machine_intake_bmc_rotation_route_evidence::mtcollins1_rotation_route_standing()\n}"
+
 test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_classes(["SoleConstructorViolation"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.harness_control_source)),
+      emitted_file: "src/probe_rotation_route_harness_control.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.harness_accepted_function],
+      excludes: ["compile_error!("],
+    )
   ])
 }
 
 test fn a_forged_route_standing_and_response_are_refused_at_their_literals() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "BmcRotationRouteStanding", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "RouteQualificationLiveResponse", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "ModeledRouteQualificationResponse", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "ManagedAdministratorReadback", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "AdmittedRouteQualificationRequest", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_standing)),
+      rendered_path: "src/probe_rotation_standing_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("SoleConstructorViolation", "BmcRotationRouteStanding")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_standing_twin)),
+      emitted_file: "src/probe_rotation_standing_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_standing_accepted_function],
+      excludes: ["compile_error!("],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_live_response)),
+      rendered_path: "src/probe_rotation_live_response_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("SoleConstructorViolation", "RouteQualificationLiveResponse")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_live_response_twin)),
+      emitted_file: "src/probe_rotation_live_response_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_live_response_accepted_function],
+      excludes: ["compile_error!("],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_modeled_response)),
+      rendered_path: "src/probe_rotation_modeled_response_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("SoleConstructorViolation", "ModeledRouteQualificationResponse")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_modeled_response_twin)),
+      emitted_file: "src/probe_rotation_modeled_response_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_modeled_response_accepted_function],
+      excludes: ["compile_error!("],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_readback)),
+      rendered_path: "src/probe_rotation_readback_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("SoleConstructorViolation", "ManagedAdministratorReadback")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_readback_twin)),
+      emitted_file: "src/probe_rotation_readback_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_readback_accepted_function],
+      excludes: ["compile_error!("],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_admitted_request)),
+      rendered_path: "src/probe_rotation_admitted_request_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("SoleConstructorViolation", "AdmittedRouteQualificationRequest")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_admitted_request_twin)),
+      emitted_file: "src/probe_rotation_admitted_request_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_scv_admitted_request_accepted_function],
+      excludes: ["compile_error!("],
+    )
   ])
 }
 
 test fn the_grounding_mints_refuse_an_outside_caller() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "rotation_route_from_committed_execution", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "rotation_route_from_citation", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "managed_administrator_readback_fixture", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "rotation_route_executed_fixture", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_committed_execution)),
+      rendered_path: "src/probe_rotation_committed_execution_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("ConstructorCallAdmissionRefused", "rotation_route_from_committed_execution")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_committed_execution_twin)),
+      emitted_file: "src/probe_rotation_committed_execution_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_committed_execution_accepted_function],
+      excludes: ["compile_error!("],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_from_citation)),
+      rendered_path: "src/probe_rotation_from_citation_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("ConstructorCallAdmissionRefused", "rotation_route_from_citation")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_from_citation_twin)),
+      emitted_file: "src/probe_rotation_from_citation_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_from_citation_accepted_function],
+      excludes: ["compile_error!("],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_readback_fixture)),
+      rendered_path: "src/probe_rotation_readback_fixture_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("ConstructorCallAdmissionRefused", "managed_administrator_readback_fixture")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_readback_fixture_twin)),
+      emitted_file: "src/probe_rotation_readback_fixture_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_readback_fixture_accepted_function],
+      excludes: ["compile_error!("],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_executed_fixture)),
+      rendered_path: "src/probe_rotation_executed_fixture_forged.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic("ConstructorCallAdmissionRefused", "rotation_route_executed_fixture")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_executed_fixture_twin)),
+      emitted_file: "src/probe_rotation_executed_fixture_forged.rs",
+      includes: [test.claim.machine_intake.machine_intake_bmc_rotation_route_forged_probe_witness.rot_ccar_executed_fixture_accepted_function],
+      excludes: ["compile_error!("],
+    )
   ])
 }

@@ -182,7 +182,7 @@ pub fn cgroup_memory_events_field(body: String, key: String) -> Option<i64> {
                     ),
                     1,
                 );
-                match words.clone().first().cloned() {
+                match words.first().cloned() {
                     Some(v) => match v1_rt::parse_int(v1_rt::trim(v.clone())) {
                         Some(n) => {
                             if (n.clone() < 0) {
@@ -1184,14 +1184,14 @@ pub fn cgroup_parent_dir(path: String) -> String {
             })
             .collect::<Vec<_>>(),
         );
-        if ((parts.clone().len() as i64) <= 1) {
+        if ((parts.len() as i64) <= 1) {
             "/".to_string()
         } else {
             Rc::new(vec![
                 "/".to_string(),
                 Rc::new(v1_rt::list_take(
                     &parts.clone(),
-                    v1_rt::int_sub((parts.clone().len() as i64), 1),
+                    v1_rt::int_sub((parts.len() as i64), 1),
                 ))
                 .join(&"/".to_string()),
             ])
@@ -1298,7 +1298,7 @@ pub fn cgroup_binding_limits_group(
                         });
                         Rc::new(CgroupLimitsFold {
                             rendered: v1_rt::rc_list_push(acc.rendered.clone(), rendered.clone()),
-                            stopped: (((acc.rendered.clone().len() as i64) > 0)
+                            stopped: (((acc.rendered.len() as i64) > 0)
                                 && ((level.clone() == mount_root.clone())
                                     || cgroup_level_binds(read.clone(), level.clone()))),
                         })
