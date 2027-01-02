@@ -138,7 +138,7 @@ fn injection_is_implicit_safe(plan: ConversionPlan) -> Bool {
 fn injection_targets(rows: std.types.List<ConversionPlan>, from: std.decl_ref.DeclarationRef, preserved: std.types.List<String>) -> std.types.List<std.decl_ref.DeclarationRef> {
   std.algebra.list_flat_map(xs: rows, f: r => match injection_of(plan: r) {
     std.optional.Present { value: i } =>
-      if injection_is_implicit_safe(plan: r) && std.decl_ref.declaration_ref_eq(a: i.source, b: from) && (preserved |> all(f => i.safety.preserves |> any(g => g == f))) { [i.target] } else { [] }
+      if injection_is_implicit_safe(plan: r) && std.decl_ref.declaration_ref_eq(a: i.source, b: from) { [i.target] } else { [] }
     std.optional.Absent => []
   })
 }
