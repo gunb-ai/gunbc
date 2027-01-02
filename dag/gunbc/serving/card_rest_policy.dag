@@ -4,6 +4,9 @@ module gunbc.serving.card_rest_policy
 type PolicyStanding
   = Proposed
   | Approved { ruling: std.decl_ref.DeclarationRef }
+  | KeptAsItRuns { ruling: std.decl_ref.DeclarationRef }
+
+type HelperKept { machine: String, ruling: std.decl_ref.DeclarationRef }
 
 data card_rest_policy: product.part_rest.RestPolicy = product.part_rest.RestPolicy {
   wake_delay_at_most: std.measure.millisecond(count: 100),
@@ -22,3 +25,12 @@ fn standing_of(policy: product.part_rest.RestPolicy, approval: Approval) -> Poli
 }
 
 data card_rest_policy_standing: PolicyStanding = standing_of(policy: card_rest_policy, approval: card_rest_approval)
+
+data helpers_kept: std.types.List<HelperKept> = [HelperKept { machine: "ken", ruling: gunbc.design_ruling.ken_keeps_its_card_rest_helper_2027_01_02.ken_keeps_its_card_rest_helper_2027_01_02.reference }]
+
+fn standing_on(machine: String) -> PolicyStanding {
+  match filter(helpers_kept, k => k.machine == machine).first() {
+    std.optional.Present { value: k } => KeptAsItRuns { ruling: k.ruling }
+    std.optional.Absent => card_rest_policy_standing
+  }
+}

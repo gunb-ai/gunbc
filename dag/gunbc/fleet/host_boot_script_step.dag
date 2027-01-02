@@ -94,6 +94,16 @@ fn planned_file_standing(planned: gunbc.runner.runner_host_file_converge.FleetHo
   }
 }
 
+data states_told_with_0: std.types.List<String> = ["enabled-runtime", "alias", "static", "indirect", "generated", "transient"]
+data states_told_with_1: std.types.List<String> = ["linked", "linked-runtime", "masked", "masked-runtime", "disabled", "bad"]
+
+fn says_not_enabled(unit: std.types.NonEmptyStr, exit: Int, state: String, error: String) -> Bool {
+  (exit == 0 && any(states_told_with_0, s => s == state))
+    || (exit == 1 && any(states_told_with_1, s => s == state))
+    || (exit == 4 && state == "not-found")
+    || (exit == 1 && state == "" && string_contains(s: error, pattern: join(["unit file state for ", unit as String, ": No such file or directory"], "")))
+}
+
 fn enabled_standing(unit: std.types.NonEmptyStr, leg: gunbc.host_command_binding.HostLeg) -> BootFilesStanding {
   match leg {
     gunbc.host_command_binding.LegNotDispatched { reason: r } => BootFilesNotRead { cause: join([unit as String, ": never sent: ", r], "") }
@@ -101,8 +111,8 @@ fn enabled_standing(unit: std.types.NonEmptyStr, leg: gunbc.host_command_binding
     gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } => {
       let state = std.algebra.trim(s: o)
       if x == 0 && state == "enabled" { BootFilesInPlace }
-      else if state != "" || string_contains(s: e, pattern: "No such file") { BootFilesDiffer { what: concat(unit as String, " is not enabled") } }
-      else { BootFilesNotRead { cause: join([unit as String, ": is-enabled ended with ", to_string(x), ": ", e], "") } }
+      else if says_not_enabled(unit: unit, exit: x, state: state, error: e) { BootFilesDiffer { what: concat(unit as String, " is not enabled") } }
+      else { BootFilesNotRead { cause: join([unit as String, ": is-enabled ended with ", to_string(x), ": ", state, e], "") } }
     }
   }
 }

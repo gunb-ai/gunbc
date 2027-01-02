@@ -315,9 +315,11 @@ test fn the_command_follows_from_the_recordings() -> Bool {
 
 fn converged_without_cards(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool) -> gunbc.fleet.host_boot_script_step.HostStepReport { converged_with_unit(d: d, command: command, at_boot: at_boot, unit: "ExecStart=gpu-rest.py 86 a,P8,5000\nRestart=on-failure\n") }
 
-fn converged_with_unit(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool, unit: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+fn converged_with_unit(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool, unit: String) -> gunbc.fleet.host_boot_script_step.HostStepReport { converged_standing(standing: gunbc.serving.card_rest_policy.card_rest_policy_standing, d: d, command: command, at_boot: at_boot, unit: unit) }
+
+fn converged_standing(standing: gunbc.serving.card_rest_policy.PolicyStanding, d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool, unit: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
   gunbc.fleet.part_rest_converge.converge_rest(
-    desired: d, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
+    desired: d, standing: standing,
     inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: d, files: fn() { if at_boot { gunbc.fleet.host_boot_script_step.BootFilesInPlace } else { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "not enabled" } } }, run: fn(argv) { if any(argv, a => a == "cat") { answered(code: 0, out: unit) } else if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: command) } }) },
     apply: nothing_applied,
   )
@@ -379,6 +381,18 @@ fn withdrawn_when(ps: gunbc.host_command_binding.HostLeg, enabled: gunbc.host_co
   ).text
 }
 
+data unclear_answers: std.types.List<gunbc.host_command_binding.HostLeg> = [
+  failed(code: 255, out: "enabled\n", why: "connection lost"),
+  failed(code: 1, out: "", why: "Failed to connect to bus: No such file or directory"),
+  failed(code: 255, out: "disabled\n", why: ""),
+  failed(code: 0, out: "disabled\n", why: ""),
+  failed(code: 1, out: "a word nobody knows\n", why: ""),
+]
+
+fn unit_unread(cat: gunbc.host_command_binding.HostLeg) -> Bool {
+  match gunbc.fleet.part_rest_converge.configured_by(leg: cat) { gunbc.fleet.part_rest_converge.ConfigurationUnread { cause: _ } => true  _ => false }
+}
+
 fn healthy_but(enabled: gunbc.host_command_binding.HostLeg) -> String {
   converged(
     standing: gunbc.serving.card_rest_policy.card_rest_policy_standing, command: wanted_command, level: "P8",
@@ -397,5 +411,23 @@ test fn a_question_that_failed_is_not_an_absence() -> Bool {
     && withdrawn_when(ps: absent, enabled: failed(code: 1, out: "", why: "no bus")) == "rest: NOT SETTLED: its files were not read: gpu-rest.service: is-enabled ended with 1: no bus"
     && healthy_but(enabled: enabled) == "rest: as desired"
     && healthy_but(enabled: failed(code: 1, out: "", why: "no bus")) == "rest: NOT SETTLED: its files were not read: gpu-rest.service: is-enabled ended with 1: no bus"
-    && healthy_but(enabled: failed(code: 1, out: "disabled\\n", why: "")) == applied
+    && healthy_but(enabled: failed(code: 1, out: "disabled\n", why: "")) == applied
+    && healthy_but(enabled: failed(code: 1, out: "", why: "Failed to get unit file state for gpu-rest.service: No such file or directory")) == applied
+    && !any(unclear_answers, a => healthy_but(enabled: a) == applied || healthy_but(enabled: a) == "rest: as desired" || withdrawn_when(ps: absent, enabled: a) == applied || withdrawn_when(ps: absent, enabled: a) == "rest: as desired")
+    && !unit_unread(cat: failed(code: 1, out: "", why: "cat: /etc/systemd/system/gpu-rest.service: No such file or directory"))
+    && unit_unread(cat: failed(code: 1, out: "", why: "sudo: cat: No such file or directory"))
+    && unit_unread(cat: failed(code: 255, out: "", why: "connection lost"))
+}
+
+fn converged_on(machine: String, command: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  let ken = gunbc.fleet.part_rest_converge.desired_rest(machine: "ken", planned: gunbc.fleet.part_rest_converge.fleet_rests())
+  let helper = join(["gpu-rest.py 86 ", join(ken.refused, " ")], "")
+  converged_standing(standing: gunbc.serving.card_rest_policy.standing_on(machine: machine), d: ken, command: if command == "" { "" } else { helper }, at_boot: true, unit: join(["ExecStart=", helper, "\n"], ""))
+}
+
+test fn a_helper_the_operator_keeps_is_neither_removed_nor_called_fine_when_it_stops() -> Bool {
+  let applied = "rest: REFUSED at apply: reached"
+  converged_on(machine: "ken", command: "runs").holds && converged_on(machine: "ken", command: "runs").text != applied
+    && !converged_on(machine: "ken", command: "").holds && converged_on(machine: "ken", command: "").text != applied
+    && converged_on(machine: "dan", command: "runs").text == applied
 }
