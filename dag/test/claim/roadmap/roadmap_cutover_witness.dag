@@ -183,6 +183,7 @@ test fn an_acceptance_already_recorded_refuses_naming_its_identity() -> Bool {
 }
 
 test fn an_acceptance_outside_the_closed_set_does_not_stop_the_attempt() -> Bool {
+  let retire_roster_values = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let other = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(
     e: gunbc.roadmap.roadmap_model.AcceptanceRecorded {
       receipt: precheck_receipt(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210") })
@@ -191,12 +192,12 @@ test fn an_acceptance_outside_the_closed_set_does_not_stop_the_attempt() -> Bool
   let unrelated = is_admitted(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
     history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210")),
-    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
+    retire_roster: retire_roster_values,
     accept_roster: closed_set))
   let mirrored = refusals_of(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_decide(
     retired: precheck_retired([]),
     history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: precheck_events(identity: "rn_FIXTURE_PRECHECK_UNTOUCHED", digest: "fedcba9876543210")),
-    retire_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
+    retire_roster: retire_roster_values,
     accept_roster: concat([other], closed_set)))
   outside
     && unrelated
@@ -226,13 +227,14 @@ test fn an_empty_migration_roster_refuses_instead_of_skipping_the_step() -> Bool
 }
 
 test fn the_report_names_every_roster_node_only_when_the_attempt_is_admitted() -> Bool {
+  let listed_roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let admitted = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(
     decision: gunbc.roadmap.roadmap_cutover_cli.PrecheckAdmitted { retired_live: [], acceptances_live: [] })
   let refused = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_precheck_document(
     decision: gunbc.roadmap.roadmap_cutover_cli.PrecheckRefused { refusals: ["the log refused this read"] })
   let every_node_listed = count(filter(
-    gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster(),
-    n => std.algebra.string_contains(s: admitted, pattern: n))) == count(gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+    listed_roster,
+    n => std.algebra.string_contains(s: admitted, pattern: n))) == count(listed_roster)
   every_node_listed
     && std.algebra.string_contains(s: admitted, pattern: "ACCEPTANCE CLOSED SET:")
     && std.algebra.string_contains(s: refused, pattern: "REFUSED")
@@ -282,23 +284,25 @@ fn gate_admits(gate: gunbc.roadmap.roadmap_cutover_cli.RoadmapCutoverMigrationGa
 }
 
 test fn a_migration_write_without_a_precheck_report_is_refused_naming_its_node() -> Bool {
+  let the_roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Absent,
-    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
-    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: the_roster },
+    model_roster: the_roster)
   !gate_admits(gate: gate)
     && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: rostered_identity())
     && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
 }
 
 test fn a_report_that_refused_never_admits_a_migration_write() -> Bool {
+  let the_roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let text = refused_report()
   let retired = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: text },
-    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
-    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: the_roster },
+    model_roster: the_roster)
   let identity = match gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities().first() {
     Present { value: i } => i
     Absent => "nothing-in-the-closed-set"
@@ -321,11 +325,12 @@ test fn the_admitted_report_admits_every_node_the_model_rosters() -> Bool {
 }
 
 test fn a_retirement_the_admitted_roster_does_not_name_is_refused() -> Bool {
+  let the_roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: "a-node-the-model-never-rostered",
     report_text: Present { value: admitted_report() },
-    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
-    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: the_roster },
+    model_roster: the_roster)
   !gate_admits(gate: gate)
     && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "does not name it")
 }
@@ -343,10 +348,11 @@ test fn a_roster_the_model_does_not_hold_is_refused_wholesale() -> Bool {
 }
 
 test fn a_roster_of_blank_or_multi_token_lines_is_refused_as_not_a_roster() -> Bool {
+  let named = test.claim.roadmap.roadmap_cutover_witness.rostered_identity()
   let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
-    node: rostered_identity(),
+    node: named,
     report_text: Present { value: admitted_report() },
-    roster_lines: Present { value: ["", "two tokens here", rostered_identity()] },
+    roster_lines: Present { value: ["", "two tokens here", named] },
     model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
   !gate_admits(gate: gate)
     && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "not a roster")
@@ -419,14 +425,15 @@ test fn the_report_opens_with_the_verdict_the_doors_parse() -> Bool {
 }
 
 test fn prose_alone_never_admits_a_migration_write() -> Bool {
+  let the_roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let prose = join([
     "ROADMAP EVENT-LOG CUTOVER — PRE-WRITE PRECHECK\n",
     "ADMITTED — none of the migration's own facts is live yet; the appends may run\n"], "")
   let retired = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: prose },
-    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
-    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: the_roster },
+    model_roster: the_roster)
   let closed_set = gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identities()
   let identity = match closed_set.first() {
     Present { value: i } => i
@@ -440,11 +447,12 @@ test fn prose_alone_never_admits_a_migration_write() -> Bool {
 }
 
 test fn a_document_that_is_not_a_precheck_report_is_refused_as_unreadable() -> Bool {
+  let the_roster = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster()
   let gate = gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_migration_gate_decide_retirement(
     node: rostered_identity(),
     report_text: Present { value: "the migration is admitted, trust me\n" },
-    roster_lines: Present { value: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster() },
-    model_roster: gunbc.roadmap.roadmap_cutover_cli.roadmap_cutover_retirement_roster())
+    roster_lines: Present { value: the_roster },
+    model_roster: the_roster)
   !gate_admits(gate: gate)
     && std.algebra.string_contains(s: gate_detail(gate: gate), pattern: "un-checked")
     && rostered_identity() != ""

@@ -53,19 +53,21 @@ fn all_approved(plan: gunbc.roadmap.roadmap_review_function.ReviewPlan) -> std.t
 }
 
 test fn the_roster_is_derived_with_unique_identities_and_a_content_revision() -> Bool {
+  let the_subject = test.claim.roadmap.roadmap_review_function_witness.subject()
+  let plan_revision = gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria)
   gunbc.roadmap.roadmap_review_criteria.review_criterion_identities_are_unique()
     && count(gunbc.roadmap.roadmap_review_criteria.review_criteria) >= 6
     && (match gunbc.roadmap.roadmap_review_criteria.review_criterion_by_key(key: "conformance-extdeps") {
       std.optional.Present { value: c } => match c.ground { gunbc.roadmap.roadmap_review_criteria.GroundedOnDesignProposition { proposition_id } => proposition_id == "conformance"  gunbc.roadmap.roadmap_review_criteria.GroundedOnTheNodeContract => false }
       std.optional.Absent => false
     })
-    && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) == gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria)
-    && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: filter(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key != "fail-closed"))
-    && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria) != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => match c.ground {
+    && plan_revision == gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria)
+    && plan_revision != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: filter(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key != "fail-closed"))
+    && plan_revision != gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: the_subject, criteria: map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => match c.ground {
       gunbc.roadmap.roadmap_review_criteria.GroundedOnDesignProposition { proposition_id } => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, answer: c.answer, question: c.question, tells: c.tells, proposition_id: proposition_id)
       gunbc.roadmap.roadmap_review_criteria.GroundedOnTheNodeContract => gunbc.roadmap.roadmap_review_criteria.defect_criterion(part: c.key, answer: c.answer, question: c.question, tells: c.tells, proposition_id: "node-contract")
     }))
-    && gunbc.roadmap.roadmap_review_function.review_plan_revision_of(subject: subject(), criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria).length() == 16
+    && plan_revision.length() == 16
 }
 
 test fn the_how_to_work_criterion_carries_the_transactional_tells() -> Bool {
@@ -93,11 +95,12 @@ test fn the_plan_hands_each_call_only_its_own_question() -> Bool {
 
 test fn the_join_keeps_the_plan_as_denominator_and_refuses_foreign_or_duplicate_observations() -> Bool {
   let p = plan()
+  let the_approved = test.claim.roadmap.roadmap_review_function_witness.all_approved(plan: p)
   let two = [obs(plan: p, key: "fail-closed", text: approve_text()), obs(plan: p, key: "single-authority", text: approve_text())]
   let subset = gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: two)
-  let full = gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: all_approved(plan: p))
-  let unknown = gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: concat(all_approved(plan: p), [obs(plan: p, key: "no-such-criterion", text: approve_text())]))
-  let dup = gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: concat(all_approved(plan: p), [obs(plan: p, key: "fail-closed", text: approve_text())]))
+  let full = gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: the_approved)
+  let unknown = gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: concat(the_approved, [test.claim.roadmap.roadmap_review_function_witness.obs(plan: p, key: "no-such-criterion", text: test.claim.roadmap.roadmap_review_function_witness.approve_text())]))
+  let dup = gunbc.roadmap.roadmap_review_function.review_aggregate(plan: p, observations: concat(the_approved, [test.claim.roadmap.roadmap_review_function_witness.obs(plan: p, key: "fail-closed", text: test.claim.roadmap.roadmap_review_function_witness.approve_text())]))
   let foreign = gunbc.roadmap.roadmap_review_function.ReviewObservation { call_id: "fail-closed", subject_id: "n1@ccc", plan_revision: p.revision, source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve_text() }, process: gunbc.worker_lifecycle.WorkerProcessAbsent }
   let stale = gunbc.roadmap.roadmap_review_function.ReviewObservation { call_id: "fail-closed", subject_id: gunbc.roadmap.roadmap_review_function.review_subject_id(s: p.subject), plan_revision: "0000000000000000", source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve_text() }, process: gunbc.worker_lifecycle.WorkerProcessAbsent }
   (match subset.reconciliation.state { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => true  _ => false })
@@ -445,8 +448,9 @@ test fn control9_changed_base_with_an_unchanged_roster_refuses_the_stale_review(
 
 test fn control10_unchanged_declared_inputs_still_reuse_the_review() -> Bool {
   let reach = gunbc.roadmap.roadmap_review_criteria.ReachedModules { modules: ["std.temporal_effect"] }
-  let first = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject_window(base: "aaa", head: "bbb", closure: reach))
-  let again = gunbc.roadmap.roadmap_review_function.review_plan(subject: subject_window(base: "aaa", head: "bbb", closure: reach))
+  let the_window = test.claim.roadmap.roadmap_review_function_witness.subject_window(base: "aaa", head: "bbb", closure: reach)
+  let first = gunbc.roadmap.roadmap_review_function.review_plan(subject: the_window)
+  let again = gunbc.roadmap.roadmap_review_function.review_plan(subject: the_window)
   first.revision == again.revision
     && gunbc.roadmap.roadmap_review_function.subject_computation_of(s: first.subject) == gunbc.roadmap.roadmap_review_function.subject_computation_of(s: again.subject)
     && gunbc.roadmap.roadmap_review_function.review_subject_window_is_established(s: again.subject)
