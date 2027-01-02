@@ -212,8 +212,8 @@ test fn work_whose_original_test_falls_on_main_is_proven_only_if_the_test_still_
     && at_merge_kept(with_work: "pass", without: "fail", kept: fail(ran: [])) == "proven if unchanged: old name"
 }
 
-fn file_of(path: String, names: std.types.List<String>) -> gunbc.compute.test_selection.ClaimFile {
-  gunbc.compute.test_selection.ClaimFile { path: path, heads: std.module_heads.ModuleHeadsRead { module_path: "", declarations: map(names, n => std.module_heads.ModuleHeadDeclaration { name: n, is_function: true, is_test: true }), body_refusal: none } }
+fn file_of(path: String, names: std.types.List<String>, torn: String? = none) -> gunbc.compute.test_selection.ClaimFile {
+  gunbc.compute.test_selection.ClaimFile { path: path, heads: std.module_heads.ModuleHeadsRead { module_path: "", declarations: map(names, n => std.module_heads.ModuleHeadDeclaration { name: n, is_function: true, is_test: true }), body_refusal: torn } }
 }
 
 fn torn_answer(asked: gunbc.roadmap.piece_judge.Target) -> String {
@@ -221,9 +221,9 @@ fn torn_answer(asked: gunbc.roadmap.piece_judge.Target) -> String {
     modules: [], unfound: [asked.label], files: [gunbc.compute.test_selection.ClaimFile { path: entry, heads: std.module_heads.ModuleHeadsRefused { cause: "u.dag:2:1: expected" } }] }))
 }
 
-fn file_answer(asked: gunbc.roadmap.piece_judge.Target, names: std.types.List<String>, cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, unfound: std.types.List<String> = []) -> String {
+fn file_answer(asked: gunbc.roadmap.piece_judge.Target, names: std.types.List<String>, cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, unfound: std.types.List<String> = [], torn: String? = none) -> String {
   word(r: gunbc.roadmap.piece_judge.read_answer(target: asked, asked: asked, answer: gunbc.roadmap.piece_judge.Sent {
-    modules: if count(cs) == 0 { [] } else { [answer(at: entry, reading: claims(cs: cs))] }, unfound: unfound, files: [file_of(path: entry, names: names)] }))
+    modules: if count(cs) == 0 { [] } else { [answer(at: entry, reading: claims(cs: cs))] }, unfound: unfound, files: [file_of(path: entry, names: names, torn: torn)] }))
 }
 
 test fn a_whole_file_is_proof_only_when_every_name_in_it_has_a_result() -> Bool {
@@ -232,6 +232,15 @@ test fn a_whole_file_is_proof_only_when_every_name_in_it_has_a_result() -> Bool 
     && file_answer(asked: whole(), names: ["b", "c"], cs: [broke(name: "b")]) == "unread"
     && file_answer(asked: whole(), names: ["b", "b"], cs: [held(name: "b")]) == "unread"
     && file_answer(asked: one(), names: ["b", "c"], cs: [broke(name: "b")]) == "fail"
+}
+
+fn part_answer(cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, torn: String?) -> String { file_answer(asked: whole(), names: ["b", "c"], cs: cs, torn: torn) }
+
+test fn a_file_read_only_in_part_never_passes_whole() -> Bool {
+  let torn = Present { value: "w.dag:4:1: expected" }
+  part_answer(cs: [held(name: "b"), held(name: "c")], torn: none) == "pass" && part_answer(cs: [held(name: "b"), held(name: "c")], torn: torn) == "unread"
+    && part_answer(cs: [held(name: "b"), broke(name: "c")], torn: torn) == "unread"
+    && part_answer(cs: [ended(name: "b", outcome: "ClosureDiagnostics"), ended(name: "c", outcome: "ClosureDiagnostics")], torn: torn) == "fail"
 }
 
 test fn a_test_is_missing_only_when_its_file_never_names_it() -> Bool {

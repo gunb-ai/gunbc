@@ -56,7 +56,9 @@ pub(crate) fn module_heads(file: &str, source: &str) -> Rc<ModuleHeads> {
 /// The names of the declarations carrying the authored `test` marker, in source order.
 pub(crate) fn marked_names(heads: Rc<ModuleHeads>) -> Result<Vec<String>, String> {
     match &*marked_tests(heads) {
-        MarkedTests::MarkedTestNames { names } => Ok(names.iter().cloned().collect()),
+        MarkedTests::AllMarkedTests { names } | MarkedTests::SomeMarkedTests { names, .. } => {
+            Ok(names.iter().cloned().collect())
+        }
         MarkedTests::MarkedTestsUnreadable { cause } => Err(cause.clone()),
     }
 }

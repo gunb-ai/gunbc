@@ -38,8 +38,10 @@ fn claim_file(path: String, content: String) -> gunbc.compute.test_selection.Cla
   gunbc.compute.test_selection.ClaimFile { path: path, heads: v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: path, source: content) }
 }
 
+fn marked_in(content: String) -> std.module_heads.MarkedTests { std.module_heads.marked_tests(heads: claim_file(path: "dag/test/claim/m.dag", content: content).heads) }
+
 fn tests_in(content: String) -> std.types.List<String>? {
-  gunbc.compute.test_selection.claim_file_tests(file: claim_file(path: "dag/test/claim/m.dag", content: content))
+  match marked_in(content: content) { std.module_heads.AllMarkedTests { names } => std.optional.Present { value: names }  _ => none }
 }
 
 fn reads_no_test(content: String) -> Bool {
@@ -273,8 +275,7 @@ test fn a_string_that_ends_in_the_word_test_names_no_test() -> Bool {
 
 test fn a_test_the_broken_file_hides_is_never_read_as_no_test() -> Bool {
   let file = claim_file(path: "dag/test/claim/solo.dag", content: "module test.claim.solo\ndata n: Int = 1 test fn hidden() -> Bool \{ false \}\nfn broken() -> Bool \{ let = true \}\n")
-  gunbc.compute.test_selection.claim_file_tests(file: file) == std.optional.Absent
-    && match gunbc.compute.test_selection.classify_claim_candidate(file: file) {
+  match gunbc.compute.test_selection.classify_claim_candidate(file: file) {
       gunbc.compute.test_selection.CandidateUnparsed { path, cause } => path == "dag/test/claim/solo.dag" && text_starts_with(text: cause, prefix: "dag/test/claim/solo.dag:3:")
       _ => false
     }
@@ -284,7 +285,7 @@ test fn a_test_the_broken_file_hides_is_never_read_as_no_test() -> Bool {
 test fn a_file_that_does_not_parse_refuses_its_own_label_and_says_where() -> Bool {
   let refused = refusal_text(operand: "//test/claim/torn/torn_witness:all")
   text_starts_with(text: refused, prefix: "unreadable-file: //test/claim/torn/torn_witness:all reaches a file whose tests cannot be read: dag/test/claim/torn/torn_witness.dag:2:")
-    && tests_in(content: "module m\ntest fn whole() -> Bool \{ true \}\ntest fn bad_body() -> Bool \{ true + \}\n") == std.optional.Present { value: ["whole", "bad_body"] }
+    && match marked_in(content: "module m\ntest fn whole() -> Bool \{ true \}\ntest fn bad_body() -> Bool \{ true + \}\n") { std.module_heads.SomeMarkedTests { names, cause } => names == ["whole", "bad_body"] && text_starts_with(text: cause, prefix: "dag/test/claim/m.dag:3:")  _ => false }
     && selected(operand: "//test/claim/solo:all") == ["test.claim.solo:solo"]
     && joined(selections: flat_map(["//test/claim/torn/torn_witness:all", "//test/claim/solo:all"], operand => match selection_of(operand: operand) { std.optional.Present { value } => [value]  std.optional.Absent => [] })) == ["dag/test/claim/solo.dag", "//test/claim/torn/torn_witness:all"]
 }

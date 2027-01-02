@@ -33,8 +33,16 @@ pub enum ModuleHeads {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum MarkedTests {
-    MarkedTestNames { names: Rc<Vec<String>> },
-    MarkedTestsUnreadable { cause: String },
+    AllMarkedTests {
+        names: Rc<Vec<String>>,
+    },
+    SomeMarkedTests {
+        names: Rc<Vec<String>>,
+        cause: String,
+    },
+    MarkedTestsUnreadable {
+        cause: String,
+    },
 }
 
 pub fn marked_tests(heads: Rc<ModuleHeads>) -> Rc<MarkedTests> {
@@ -69,12 +77,13 @@ pub fn marked_tests(heads: Rc<ModuleHeads>) -> Rc<MarkedTests> {
                             cause: cause.clone(),
                         })
                     } else {
-                        Rc::new(MarkedTests::MarkedTestNames {
+                        Rc::new(MarkedTests::SomeMarkedTests {
                             names: names.clone(),
+                            cause: cause.clone(),
                         })
                     }
                 }
-                std::option::Option::None => Rc::new(MarkedTests::MarkedTestNames {
+                std::option::Option::None => Rc::new(MarkedTests::AllMarkedTests {
                     names: names.clone(),
                 }),
             }

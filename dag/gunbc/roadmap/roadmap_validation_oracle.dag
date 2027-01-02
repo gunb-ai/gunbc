@@ -56,13 +56,6 @@ fn validation_oracle_declaration_count(
   }
 }
 
-fn validation_oracle_marked_names(heads: std.module_heads.ModuleHeads) -> std.types.List<String> {
-  match std.module_heads.marked_tests(heads: heads) {
-    std.module_heads.MarkedTestNames { names } => names
-    std.module_heads.MarkedTestsUnreadable { cause: _ } => []
-  }
-}
-
 type OracleInputs {
   paths: std.types.List<String>
   identity: std.content_hash.Fnv1a64Structural
@@ -154,7 +147,12 @@ fn validation_oracle_observe_in_tree(
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source } => {
       let whole = (oracle.function as String) == "all"
       let heads = v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: oracle.entry as String, source: source)
-      let names = if whole { validation_oracle_marked_names(heads: heads) } else { [] }
+      let names = match std.module_heads.marked_tests(heads: heads) {
+        std.module_heads.AllMarkedTests { names: marked } => if whole { marked } else { [] }
+        std.module_heads.SomeMarkedTests { names: _, cause: _ } => []
+        std.module_heads.MarkedTestsUnreadable { cause: _ } => []
+      }
+      let unparsed = std.module_heads.parse_refusal(heads: heads)
       let declarations = if whole { count(names) } else {
         validation_oracle_declaration_count(heads: heads, function: oracle.function)
       }
@@ -164,15 +162,16 @@ fn validation_oracle_observe_in_tree(
           Absent => false
         }
       } else { declarations > 1 }
-      if declarations == 0 {
+      if declarations == 0 || unparsed != Absent {
         OracleMissing {
           oracle: oracle,
           detail: join([
             "validation oracle source at ",
             oracle.entry as String,
-            " declares no ",
-            if whole { "marked tests" } else { oracle.function as String },
-            match std.module_heads.parse_refusal(heads: heads) { Present { value: cause } => concat("; ", cause)  Absent => "" },
+            match unparsed {
+              Present { value: cause } => concat(" could not be read whole: ", cause)
+              Absent => concat(" declares no ", if whole { "marked tests" } else { oracle.function as String })
+            },
           ], ""),
         }
       } else if ambiguous {

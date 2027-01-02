@@ -145,6 +145,20 @@ test fn a_source_that_does_not_parse_is_missing_and_says_where() -> Bool {
   }
 }
 
+test fn a_source_read_only_in_part_is_never_pinned() -> Bool {
+  let readable = "module test.claim.example\ntest fn visible() -> Bool { true }\ndata n: Int = 1 test fn hidden() -> Bool { false }\n"
+  let torn = concat(readable, "fn broken() -> Bool { let = true }\n")
+  let pinned = (source, function) => match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_observe_from_source(
+    oracle: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef { entry: "dag/test/claim/example.dag" as std.types.FilePath, function: function as std.types.NonEmptyStr },
+    source_read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source },
+  ) {
+    gunbc.roadmap.roadmap_validation_oracle.OracleFound { oracle: _, identity: _, members } => concat("found ", to_string(value: count(members)))
+    gunbc.roadmap.roadmap_validation_oracle.OracleMissing { oracle: _, detail } => if std.algebra.string_contains(s: detail, pattern: "dag/test/claim/example.dag:4:") { "torn" } else { "missing" }
+    _ => "other"
+  }
+  [pinned(readable, "all"), pinned(readable, "visible"), pinned(torn, "all"), pinned(torn, "visible")] == ["found 2", "found 0", "torn", "torn"]
+}
+
 test fn all_pins_the_module_including_each_test_body() -> Bool {
   let source = "module test.claim.example\ntest fn one() -> Bool { true }\ntest data two: Bool = true\n"
   match observe_owed_module(source: source) {

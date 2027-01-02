@@ -12,7 +12,8 @@ type ModuleHeads
   | ModuleHeadsRefused { cause: String }
 
 type MarkedTests
-  = MarkedTestNames { names: std.types.List<String> }
+  = AllMarkedTests { names: std.types.List<String> }
+  | SomeMarkedTests { names: std.types.List<String>, cause: String }
   | MarkedTestsUnreadable { cause: String }
 
 fn marked_tests(heads: ModuleHeads) -> MarkedTests {
@@ -21,8 +22,8 @@ fn marked_tests(heads: ModuleHeads) -> MarkedTests {
     ModuleHeadsRead { module_path: _, declarations, body_refusal } => {
       let names = map(filter(declarations, d => d.is_test), d => d.name)
       match body_refusal {
-        std.optional.Present { value: cause } => if count(names) == 0 { MarkedTestsUnreadable { cause: cause } } else { MarkedTestNames { names: names } }
-        std.optional.Absent => MarkedTestNames { names: names }
+        std.optional.Present { value: cause } => if count(names) == 0 { MarkedTestsUnreadable { cause: cause } } else { SomeMarkedTests { names: names, cause: cause } }
+        std.optional.Absent => AllMarkedTests { names: names }
       }
     }
   }

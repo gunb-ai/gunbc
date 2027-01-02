@@ -118,13 +118,6 @@ fn claim_candidate_paths(pattern: extdeps.bazel.target_pattern.TargetPattern, pa
 
 type ClaimFile { path: String, heads: std.module_heads.ModuleHeads }
 
-fn claim_file_tests(file: ClaimFile) -> std.types.List<String>? {
-  match std.module_heads.marked_tests(heads: file.heads) {
-    std.module_heads.MarkedTestNames { names } => std.optional.Present { value: names }
-    std.module_heads.MarkedTestsUnreadable { cause: _ } => none
-  }
-}
-
 fn unparsed_causes(files: std.types.List<ClaimFile>) -> std.types.List<String> {
   flat_map(files, f => match std.module_heads.parse_refusal(heads: f.heads) { std.optional.Present { value: cause } => [cause]  std.optional.Absent => [] })
 }
@@ -141,7 +134,8 @@ fn classify_claim_candidate(file: ClaimFile) -> ClaimCandidate {
       let stored = match gunbc.source_layout.layout_module_storage_path(module: module_path) { std.optional.Present { value } => value  std.optional.Absent => "" }
       if stored != file.path { CandidateOffStoragePath { path: file.path, module_path: module_path, storage_path: stored } }
       else { match std.module_heads.marked_tests(heads: file.heads) {
-        std.module_heads.MarkedTestNames { names } => CandidateModule { path: file.path, module_path: module_path, functions: names }
+        std.module_heads.AllMarkedTests { names } => CandidateModule { path: file.path, module_path: module_path, functions: names }
+        std.module_heads.SomeMarkedTests { names, cause: _ } => CandidateModule { path: file.path, module_path: module_path, functions: names }
         std.module_heads.MarkedTestsUnreadable { cause } => CandidateUnparsed { path: file.path, cause: cause }
       } }
     }
