@@ -550,6 +550,7 @@ fn network_install_store_stage_proof_disagreement(
 
 fn network_install_store_stage_open_refusal(
   record: gunbc.host.network_install_attempt.NetworkInstallAttemptRecord,
+  standing_generation: std.durable_compare_and_set.CasGeneration,
   stage: gunbc.host.network_install.NetworkInstallStageRequest,
 ) -> std.optional.Optional<std.types.NonEmptyStr> {
   if (record.attempt_id as String) != (stage.proof.attempt_id as String) {
@@ -565,14 +566,14 @@ fn network_install_store_stage_open_refusal(
         "",
       ) as std.types.NonEmptyStr
     }
-  } else if record.generation != stage.proof.generation {
+  } else if standing_generation != stage.proof.generation {
     std.optional.Present {
       value: join(
         [
           "the attempt ",
           record.attempt_id as String,
           " of this unit stands at generation ",
-          std.integer.int_to_decimal_string(value: std.durable_compare_and_set.cas_generation_count(g: record.generation)),
+          std.integer.int_to_decimal_string(value: std.durable_compare_and_set.cas_generation_count(g: standing_generation)),
           ", not the proof's generation ",
           std.integer.int_to_decimal_string(value: std.durable_compare_and_set.cas_generation_count(g: stage.proof.generation)),
           "; the edge is not asked",
@@ -619,44 +620,123 @@ fn network_install_store_stage_attempt_refusal(
   attempt_root: std.types.NonEmptyStr,
   stage: gunbc.host.network_install.NetworkInstallStageRequest,
 ) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match gunbc.host.network_install_attempt.read_attempt(root: attempt_root, unit: stage.proof.unit) {
-    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } =>
-      network_install_store_stage_open_refusal(record: record, stage: stage)
-    gunbc.host.network_install_attempt.AttemptSlotAbsent => std.optional.Present {
-      value: "no attempt record stands for this unit, so its proof names an attempt that was never recorded; the edge is not asked" as std.types.NonEmptyStr
-    }
-    gunbc.host.network_install_attempt.AttemptReadingClosed { record: record } => std.optional.Present {
-      value: join(
-        [
-          "the attempt ",
-          record.attempt_id as String,
-          " of this unit is closed, so its proof may not stage an install; the edge is not asked",
-        ],
-        "",
-      ) as std.types.NonEmptyStr
-    }
-    gunbc.host.network_install_attempt.AttemptSlotUnreadable { detail: detail } => std.optional.Present {
-      value: join(["the attempt slot cannot be read: ", detail, "; the edge is not asked"], "") as std.types.NonEmptyStr
-    }
-    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: payload, asked_unit: _, found_unit: _ } => std.optional.Present {
-      value: join(
-        ["the attempt slot is not a readable record: ", payload, "; the edge is not asked"],
-        "",
-      ) as std.types.NonEmptyStr
-    }
-    gunbc.host.network_install_attempt.AttemptKindRefused { unit_value: unit_value, kind: kind } => std.optional.Present {
+  if ! gunbc.host.network_install_attempt.network_install_attempt_unit_is_board(unit: stage.proof.unit) {
+    std.optional.Present {
       value: join(
         [
           "the attempt journal admits only board units; the proof names kind ",
-          kind as String,
+          gunbc.host.network_install_attempt.network_install_attempt_unit_kind_text(unit: stage.proof.unit),
           " unit ",
-          unit_value as String,
+          stage.proof.unit.value,
           "; the edge is not asked",
         ],
         "",
       ) as std.types.NonEmptyStr
     }
+  } else {
+    match gunbc.durable_cas_file_store.observe_cas_slot_state(
+      root: attempt_root,
+      key: gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: stage.proof.unit),
+    ) {
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent } => std.optional.Present {
+      value: "no attempt record stands for this unit, so its proof names an attempt that was never recorded; the edge is not asked" as std.types.NonEmptyStr
+    }
+    std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } =>
+      match gunbc.host.network_install_attempt.network_install_attempt_reading(
+        payload: std.optional.Present { value: version.value },
+        unit: stage.proof.unit,
+      ) {
+        gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } =>
+          network_install_store_stage_open_refusal(record: record, standing_generation: version.generation, stage: stage)
+        gunbc.host.network_install_attempt.AttemptReadingClosed { record: record } => std.optional.Present {
+          value: join(
+            [
+              "the attempt ",
+              record.attempt_id as String,
+              " of this unit is closed, so its proof may not stage an install; the edge is not asked",
+            ],
+            "",
+          ) as std.types.NonEmptyStr
+        }
+        gunbc.host.network_install_attempt.AttemptSlotUnreadable { detail: detail } => std.optional.Present {
+          value: join(["the attempt slot cannot be read: ", detail, "; the edge is not asked"], "") as std.types.NonEmptyStr
+        }
+        gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: payload, asked_unit: _, found_unit: _ } => std.optional.Present {
+          value: join(
+            ["the attempt slot is not a readable record: ", payload, "; the edge is not asked"],
+            "",
+          ) as std.types.NonEmptyStr
+        }
+        gunbc.host.network_install_attempt.AttemptKindRefused { unit_value: unit_value, kind: kind } => std.optional.Present {
+          value: join(
+            [
+              "the attempt journal admits only board units; the proof names kind ",
+              kind as String,
+              " unit ",
+              unit_value as String,
+              "; the edge is not asked",
+            ],
+            "",
+          ) as std.types.NonEmptyStr
+        }
+        gunbc.host.network_install_attempt.AttemptSlotAbsent => std.optional.Present {
+          value: "no attempt record stands for this unit, so its proof names an attempt that was never recorded; the edge is not asked" as std.types.NonEmptyStr
+        }
+      }
+    std.durable_compare_and_set.CasObservedUnreadable { cause: cause } => std.optional.Present {
+      value: join(
+        [
+          "the attempt slot cannot be read: ",
+          std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause),
+          "; the edge is not asked",
+        ],
+        "",
+      ) as std.types.NonEmptyStr
+    }
+    }
   }
+}
+
+type NetworkInstallStageCleared sole_constructor {
+  stage: gunbc.host.network_install.NetworkInstallStageRequest
+}
+
+type NetworkInstallStageGate
+  = StageRefused { reason: std.types.NonEmptyStr }
+  | StageCleared { admitted: NetworkInstallStageCleared }
+
+fn network_install_store_stage_gate(
+  attempt_root: std.types.NonEmptyStr,
+  stage: gunbc.host.network_install.NetworkInstallStageRequest,
+) -> NetworkInstallStageGate {
+  match network_install_store_stage_proof_disagreement(stage: stage) {
+    std.optional.Present { value: reason } => StageRefused { reason: reason }
+    std.optional.Absent => match network_install_store_stage_attempt_refusal(attempt_root: attempt_root, stage: stage) {
+      std.optional.Present { value: reason } => StageRefused { reason: reason }
+      std.optional.Absent => StageCleared { admitted: NetworkInstallStageCleared { stage: stage } }
+    }
+  }
+}
+
+fn network_install_store_edge_stage(
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  decided_at: std.types.EpochMs,
+  client: std.types.NonEmptyStr,
+  admitted: NetworkInstallStageCleared,
+) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
+  network_install_store_binding_staging_of(
+    run: gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
+      target: target,
+      context: context,
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding,
+      install_requests: [admitted.stage.request],
+      decided_at: decided_at,
+    ),
+    client: client,
+    request: admitted.stage.request,
+  )
 }
 
 fn network_install_store_binding_stage(
@@ -671,23 +751,15 @@ fn network_install_store_binding_stage(
     std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_stage")
   ]
 {
-  match network_install_store_stage_proof_disagreement(stage: stage) {
-    std.optional.Present { value: reason } => gunbc.host.network_install.BindingWithheld { client: client, reason: reason }
-    std.optional.Absent => match network_install_store_stage_attempt_refusal(attempt_root: store.root, stage: stage) {
-      std.optional.Present { value: reason } => gunbc.host.network_install.BindingWithheld { client: client, reason: reason }
-      std.optional.Absent => network_install_store_binding_staging_of(
-        run: gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
-          target: target,
-          context: context,
-          mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-          purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding,
-          install_requests: [stage.request],
-          decided_at: decided_at,
-        ),
-        client: client,
-        request: stage.request,
-      )
-    }
+  match network_install_store_stage_gate(attempt_root: store.root, stage: stage) {
+    StageRefused { reason: reason } => gunbc.host.network_install.BindingWithheld { client: client, reason: reason }
+    StageCleared { admitted: admitted } => network_install_store_edge_stage(
+      target: target,
+      context: context,
+      decided_at: decided_at,
+      client: client,
+      admitted: admitted,
+    )
   }
 }
 
