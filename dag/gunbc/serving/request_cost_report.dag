@@ -1,0 +1,43 @@
+module gunbc.serving.request_cost_report
+
+
+data phases: std.types.List<gunbc.serving.phase_limit.MeasuredPhase> = gunbc.serving.phase_limit_report.rows
+
+data ordinary: gunbc.serving.request_cost.Request = gunbc.serving.request_cost.Request { kept: gunbc.serving.request_count.real_turns.conversation, added: gunbc.serving.request_count.real_additions.mean }
+
+data unkept: gunbc.serving.request_cost.Request = gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: 0), added: gunbc.serving.request_count.real_turns.conversation }
+
+fn seconds(ms: std.nat.Nat) -> String { join([to_string(ms / 1000), ".", to_string(ms % 1000 / 100)], "") }
+
+fn holds_text(h: gunbc.serving.request_cost.Holds) -> String {
+  match h {
+    gunbc.serving.request_cost.Steady => "steady"
+    gunbc.serving.request_cost.SlowsWithHeat => "slows as it heats up"
+    gunbc.serving.request_cost.LimitUnknown => "limit not known"
+  }
+}
+
+fn memory_text(m: gunbc.serving.setup_memory.MemoryFit) -> String {
+  match m {
+    gunbc.serving.setup_memory.FitsOnCard { spare: _ } => "fits"
+    gunbc.serving.setup_memory.OverflowsCard { short: _ } => "does not fit"
+    gunbc.serving.setup_memory.FitUnknown { missing: _ } => "not read"
+  }
+}
+
+fn checked_text(m: gunbc.serving.request_cost.MachineModel) -> String {
+  let seen = filter(gunbc.serving.seen_requests_20270101.rows, s => s.setup.key == m.setup.key)
+  if count(seen) == 0 { "not checked" } else { join([to_string(gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests))), " requests, total off by ", to_string(gunbc.serving.request_cost.total_error_percent(m: m, seen: seen)), "%"], "") }
+}
+
+fn cost_line(name: String, m: gunbc.serving.request_cost.MachineModel) -> String {
+  let usual = gunbc.serving.request_cost.before_sending(m: m, r: ordinary)
+  let again = gunbc.serving.request_cost.before_sending(m: m, r: unkept)
+  let joules = match usual.joules { std.optional.Present { value: j } => to_string(j), std.optional.Absent => "no usable power reading" }
+  join(["| ", join([name, seconds(ms: usual.reading_ms), seconds(ms: usual.writing_ms), seconds(ms: gunbc.serving.request_cost.total_ms(c: usual)), seconds(ms: gunbc.serving.request_cost.total_ms(c: again)), joules, memory_text(m: usual.memory), holds_text(h: usual.holds), checked_text(m: m)], " | "), " |"], "")
+}
+
+fn cost_table(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> String {
+  let line = fn(d) { match gunbc.serving.request_cost.model_of(setup: d.setup, phases: phases) { std.optional.Present { value: m } => cost_line(name: gunbc.serving.serving_deployment.deployment_name(d: d), m: m), std.optional.Absent => join(["| ", gunbc.serving.serving_deployment.deployment_name(d: d), " | no settled number of requests | | | | | | | |"], "") } }
+  join(concat(["| Card | Reading s | Writing s | Whole turn s | Same turn, conversation not kept | Joules | Memory | Speed | Checked on real requests |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"], map(roster, d => line(d))), "\n")
+}

@@ -1,0 +1,53 @@
+module test.claim.serving.predicted_request_cost_witness
+
+
+fn point(added: std.nat.Nat, micros: std.nat.Nat) -> gunbc.serving.reading_cost.ReadPoint { gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: added), time: std.measure.microsecond(count: micros) } }
+
+fn model(together: std.nat.Nat, limits: std.types.List<gunbc.serving.phase_limit.PhaseLimit>) -> gunbc.serving.request_cost.MachineModel {
+  gunbc.serving.request_cost.MachineModel {
+    setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, writing: std.measure.milli_tokens_per_second(count: 10000), together: together, limits: limits,
+    reading: gunbc.serving.reading_cost.ReadingCost { short: std.optional.Present { value: point(added: 100, micros: 1000000) }, long: point(added: 1100, micros: 3000000), cold: std.measure.milli_tokens_per_second(count: 1000000) },
+    read_watts: std.optional.Present { value: 100 }, write_watts: std.optional.Present { value: 200 },
+  }
+}
+
+fn request(kept: std.nat.Nat, added: std.nat.Nat) -> gunbc.serving.request_cost.Request { gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: kept), added: std.measure.token_count(count: added) } }
+
+fn cost(together: std.nat.Nat, kept: std.nat.Nat, added: std.nat.Nat, written: std.nat.Nat) -> gunbc.serving.request_cost.RequestCost {
+  gunbc.serving.request_cost.cost_with(m: model(together: together, limits: []), r: request(kept: kept, added: added), written: std.measure.token_count(count: written))
+}
+
+test fn a_kept_conversation_costs_its_added_text_and_a_lost_one_its_whole_length() -> Bool {
+  cost(together: 1, kept: 50000, added: 600, written: 0).reading_ms == 2000 && cost(together: 1, kept: 0, added: 50600, written: 0).reading_ms == 52500
+}
+
+test fn writing_and_energy_follow_the_reply() -> Bool {
+  let c = cost(together: 1, kept: 50000, added: 600, written: 30)
+  c.writing_ms == 3000 && gunbc.serving.request_cost.total_ms(c: c) == 5000 && c.joules == std.optional.Present { value: 800 }
+}
+
+test fn requests_written_together_share_the_cards_energy() -> Bool { cost(together: 4, kept: 50000, added: 600, written: 30).joules == std.optional.Present { value: 350 } }
+
+test fn before_sending_the_reply_is_taken_at_its_usual_length() -> Bool {
+  let m = model(together: 1, limits: [])
+  let r = request(kept: 50000, added: 600)
+  gunbc.serving.request_cost.before_sending(m: m, r: r) == gunbc.serving.request_cost.cost_with(m: m, r: r, written: gunbc.serving.router_card_turns.mean_reply(weights: m.setup.serves.weights).written)
+}
+
+test fn a_prediction_says_when_its_speed_may_not_last() -> Bool {
+  let holds = fn(limits) { gunbc.serving.request_cost.before_sending(m: model(together: 1, limits: limits), r: request(kept: 50000, added: 600)).holds }
+  let power = gunbc.serving.phase_limit.PowerLimit { held: 99 }
+  let unknown = gunbc.serving.phase_limit.UnknownLimit { why: gunbc.serving.phase_limit.NotRecorded }
+  holds([power, power]) == gunbc.serving.request_cost.Steady && holds([power, unknown]) == gunbc.serving.request_cost.LimitUnknown
+    && holds([unknown, gunbc.serving.phase_limit.HeatLimit { held: 50 }]) == gunbc.serving.request_cost.SlowsWithHeat
+}
+
+fn off_by(took_ms: std.nat.Nat) -> Bool {
+  let m = model(together: 1, limits: [])
+  gunbc.serving.request_cost.holds_on_unseen(m: m, seen: [gunbc.serving.request_cost.SeenRequests { setup: m.setup, requests: 10, sent: request(kept: 50000, added: 600), written: std.measure.token_count(count: 30), took_ms: took_ms }])
+}
+
+test fn a_total_more_than_a_quarter_off_is_refused_on_either_side() -> Bool {
+  off_by(took_ms: 5000) && off_by(took_ms: 4000) && off_by(took_ms: 6600) && !off_by(took_ms: 3900) && !off_by(took_ms: 6800)
+    && !gunbc.serving.request_cost.holds_on_unseen(m: model(together: 1, limits: []), seen: [])
+}

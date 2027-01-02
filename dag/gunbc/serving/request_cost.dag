@@ -1,0 +1,106 @@
+module gunbc.serving.request_cost
+
+
+type Request {
+  kept: std.measure.TokenCount
+  added: std.measure.TokenCount
+}
+
+type MachineModel {
+  setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
+  reading: gunbc.serving.reading_cost.ReadingCost
+  writing: std.measure.MilliTokensPerSecond
+  together: std.nat.Nat
+  read_watts: std.nat.Nat?
+  write_watts: std.nat.Nat?
+  limits: std.types.List<gunbc.serving.phase_limit.PhaseLimit>
+}
+
+type Holds = Steady | SlowsWithHeat | LimitUnknown
+
+type RequestCost {
+  reading_ms: std.nat.Nat
+  writing_ms: std.nat.Nat
+  joules: std.nat.Nat?
+  memory: gunbc.serving.setup_memory.MemoryFit
+  holds: Holds
+}
+
+fn size(t: std.measure.TokenCount) -> std.nat.Nat { std.measure.token_count_value(t: t) }
+
+fn rate_ms(tokens: std.nat.Nat, rate: std.measure.MilliTokensPerSecond) -> std.nat.Nat { tokens * 1000000 / std.nat.nat_max(a: std.measure.milli_tokens_per_second_count(r: rate), b: 1) }
+
+fn spent_joules(reading_ms: std.nat.Nat, read_watts: std.nat.Nat, writing_ms: std.nat.Nat, write_watts: std.nat.Nat) -> std.nat.Nat { (reading_ms * read_watts + writing_ms * write_watts) / 1000 }
+
+fn reading_ms(m: MachineModel, r: Request) -> std.nat.Nat {
+  let time = if size(t: r.kept) == 0 { gunbc.serving.reading_cost.whole_prompt_time(c: m.reading, prompt: r.added) } else { gunbc.serving.reading_cost.read_time(c: m.reading, added: r.added) }
+  std.measure.microsecond_count(m: time) / 1000
+}
+
+fn holds_of(limits: std.types.List<gunbc.serving.phase_limit.PhaseLimit>) -> Holds {
+  let hot = any(limits, l => match l { gunbc.serving.phase_limit.HeatLimit { held: _ } => true, _ => false })
+  let unknown = any(limits, l => match l { gunbc.serving.phase_limit.UnknownLimit { why: _ } => true, _ => false })
+  if hot { SlowsWithHeat } else if unknown { LimitUnknown } else { Steady }
+}
+
+fn usual_reply(m: MachineModel) -> std.measure.TokenCount { gunbc.serving.router_card_turns.mean_reply(weights: m.setup.serves.weights).written }
+
+fn cost_with(m: MachineModel, r: Request, written: std.measure.TokenCount) -> RequestCost {
+  let read = reading_ms(m: m, r: r)
+  let write = rate_ms(tokens: size(t: written), rate: m.writing)
+  RequestCost {
+    reading_ms: read, writing_ms: write,
+    joules: match m.read_watts {
+      std.optional.Present { value: rw } => match m.write_watts { std.optional.Present { value: ww } => std.optional.Present { value: spent_joules(reading_ms: read, read_watts: rw, writing_ms: write, write_watts: ww / std.nat.nat_max(a: m.together, b: 1)) }, std.optional.Absent => std.optional.Absent }
+      std.optional.Absent => std.optional.Absent
+    },
+    memory: gunbc.serving.setup_memory.memory_fit(memory: m.setup.memory, held_tokens: std.measure.token_count(count: size(t: r.kept) + size(t: r.added) + size(t: written))),
+    holds: holds_of(limits: m.limits),
+  }
+}
+
+fn before_sending(m: MachineModel, r: Request) -> RequestCost { cost_with(m: m, r: r, written: usual_reply(m: m)) }
+
+fn total_ms(c: RequestCost) -> std.nat.Nat { c.reading_ms + c.writing_ms }
+
+fn cold_watts(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, prompt: std.measure.TokenCount) -> std.nat.Nat? {
+  first(flat_map(filter(gunbc.serving.request_count.published_cells(setup: setup), c => c.prompt == prompt && c.width == 1), c => match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: std.optional.Present { value: r } } => match r.cold_watts { std.optional.Present { value: w } => [w], std.optional.Absent => [] }
+    _ => []
+  }))
+}
+
+fn model_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, phases: std.types.List<gunbc.serving.phase_limit.MeasuredPhase>) -> MachineModel? {
+  match gunbc.serving.request_count.deployed_cell(setup: setup) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => {
+      let limits = fn(width, phase) { gunbc.serving.phase_limit.phase_limits(rows: phases, setup: setup.key, prompt: size(t: c.prompt), width: width, phase: phase) }
+      std.optional.Present { value: MachineModel {
+        setup: setup, reading: c.reading, writing: gunbc.serving.decode_policy.each(p: c.sizing), together: c.sizing.requests, read_watts: cold_watts(setup: setup, prompt: c.prompt), write_watts: c.sizing.watts,
+        limits: concat(limits(1, gunbc.serving.phase_limit.Reading), limits(c.sizing.requests, gunbc.serving.phase_limit.Writing)),
+      } }
+    }
+  }
+}
+
+type SeenRequests {
+  setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
+  requests: std.nat.Nat
+  sent: Request
+  written: std.measure.TokenCount
+  took_ms: std.nat.Nat
+}
+
+data most_total_error_percent: std.nat.Nat = 25
+
+fn predicted_total(m: MachineModel, seen: std.types.List<SeenRequests>) -> std.nat.Nat { gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests * total_ms(c: cost_with(m: m, r: s.sent, written: s.written)))) }
+
+fn actual_total(seen: std.types.List<SeenRequests>) -> std.nat.Nat { gunbc.serving.compute_benchmark.total(xs: map(seen, s => s.requests * s.took_ms)) }
+
+fn total_error_percent(m: MachineModel, seen: std.types.List<SeenRequests>) -> std.nat.Nat {
+  let predicted = predicted_total(m: m, seen: seen)
+  let actual = actual_total(seen: seen)
+  (std.nat.nat_saturating_sub(a: predicted, b: actual) + std.nat.nat_saturating_sub(a: actual, b: predicted)) * 100 / std.nat.nat_max(a: actual, b: 1)
+}
+
+fn holds_on_unseen(m: MachineModel, seen: std.types.List<SeenRequests>) -> Bool { count(seen) > 0 && total_error_percent(m: m, seen: seen) <= most_total_error_percent }

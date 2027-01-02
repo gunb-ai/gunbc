@@ -1,0 +1,31 @@
+module test.claim.closing.what_a_request_costs_is_predicted_before_it_is_sent
+
+
+fn serving() -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
+  filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d) && gunbc.serving.serving_deployment.takes_traffic(d: d))
+}
+
+fn models(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.request_cost.MachineModel> {
+  match gunbc.serving.request_cost.model_of(setup: setup, phases: gunbc.serving.phase_limit_report.rows) { std.optional.Present { value: m } => [m], std.optional.Absent => [] }
+}
+
+test fn every_card_that_takes_traffic_has_a_cost_before_the_request_is_sent() -> Bool {
+  count(serving()) > 0 && all(serving(), d => any(models(setup: d.setup), m => {
+    let c = gunbc.serving.request_cost.before_sending(m: m, r: gunbc.serving.request_cost_report.ordinary)
+    c.reading_ms > 0 && c.writing_ms > 0
+  }))
+}
+
+test fn the_prediction_holds_on_real_requests_the_benchmark_never_saw() -> Bool {
+  let setups = [gunbc.serving.compute_benchmark_coverage.ken_three_t10, gunbc.serving.compute_benchmark_coverage.john_three_cards, gunbc.serving.compute_benchmark_coverage.dan_r9700]
+  all(setups, s => any(models(setup: s), m => gunbc.serving.request_cost.holds_on_unseen(m: m, seen: filter(gunbc.serving.seen_requests_20270101.rows, r => r.setup.key == s.key))))
+}
+
+test fn a_model_that_reads_every_addition_as_a_whole_prompt_fails_the_same_check() -> Bool {
+  let s = gunbc.serving.compute_benchmark_coverage.ken_three_t10
+  let lost = map(filter(gunbc.serving.seen_requests_20270101.rows, r => r.setup.key == s.key), r => gunbc.serving.request_cost.SeenRequests {
+    setup: r.setup, requests: r.requests, written: r.written, took_ms: r.took_ms,
+    sent: gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: 0), added: std.measure.token_count(count: std.measure.token_count_value(t: r.sent.kept) + std.measure.token_count_value(t: r.sent.added)) },
+  })
+  all(models(setup: s), m => !gunbc.serving.request_cost.holds_on_unseen(m: m, seen: lost))
+}

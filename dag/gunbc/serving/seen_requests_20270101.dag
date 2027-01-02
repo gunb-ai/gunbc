@@ -1,0 +1,26 @@
+module gunbc.serving.seen_requests_20270101
+
+
+data read_from: std.types.NonEmptyStr = "the engine logs of ken, john and both dan cards, 2026-12-29 to 2027-01-01, requests that ran alone, as the mean of each group" as std.types.NonEmptyStr
+
+fn seen(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, requests: std.nat.Nat, kept: std.nat.Nat, added: std.nat.Nat, written: std.nat.Nat, took_ms: std.nat.Nat) -> gunbc.serving.request_cost.SeenRequests {
+  gunbc.serving.request_cost.SeenRequests {
+    setup: setup, requests: requests, written: std.measure.token_count(count: written), took_ms: took_ms,
+    sent: gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: kept), added: std.measure.token_count(count: added) },
+  }
+}
+
+data rows: std.types.List<gunbc.serving.request_cost.SeenRequests> = [
+  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 3638, kept: 100000, added: 722, written: 651, took_ms: 26598),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 263, kept: 100000, added: 11320, written: 782, took_ms: 92091),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, requests: 99, kept: 0, added: 51107, written: 2015, took_ms: 167424),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 6219, kept: 100000, added: 720, written: 626, took_ms: 15794),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 618, kept: 100000, added: 11172, written: 720, took_ms: 40291),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, requests: 170, kept: 0, added: 57512, written: 1159, took_ms: 64982),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 5655, kept: 100000, added: 687, written: 592, took_ms: 23594),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 339, kept: 100000, added: 19757, written: 1185, took_ms: 75407),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 139, kept: 0, added: 50901, written: 1320, took_ms: 82122),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 5800, kept: 100000, added: 721, written: 588, took_ms: 22389),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 296, kept: 100000, added: 20140, written: 959, took_ms: 69466),
+  seen(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, requests: 144, kept: 0, added: 57068, written: 1588, took_ms: 98284),
+]

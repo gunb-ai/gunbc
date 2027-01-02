@@ -924,6 +924,10 @@ fn save_table(path: String, cells: std.types.List<gunbc.serving.compute_benchmar
 
 fn table() -> std.process.ProcessExit { save_table(path: "target/compute-benchmark.md", cells: published_cells()) }
 
+fn limits() -> std.process.ProcessExit { exit_of(o: save(path: "target/compute-benchmark-limits.md", content: concat(gunbc.serving.phase_limit_report.limit_table(cells: published_cells()), gunbc.serving.phase_limit_report.clock_lines()))) }
+
+fn request_costs() -> std.process.ProcessExit { exit_of(o: save(path: "target/request-costs.md", content: gunbc.serving.request_cost_report.cost_table(roster: gunbc.serving.serving_deployment.serving_deployments))) }
+
 fn working_table() -> std.process.ProcessExit { save_table(path: "target/compute-benchmark-working.md", cells: working_cells()) }
 
 fn publish_results(date: String, raw_runs: String, sha256: String) -> std.process.ProcessExit {
@@ -932,6 +936,34 @@ fn publish_results(date: String, raw_runs: String, sha256: String) -> std.proces
     std.optional.Absent => std.process.exit_failure(reason: "new runs need their own archive; this one is already published")
     std.optional.Present { value: text } => exit_of(o: save(path: join(["dag/gunbc/serving/compute_benchmark_", date, ".dag"], ""), content: text))
   } }
+}
+
+fn telemetry_at(path: String) -> gunbc.serving.phase_records.SavedTelemetry? {
+  let name = match last_part(path: path) { std.optional.Present { value: n } => n, std.optional.Absent => "" }
+  let text = fn(suffix) { extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, suffix)) }
+  first(flat_map(measured_setups(), s => {
+    let prefix = concat(gunbc.serving.compute_benchmark_records.slug(setup: s), "-p")
+    if !starts_with(s: name, prefix: prefix) { [] } else {
+      let sizes = split(s: replace(s: replace(s: replace(s: name, from: prefix, to: ""), from: "-n", to: "-"), from: ".jsonl", to: ""), delimiter: "-")
+      let dmon = text(".gpu.txt")
+      let heat = text(".heat.txt")
+      if !dmon.success { [] } else { [gunbc.serving.phase_records.SavedTelemetry {
+        setup: s, prompt: gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 0), width: gunbc.serving.compute_benchmark_records.reading(cells: sizes, i: 1),
+        run: name, records: text("").content, dmon: dmon.content, heat: if heat.success { heat.content } else { "" },
+      }] }
+    }
+  }))
+}
+
+fn last_part(path: String) -> String? { first(map(split(s: path, delimiter: "compute-run-").skip(n: 1), n => n)) }
+
+fn publish_phases(date: String, runs: String) -> std.process.ProcessExit {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: runs)
+  let paths = filter(split(s: listed.content, delimiter: "\n"), l => l != "")
+  let found = flat_map(paths, p => match telemetry_at(path: p) { std.optional.Present { value: s } => [s], std.optional.Absent => [] })
+  if !listed.success || count(found) != count(paths) { std.process.exit_failure(reason: join(["read ", to_string(count(found)), " of ", to_string(count(paths)), " runs; nothing was written"], "")) } else {
+    exit_of(o: save(path: join(["dag/gunbc/serving/phase_readings_", date, ".dag"], ""), content: gunbc.serving.phase_records.rows_module(date: date, rows: flat_map(found, s => gunbc.serving.phase_records.measured_phases(s: s)))))
+  }
 }
 
 fn working_count(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> gunbc.serving.request_count.RequestCount { gunbc.serving.request_count.count_of(setup: setup, cells: gunbc.serving.request_count.measured_of(cells: cells_of(setup: setup))) }
