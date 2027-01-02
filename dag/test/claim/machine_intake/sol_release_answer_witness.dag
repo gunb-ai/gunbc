@@ -534,9 +534,9 @@ test fn w_an_answer_line_is_not_read_as_a_request_to_end_the_session() -> Bool {
 
 test fn w_the_teardown_request_is_named_and_the_answer_is_not() -> Bool {
   frame_of_store(initial: store_without_events(), handler: already_ended_handler, claim: fn() {
+    let asked = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: sol_capture_path, act: gunbc.machine_intake.sol_capture.sol_teardown_act)
     let attempt = gunbc.machine_intake.sol_capture.sol_deactivate_answer(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file)
     let recorded = gunbc.machine_intake.sol_capture.sol_release_record_answer(capture_path: sol_capture_path, attempt: attempt)
-    let asked = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: sol_capture_path, act: gunbc.machine_intake.sol_capture.sol_teardown_act)
     let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path())
     let notices = gunbc.machine_intake.mtcollins1_sol_notice.sol_exit_notices_of(client_diagnostics: concat(collector_exit_record, "\n"), workflow_events: gunbc.machine_intake.mtcollins1_sol_notice.SolSourceRead { content: events.content })
     recorded && asked && events.success && notices.length() == 1 && match notices.first() {
