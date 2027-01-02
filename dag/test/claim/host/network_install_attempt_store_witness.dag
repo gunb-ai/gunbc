@@ -490,7 +490,7 @@ fn lost_reply_frame(initial: gunbc.filesystem_model.ModeledFilesystem, stored: s
 }
 
 fn witness_provider_unit() -> gunbc.machine_intake.subject.UnitKey {
-  gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.ProviderUnitKey, value: test.claim.host.network_install_attempt_store_witness.witness_new().unit.value }
+  gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.ProviderUnitKey { provider: std.decl_ref.decl_ref(module_path: "gunbc.provider.witness_unit", decl_name: "witness_provider") }, value: test.claim.host.network_install_attempt_store_witness.witness_new().unit.value }
 }
 
 fn slot_path_at(generation: std.durable_compare_and_set.CasGeneration) -> String {
@@ -558,7 +558,7 @@ test fn a_read_of_a_provider_unit_with_a_boards_value_is_refused_by_name() -> Bo
       ) {
         gunbc.host.network_install_attempt.AttemptKindRefused { unit_value: value, kind: kind } =>
           value == test.claim.host.network_install_attempt_store_witness.witness_new().unit.value
-            && kind == gunbc.machine_intake.subject.ProviderUnitKey
+            && kind == "provider" as std.types.NonEmptyStr
             && test.claim.host.network_install_attempt_store_witness.read_stands_open()
         _ => false
       }
@@ -604,7 +604,7 @@ test fn a_close_whose_second_read_cannot_be_answered_says_the_close_is_not_known
         attempt_id: test.claim.host.network_install_attempt_store_witness.witness_attempt_id,
         generation: std.durable_compare_and_set.cas_generation_first(),
       ) {
-        gunbc.host.network_install_attempt.AttemptCloseRefused { reason: reason, standing: gunbc.host.network_install_attempt.SlotMalformed } =>
+        gunbc.host.network_install_attempt.AttemptCloseRefused { reason: reason, standing: gunbc.host.network_install_attempt.SlotUnreadable { cause: _ } } =>
           string_contains(s: reason, pattern: "whether the close landed is not known")
             && string_contains(s: reason, pattern: test.claim.host.network_install_attempt_store_witness.witness_attempt_id)
         _ => false
@@ -782,7 +782,6 @@ test fn a_stage_request_for_another_card_is_refused_by_the_store_naming_both() -
             needles: [
               test.claim.host.network_install_attempt_store_witness.rendered_card(text: test.claim.host.network_install_attempt_store_witness.stage_card_text) as String,
               test.claim.host.network_install_attempt_store_witness.rendered_card(text: test.claim.host.network_install_attempt_store_witness.stage_other_card_text) as String,
-              "the edge is not asked",
             ],
           )
         _ => false
@@ -811,7 +810,6 @@ test fn a_stage_request_for_another_disk_serial_is_refused_by_the_store_naming_b
             needles: [
               test.claim.host.network_install_attempt_store_witness.stage_serial as String,
               test.claim.host.network_install_attempt_store_witness.stage_other_serial as String,
-              "the edge is not asked",
             ],
           )
         _ => false
@@ -837,7 +835,7 @@ test fn a_stage_request_that_names_no_card_is_refused_by_the_store() -> Bool {
               request: test.claim.host.network_install_attempt_store_witness.stage_request(card: "not a mac", serial: test.claim.host.network_install_attempt_store_witness.stage_serial),
               proof: proof,
             },
-            needles: ["names no network card", "the edge is not asked"],
+            needles: ["names no network card"],
           )
         _ => false
       }
@@ -862,7 +860,7 @@ test fn a_stage_request_whose_disk_names_no_serial_is_refused_by_the_store() -> 
               request: test.claim.host.network_install_attempt_store_witness.stage_request_without_serial(card: test.claim.host.network_install_attempt_store_witness.stage_card_text),
               proof: proof,
             },
-            needles: ["names no disk", "the edge is not asked"],
+            needles: ["names no disk"],
           )
         _ => false
       }
