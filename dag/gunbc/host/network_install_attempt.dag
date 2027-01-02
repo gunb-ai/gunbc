@@ -482,7 +482,7 @@ fn network_install_attempt_close(root: std.types.NonEmptyStr, unit: gunbc.machin
       standing: network_install_attempt_slot_standing(root: root, key: key, unit: unit),
     }
     std.optional.Present { value: standing } =>
-      match network_install_attempt_non_empty(value: network_install_attempt_payload(record: network_install_attempt_closed_record(record: standing))) {
+      match network_install_attempt_payload(record: network_install_attempt_closed_record(record: standing)) {
         std.optional.Absent => AttemptCloseRefused { reason: "the closed payload is empty" as std.types.NonEmptyStr, standing: SlotNotRead }
         std.optional.Present { value: proposed } =>
           match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: generation }, proposed: proposed) {

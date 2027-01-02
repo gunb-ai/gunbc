@@ -499,7 +499,13 @@ test fn a_lost_reply_whose_bytes_are_our_own_record_yields_no_proof_and_names_th
       ) {
         gunbc.host.network_install_attempt.AttemptNotRecorded { reason: reason, standing: gunbc.host.network_install_attempt.SlotOpen { record: standing } } =>
           standing.attempt_id == test.claim.host.network_install_attempt_store_witness.witness_attempt_id
-            && std.algebra.string_contains(s: reason as String, pattern: test.claim.host.network_install_attempt_store_witness.witness_attempt_id as String)
+            && std.algebra.string_contains(s: reason as String, pattern: "the store refused the write")
+            && std.algebra.string_contains(
+                 s: gunbc.host.network_install.network_install_attempt_standing_text(
+                   standing: gunbc.host.network_install_attempt.SlotOpen { record: standing }
+                 ),
+                 pattern: test.claim.host.network_install_attempt_store_witness.witness_attempt_id as String
+               )
             && test.claim.host.network_install_attempt_store_witness.read_stands_open()
         _ => false
       }

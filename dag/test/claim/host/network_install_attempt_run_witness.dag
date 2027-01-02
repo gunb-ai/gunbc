@@ -7,6 +7,8 @@ data realization_identity: std.types.NonEmptyStr = "network-install-attempt-run-
 
 data attempt_root: std.types.NonEmptyStr = "/install-attempt-run" as std.types.NonEmptyStr
 
+data marker_root: std.types.NonEmptyStr = "/witness-port-calls" as std.types.NonEmptyStr
+
 fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
   std.effect_grant.Grant {
     verb: verb
@@ -71,7 +73,9 @@ fn bmc_refused_operations() -> std.types.List<String> {
 fn record_file_stands_in(fs: gunbc.filesystem_model.ModeledFilesystem) -> Bool {
   any(
     xs: fs.files,
-    where: file => starts_with(s: file.path, prefix: concat(test.claim.host.network_install_attempt_run_witness.attempt_root as String, "/"))
+    where: file =>
+      starts_with(s: file.path, prefix: concat(test.claim.host.network_install_attempt_run_witness.attempt_root as String, "/"))
+        && ! starts_with(s: file.path, prefix: test.claim.host.network_install_attempt_run_witness.marker_root as String)
   )
 }
 
@@ -130,7 +134,16 @@ fn run_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witnes
 }
 
 fn empty_store() -> gunbc.filesystem_model.ModeledFilesystem {
-  gunbc.filesystem_model.ModeledFilesystem { directories: ["/", test.claim.host.network_install_attempt_run_witness.attempt_root as String], files: [], refused_reads: [], stats: [] }
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: [
+      "/",
+      test.claim.host.network_install_attempt_run_witness.attempt_root as String,
+      test.claim.host.network_install_attempt_run_witness.marker_root as String,
+    ],
+    files: [],
+    refused_reads: [],
+    stats: [],
+  }
 }
 
 data hold_fence_marker: std.types.NonEmptyStr = "witness-hold-fence" as std.types.NonEmptyStr
@@ -153,7 +166,7 @@ fn note_call(key: std.types.NonEmptyStr) -> Bool {
   ) {
     gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } =>
       match gunbc.durable_cas_file_store.file_compare_and_set(
-        root: test.claim.host.network_install_attempt_run_witness.attempt_root,
+        root: test.claim.host.network_install_attempt_run_witness.marker_root,
         publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly,
         verified: verified,
       ) {
@@ -166,7 +179,7 @@ fn note_call(key: std.types.NonEmptyStr) -> Bool {
 
 fn hold_fence_stands() -> std.optional.Optional<std.durable_compare_and_set.CasGeneration> {
   match gunbc.durable_cas_file_store.observe_cas_slot_state(
-    root: test.claim.host.network_install_attempt_run_witness.attempt_root,
+    root: test.claim.host.network_install_attempt_run_witness.marker_root,
     key: test.claim.host.network_install_attempt_run_witness.hold_fence_marker,
   ) {
     std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: version } } =>
@@ -183,7 +196,10 @@ fn route_read_at(answer: RunFrameAnswer, marker: std.types.NonEmptyStr) -> Bool 
         && (r.invocation.at.operation == "WriteOwnerOnly" || r.invocation.at.operation == "Write")
         && match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: "path") {
           std.optional.Present { value: path } =>
-            starts_with(s: path, prefix: concat(concat(test.claim.host.network_install_attempt_run_witness.attempt_root as String, "/"), marker as String))
+            starts_with(
+              s: path,
+              prefix: concat(concat(test.claim.host.network_install_attempt_run_witness.marker_root as String, "/"), marker as String)
+            )
           std.optional.Absent => false
         }
   )
@@ -371,15 +387,19 @@ fn ports_for(
             client: staging.proof.card_mac, reason: reason,
           }
           std.optional.Absent =>
-            if test.claim.host.network_install_attempt_run_witness.note_call(
-              key: test.claim.host.network_install_attempt_run_witness.stage_staged_marker
-            ) {
-              stage
-            } else {
-              gunbc.host.network_install.BindingWithheld {
-                client: staging.proof.card_mac,
-                reason: test.claim.host.network_install_attempt_run_witness.withheld_reason,
-              }
+            match stage {
+              gunbc.host.network_install.BindingStagedAndReadBack { client: _, path: _ } =>
+                if test.claim.host.network_install_attempt_run_witness.note_call(
+                  key: test.claim.host.network_install_attempt_run_witness.stage_staged_marker
+                ) {
+                  stage
+                } else {
+                  gunbc.host.network_install.BindingWithheld {
+                    client: staging.proof.card_mac,
+                    reason: test.claim.host.network_install_attempt_run_witness.withheld_reason,
+                  }
+                }
+              _ => stage
             }
         }
       } else {
@@ -1000,8 +1020,22 @@ fn controller_was_asked(answer: RunFrameAnswer) -> Bool {
   )
 }
 
+fn attempt_slot_written(answer: RunFrameAnswer) -> Bool {
+  any(
+    xs: answer.route,
+    where: r =>
+      r.invocation.at.service == "Filesystem"
+        && (r.invocation.at.operation == "WriteOwnerOnly" || r.invocation.at.operation == "Write")
+        && match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: "path") {
+          std.optional.Present { value: path } =>
+            starts_with(s: path, prefix: concat(test.claim.host.network_install_attempt_run_witness.attempt_root as String, "/"))
+          std.optional.Absent => false
+        }
+  )
+}
+
 fn attempt_was_written(answer: RunFrameAnswer) -> Bool {
-  test.claim.host.network_install_attempt_run_witness.route_names(answer: answer, needle: "WriteOwnerOnly")
+  test.claim.host.network_install_attempt_run_witness.attempt_slot_written(answer: answer)
 }
 
 fn refused_before_any_record(answer: RunFrameAnswer, needle: String) -> Bool {
@@ -1442,7 +1476,11 @@ fn tagged_payload(tag: String, unit: gunbc.machine_intake.subject.UnitKey) -> St
 fn tagged_store(tag: String) -> gunbc.filesystem_model.ModeledFilesystem {
   let unit = test.claim.host.network_install_attempt_run_witness.tagged_unit(tag: tag)
   gunbc.filesystem_model.ModeledFilesystem {
-    directories: ["/", test.claim.host.network_install_attempt_run_witness.attempt_root as String],
+    directories: [
+      "/",
+      test.claim.host.network_install_attempt_run_witness.attempt_root as String,
+      test.claim.host.network_install_attempt_run_witness.marker_root as String,
+    ],
     files: [
       gunbc.filesystem_model.ModeledFile {
         path: join(
