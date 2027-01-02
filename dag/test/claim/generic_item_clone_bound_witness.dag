@@ -83,8 +83,8 @@ fn w_fn_no_wf_trigger_stays_bare() -> gunbc.instruments.multi_module_compile_fix
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.wf_negative\n\ntype Holder<N> {\n  tag: Int\n}\n\nfn describe_holder<N>(holder: Holder<N>) -> String {\n  \"holder\"\n}\n"))
 }
 
-fn w_impl_accessor_inherits_item_bound_once() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.impl_inherit\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype FoldState<N>\n  = FoldZero\n  | FoldOne { first: BindingOccurrence<N> }\n  | FoldMany { first: BindingOccurrence<N>, second: BindingOccurrence<N> }\n"))
+fn w_fold_state(leading_variant: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(concat("module fn_clone_bound_witness.impl_inherit\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype FoldState<N>\n  = ", leading_variant, "FoldOne { first: BindingOccurrence<N> }\n  | FoldMany { first: BindingOccurrence<N>, second: BindingOccurrence<N> }\n")))
 }
 
 test data fn_wf_bound_propagation_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -94,7 +94,10 @@ test data fn_wf_no_trigger_negative_control: gunbc.instruments.multi_module_comp
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fn_no_wf_trigger_stays_bare(), "src/fn_clone_bound_witness_wf_negative.rs", ["fn describe_holder<N>"], ["fn describe_holder<N: Clone>"])
 
 test data impl_accessor_inherits_item_bound_once: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_impl_accessor_inherits_item_bound_once(), "src/fn_clone_bound_witness_impl_inherit.rs", ["impl<N: Clone> FoldState<N>"], ["impl<N: Clone> FoldState<N: Clone>", "impl<N: Clone, N: Clone> FoldState<N>", "impl<N: Clone + Clone> FoldState<N>", "impl<N> FoldState<N>"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fold_state(leading_variant: ""), "src/fn_clone_bound_witness_impl_inherit.rs", ["impl<N: Clone> FoldState<N>", "pub fn first(&self) -> Rc<BindingOccurrence<N>>"], ["impl<N: Clone> FoldState<N: Clone>", "impl<N: Clone, N: Clone> FoldState<N>", "impl<N: Clone + Clone> FoldState<N>", "impl<N> FoldState<N>"])
+
+test data a_variant_without_the_field_prevents_a_shared_accessor: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_fold_state(leading_variant: "FoldZero\n  | "), "src/fn_clone_bound_witness_impl_inherit.rs", ["pub enum FoldState<N: Clone>", "FoldZero", "FoldMany"], ["pub fn first(", "compile_error!"])
 
 fn w_fn_phantom_type_param_stays_bare() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fn_clone_bound_witness.phantom_rate\n\ntype PerMinute\n\ntype MoneyRate<P> {\n  amount: Int\n  currency: String\n}\n\nfn money_rate_micros<P>(q: MoneyRate<P>) -> Int {\n  q.amount\n}\n"))

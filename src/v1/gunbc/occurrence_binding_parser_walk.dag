@@ -156,25 +156,3 @@ fn index_entry_for_occurrence(
       },
   )
 }
-
-fn occurrence_id_for_authored_name(
-  transport: std.occurrence_identity.OccurrenceTransport,
-  name: String
-) -> std.occurrence_identity.OccurrenceId? {
-  match fold(
-    transport.index.entries,
-    init: none,
-    f: (found, entry) =>
-      match found {
-        Present { value: _ } => found
-        Absent =>
-          match entry.projection.authored_name == name {
-            true => Present { value: entry.projection.occurrence }
-            false => Absent
-          }
-      },
-  ) {
-    Present { value: occurrence } => Present { value: occurrence }
-    Absent => none
-  }
-}

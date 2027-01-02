@@ -30,14 +30,20 @@ mod compiler_tests {
         })
     }
 
+    fn compile_rust(
+        sources: im::Vector<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>,
+    ) -> std::rc::Rc<crate::v1_compiler_compile::PipelineResult> {
+        crate::v1_compiler_compile::compile_sources(
+            std::rc::Rc::new(sources),
+            crate::v1_compiler_artifact::RenderTarget::Rust,
+        )
+    }
+
     fn compile_one(
         path: &str,
         content: &str,
     ) -> std::rc::Rc<crate::v1_compiler_compile::PipelineResult> {
-        crate::v1_compiler_compile::compile_sources(
-            std::rc::Rc::new(im::vector![test_source(path, content)]),
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-        )
+        compile_rust(im::vector![test_source(path, content)])
     }
 
     /// Find workspace root by walking up from the current directory looking for Cargo.toml + dag/
@@ -496,8 +502,8 @@ mod compiler_tests {
             .name("test-reference-import-all".to_string())
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
-                let target = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: "wall_target.dag".to_string(), content: "module wall.fixture.target\n\ntest fn leaf() -> Bool {\n  true\n}\n".to_string() });
-                let caller = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: "wall_caller.dag".to_string(), content: "module wall.fixture.caller\n\nimport wall.fixture.target\n\nfn expose() -> Bool {\n  leaf()\n}\n".to_string() });
+                let target = test_source("wall_target.dag", "module wall.fixture.target\n\ntest fn leaf() -> Bool {\n  true\n}\n");
+                let caller = test_source("wall_caller.dag", "module wall.fixture.caller\n\nimport wall.fixture.target\n\nfn expose() -> Bool {\n  leaf()\n}\n");
                 let resolved = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(im::vector![target, caller]));
                 let tags: Vec<String> = resolved.diagnostics.iter().filter_map(|e| match e.diagnostic.as_ref() {
                     crate::v1_std_core::CompilerDiagnostic::TestCodeReferenced { referrer, target, .. } => Some(format!("{} -> {}", referrer, target)),
@@ -589,48 +595,25 @@ mod compiler_tests {
             let slots = vec![acc.clone(), nslot.clone()];
             let args = std::rc::Rc::new(im::vector!["acc".to_string(), "(n - 1)".to_string()]);
             let names = std::rc::Rc::new(im::Vector::from(slots.clone()));
-            let rust_spec = crate::v1_compiler_emit_core_support::language_spec(
-                crate::v1_compiler_artifact::RenderTarget::Rust,
+            use crate::v1_compiler_artifact::RenderTarget;
+            let reassign = |target| {
+                crate::v1_compiler_emit::shared_tco_reassign(args.clone(), names.clone(), target)
+            };
+            assert_eq!(
+                reassign(RenderTarget::Rust),
+                format!("({}, {}) = (acc, (n - 1));\ncontinue;", acc, nslot)
             );
-            let py_spec = crate::v1_compiler_emit_core_support::language_spec(
-                crate::v1_compiler_artifact::RenderTarget::Python,
-            );
-            let go_spec = crate::v1_compiler_emit_core_support::language_spec(
-                crate::v1_compiler_artifact::RenderTarget::Go,
-            );
-            let rust_block = crate::v1_compiler_emit::shared_tco_reassign(
-                args.clone(),
-                names.clone(),
-                rust_spec.clone(),
-            );
-            let py_block = crate::v1_compiler_emit::shared_tco_reassign(
-                args.clone(),
-                names.clone(),
-                py_spec.clone(),
-            );
-            let go_block = crate::v1_compiler_emit::shared_tco_reassign(
-                args.clone(),
-                names.clone(),
-                go_spec.clone(),
-            );
-            tco_assert_reassign_structure(
-                &rust_block,
-                &slots,
-                &rust_spec.tco.temp_var_prefix,
-                "continue",
-            );
-            tco_assert_reassign_structure(
-                &py_block,
-                &slots,
-                &py_spec.tco.temp_var_prefix,
-                "continue",
-            );
-            tco_assert_reassign_structure(
-                &go_block,
-                &slots,
-                &go_spec.tco.temp_var_prefix,
-                "continue",
-            );
+            for target in [RenderTarget::Python, RenderTarget::Go] {
+                {
+                    let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
+                    tco_assert_reassign_structure(
+                        &reassign(target),
+                        &slots,
+                        &spec.tco.temp_var_prefix,
+                        "continue",
+                    );
+                }
+            }
             let src = concat!(
                 "module tco_slot_fixture\n",
                 "fn walk(acc: Int, n: Int) -> Int {\n",
@@ -640,15 +623,7 @@ mod compiler_tests {
                 "  }\n",
                 "}\n",
             );
-            let compiled = crate::v1_compiler_compile::compile_sources(
-                std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                    crate::v1_compiler_compile::SourceFile {
-                        path: "tco_slot_fixture.dag".to_string(),
-                        content: src.to_string(),
-                    }
-                )]),
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-            );
+            let compiled = compile_one("tco_slot_fixture.dag", src);
             assert!(
                 compiled.diagnostics.is_empty(),
                 "fixture must compile, got {:?}",
@@ -661,12 +636,11 @@ mod compiler_tests {
                 .expect("rust emit");
             let walk_at = emitted.content.find("fn walk").expect("walk");
             let rest = &emitted.content[walk_at..];
-            let tco_at = rest.find("let __tco_0").expect("TCO temps in walk");
-            let cont_rel = rest[tco_at..]
-                .find("continue")
-                .expect("TCO continue in walk");
-            let block = &rest[tco_at..tco_at + cont_rel + "continue".len()];
-            tco_assert_reassign_structure(block, &slots, "__tco_", "continue");
+            let dest = format!("({}, {}) = (", acc, nslot);
+            assert_eq!(rest.matches(&dest).count(), 1, "{}", rest);
+            let assignment = rest.split_once(&dest).unwrap().1;
+            assert!(assignment.contains(";\ncontinue;"), "{}", assignment);
+            assert!(!rest.contains("let __tco_0"), "{}", rest);
         }
     }
 
@@ -945,18 +919,15 @@ mod compiler_tests {
 
     #[test]
     fn diagnosed_import_still_closes_a_module_cycle() {
-        use crate::v1_compiler_compile::{front_end_sources, SourceFile};
+        use crate::v1_compiler_compile::front_end_sources;
         use crate::v1_std_core::CompilerDiagnostic::{CircularDependency, MissingExport};
         use std::rc::Rc;
         let sources = im::vector![
-            Rc::new(SourceFile {
-                path: "a.dag".to_string(),
-                content: "module a\nimport b { Missing }\ntype A { x: Int }\n".to_string(),
-            }),
-            Rc::new(SourceFile {
-                path: "b.dag".to_string(),
-                content: "module b\nimport a { A }\ntype B { x: Int }\n".to_string(),
-            }),
+            test_source(
+                "a.dag",
+                "module a\nimport b { Missing }\ntype A { x: Int }\n"
+            ),
+            test_source("b.dag", "module b\nimport a { A }\ntype B { x: Int }\n"),
         ];
         let result = front_end_sources(Rc::new(sources));
         let diagnostics = &result.diagnostics;
@@ -973,8 +944,7 @@ mod compiler_tests {
     #[test]
     fn pipeline_trivial_module() {
         run_compiler_test(16, || {
-                let source = test_source("test.dag", "module test\ntype Foo { x: Int, name: String }\nfn add(a: Int, b: Int) -> Int { a + b }\n");
-                let result = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![source]), crate::v1_compiler_artifact::RenderTarget::Rust);
+                let result = compile_one("test.dag", "module test\ntype Foo { x: Int, name: String }\nfn add(a: Int, b: Int) -> Int { a + b }\n");
 
                 assert!(
                     !result.files.is_empty(),
@@ -1088,8 +1058,7 @@ mod compiler_tests {
     #[test]
     fn a_corpus_with_no_entry_point_emits_a_refusing_main_and_declares_no_clap() {
         run_compiler_test(16, || {
-                let source = test_source("entry_point_absent.dag", "module entry.point.absent\nfn add(a: Int, b: Int) -> Int { a + b }\n");
-                let result = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![source]), crate::v1_compiler_artifact::RenderTarget::Rust);
+                let result = compile_one("entry_point_absent.dag", "module entry.point.absent\nfn add(a: Int, b: Int) -> Int { a + b }\n");
                 let main_rs = result.files.iter()
                     .find(|f| f.path == "src/main.rs")
                     .expect("emission must produce src/main.rs");
@@ -1149,63 +1118,70 @@ mod compiler_tests {
 
     #[test]
     fn qualified_signature_keeps_the_declared_owner_across_import_orders() {
-        use crate::v1_compiler_artifact::RenderTarget;
-        use crate::v1_compiler_compile::{
-            compile_to_resolved, emit_resolved_for_target, SourceFile,
-        };
-        use std::rc::Rc;
-
-        for (imports, name) in [
-            ("import a", "a.UserId"),
-            ("import a\nimport b { UserId }", "a.UserId"),
-            ("import b { UserId }\nimport a", "a.UserId"),
-            ("import a\nimport b", "UserId"),
-        ] {
-            let file = |path: &str, content: String| {
-                Rc::new(SourceFile {
-                    path: path.into(),
-                    content,
-                })
-            };
-            let sources = im::vector![
-                file("a.dag", "module a\ntype UserId { number: Int }\n".into()),
-                file("b.dag", "module b\ntype UserId { number: Int }\n".into()),
-                file("p.dag", format!("module p\n{imports}\nfn read(id: {name}) -> {name} {{ id }}\nfn issue() -> a.UserId {{ a.UserId {{ number: 1 }} }}\n")),
+        use crate::v1_std_core::CompilerDiagnostic::AmbiguousReference;
+        let compile = |imports: &str, signature: &str| {
+            let text = format!("module p\n{imports}\n{signature}\nfn issue() -> a.UserId {{ a.UserId {{ number: 1 }} }}\n");
+            let files = im::vector![
+                test_source("a.dag", "module a\ntype UserId { number: Int }\n"),
+                test_source("b.dag", "module b\ntype UserId { number: Int }\n"),
+                test_source("p.dag", &text),
             ];
-            let resolved = compile_to_resolved(Rc::new(sources));
-            let emitted = emit_resolved_for_target(resolved, RenderTarget::Rust);
-            if name == "UserId" {
-                assert!(
-                    emitted.files.is_empty()
-                        && emitted.diagnostics.iter().any(|d| {
-                            let msg =
-                                crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());
-                            msg.contains("ambiguous") && msg.contains("UserId")
-                        }),
-                    "{imports} {:?}",
-                    emitted.diagnostics
-                );
-            } else {
-                assert!(
-                    emitted.diagnostics.is_empty(),
-                    "{imports} {:?}",
-                    emitted.diagnostics
-                );
-                let rust = &emitted
-                    .files
-                    .iter()
-                    .find(|f| f.path == "src/p.rs")
-                    .unwrap()
-                    .content;
-                assert!(
-                    rust.contains("fn read(id: crate::a::UserId) -> crate::a::UserId"),
-                    "{imports}\n{rust}"
-                );
-                assert!(
-                    rust.lines().any(|s| s.trim() == "crate::a::UserId {"),
-                    "{imports}\n{rust}"
-                );
-            }
+            let emitted = compile_rust(files);
+            (text, emitted)
+        };
+        for imports in [
+            "import a",
+            "import a\nimport b { UserId }",
+            "import b { UserId }\nimport a",
+        ] {
+            let (_, emitted) = compile(imports, "fn read(id: a.UserId) -> a.UserId { id }");
+            assert!(
+                emitted.diagnostics.is_empty(),
+                "{imports} {:?}",
+                emitted.diagnostics
+            );
+            let rust = &emitted
+                .files
+                .iter()
+                .find(|f| f.path == "src/p.rs")
+                .unwrap()
+                .content;
+            assert!(
+                rust.contains("fn read(id: crate::a::UserId) -> crate::a::UserId"),
+                "{imports}\n{rust}"
+            );
+            assert!(
+                rust.lines().any(|s| s.trim() == "crate::a::UserId {"),
+                "{imports}\n{rust}"
+            );
+        }
+        for (imports, signature) in [
+            ("import a\nimport b", "fn read(id: UserId) -> UserId { id }"),
+            (
+                "import a\nimport b",
+                "fn read(id: List<UserId>) -> List<UserId> { id }",
+            ),
+            (
+                "import b\nimport a",
+                "fn read() -> UserId { a.UserId { number: 1 } }",
+            ),
+            (
+                "import b\nimport a",
+                "fn read() -> List<UserId> { [a.UserId { number: 1 }] }",
+            ),
+        ] {
+            let (text, emitted) = compile(imports, signature);
+            let start = text.find("UserId").unwrap() as i64;
+            assert!(emitted.files.is_empty());
+            assert!(
+                emitted.diagnostics.iter().any(|d| matches!(
+                    d.diagnostic.as_ref(), AmbiguousReference { name, candidates, span }
+                    if name == "UserId" && candidates.len() == 2 && span.file == "p.dag"
+                        && span.start == start && span.end == start + name.len() as i64
+                )),
+                "{text} {:?}",
+                emitted.diagnostics
+            );
         }
     }
 
@@ -1215,7 +1191,7 @@ mod compiler_tests {
                 let textlike = test_source("probe_textlike.dag", "module probe.textlike\ntype String = StringLeaf | StringNode { next: String }\ntype Carrier = CarrierOne | CarrierTwo\n");
                 let logiclike = test_source("probe_logiclike.dag", "module probe.logiclike\ntype Bool = ProbeTrue | ProbeFalse\n");
                 let victim = test_source("probe_victim.dag", "module probe.victim\nimport probe.textlike { String, Carrier }\nimport probe.logiclike { Bool }\ntype Holder { tag: String, load: Carrier, flag: Bool }\nfn keep(h: Holder) -> String { h.tag }\n");
-                let result = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![textlike, logiclike, victim]), crate::v1_compiler_artifact::RenderTarget::Rust);
+                let result = compile_rust(im::vector![textlike, logiclike, victim]);
                 let victim_out = result.files.iter().find(|f| f.path.contains("probe_victim")).expect("victim module must emit");
                 assert!(
                     !victim_out.content.lines().any(|l| l.contains("pub use") && l.contains("String")),
@@ -1317,7 +1293,7 @@ mod compiler_tests {
         run_compiler_test(16, || {
                 let semiring = test_source("probe_semiring.dag", "module probe.semiring\ntype Ring<M> { m: M }\ntype Mag { v: Int }\ntype NatLike = Ring<Mag>\n");
                 let holder = test_source("probe_holder.dag", "module probe.holder\nimport probe.semiring { NatLike }\ntype Opt<L> { last: L? }\ntype Req<L> { v: L }\nfn opt_ok(h: Opt<NatLike>) -> Bool {\n  match h { Opt { last: l } => match l { Present { value: _ } => true, Absent => false } }\n}\nfn opt_int(h: Opt<Int>) -> Bool {\n  match h { Opt { last: l } => match l { Present { value: _ } => true, Absent => false } }\n}\nfn req_bad(h: Req<NatLike>) -> Bool {\n  match h { Req { v: l } => match l { Present { value: _ } => true, Absent => false } }\n}\n");
-                let result = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![semiring, holder]), crate::v1_compiler_artifact::RenderTarget::Rust);
+                let result = compile_rust(im::vector![semiring, holder]);
                 let variant_not_found: Vec<std::rc::Rc<crate::std_types::SourceSpan>> = result.diagnostics.iter()
                     .filter(|e| matches!(&*e.diagnostic, crate::v1_std_core::CompilerDiagnostic::VariantNotFound { .. }))
                     .map(|e| crate::v1_std_core::diagnostic_to_span(e.diagnostic.clone()))
@@ -1339,10 +1315,7 @@ mod compiler_tests {
     #[test]
     fn optional_nested_list_stamps_the_collection_and_present_list_elements() {
         run_compiler_test(16, || {
-                let std_optional = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "dag/std/optional.dag".to_string(),
-                    content: include_str!("../../../../dag/std/optional.dag").to_string(),
-                });
+                let std_optional = test_source("dag/std/optional.dag", include_str!("../../../../dag/std/optional.dag"));
                 let src = test_source("probe_opt_list.dag", "module probe.opt_list\nimport std.optional { Optional }\nfn p_a(o: Optional<List<Optional<Int>>>) -> Int { 0 }\nfn p_b(o: List<Optional<Int>>) -> Int { 0 }\nfn xs() -> Optional<List<Optional<Int>>> { Present { value: [Absent, Present { value: 5 }] } }\nfn ys() -> List<Optional<Int>> { [Absent, Present { value: 5 }] }\n");
                 let resolved = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(im::vector![std_optional.clone(), src.clone()]));
                 let blocking: Vec<_> = resolved.diagnostics.iter().filter(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())).collect();
@@ -1404,7 +1377,7 @@ mod compiler_tests {
                         other => panic!("list element untyped: {other:?}"),
                     }
                 }
-                let emitted = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![std_optional.clone(), src.clone()]), crate::v1_compiler_artifact::RenderTarget::Rust);
+                let emitted = compile_rust(im::vector![std_optional.clone(), src.clone()]);
                 let out = emitted.files.iter().find(|f| f.path.contains("probe_opt_list")).unwrap_or_else(|| panic!("emitted module; files: {:?}", emitted.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>()));
                 // The List under the Optional is carried: the outer carrier is Option<Rc<Vec<..>>>, not the erased Option<()>.
                 assert!(out.content.contains("o: Option<Rc<Vec<") && out.content.contains("-> Option<Rc<Vec<"), "nested List must stay a Vec under the Optional; emitted:\n{}", out.content);
@@ -1436,10 +1409,9 @@ mod compiler_tests {
     #[test]
     fn dag_artifact_keeps_a_projected_copy_apart_from_its_declaration() {
         run_compiler_test(16, || {
-                let src = |path: &str, content: &str| std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: path.to_string(), content: content.to_string() });
-                let consumer = src("fx/consumer.dag", "module fx.consumer\n\nfn is_whole(field: fx.decl.Field) -> Bool {\n  match field {\n    fx.decl.Whole => true\n    fx.decl.Named { label: _ } => false\n  }\n}\n");
-                let decl = src("fx/decl.dag", "module fx.decl\n\ntype Field\n  = Whole\n  | Named { label: fx.names.Name }\n");
-                let names = src("fx/names.dag", "module fx.names\n\nfn name_ok(s: String) -> Bool {\n  true\n}\n\ntype Name = String where name_ok\n");
+                let consumer = test_source("fx/consumer.dag", "module fx.consumer\n\nfn is_whole(field: fx.decl.Field) -> Bool {\n  match field {\n    fx.decl.Whole => true\n    fx.decl.Named { label: _ } => false\n  }\n}\n");
+                let decl = test_source("fx/decl.dag", "module fx.decl\n\ntype Field\n  = Whole\n  | Named { label: fx.names.Name }\n");
+                let names = test_source("fx/names.dag", "module fx.names\n\nfn name_ok(s: String) -> Bool {\n  true\n}\n\ntype Name = String where name_ok\n");
                 let emitted = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(im::vector![consumer, decl, names]), crate::v1_compiler_artifact::RenderTarget::Dag);
                 let artifact = emitted.files.iter().find(|f| f.path == "dag-artifact.json").unwrap_or_else(|| panic!("no dag artifact; diagnostics: {:?}", emitted.diagnostics.iter().map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).collect::<Vec<_>>()));
                 let doc: serde_json::Value = serde_json::from_str(&artifact.content).expect("dag artifact is json");
@@ -1465,15 +1437,9 @@ mod compiler_tests {
     #[test]
     fn if_join_admits_a_transparent_alias_of_its_other_branch() {
         run_compiler_test(16, || {
-                let std_optional = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "dag/std/optional.dag".to_string(),
-                    content: include_str!("../../../../dag/std/optional.dag").to_string(),
-                });
+                let std_optional = test_source("dag/std/optional.dag", include_str!("../../../../dag/std/optional.dag"));
                 let blocking_of = |content: &str| -> Vec<String> {
-                    let src = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                        path: "probe_if_join_alias.dag".to_string(),
-                        content: content.to_string(),
-                    });
+                    let src = test_source("probe_if_join_alias.dag", content);
                     let resolved = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(im::vector![std_optional.clone(), src]));
                     resolved.diagnostics.iter().filter(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())).map(|e| crate::v1_std_core::diagnostic_to_message(e.diagnostic.clone())).collect()
                 };
@@ -1502,7 +1468,7 @@ mod compiler_tests {
         run_compiler_test(64, || {
                 let mut srcs: Vec<std::rc::Rc<crate::v1_compiler_compile::SourceFile>> = vec![];
                 for (path, content) in [("dag/extdeps/currency/currency.dag", include_str!("../../../../dag/extdeps/currency/currency.dag")), ("dag/extdeps/external_authority.dag", include_str!("../../../../dag/extdeps/external_authority.dag")), ("dag/extdeps/units/dimensionless.dag", include_str!("../../../../dag/extdeps/units/dimensionless.dag")), ("dag/extdeps/units/iec_80000_13.dag", include_str!("../../../../dag/extdeps/units/iec_80000_13.dag")), ("dag/extdeps/units/iso8601.dag", include_str!("../../../../dag/extdeps/units/iso8601.dag")), ("dag/extdeps/units/iso_80000_3.dag", include_str!("../../../../dag/extdeps/units/iso_80000_3.dag")), ("dag/extdeps/uri.dag", include_str!("../../../../dag/extdeps/uri.dag")), ("dag/extdeps/version.dag", include_str!("../../../../dag/extdeps/version.dag")), ("dag/extdeps/version/semver.dag", include_str!("../../../../dag/extdeps/version/semver.dag")), ("dag/std/algebra.dag", include_str!("../../../../dag/std/algebra.dag")), ("dag/std/checked_arithmetic.dag", include_str!("../../../../dag/std/checked_arithmetic.dag")), ("dag/std/coercion.dag", include_str!("../../../../dag/std/coercion.dag")), ("dag/std/computation.dag", include_str!("../../../../dag/std/computation.dag")), ("dag/std/constructors.dag", include_str!("../../../../dag/std/constructors.dag")), ("dag/std/content_hash.dag", include_str!("../../../../dag/std/content_hash.dag")), ("dag/std/float.dag", include_str!("../../../../dag/std/float.dag")), ("dag/std/host_text.dag", include_str!("../../../../dag/std/host_text.dag")), ("dag/std/integer_interval.dag", include_str!("../../../../dag/std/integer_interval.dag")), ("dag/std/integer_width_construction.dag", include_str!("../../../../dag/std/integer_width_construction.dag")), ("dag/std/decimal.dag", include_str!("../../../../dag/std/decimal.dag")), ("dag/std/decl_ref.dag", include_str!("../../../../dag/std/decl_ref.dag")), ("dag/std/dissolution.dag", include_str!("../../../../dag/std/dissolution.dag")), ("dag/std/error_primitives.dag", include_str!("../../../../dag/std/error_primitives.dag")), ("dag/std/induction.dag", include_str!("../../../../dag/std/induction.dag")), ("dag/std/integer.dag", include_str!("../../../../dag/std/integer.dag")), ("dag/std/keyed_roster.dag", include_str!("../../../../dag/std/keyed_roster.dag")), ("dag/std/keyed_row.dag", include_str!("../../../../dag/std/keyed_row.dag")), ("dag/std/literal_elaboration.dag", include_str!("../../../../dag/std/literal_elaboration.dag")), ("dag/std/machine_constraints.dag", include_str!("../../../../dag/std/machine_constraints.dag")), ("dag/std/measure.dag", include_str!("../../../../dag/std/measure.dag")), ("dag/std/nat.dag", include_str!("../../../../dag/std/nat.dag")), ("dag/std/optional.dag", include_str!("../../../../dag/std/optional.dag")), ("dag/std/render_repeat_string_bootstrap.dag", include_str!("../../../../dag/std/render_repeat_string_bootstrap.dag")), ("dag/std/roster_frontier.dag", include_str!("../../../../dag/std/roster_frontier.dag")), ("dag/std/syntax.dag", include_str!("../../../../dag/std/syntax.dag")), ("dag/std/termination.dag", include_str!("../../../../dag/std/termination.dag")), ("dag/std/types.dag", include_str!("../../../../dag/std/types.dag")), ("dag/std/unicode/types.dag", include_str!("../../../../dag/std/unicode/types.dag"))] {
-                    srcs.push(std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: path.to_string(), content: content.to_string() }));
+                    srcs.push(test_source(path, content));
                 }
                 let result = crate::v1_compiler_compile::compile_sources(std::rc::Rc::new(srcs.into_iter().collect()), crate::v1_compiler_artifact::RenderTarget::Rust);
                 let out = result.files.iter().find(|f| f.path.contains("semver")).expect("extdeps.version.semver must emit");
@@ -1520,40 +1486,110 @@ mod compiler_tests {
             }).expect("kernel_mint_reachable_without_std_optional_refuses_typed panicked");
     }
 
+    // These fixtures use unique owner names, even where referenced types share a leaf.
+    struct ReferenceFixture {
+        program: std::rc::Rc<crate::v1_compiler_compile::ResolvedPipelineResult>,
+        index: std::rc::Rc<crate::v1_compiler_infer_emit_info::TypeDeclIndex>,
+    }
+
+    type ReferenceNode = std::rc::Rc<crate::v1_std_core::Node>;
+
+    impl ReferenceFixture {
+        fn resolve(sources: Vec<std::rc::Rc<crate::v1_compiler_compile::SourceFile>>) -> Self {
+            let program =
+                crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(sources.into()));
+            let graph = program.graph.as_ref().expect("resolved fixture");
+            let info = crate::v1_compiler_infer_queries::build_emit_graph_info(
+                graph.modules.clone(),
+                graph.item_registry.clone(),
+            );
+            Self {
+                program,
+                index: info.type_decl_items.clone(),
+            }
+        }
+
+        fn owner(
+            &self,
+            name: &str,
+        ) -> (
+            ReferenceNode,
+            std::rc::Rc<crate::v1_compiler_infer_env::TypeEnv>,
+        ) {
+            let graph = self.program.graph.as_ref().unwrap();
+            let mut matches = graph
+                .modules
+                .iter()
+                .flat_map(|m| m.items.iter().map(move |item| (item, &m.type_env)))
+                .filter(|(item, _)| {
+                    crate::v1_std_core::authored_name_at(
+                        self.program.source_indices.clone(),
+                        (*item).clone(),
+                    ) == name
+                });
+            let (item, env) = matches.next().expect("fixture owner");
+            assert!(matches.next().is_none(), "duplicate owner {name}");
+            (item.clone(), env.clone())
+        }
+
+        fn field(&self, name: &str) -> ReferenceNode {
+            let item = self.owner(name).0;
+            let fields: Vec<_> = if crate::v1_compiler_infer_types::is_coproduct_type(item.clone())
+            {
+                item.children
+                    .iter()
+                    .flat_map(|v| v.children.iter())
+                    .collect()
+            } else {
+                item.children.iter().collect()
+            };
+            assert_eq!(fields.len(), 1, "{name}");
+            crate::v1_compiler_infer_types::child_type_node(fields[0].clone())
+        }
+
+        fn parameter(&self, name: &str) -> ReferenceNode {
+            let params = crate::v1_compiler_emit_rust::function_value_params(
+                self.owner(name).0.params.clone(),
+            );
+            assert_eq!(params.len(), 1, "{name}");
+            crate::v1_std_core::param_node_type_expr(params[0].clone())
+        }
+
+        fn assert_owner(&self, reference: ReferenceNode, expected: &str) {
+            use crate::v1_compiler_infer_emit_info::{
+                resolve_type_decl_routed, TypeDeclReferenceRoute, TypeDeclResolution,
+            };
+            let routed = resolve_type_decl_routed(
+                self.index.clone(),
+                reference,
+                self.program.source_indices.clone(),
+            );
+            assert!(
+                matches!(
+                    routed.route,
+                    TypeDeclReferenceRoute::RouteCarriedDeclaration
+                ),
+                "{routed:?}"
+            );
+            assert!(
+                matches!(routed.resolution.as_ref(), TypeDeclResolution::TypeDeclResolved { identity, .. } if identity == expected),
+                "{routed:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_bare_optional_carries_the_declaration_it_resolves_to() {
-        use crate::v1_compiler_compile::SourceFile;
         let sources = vec![
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/optional.dag".to_string(), content: "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/collision.dag".to_string(), content: "module hom.collision\n\ntype Optional\n  = CollisionWrapped { value: Int }\n  | CollisionEmpty\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/importer.dag".to_string(), content: "module hom.importer\n\ntype HeldChoice\n  = HeldOptional { held: hom.collision.Optional }\n  | HeldNothing\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/plain.dag".to_string(), content: "module hom.plain\n\ntype PlainChoice\n  = PlainHeld { held: Optional<Int> }\n  | PlainNothing\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/user.dag".to_string(), content: "module hom.user\n\nimport hom.importer { HeldChoice }\nimport hom.plain { PlainChoice }\n\nfn pick(h: HeldChoice, p: PlainChoice) -> Int {\n  1\n}\n".to_string() }),
+            test_source("fixtures/kernel_shadow/optional.dag", "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n"),
+            test_source("fixtures/kernel_shadow/collision.dag", "module hom.collision\n\ntype Optional\n  = CollisionWrapped { value: Int }\n  | CollisionEmpty\n"),
+            test_source("fixtures/kernel_shadow/importer.dag", "module hom.importer\n\ntype HeldChoice\n  = HeldOptional { held: hom.collision.Optional }\n  | HeldNothing\n"),
+            test_source("fixtures/kernel_shadow/plain.dag", "module hom.plain\n\ntype PlainChoice\n  = PlainHeld { held: Optional<Int> }\n  | PlainNothing\n"),
+            test_source("fixtures/kernel_shadow/user.dag", "module hom.user\n\nimport hom.importer { HeldChoice }\nimport hom.plain { PlainChoice }\n\nfn pick(h: HeldChoice, p: PlainChoice) -> Int {\n  1\n}\n"),
         ];
-        let receipt = crate::v1_tests_claim_carrier_realization_census::typed_census_from_sources(
-            std::rc::Rc::new(sources.into()),
-        );
-        assert!(!receipt.starts_with("REFUSED"), "{receipt}");
-        let routes = |enclosing: &str| -> Vec<String> {
-            receipt
-                .lines()
-                .skip(1)
-                .map(|l| l.split('\t').collect::<Vec<_>>())
-                .filter(|c| c[1] == enclosing && c[2] == "declaration_field")
-                .map(|c| c[13].to_string())
-                .collect()
-        };
-        let held = routes("HeldChoice");
-        assert!(!held.is_empty() && held.iter().all(|r| r == "carried_declaration:Resolved:hom.collision.Optional"), "the full-path Optional carries its declaration hom.collision.Optional, never the kernel:\n{receipt}");
-        let plain = routes("PlainChoice");
-        assert!(
-            !plain.is_empty()
-                && plain
-                    .iter()
-                    .all(|r| r == "carried_declaration:Resolved:std.optional.Optional"),
-            "a bare Optional carries the declaration std.optional.Optional:\n{receipt}"
-        );
-        assert!(!receipt.contains("LeafAmbiguous:Optional"), "{receipt}");
+        let fixture = ReferenceFixture::resolve(sources);
+        fixture.assert_owner(fixture.field("HeldChoice"), "hom.collision.Optional");
+        fixture.assert_owner(fixture.field("PlainChoice"), "std.optional.Optional");
     }
 
     #[test]
@@ -1636,10 +1672,7 @@ mod compiler_tests {
     #[test]
     fn applied_argument_identity_is_strict_where_compatibility_is_permissive() {
         run_compiler_test(16, || {
-                let std_optional = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "dag/std/optional.dag".to_string(),
-                    content: include_str!("../../../../dag/std/optional.dag").to_string(),
-                });
+                let std_optional = test_source("dag/std/optional.dag", include_str!("../../../../dag/std/optional.dag"));
                 let src = test_source("probe_if_join_identity.dag", "module probe.if_join_identity\ntype Boxed<T> {\n  v: T\n}\ntype Nothing {\n}\nfn p_opt(a: Int?) -> Int { 0 }\nfn p_opt2(a: Int?) -> Int { 0 }\nfn p_unit(a: Nothing) -> Int { 0 }\nfn p_int(a: Int) -> Int { 0 }\nfn p_box_int(a: Boxed<Int>) -> Int { 0 }\nfn p_box_int2(a: Boxed<Int>) -> Int { 0 }\nfn p_box_bool(a: Boxed<Bool>) -> Int { 0 }\n");
                 let resolved = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(im::vector![std_optional, src]));
                 let blocking: Vec<String> = resolved.diagnostics.iter().filter(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone())).map(|e| crate::v1_std_core::diagnostic_to_message(e.diagnostic.clone())).collect();
@@ -1986,10 +2019,7 @@ mod compiler_tests {
                 let module_a = test_source("module_a.dag", "module module_a\ntype Widget { x: String }\ntype Gadget { y: String }\n");
                 let module_b = test_source("module_b.dag", "module module_b\nimport module_a { Gadget }\nfn use_widget(w: Widget) -> Widget { w }\n");
                 let module_c = test_source("module_c.dag", "module module_c\nimport module_a { Widget }\nfn use_widget(w: Widget) -> Widget { w }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![module_a, module_b, module_c]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![module_a, module_b, module_c]);
                 let unlisted: Vec<_> = result.diagnostics.iter()
                     .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { .. }))
                     .collect();
@@ -2328,12 +2358,7 @@ mod compiler_tests {
                 // the check leaves `bindings` fully populated (last-write-wins) and `run`
                 // succeeds, so the test only reds when the duplicate check itself fires.
                 let resolved = crate::v1_compiler_compile::compile_to_resolved(
-                    std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                        crate::v1_compiler_compile::SourceFile {
-                            path: "duplicate_rt.dag".to_string(),
-                            content: "module duplicate_rt\nfn two(a: Int) -> Int { a }\nfn f() -> Int { two(a: 1, a: 2) }\n".to_string(),
-                        }
-                    )]),
+                    std::rc::Rc::new(im::vector![test_source("duplicate_rt.dag", "module duplicate_rt\nfn two(a: Int) -> Int { a }\nfn f() -> Int { two(a: 1, a: 2) }\n")]),
                 );
                 let graph = resolved.graph.clone().expect("duplicate-label fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
                 let run_ctx = crate::cli_run::make_eval_context(&graph, resolved.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
@@ -2363,12 +2388,7 @@ mod compiler_tests {
                 // that would mask the true defect (the same false-discriminator this
                 // file's named+named check above already guards against).
                 let resolved_np = crate::v1_compiler_compile::compile_to_resolved(
-                    std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                        crate::v1_compiler_compile::SourceFile {
-                            path: "duplicate_named_then_positional_rt.dag".to_string(),
-                            content: "module duplicate_named_then_positional_rt\nfn two(a: Int) -> Int { a }\nfn f() -> Int { two(a: 1, 2) }\n".to_string(),
-                        }
-                    )]),
+                    std::rc::Rc::new(im::vector![test_source("duplicate_named_then_positional_rt.dag", "module duplicate_named_then_positional_rt\nfn two(a: Int) -> Int { a }\nfn f() -> Int { two(a: 1, 2) }\n")]),
                 );
                 let graph_np = resolved_np.graph.clone().expect("named-then-positional duplicate fixture must resolve — it is a runtime-authority probe, not a compile-seam one");
                 let run_np_ctx = crate::cli_run::make_eval_context(&graph_np, resolved_np.source_indices.clone(), crate::v1_interpreter::ExecutionMode::Wet);
@@ -2623,12 +2643,7 @@ mod compiler_tests {
                     stacked_counterexample
                 );
                 let resolved_rt = crate::v1_compiler_compile::compile_to_resolved(
-                    std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                        crate::v1_compiler_compile::SourceFile {
-                            path: "fid_dup_rt.dag".to_string(),
-                            content: "module fid_dup_rt\nfn decl_p00(_p00: Int, p01: Int) -> Int { _p00 }\nfn call_it() -> Int { decl_p00(p00: 1, _p00: 2, p01: 3) }\n".to_string(),
-                        }
-                    )]),
+                    std::rc::Rc::new(im::vector![test_source("fid_dup_rt.dag", "module fid_dup_rt\nfn decl_p00(_p00: Int, p01: Int) -> Int { _p00 }\nfn call_it() -> Int { decl_p00(p00: 1, _p00: 2, p01: 3) }\n")]),
                 );
                 let graph_rt = resolved_rt.graph.clone().expect("the formal-identity runtime probe must resolve — its refusal lives at the inference seam, not in resolution");
                 let run_rt_ctx = crate::cli_run::make_eval_context(
@@ -2748,12 +2763,7 @@ mod compiler_tests {
                     semantic.diagnostics
                 );
                 let resolved = crate::v1_compiler_compile::compile_to_resolved(
-                    std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                        crate::v1_compiler_compile::SourceFile {
-                            path: "semantic_swap.dag".to_string(),
-                            content: "module semantic_swap\nfn cmp(left: Int, right: Int) -> Bool { left < right }\nfn host(agree: fn(Int, Int) -> Bool, a: Int, b: Int) -> Bool { agree(a, b) }\nfn correct_order() -> Bool { host(cmp, 1, 2) }\nfn swapped_order() -> Bool { host(cmp, 2, 1) }\n".to_string(),
-                        }
-                    )]),
+                    std::rc::Rc::new(im::vector![test_source("semantic_swap.dag", "module semantic_swap\nfn cmp(left: Int, right: Int) -> Bool { left < right }\nfn host(agree: fn(Int, Int) -> Bool, a: Int, b: Int) -> Bool { agree(a, b) }\nfn correct_order() -> Bool { host(cmp, 1, 2) }\nfn swapped_order() -> Bool { host(cmp, 2, 1) }\n")]),
                 );
                 let graph = resolved.graph.as_ref().expect("graph");
                 let ctx = crate::cli_run::make_eval_context(
@@ -2833,15 +2843,7 @@ mod compiler_tests {
                 // single hermetic source can raise; its span must name the authored file and
                 // cover the call expression, not the null span.
                 let content = "module located_fv\nfn host(agree: fn(Int, Int) -> Bool) -> Bool { agree(1, 2) }\n";
-                let compiled = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                        crate::v1_compiler_compile::SourceFile {
-                            path: "located_fv.dag".to_string(),
-                            content: content.to_string(),
-                        }
-                    )]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let compiled = compile_one("located_fv.dag", content);
                 let at_function_value: Vec<_> = compiled.diagnostics.iter()
                     .filter(|d| matches!(
                         *d.diagnostic,
@@ -2874,15 +2876,7 @@ mod compiler_tests {
         // with named actuals on a record-field function value. When the method-call
         // argument-label wall lands, this probe must FLIP (refusal) and become a
         // permanent regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
-        let field_named = crate::v1_compiler_compile::compile_sources(
-            std::rc::Rc::new(im::vector![std::rc::Rc::new(
-                crate::v1_compiler_compile::SourceFile {
-                    path: "field_method_named_hole.dag".to_string(),
-                    content: "module field_method_named_hole\ntype Cfg { callback: fn(Int, Int) -> Bool }\nfn cmp(left: Int, right: Int) -> Bool { left < right }\nfn witness() -> Bool { host(Cfg { callback: cmp }) }\nfn host(cfg: Cfg) -> Bool { cfg.callback(a: 1, b: 2) }\n".to_string(),
-                }
-            )]),
-            crate::v1_compiler_artifact::RenderTarget::Rust,
-        );
+        let field_named = compile_one("field_method_named_hole.dag", "module field_method_named_hole\ntype Cfg { callback: fn(Int, Int) -> Bool }\nfn cmp(left: Int, right: Int) -> Bool { left < right }\nfn witness() -> Bool { host(Cfg { callback: cmp }) }\nfn host(cfg: Cfg) -> Bool { cfg.callback(a: 1, b: 2) }\n");
         assert!(
             field_named.diagnostics.is_empty(),
             "KNOWN HOLE today: field-held fn via method syntax with named actuals must compile clean until the method-call label wall lands, got: {:?}",
@@ -2917,11 +2911,7 @@ mod compiler_tests {
     #[test]
     fn shell_service_output_projection_binds_each_declared_channel() {
         run_compiler_test(32, || {
-                let source = test_source("probe.dag", "module probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      success: Bool from \"exit_success\"\n      out: String from \"stdout\"\n      err: String from \"stderr\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\n");
-                let r = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![source]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let r = compile_one("probe.dag", "module probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      success: Bool from \"exit_success\"\n      out: String from \"stdout\"\n      err: String from \"stderr\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\n");
                 let errors: Vec<_> = r
                     .diagnostics
                     .iter()
@@ -2983,14 +2973,7 @@ mod compiler_tests {
                 let first_field_offends = "module probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      first: String from \"not_a_channel\"\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\n";
                 let second_field_offends = "module probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      first: String from \"stdout\"\n      out: String from \"not_a_channel\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n  }\n}\n";
                 let probe = |content: &str| {
-                    let source = std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                        path: "probe.dag".to_string(),
-                        content: content.to_string(),
-                    });
-                    let r = crate::v1_compiler_compile::compile_sources(
-                        std::rc::Rc::new(im::vector![source]),
-                        crate::v1_compiler_artifact::RenderTarget::Rust,
-                    );
+                    let r = compile_one("probe.dag", content);
                     let located = r
                         .diagnostics
                         .iter()
@@ -3084,11 +3067,7 @@ mod compiler_tests {
     #[test]
     fn shell_service_exit_error_arm_is_boxed() {
         run_compiler_test(32, || {
-                let source = test_source("probe.dag", "module probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n    exit { 0 => Unit  nonzero => String }\n  }\n}\n");
-                let r = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![source]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let r = compile_one("probe.dag", "module probe\nservice Probe {\n  operation Version {\n    input {}\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"git\", \"--version\"] }\n    exit { 0 => Unit  nonzero => String }\n  }\n}\n");
                 let emitted = r
                     .files
                     .iter()
@@ -3158,11 +3137,7 @@ mod compiler_tests {
     #[test]
     fn function_value_adapter_fires_exactly_where_the_impl_fn_bound_is_emitted() {
         run_compiler_test(32, || {
-                let source = test_source("probe.dag", "module probe\nfn add_one(x: Int) -> Int { x + 1 }\nfn make_adder() -> fn(Int) -> Int { fn(n) { add_one(x: n) } }\nfn hold_tv<T>(value: T) -> T { value }\nfn apply_arrow(f: fn(Int) -> Int, v: Int) -> Int { f(v) }\nfn through_type_variable() -> Int { apply_arrow(f: hold_tv(value: make_adder()), v: 1) }\nfn through_declared_arrow() -> Int { apply_arrow(f: make_adder(), v: 1) }\n");
-                let r = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![source]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let r = compile_one("probe.dag", "module probe\nfn add_one(x: Int) -> Int { x + 1 }\nfn make_adder() -> fn(Int) -> Int { fn(n) { add_one(x: n) } }\nfn hold_tv<T>(value: T) -> T { value }\nfn apply_arrow(f: fn(Int) -> Int, v: Int) -> Int { f(v) }\nfn through_type_variable() -> Int { apply_arrow(f: hold_tv(value: make_adder()), v: 1) }\nfn through_declared_arrow() -> Int { apply_arrow(f: make_adder(), v: 1) }\n");
                 let errors: Vec<_> = r
                     .diagnostics
                     .iter()
@@ -3382,11 +3357,7 @@ mod compiler_tests {
         // `xs |> filter_map(..)` on List<Int> typed as List<Int>, compiled clean, and
         // died at InterpError::Unimplemented in live dispatch (#7479, HTTP 500).
         run_compiler_test(8, || {
-                let red = test_source("red.dag", "module red\nfn f(xs: List<Int>) -> List<Int> { xs |> filter_map(x => x) }\nfn g(xs: List<Int>) -> Bool { xs |> starts_with(\"x\") }\nfn h(xs: List<Int>) -> String { xs |> to_upper() }\n");
-                let red_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![red]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let red_result = compile_one("red.dag", "module red\nfn f(xs: List<Int>) -> List<Int> { xs |> filter_map(x => x) }\nfn g(xs: List<Int>) -> Bool { xs |> starts_with(\"x\") }\nfn h(xs: List<Int>) -> String { xs |> to_upper() }\n");
                 let missing: Vec<_> = red_result.diagnostics.iter()
                     .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::MethodNotFound { .. }))
                     .collect();
@@ -3398,11 +3369,7 @@ mod compiler_tests {
                 // POSITIVE CONTROLS the wall must not touch: algebra method templates
                 // resolve at tier0, and `count` is in the declared std.methods roster
                 // even though free_monoid_scalar_templates omits it (the measured fork).
-                let green = test_source("green.dag", "module green\nfn p(xs: List<Int>) -> List<Int> { xs |> filter(x => x > 1) |> map(x => x + 1) }\nfn q(xs: List<Int>) -> Int { xs |> fold(0, (a, x) => a + x) }\nfn r(s: String) -> Int { s |> count }\n");
-                let green_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![green]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let green_result = compile_one("green.dag", "module green\nfn p(xs: List<Int>) -> List<Int> { xs |> filter(x => x > 1) |> map(x => x + 1) }\nfn q(xs: List<Int>) -> Int { xs |> fold(0, (a, x) => a + x) }\nfn r(s: String) -> Int { s |> count }\n");
                 // The positive control asserts ZERO diagnostics, not merely no
                 // MethodNotFound. Filtering to the blocking variant let an ADVISORY
                 // MethodExistenceUndecided pass unnoticed, which is how `String |> count`
@@ -3835,9 +3802,9 @@ mod compiler_tests {
     #[test]
     fn direct_call_formal_authority_is_declaration_bound() {
         let sources = im::vector![
-            std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: "authority_decl.dag".to_string(), content: "module authority.decl\ntype Left = String\ntype Right = String\nfn accept(left: Left, right: Right) -> Unit { }\n".to_string() }),
-            std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: "caller_a.dag".to_string(), content: "module authority.caller_a\nimport authority.decl { accept }\ntype Left = Int\ntype Right = Bool\nfn use() -> Unit { accept(right: \"r\", left: \"l\") }\n".to_string() }),
-            std::rc::Rc::new(crate::v1_compiler_compile::SourceFile { path: "caller_b.dag".to_string(), content: "module perturbed.namespace.caller_b\nimport authority.decl { accept }\ntype Left = Bool\ntype Right = Int\nfn use() -> Unit { accept(right: \"rr\", left: \"ll\") }\n".to_string() }),
+            test_source("authority_decl.dag", "module authority.decl\ntype Left = String\ntype Right = String\nfn accept(left: Left, right: Right) -> Unit { }\n"),
+            test_source("caller_a.dag", "module authority.caller_a\nimport authority.decl { accept }\ntype Left = Int\ntype Right = Bool\nfn use() -> Unit { accept(right: \"r\", left: \"l\") }\n"),
+            test_source("caller_b.dag", "module perturbed.namespace.caller_b\nimport authority.decl { accept }\ntype Left = Bool\ntype Right = Int\nfn use() -> Unit { accept(right: \"rr\", left: \"ll\") }\n"),
         ];
         let result = crate::v1_compiler_compile::compile_to_resolved(sources.into());
         assert!(
@@ -3914,10 +3881,7 @@ mod compiler_tests {
         run_compiler_test(8, || {
                 let module_a = test_source("module_a.dag", "module module_a\ntype Sealed sole_constructor { x: String }\nfn make_sealed(v: String) -> Sealed { Sealed { x: v } }\n");
                 let module_b = test_source("module_b.dag", "module module_b\nimport module_a { Sealed }\nfn bad_ctor(v: String) -> Sealed { Sealed { x: v } }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![module_a, module_b]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![module_a, module_b]);
                 let sole_ctor_errors: Vec<_> = result.diagnostics.iter()
                     .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::SoleConstructorViolation { .. }))
                     .collect();
@@ -3952,10 +3916,7 @@ mod compiler_tests {
                 let mint_mod = test_source("mint_mod.dag", "module mint_mod\ntype Sealed sole_constructor { tag: String }\nfn mint(tag: String) -> Sealed admit_callers: [decl_ref(module_path: \"caller_ok\", decl_name: \"ok_call\")] = Sealed { tag: tag }\n");
                 let caller_ok = test_source("caller_ok.dag", "module caller_ok\nimport mint_mod { mint, Sealed }\nfn ok_call() -> Sealed { mint(\"ok\") }\n");
                 let caller_bad = test_source("caller_bad.dag", "module caller_bad\nimport mint_mod { mint, Sealed }\nfn bad_call() -> Sealed { mint(\"forged\") }\n");
-                let ok_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![mint_mod.clone(), caller_ok.clone()]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let ok_result = compile_rust(im::vector![mint_mod.clone(), caller_ok.clone()]);
                 assert!(
                     ok_result.diagnostics.iter().all(|d| !matches!(
                         *d.diagnostic,
@@ -3964,10 +3925,7 @@ mod compiler_tests {
                     "listed caller should compile clean, got: {:?}",
                     ok_result.diagnostics
                 );
-                let bad_result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![mint_mod, caller_bad]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let bad_result = compile_rust(im::vector![mint_mod, caller_bad]);
                 let admission_errors: Vec<_> = bad_result.diagnostics.iter()
                     .filter(|d| matches!(
                         *d.diagnostic,
@@ -3992,10 +3950,7 @@ mod compiler_tests {
         run_compiler_test(8, || {
                 let mint_mod = test_source("mint_mod.dag", "module mint_mod\ntype Sealed sole_constructor { tag: String }\nfn mint(tag: String) -> Sealed admit_callers: [decl_ref(module_path: \"caller_ok\", decl_name: \"ok_call\")] = Sealed { tag: tag }\n");
                 let caller_ok = test_source("caller_ok.dag", "module caller_ok\nimport mint_mod { mint, Sealed }\nfn ok_call() -> Sealed { mint(\"ok\") }\nfn sneak_call() -> Sealed { mint(\"sneak\") }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![mint_mod, caller_ok]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![mint_mod, caller_ok]);
                 let admission_errors: Vec<_> = result.diagnostics.iter()
                     .filter_map(|d| match &*d.diagnostic {
                         crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused {
@@ -4022,10 +3977,7 @@ mod compiler_tests {
         run_compiler_test(8, || {
                 let mint_mod = test_source("mint_mod.dag", "module mint_mod\ntype Sealed sole_constructor { tag: String }\nfn mint(tag: String) -> Sealed admit_callers: [decl_ref(module_path: \"caller_ok\", decl_name: \"ok_call\")] = Sealed { tag: tag }\n");
                 let caller_ok = test_source("caller_ok.dag", "module caller_ok\nimport mint_mod { mint, Sealed }\nfn plain(n: String) -> String = n\nfn ok_call() -> Sealed { let f = mint  mint(\"ok\") }\nfn sneak_ref() -> String { let g = mint  \"x\" }\nfn use_plain() -> String { let h = plain  \"y\" }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![mint_mod, caller_ok]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![mint_mod, caller_ok]);
                 let refused: Vec<_> = result.diagnostics.iter()
                     .filter_map(|d| match &*d.diagnostic {
                         crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused {
@@ -4057,10 +4009,7 @@ mod compiler_tests {
         run_compiler_test(8, || {
                 let seal_mod = test_source("seal_mod.dag", "module seal_mod\ntype Token sole_constructor { tag: String }\nfn token() -> Token admit_callers: [decl_ref(module_path: \"z_caller\", decl_name: \"ok_bare\"), decl_ref(module_path: \"z_caller\", decl_name: \"ok_call\")] = Token { tag: \"t\" }\nfn plain() -> String = \"p\"\n");
                 let z_caller = test_source("z_caller.dag", "module z_caller\nimport seal_mod { token, Token, plain }\nfn ok_bare() -> Token { token }\nfn bad_bare() -> Token { token }\nfn ok_call() -> Token { token() }\nfn bad_call() -> Token { token() }\nfn bad_qual() -> Token { seal_mod.token() }\nfn ordinary() -> String { plain }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![seal_mod, z_caller]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![seal_mod, z_caller]);
                 let refused: Vec<_> = result.diagnostics.iter()
                     .filter_map(|d| match &*d.diagnostic {
                         crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused {
@@ -4105,10 +4054,7 @@ mod compiler_tests {
         run_compiler_test(8, || {
                 let seal_mod = test_source("seal_mod.dag", "module seal_mod\ntype Token sole_constructor { tag: String }\nfn token() -> Token admit_callers: [decl_ref(module_path: \"z_caller\", decl_name: \"ok_use\")] = Token { tag: \"t\" }\n");
                 let z_caller = test_source("z_caller.dag", "module z_caller\nimport seal_mod { token, Token }\nfn ok_use() -> Token { token }\nfn shadowed_param(token: String) -> String { token }\nfn shadowed_let() -> String { let token = \"x\"  token }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![seal_mod, z_caller]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![seal_mod, z_caller]);
                 let refused: Vec<_> = result.diagnostics.iter()
                     .filter_map(|d| match &*d.diagnostic {
                         crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused {
@@ -4139,10 +4085,7 @@ mod compiler_tests {
         run_compiler_test(8, || {
                 let mint_mod = test_source("mint_mod.dag", "module mint_mod\ntype Sealed sole_constructor { tag: String }\nfn mint(tag: String) -> Sealed admit_callers: [decl_ref(module_path: \"caller_ok\", decl_name: \"ok_call\")] = Sealed { tag: tag }\n");
                 let caller_bare = test_source("caller_bare.dag", "module caller_bare\nfn bare_qualified() -> mint_mod.Sealed { mint_mod.mint(\"bare\") }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![mint_mod, caller_bare]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![mint_mod, caller_bare]);
                 let refusals: Vec<(String, String, String)> = result.diagnostics.iter()
                     .filter_map(|d| match &*d.diagnostic {
                         crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused {
@@ -4185,10 +4128,7 @@ mod compiler_tests {
         run_compiler_test(8, || {
                 let module_a = test_source("module_a.dag", "module module_a\ntype FieldlessFoo sole_constructor { }\nfn make_fieldless() -> FieldlessFoo { FieldlessFoo { } }\nfn identity(f: FieldlessFoo) -> FieldlessFoo { f }\n");
                 let module_b = test_source("module_b.dag", "module module_b\nimport module_a { FieldlessFoo }\nfn bad_ctor() -> FieldlessFoo { FieldlessFoo { } }\n");
-                let result = crate::v1_compiler_compile::compile_sources(
-                    std::rc::Rc::new(im::vector![module_a, module_b]),
-                    crate::v1_compiler_artifact::RenderTarget::Rust,
-                );
+                let result = compile_rust(im::vector![module_a, module_b]);
                 let sole_ctor_errors: Vec<_> = result.diagnostics.iter()
                     .filter(|d| matches!(*d.diagnostic, crate::v1_std_core::CompilerDiagnostic::SoleConstructorViolation { .. }))
                     .collect();
@@ -4247,15 +4187,9 @@ mod compiler_tests {
         // probe.algebra declares the record `Group<T>`; probe.sections constructs the variant arm
         // `Group`. The control is the record literal itself, which must keep its phantom field.
         run_compiler_test(16, || {
-                let source = |path: &str, content: &str| {
-                    std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                        path: path.to_string(),
-                        content: content.to_string(),
-                    })
-                };
                 let sources = im::vector![
-                    source("probe_algebra.dag", "module probe.algebra\ntype Group<T> { carrier: Int }\nfn trivial_group() -> Group<Int> { Group { carrier: 1 } }\n"),
-                    source("probe_sections.dag", "module probe.sections\ntype SectionElement = Prose { text: Int } | Group { size: Int }\nfn group_of(n: Int) -> SectionElement { Group { size: n } }\n")
+                    test_source("probe_algebra.dag", "module probe.algebra\ntype Group<T> { carrier: Int }\nfn trivial_group() -> Group<Int> { Group { carrier: 1 } }\n"),
+                    test_source("probe_sections.dag", "module probe.sections\ntype SectionElement = Prose { text: Int } | Group { size: Int }\nfn group_of(n: Int) -> SectionElement { Group { size: n } }\n")
                 ];
                 let result = crate::v1_compiler_compile::compile_sources(
                     std::rc::Rc::new(sources),
@@ -4302,16 +4236,10 @@ mod compiler_tests {
         // RED: the non-constant declaration must NOT derive Copy. CONTROL: the constant
         // declaration keeps Copy, and the single-declarer constant type is untouched.
         run_compiler_test(16, || {
-                let source = |path: &str, content: &str| {
-                    std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                        path: path.to_string(),
-                        content: content.to_string(),
-                    })
-                };
                 let sources = im::vector![
-                    source("probe_bits.dag", "module probe.bits\ntype Word64 { bytes: List<Int> }\nfn word64_of(n: Int) -> Word64 { Word64 { bytes: [n] } }\n"),
-                    source("probe_words.dag", "module probe.words\ntype Word64 { hi: Int, lo: Int }\nfn word64_pair(h: Int, l: Int) -> Word64 { Word64 { hi: h, lo: l } }\n"),
-                    source("probe_single.dag", "module probe.single\ntype Tag64 { hi: Int, lo: Int }\nfn tag_pair(h: Int, l: Int) -> Tag64 { Tag64 { hi: h, lo: l } }\n")
+                    test_source("probe_bits.dag", "module probe.bits\ntype Word64 { bytes: List<Int> }\nfn word64_of(n: Int) -> Word64 { Word64 { bytes: [n] } }\n"),
+                    test_source("probe_words.dag", "module probe.words\ntype Word64 { hi: Int, lo: Int }\nfn word64_pair(h: Int, l: Int) -> Word64 { Word64 { hi: h, lo: l } }\n"),
+                    test_source("probe_single.dag", "module probe.single\ntype Tag64 { hi: Int, lo: Int }\nfn tag_pair(h: Int, l: Int) -> Tag64 { Tag64 { hi: h, lo: l } }\n")
                 ];
                 let result = crate::v1_compiler_compile::compile_sources(
                     std::rc::Rc::new(sources),
@@ -5099,6 +5027,7 @@ mod compiler_tests {
             unread_parent.clone(),
             no_fields.clone(),
             no_path.clone(),
+            None,
             no_shared.clone(),
             String::new(),
             source_indices.clone(),
@@ -5109,13 +5038,13 @@ mod compiler_tests {
             "unresolved parent must refuse, got {}",
             unresolved
         );
-        let unresolved_rc = crate::v1_compiler_emit_rust::emit_variant_pattern_rc_aware(
+        let unresolved_rc = crate::v1_compiler_emit_rust::emit_variant_pattern(
             "Add".to_string(),
             None,
             unread_parent.clone(),
             no_fields.clone(),
             no_path.clone(),
-            crate::v1_compiler_rust_render::empty_rc_pattern_analysis(),
+            Some(crate::v1_compiler_rust_render::empty_rc_pattern_analysis()),
             no_shared.clone(),
             String::new(),
             source_indices.clone(),
@@ -5143,6 +5072,7 @@ mod compiler_tests {
             unread_parent.clone(),
             no_fields.clone(),
             no_path.clone(),
+            None,
             no_shared.clone(),
             String::new(),
             source_indices.clone(),
@@ -5155,6 +5085,7 @@ mod compiler_tests {
             unread_parent,
             no_fields,
             no_path,
+            None,
             no_shared,
             String::new(),
             source_indices,
@@ -6059,76 +5990,55 @@ mod compiler_tests {
         }
     }
 
-    // CAUSE 1b: A DECLARATION FIELD'S TYPE REFERENCE CARRIES THE DECLARATION RESOLVE BOUND IT TO.
-    // v1.compiler.infer_resolve resolve_item_types resolved each field's authored reference and kept
-    // only its properties, so the typed tree's field reference named no declaration.
-    // field_inferred_with_declaration records resolve's binding on Node.declaration. The rows run
-    // the REAL route, parse through resolve through infer, via the census entry. Each row reads two
-    // columns: decl_identity (the production reading, which must stay UNCHANGED while
-    // Node.declaration is in shadow) and recorded_declaration (the shadow slot resolve wrote).
-    // THE RED is the first row: without the writer recorded_declaration reads none. The control keeps
-    // a kernel spelling identified by the kernel, so a repair that bound kernel fields to a mint
-    // (measured once, through the inferred slot: every String/Int field turned Unidentified) fails it.
     #[test]
     fn declaration_field_reference_names_its_declaration() {
-        use crate::v1_compiler_compile::SourceFile;
         let sources = vec![
-            std::rc::Rc::new(SourceFile { path: "fixtures/field_identity/a.dag".to_string(), content: "module fid.a\n\ntype Leaf {\n  count: Int\n}\n\ntype Tree {\n  kids: List<Tree>\n}\n\nfn tree_size(t: Tree) -> Int {\n  1\n}\n\ntype Box<T> {\n  held: T\n}\n\nfn rebox<T>(b: Box<T>) -> Box<T> {\n  b\n}\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/field_identity/b.dag".to_string(), content: "module fid.b\n\nimport fid.a { Leaf }\n\ntype Holder {\n  leaf: Leaf\n}\n".to_string() }),
+            test_source("fixtures/field_identity/a.dag", "module fid.a\n\ntype Leaf {\n  count: Int\n}\n\ntype Tree {\n  kids: List<Tree>\n}\n\nfn tree_size(t: Tree) -> Int {\n  1\n}\n\ntype Box<T> {\n  held: T\n}\n\nfn rebox<T>(b: Box<T>) -> Box<T> {\n  b\n}\n"),
+            test_source("fixtures/field_identity/b.dag", "module fid.b\n\nimport fid.a { Leaf }\n\ntype Holder {\n  leaf: Leaf\n}\n"),
         ];
-        let receipt = crate::v1_tests_claim_carrier_realization_census::typed_census_from_sources(
-            std::rc::Rc::new(sources.into()),
-        );
-        assert!(
-            !receipt.starts_with("REFUSED"),
-            "the census must compile the fixture: {receipt}"
-        );
-        let identity_at = |enclosing: &str, position: &str, authored: &str| -> Vec<String> {
-            receipt
-                .lines()
-                .skip(1)
-                .map(|l| l.split('\t').collect::<Vec<_>>())
-                .filter(|c| c[1] == enclosing && c[2] == position && c[3] == authored)
-                .map(|c| format!("{}|{}", c[8], c[12]))
-                .collect()
+        use crate::v1_compiler_infer_env::{
+            type_reference_declaration_reading, TypeNodeUnidentifiedCause,
+            TypeReferenceDeclarationReading,
         };
-        let decl_identity =
-            |enclosing: &str, authored: &str| identity_at(enclosing, "declaration_field", authored);
-        // (1) THE RED: a field naming another module's record.
+        let fixture = ReferenceFixture::resolve(sources);
+        let read = |name| {
+            type_reference_declaration_reading(
+                fixture.field(name),
+                fixture.program.source_indices.clone(),
+                fixture.owner(name).1,
+            )
+        };
+        let recorded = |node: ReferenceNode| {
+            node.declaration
+                .clone()
+                .map(crate::std_decl_ref::declaration_ref_display_key)
+        };
+        // Resolution records a foreign declaration even when the field span declares nothing.
+        assert!(
+            matches!(read("Holder").as_ref(), TypeReferenceDeclarationReading::TypeReferenceUnidentified { authored, resolved: None } if matches!(authored.as_ref(), TypeNodeUnidentifiedCause::TypeNodeSpanDeclaresNothing {..}))
+        );
         assert_eq!(
-            decl_identity("Holder", "Leaf"),
-            vec![
-                "Unidentified:SpanDeclaresNothing/resolved:none|Declaration:fid.a::Leaf"
-                    .to_string()
-            ],
-            "{receipt}"
+            recorded(fixture.field("Holder")).as_deref(),
+            Some("fid.a::Leaf")
         );
-        // (2) The control: a kernel spelling is identified by the kernel, not bound to a mint.
+        assert!(
+            matches!(read("Leaf").as_ref(), TypeReferenceDeclarationReading::TypeReferenceIsKernelType { name } if name == "Int")
+        );
+        assert_eq!(recorded(fixture.field("Leaf")), None);
+        // A recursive reference is left unexpanded. Identically named binders have distinct owners.
         assert_eq!(
-            decl_identity("Leaf", "Int"),
-            vec!["Kernel:Int|none".to_string()],
-            "{receipt}"
+            recorded(fixture.parameter("tree_size")).as_deref(),
+            Some("fid.a::Tree")
         );
-        // (3) CAUSE 1a, THE RED: a signature reference to a RECURSIVE type. Resolve leaves it in place
-        // rather than expanding it (is_recursive_type_for), and now records its identity there. Only the
-        // shadow column is asserted: the production reading of this position is not this row's subject.
-        let tree = identity_at("tree_size", "fn_signature_param", "Tree");
-        assert!(
-            tree.len() == 1 && tree[0].ends_with("|Declaration:fid.a::Tree"),
-            "{receipt}"
+        assert_eq!(
+            recorded(fixture.field("Box")).as_deref(),
+            Some("fid.a::Box::<T>")
         );
-        // (4) CAUSE 3, THE RED: a reference to a type parameter names its BINDER, (owner, TypeParameter).
-        // The two binders are spelled T, and the owner is the nearest header binding the name, so Box's
-        // field T and rebox's T inside Box<T> are DIFFERENT identities. Keying by spelling would make them one.
-        let box_t = identity_at("Box", "declaration_field", "T");
-        let rebox_t = identity_at("rebox", "fn_signature_param/type_arg", "T");
-        assert!(
-            box_t.len() == 1 && box_t[0].ends_with("|Declaration:fid.a::Box::<T>"),
-            "{receipt}"
-        );
-        assert!(
-            rebox_t.len() == 1 && rebox_t[0].ends_with("|Declaration:fid.a::rebox::<T>"),
-            "{receipt}"
+        let boxed = fixture.parameter("rebox");
+        assert_eq!(boxed.children.len(), 1);
+        assert_eq!(
+            recorded(boxed.children[0].clone()).as_deref(),
+            Some("fid.a::rebox::<T>")
         );
     }
 
@@ -6142,8 +6052,8 @@ mod compiler_tests {
         use crate::v1_compiler_compile::SourceFile;
         let sources = || -> Vec<std::rc::Rc<SourceFile>> {
             vec![
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf/wide.dag".to_string(), content: "module hom.wide\n\ntype Inner<C> {\n  value: C\n}\n\ntype Slot<A, B> {\n  first: Inner<A>\n  second: Inner<B>\n}\n\ntype WideHolder<X, Y> {\n  slot: Slot<X, Y>\n}\n\ntype WidePolicy<X, Y> {\n  decide: fn(Slot<X, Y>) -> Int\n}\n\ntype WideRoster<X, Y> {\n  slots: List<Slot<X, Y>>\n}\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/same_leaf/narrow.dag".to_string(), content: "module hom.narrow\n\nimport hom.wide { Inner }\n\ntype Slot<T> {\n  held: Inner<T>\n}\n\ntype NarrowHolder<Z> {\n  slot: Slot<Z>\n}\n\nfn narrow_of<Z>(value: Z) -> Slot<Z> {\n  Slot { held: Inner { value: value } }\n}\n".to_string() }),
+            test_source("fixtures/same_leaf/wide.dag", "module hom.wide\n\ntype Inner<C> {\n  value: C\n}\n\ntype Slot<A, B> {\n  first: Inner<A>\n  second: Inner<B>\n}\n\ntype WideHolder<X, Y> {\n  slot: Slot<X, Y>\n}\n\ntype WidePolicy<X, Y> {\n  decide: fn(Slot<X, Y>) -> Int\n}\n\ntype WideRoster<X, Y> {\n  slots: List<Slot<X, Y>>\n}\n"),
+            test_source("fixtures/same_leaf/narrow.dag", "module hom.narrow\n\nimport hom.wide { Inner }\n\ntype Slot<T> {\n  held: Inner<T>\n}\n\ntype NarrowHolder<Z> {\n  slot: Slot<Z>\n}\n\nfn narrow_of<Z>(value: Z) -> Slot<Z> {\n  Slot { held: Inner { value: value } }\n}\n"),
         ]
         };
         let result = crate::v1_compiler_compile::compile_sources(
@@ -6182,68 +6092,26 @@ mod compiler_tests {
             !wide.contains("compile_error!") && !narrow.contains("compile_error!"),
             "a reference resolve stamped must not refuse:\n{wide}\n{narrow}"
         );
-        // THE ROUTE, per reference position: each holder's Slot reference resolves to the Slot of
-        // its own module, and never through the spelling, which two modules share.
-        let receipt = crate::v1_tests_claim_carrier_realization_census::typed_census_from_sources(
-            std::rc::Rc::new(sources().into()),
+        let fixture = ReferenceFixture::resolve(sources());
+        let wide = "hom.wide.Slot";
+        let narrow = "hom.narrow.Slot";
+        fixture.assert_owner(fixture.field("WideHolder"), wide);
+        fixture.assert_owner(fixture.field("NarrowHolder"), narrow);
+        // The references below a function type, a type argument and a signature carry their own declaration.
+        let policy = fixture.field("WidePolicy");
+        assert_eq!(policy.params.len(), 1);
+        fixture.assert_owner(
+            crate::v1_std_core::param_node_type_expr(policy.params[0].clone()),
+            wide,
         );
-        assert!(!receipt.starts_with("REFUSED"), "{receipt}");
-        let route_at = |enclosing: &str, authored: &str| -> Vec<String> {
-            receipt
-                .lines()
-                .skip(1)
-                .map(|l| l.split('\t').collect::<Vec<_>>())
-                .filter(|c| c[1] == enclosing && c[2] == "declaration_field" && c[3] == authored)
-                .map(|c| c[13].to_string())
-                .collect()
-        };
-        assert_eq!(
-            route_at("WideHolder", "Slot"),
-            vec!["carried_declaration:Resolved:hom.wide.Slot".to_string()],
-            "{receipt}"
-        );
-        assert_eq!(
-            route_at("NarrowHolder", "Slot"),
-            vec!["carried_declaration:Resolved:hom.narrow.Slot".to_string()],
-            "{receipt}"
-        );
-        // A REFERENCE BENEATH THE HEAD is its own position: a function type's parameter and a type
-        // argument. Resolve stamps the whole reference tree, so neither falls to the spelling.
-        let beneath = |enclosing: &str, position: &str| -> Vec<String> {
-            receipt
-                .lines()
-                .skip(1)
-                .map(|l| l.split('\t').collect::<Vec<_>>())
-                .filter(|c| c[1] == enclosing && c[2] == position && c[3] == "Slot")
-                .map(|c| c[13].to_string())
-                .collect()
-        };
-        assert_eq!(
-            beneath("WidePolicy", "declaration_field/fn_type_param"),
-            vec!["carried_declaration:Resolved:hom.wide.Slot".to_string()],
-            "{receipt}"
-        );
-        assert_eq!(
-            beneath("WideRoster", "declaration_field/type_arg"),
-            vec!["carried_declaration:Resolved:hom.wide.Slot".to_string()],
-            "{receipt}"
-        );
-        // A SIGNATURE is the same position on a function item.
-        let signature: Vec<String> = receipt
-            .lines()
-            .skip(1)
-            .map(|l| l.split('\t').collect::<Vec<_>>())
-            .filter(|c| c[1] == "narrow_of" && c[2] == "fn_signature_return" && c[3] == "Slot")
-            .map(|c| c[13].to_string())
-            .collect();
-        assert_eq!(
-            signature,
-            vec!["carried_declaration:Resolved:hom.narrow.Slot".to_string()],
-            "{receipt}"
-        );
-        assert!(
-            !receipt.contains("LeafAmbiguous"),
-            "no reference in this fixture may fall to the shared spelling:\n{receipt}"
+        let roster = fixture.field("WideRoster");
+        assert_eq!(roster.children.len(), 1);
+        fixture.assert_owner(roster.children[0].clone(), wide);
+        fixture.assert_owner(
+            crate::v1_compiler_infer_queries::declared_return_type_node(
+                fixture.owner("narrow_of").0,
+            ),
+            narrow,
         );
     }
 
@@ -6298,28 +6166,20 @@ mod compiler_tests {
 
     fn check_qualified_slot(local: bool) {
         use crate::v1_compiler_artifact::RenderTarget::Rust;
-        use crate::v1_compiler_compile::{
-            compile_sources, stage0_self_compile_refusal_message, SourceFile,
-        };
+        use crate::v1_compiler_compile::{compile_sources, stage0_self_compile_refusal_message};
         use crate::v1_std_core::CompilerDiagnostic::UnresolvedType;
         use std::rc::Rc;
-        let file = |path: &str, content: &str| {
-            Rc::new(SourceFile {
-                path: path.into(),
-                content: content.into(),
-            })
-        };
         let slot = "type Slot<T> { held: T }";
         for extra in [false, true] {
             let mut sources = im::vector![];
             if extra {
-                sources.push_back(file(
+                sources.push_back(test_source(
                     "wide.dag",
                     "module hom.wide\ntype Slot<A, B> { first: A, second: B }\n",
                 ));
             }
             if !local {
-                sources.push_back(file(
+                sources.push_back(test_source(
                     "narrow.dag",
                     &format!("module hom.narrow\n{}\n", slot),
                 ));
@@ -6331,7 +6191,7 @@ mod compiler_tests {
             };
             let compile = |reference: &str| {
                 let mut files = sources.clone();
-                files.push_back(file(
+                files.push_back(test_source(
                     "holder.dag",
                     &format!(
                         "module hom.holder\n{}\ntype Odd<K> {{ slot: {}<K> }}\n",
@@ -6494,14 +6354,11 @@ mod compiler_tests {
 
     #[test]
     fn scc_list_descent_through_aliases_stays_in_its_dimension() {
-        use crate::v1_compiler_compile::{compile_to_resolved, extract_func_entries, SourceFile};
+        use crate::v1_compiler_compile::{compile_to_resolved, extract_func_entries};
         use crate::v1_compiler_complexity::collect_scc_independent_dim_edges;
         use std::rc::Rc;
         compiler_test_thread(8).spawn(|| {
-            let resolved = compile_to_resolved(Rc::new(im::vector![Rc::new(SourceFile {
-                path: "recursion.dag".into(),
-                content: "module recursion\nfn f(xs: List<Int>) -> Int { let ys = xs |> skip(1)\n let rest = ys\n g(xs: rest) }\nfn g(xs: List<Int>) -> Int { if (xs |> count) == 0 { 0 } else { f(xs: xs) } }\n".into(),
-            })]));
+            let resolved = compile_to_resolved(Rc::new(im::vector![test_source("recursion.dag", "module recursion\nfn f(xs: List<Int>) -> Int { let ys = xs |> skip(1)\n let rest = ys\n g(xs: rest) }\nfn g(xs: List<Int>) -> Int { if (xs |> count) == 0 { 0 } else { f(xs: xs) } }\n")]));
             assert!(resolved.diagnostics.is_empty(), "{:?}", resolved.diagnostics);
             let entries = extract_func_entries(resolved.graph.clone().unwrap());
             let members = Rc::new(im::vector!["f".into(), "g".into()]);
@@ -6521,16 +6378,15 @@ mod compiler_tests {
 
     #[test]
     fn value_ref_index_survives_resolution_and_matches_graph_only_emission() {
-        use crate::v1_compiler_compile::{compile_to_resolved, emittable_graph, SourceFile};
+        use crate::v1_compiler_compile::{compile_to_resolved, emittable_graph};
         use crate::v1_compiler_emit_rust::build_emit_rust_context;
         use std::rc::Rc;
         compiler_test_thread(8)
             .spawn(|| {
-                let resolved = compile_to_resolved(Rc::new(im::vector![Rc::new(SourceFile {
-                    path: "flags.dag".into(),
-                    content: "module flags\ntype Flag = On | Off\nfn flag() -> Flag { On }\n"
-                        .into(),
-                })]));
+                let resolved = compile_to_resolved(Rc::new(im::vector![test_source(
+                    "flags.dag",
+                    "module flags\ntype Flag = On | Off\nfn flag() -> Flag { On }\n"
+                )]));
                 let declarations = resolved.declarations.as_ref().unwrap();
                 let graph = emittable_graph(resolved.clone()).unwrap();
                 let shared = build_emit_rust_context(graph.graph(), graph.declarations());
@@ -6759,29 +6615,23 @@ mod compiler_tests {
     #[test]
     fn same_leaf_type_elsewhere_leaves_other_modules_emission_unchanged() {
         use crate::v1_compiler_compile::SourceFile;
-        let src = |path: &str, content: &str| {
-            std::rc::Rc::new(SourceFile {
-                path: path.to_string(),
-                content: content.to_string(),
-            })
-        };
         let optional = || {
-            src(
+            test_source(
                 "fixtures/same_leaf_optional/optional.dag",
                 "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n",
             )
         };
         let edge = || {
-            src(
+            test_source(
                 "fixtures/same_leaf_optional/edge.dag",
                 "module hom.edge\n\ntype Lookup\n  = Found { at: Int }\n  | Absent\n",
             )
         };
         let user = || {
-            src("fixtures/same_leaf_optional/user.dag", "module hom.user\nimport std.optional { Optional, Present, Absent }\n\nfn nothing_here(x: Int) -> Optional<Int> {\n  Absent\n}\n")
+            test_source("fixtures/same_leaf_optional/user.dag", "module hom.user\nimport std.optional { Optional, Present, Absent }\n\nfn nothing_here(x: Int) -> Optional<Int> {\n  Absent\n}\n")
         };
         let coll = || {
-            src("fixtures/same_leaf_optional/coll.dag", "module hom.coll\n\ntype Optional\n  = CollisionWrapped { value: Int }\n  | CollisionEmpty\n")
+            test_source("fixtures/same_leaf_optional/coll.dag", "module hom.coll\n\ntype Optional\n  = CollisionWrapped { value: Int }\n  | CollisionEmpty\n")
         };
         let emitted_user = |sources: Vec<std::rc::Rc<SourceFile>>| -> String {
             let result = crate::v1_compiler_compile::compile_sources(
@@ -6911,8 +6761,14 @@ mod compiler_tests {
         let collision = read_dag("fixtures/native_emission_controls_optional_collision.dag")
             .replace("import std.types { Int }\n", "");
         let sources = vec![
-            std::rc::Rc::new(SourceFile { path: "fixtures/kernel_shadow/optional.dag".to_string(), content: "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n".to_string() }),
-            std::rc::Rc::new(SourceFile { path: "fixtures/native_emission_controls_optional_collision.dag".to_string(), content: collision }),
+            test_source(
+                "fixtures/kernel_shadow/optional.dag",
+                "module std.optional\n\ntype Optional<T>\n  = Present { value: T }\n  | Absent\n",
+            ),
+            std::rc::Rc::new(SourceFile {
+                path: "fixtures/native_emission_controls_optional_collision.dag".to_string(),
+                content: collision,
+            }),
         ];
         let result = crate::v1_compiler_compile::compile_sources(
             std::rc::Rc::new(sources.into()),
@@ -6978,12 +6834,8 @@ mod compiler_tests {
     // binds two distinct names and must not produce that diagnostic.
     #[test]
     fn duplicate_type_parameter_in_one_header_refuses() {
-        use crate::v1_compiler_compile::SourceFile;
         let messages = |content: &str| -> Vec<String> {
-            let sources = vec![std::rc::Rc::new(SourceFile {
-                path: "fixtures/dup_binder/a.dag".to_string(),
-                content: content.to_string(),
-            })];
+            let sources = vec![test_source("fixtures/dup_binder/a.dag", content)];
             let result =
                 crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(sources.into()));
             result
@@ -7218,647 +7070,6 @@ mod compiler_tests {
         );
     }
 
-    use crate::v1_compiler_compile::SourceFile;
-    use crate::v1_std_core::{ErrorNode, InternTable, ModuleTokens, NewlineIndex};
-    use std::rc::Rc;
-
-    fn profile_tokens(source: &SourceFile) -> Rc<ModuleTokens> {
-        crate::v1_compiler_tokenize::tokenize_module(
-            source.content.clone(),
-            source.path.clone(),
-            crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-        )
-    }
-
-    fn profile_index(source: &SourceFile) -> Rc<NewlineIndex> {
-        crate::v1_std_core::build_newline_index(source.path.clone(), source.content.clone())
-    }
-
-    fn profile_parse(
-        source: &SourceFile,
-        tokens: Rc<ModuleTokens>,
-        table: &mut Rc<InternTable>,
-    ) -> Rc<crate::v1_compiler_parse::ParseResult> {
-        let index = profile_index(source);
-        let parsed = crate::v1_compiler_parse::parse_with_table(
-            tokens,
-            Rc::new(HashMap::unit(index.file.clone(), index)),
-            table.clone(),
-        );
-        *table = parsed.intern_table.clone();
-        parsed.result.clone()
-    }
-
-    // Build anew at each measured stage so the costs stay in that stage.
-    fn profile_indices(sources: &[Rc<SourceFile>]) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
-        Rc::new(
-            sources
-                .iter()
-                .map(|s| (s.path.clone(), profile_index(s)))
-                .collect(),
-        )
-    }
-
-    fn profile_errors(diagnostics: &im::Vector<Rc<ErrorNode>>) -> usize {
-        diagnostics
-            .iter()
-            .filter(|d| crate::v1_std_core::is_error_diagnostic(d.diagnostic.clone()))
-            .count()
-    }
-
-    /// Return current process RSS in bytes (macOS via mach_task_basic_info).
-    fn get_rss_bytes() -> u64 {
-        #[cfg(target_os = "macos")]
-        {
-            #[allow(non_camel_case_types)]
-            #[repr(C)]
-            struct mach_task_basic_info {
-                virtual_size: u64,
-                resident_size: u64,
-                resident_size_max: u64,
-                user_time: [u64; 2],
-                system_time: [u64; 2],
-                policy: i32,
-                suspend_count: i32,
-            }
-            extern "C" {
-                fn mach_task_self() -> u32;
-                fn task_info(
-                    target_task: u32,
-                    flavor: u32,
-                    task_info_out: *mut mach_task_basic_info,
-                    task_info_count: *mut u32,
-                ) -> i32;
-            }
-            const MACH_TASK_BASIC_INFO: u32 = 20;
-            const MACH_TASK_BASIC_INFO_COUNT: u32 =
-                (std::mem::size_of::<mach_task_basic_info>() / std::mem::size_of::<u32>()) as u32;
-            let mut info: mach_task_basic_info = unsafe { std::mem::zeroed() };
-            let mut count = MACH_TASK_BASIC_INFO_COUNT;
-            let kr = unsafe {
-                task_info(
-                    mach_task_self(),
-                    MACH_TASK_BASIC_INFO,
-                    &mut info,
-                    &mut count,
-                )
-            };
-            if kr == 0 {
-                info.resident_size
-            } else {
-                0
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            0
-        }
-    }
-
-    fn format_bytes(bytes: u64) -> String {
-        if bytes >= 1_073_741_824 {
-            format!("{:.1} GB", bytes as f64 / 1_073_741_824.0)
-        } else if bytes >= 1_048_576 {
-            format!("{:.1} MB", bytes as f64 / 1_048_576.0)
-        } else if bytes >= 1024 {
-            format!("{:.1} KB", bytes as f64 / 1024.0)
-        } else {
-            format!("{} B", bytes)
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn profile_self_compile() {
-        run_compiler_test(64, || {
-            use std::time::Instant;
-
-            let sources = self_compile_sources();
-
-            let source_count = sources.len();
-            let rss_start = get_rss_bytes();
-            eprintln!(
-                "\n=== SELF-COMPILE PIPELINE PROFILE ({} sources) ===",
-                source_count
-            );
-            eprintln!("  RSS at start: {}\n", format_bytes(rss_start));
-
-            let t_stage = Instant::now();
-            let mut token_lists = Vec::new();
-            let phase1_diags = 0usize;
-            for source in &sources {
-                let t = Instant::now();
-                let tokens = profile_tokens(source);
-                let elapsed = t.elapsed();
-                eprintln!(
-                    "  tokenize {:>40}: {:>8.2?}  ({:>5} tokens, {:>6} chars)",
-                    source.path,
-                    elapsed,
-                    tokens.tokens.len(),
-                    source.content.len()
-                );
-                token_lists.push(tokens);
-            }
-            let tokenize_total = t_stage.elapsed();
-            let rss_after_tokenize = get_rss_bytes();
-            eprintln!(
-                "  TOKENIZE TOTAL: {:?}  | RSS: {}  | diags: {}\n",
-                tokenize_total,
-                format_bytes(rss_after_tokenize),
-                phase1_diags
-            );
-
-            let t_stage = Instant::now();
-            let mut modules = Vec::new();
-            let mut intern_table = crate::v1_std_core::empty_intern_table();
-            let mut phase2_diags = 0usize;
-            for (source, tokens) in sources.iter().zip(&token_lists) {
-                let t = Instant::now();
-                let result = profile_parse(source, tokens.clone(), &mut intern_table);
-                let elapsed = t.elapsed();
-                let ok = result.module.is_some();
-                if result.error.is_some() {
-                    phase2_diags += 1;
-                }
-                eprintln!(
-                    "  parse   {:>40}: {:>8.2?}  (ok={})",
-                    source.path, elapsed, ok
-                );
-                let m = result
-                    .module
-                    .clone()
-                    .unwrap_or_else(|| panic!("parse failed for source {}", source.path));
-                modules.push(m);
-            }
-            let parse_total = t_stage.elapsed();
-            let rss_after_parse = get_rss_bytes();
-            eprintln!(
-                "  PARSE TOTAL:    {:?}  | RSS: {}  | diags: {}\n",
-                parse_total,
-                format_bytes(rss_after_parse),
-                phase2_diags
-            );
-
-            let t_stage = Instant::now();
-            let resolve_si = profile_indices(&sources);
-            let graph = crate::v1_compiler_resolve::resolve_modules(
-                std::rc::Rc::new(modules.into()),
-                resolve_si,
-            );
-            let resolve_total = t_stage.elapsed();
-            let phase3_diags = profile_errors(&graph.diagnostics);
-            let rss_after_resolve = get_rss_bytes();
-            eprintln!(
-                "  RESOLVE TOTAL:  {:?}  | RSS: {}  | diags: {}\n",
-                resolve_total,
-                format_bytes(rss_after_resolve),
-                phase3_diags
-            );
-
-            let t_stage = Instant::now();
-            let source_indices = profile_indices(&sources);
-            let typed =
-                crate::v1_compiler_infer::reconcile(graph, source_indices, intern_table.clone())
-                    .graph
-                    .clone();
-            let reconcile_total = t_stage.elapsed();
-            let phase4_diags = profile_errors(&typed.diagnostics);
-            let rss_after_reconcile = get_rss_bytes();
-            eprintln!(
-                "  RECONCILE TOTAL: {:?}  | RSS: {}  | diags: {}\n",
-                reconcile_total,
-                format_bytes(rss_after_reconcile),
-                phase4_diags
-            );
-
-            let t_stage = Instant::now();
-            let emit_result = crate::v1_compiler_emit_rust::emit_rust(typed);
-            let emit_total = t_stage.elapsed();
-            let phase5_diags = profile_errors(&emit_result.diagnostics);
-            let emitted_files = emit_result.files.len();
-            let emitted_bytes: usize = emit_result.files.iter().map(|f| f.content.len()).sum();
-            let rss_after_emit = get_rss_bytes();
-            eprintln!(
-                "  EMIT TOTAL:     {:?}  | RSS: {}  | diags: {}\n",
-                emit_total,
-                format_bytes(rss_after_emit),
-                phase5_diags
-            );
-
-            let total = tokenize_total + parse_total + resolve_total + reconcile_total + emit_total;
-            let total_diags =
-                phase1_diags + phase2_diags + phase3_diags + phase4_diags + phase5_diags;
-            eprintln!("=== SUMMARY ===");
-            eprintln!("  Tokenize:   {:?}", tokenize_total);
-            eprintln!("  Parse:      {:?}", parse_total);
-            eprintln!("  Resolve:    {:?}", resolve_total);
-            eprintln!("  Reconcile:  {:?}", reconcile_total);
-            eprintln!("  Emit:       {:?}", emit_total);
-            eprintln!("  Total:      {:?}", total);
-            eprintln!("  Diagnostics: {}", total_diags);
-            eprintln!(
-                "  Emitted: {} files, {}",
-                emitted_files,
-                format_bytes(emitted_bytes as u64)
-            );
-            eprintln!("");
-            eprintln!("=== RSS CHECKPOINTS ===");
-            eprintln!("  Start:          {}", format_bytes(rss_start));
-            eprintln!("  After tokenize: {}", format_bytes(rss_after_tokenize));
-            eprintln!("  After parse:    {}", format_bytes(rss_after_parse));
-            eprintln!("  After resolve:  {}", format_bytes(rss_after_resolve));
-            eprintln!("  After reconcile:{}", format_bytes(rss_after_reconcile));
-            eprintln!("  After emit:     {}", format_bytes(rss_after_emit));
-        })
-        .expect("profile_self_compile test panicked");
-    }
-
-    #[test]
-    #[ignore]
-    fn profile_full_pipeline() {
-        run_compiler_test(64, || {
-            use std::time::Instant;
-
-            let sources = self_compile_sources();
-            let source_count = sources.len();
-            let total_chars: usize = sources.iter().map(|s| s.content.len()).sum();
-
-            eprintln!(
-                "\n=== FULL PIPELINE PROFILE ({} sources, {} chars) ===\n",
-                source_count, total_chars
-            );
-
-            // 1a. Tokenize + parse
-            let t = Instant::now();
-            let mut token_lists = Vec::new();
-            for source in &sources {
-                let tokens = profile_tokens(source);
-                token_lists.push(tokens);
-            }
-            let tokenize_elapsed = t.elapsed();
-
-            let t = Instant::now();
-            let mut modules = Vec::new();
-            let mut intern_table = crate::v1_std_core::empty_intern_table();
-            for (source, tokens) in sources.iter().zip(&token_lists) {
-                let result = profile_parse(source, tokens.clone(), &mut intern_table);
-                let m = result
-                    .module
-                    .clone()
-                    .unwrap_or_else(|| panic!("parse failed for source {}", source.path));
-                modules.push(m);
-            }
-            let parse_elapsed = t.elapsed();
-            // 1b. Resolve
-            let t = Instant::now();
-            let resolve_si = profile_indices(&sources);
-            let graph = crate::v1_compiler_resolve::resolve_modules(
-                std::rc::Rc::new(modules.into()),
-                resolve_si,
-            );
-            let resolve_elapsed = t.elapsed();
-            let resolve_errors = profile_errors(&graph.diagnostics);
-            // 1c. Newline indices
-            let t = Instant::now();
-            let newline_indices = sources.iter().map(|s| profile_index(s)).collect();
-            let newline_elapsed = t.elapsed();
-
-            let frontend_elapsed =
-                tokenize_elapsed + parse_elapsed + resolve_elapsed + newline_elapsed;
-            eprintln!("  Tokenize:                     {:>8.2?}", tokenize_elapsed);
-            eprintln!("  Parse:                        {:>8.2?}", parse_elapsed);
-            eprintln!(
-                "  Resolve:                      {:>8.2?}  ({} resolve errors)",
-                resolve_elapsed, resolve_errors
-            );
-            eprintln!("  Newline indices:               {:>8.2?}", newline_elapsed);
-            eprintln!("  Frontend total:               {:>8.2?}", frontend_elapsed);
-
-            // 2. Normalize
-            let t = Instant::now();
-            let source_indices =
-                crate::v1_compiler_compile::source_indices_by_file(Rc::new(newline_indices));
-            let norm = crate::v1_compiler_normalize::normalize_graph(
-                graph.clone(),
-                source_indices.clone(),
-            );
-            let normalize_elapsed = t.elapsed();
-            eprintln!(
-                "  Normalize:                    {:>8.2?}",
-                normalize_elapsed
-            );
-
-            // 3. Reconcile
-            let t = Instant::now();
-            let typed = crate::v1_compiler_infer::reconcile(
-                norm.graph.clone(),
-                source_indices.clone(),
-                intern_table.clone(),
-            )
-            .graph
-            .clone();
-            let reconcile_elapsed = t.elapsed();
-            let type_errors = profile_errors(&typed.diagnostics);
-            eprintln!(
-                "  Reconcile:                    {:>8.2?}  ({} type errors)",
-                reconcile_elapsed, type_errors
-            );
-
-            // 4. Complexity
-            let t = Instant::now();
-            let func_entries = crate::v1_compiler_compile::extract_func_entries(typed.clone());
-            let func_count = func_entries.len();
-            let recursion_ctx = crate::v1_compiler_compile::build_recursion_context(typed.clone());
-            let complexity = crate::v1_compiler_complexity::build_complexity_report(
-                func_entries,
-                recursion_ctx,
-                source_indices.clone(),
-            );
-            let complexity_elapsed = t.elapsed();
-            let cx_diags = crate::v1_compiler_compile::complexity_diagnostics(complexity.clone());
-            eprintln!(
-                "  Complexity:                   {:>8.2?}  ({} funcs, {} diagnostics)",
-                complexity_elapsed,
-                func_count,
-                cx_diags.len()
-            );
-
-            // 5. Ownership
-            let t = Instant::now();
-            let ownership = crate::v1_compiler_compile::extract_ownership_proofs(typed.clone());
-            let ownership_elapsed = t.elapsed();
-            eprintln!(
-                "  Ownership:                    {:>8.2?}  ({} proofs)",
-                ownership_elapsed,
-                ownership.len()
-            );
-
-            // 6. Emit
-            let artifact_plan = crate::v1_compiler_artifact::default_artifact_plan(
-                std::rc::Rc::new(
-                    typed
-                        .modules
-                        .iter()
-                        .map(|m| m.module.clone().name.clone())
-                        .collect(),
-                ),
-                crate::v1_compiler_artifact::RenderTarget::Rust,
-            );
-            let t = Instant::now();
-            let emit_result = crate::v1_compiler_compile::emit_from_artifact_plan(
-                crate::v1_compiler_compile::emittable_graph_from_graph(typed.clone()),
-                artifact_plan,
-            );
-            let emit_elapsed = t.elapsed();
-            let emitted_files = emit_result.files.len();
-            let emitted_bytes: usize = emit_result.files.iter().map(|f| f.content.len()).sum();
-            eprintln!(
-                "  Emit:                         {:>8.2?}  ({} files, {} bytes)",
-                emit_elapsed, emitted_files, emitted_bytes
-            );
-
-            let total = frontend_elapsed
-                + normalize_elapsed
-                + reconcile_elapsed
-                + complexity_elapsed
-                + ownership_elapsed
-                + emit_elapsed;
-            eprintln!("\n=== SUMMARY ===");
-            eprintln!(
-                "  Tokenize:   {:>8.2?}  ({:.0}%)",
-                tokenize_elapsed,
-                tokenize_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Parse:      {:>8.2?}  ({:.0}%)",
-                parse_elapsed,
-                parse_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Resolve:    {:>8.2?}  ({:.0}%)",
-                resolve_elapsed,
-                resolve_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Newline:    {:>8.2?}  ({:.0}%)",
-                newline_elapsed,
-                newline_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Normalize:  {:>8.2?}  ({:.0}%)",
-                normalize_elapsed,
-                normalize_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Reconcile:  {:>8.2?}  ({:.0}%)",
-                reconcile_elapsed,
-                reconcile_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Complexity: {:>8.2?}  ({:.0}%)",
-                complexity_elapsed,
-                complexity_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Ownership:  {:>8.2?}  ({:.0}%)",
-                ownership_elapsed,
-                ownership_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!(
-                "  Emit:       {:>8.2?}  ({:.0}%)",
-                emit_elapsed,
-                emit_elapsed.as_secs_f64() / total.as_secs_f64() * 100.0
-            );
-            eprintln!("  TOTAL:      {:>8.2?}", total);
-        })
-        .expect("profile_full_pipeline panicked");
-    }
-
-    #[test]
-    #[ignore]
-    fn profile_reconcile_per_module() {
-        run_compiler_test(64, || {
-            use std::time::Instant;
-
-            let sources = self_compile_sources();
-
-            eprintln!(
-                "\n=== PER-MODULE RECONCILE PROFILE ({} sources) ===",
-                sources.len()
-            );
-
-            let t0 = Instant::now();
-            let mut modules = Vec::new();
-            let mut intern_table = crate::v1_std_core::empty_intern_table();
-            for source in &sources {
-                let tokens = profile_tokens(source);
-                let result = profile_parse(source, tokens, &mut intern_table);
-                let m = result
-                    .module
-                    .clone()
-                    .unwrap_or_else(|| panic!("parse failed for source {}", source.path));
-                modules.push(m);
-            }
-            let resolve_si = profile_indices(&sources);
-            let graph = crate::v1_compiler_resolve::resolve_modules(
-                std::rc::Rc::new(modules.into()),
-                resolve_si,
-            );
-            let setup_time = t0.elapsed();
-            let rss_baseline = get_rss_bytes();
-            eprintln!(
-                "  Setup (tok+parse+resolve): {:?}  | RSS: {}",
-                setup_time,
-                format_bytes(rss_baseline)
-            );
-            eprintln!("  Modules to reconcile: {}\n", graph.modules.len());
-
-            let mut mi_raw =
-                HashMap::<String, std::rc::Rc<crate::v1_compiler_infer_items::TypedModule>>::new();
-            let source_indices = profile_indices(&sources);
-            let mut variant_surfaces = crate::v1_rt::rc_empty_map::<
-                String,
-                std::rc::Rc<crate::v1_compiler_infer::VariantExportSurface>,
-            >();
-            let mut equality_by_target = crate::v1_rt::rc_empty_map::<String, bool>();
-
-            for resolved in graph.modules.iter() {
-                let name = resolved.module.name.to_string();
-                let item_count = crate::v1_std_core::module_items(resolved.module.clone()).len();
-                let rss_before = get_rss_bytes();
-
-                eprint!("  {:>35} ({:>3} items) ... ", name, item_count);
-
-                let module_index = std::rc::Rc::new(mi_raw.clone());
-
-                let t_unres = Instant::now();
-                let _unres = crate::v1_compiler_infer::build_type_env_unresolved(
-                    resolved.clone(),
-                    module_index.clone(),
-                    source_indices.clone(),
-                    intern_table.clone(),
-                );
-                let unres_elapsed = t_unres.elapsed();
-                let rss_after_unres = get_rss_bytes();
-                let unres_delta = rss_after_unres.saturating_sub(rss_before);
-
-                eprint!(
-                    "cycles={:>8.2?}(+{}) ",
-                    unres_elapsed,
-                    format_bytes(unres_delta)
-                );
-
-                if unres_delta > 256 * 1024 * 1024 {
-                    eprintln!("");
-                    panic!(
-                        "ABORT: '{}' cycle detection grew RSS by {}",
-                        name,
-                        format_bytes(unres_delta)
-                    );
-                }
-
-                let t_env = Instant::now();
-                let env_result = crate::v1_compiler_infer::build_type_env(
-                    resolved.clone(),
-                    // The whole-closure harness realizes every declaration: the item list it hands
-                    // the environment is the module's own, unfiltered.
-                    crate::v1_std_core::module_items(resolved.module.clone()),
-                    module_index.clone(),
-                    source_indices.clone(),
-                    intern_table.clone(),
-                    crate::v1_compiler_infer_env::empty_symbol_index(),
-                    equality_by_target.clone(),
-                );
-                let env_elapsed = t_env.elapsed();
-                let rss_after_env = get_rss_bytes();
-                let env_delta = rss_after_env.saturating_sub(rss_before);
-                let env_errs = profile_errors(&env_result.diagnostics);
-                eprint!(
-                    "env={:>8.2?}(+{},e={}) ",
-                    env_elapsed,
-                    format_bytes(env_delta),
-                    env_errs
-                );
-
-                if env_delta > 512 * 1024 * 1024 {
-                    eprintln!("");
-                    panic!(
-                        "ABORT: '{}' build_type_env grew RSS by {}",
-                        name,
-                        format_bytes(env_delta)
-                    );
-                }
-                if env_elapsed.as_secs() > 10 {
-                    eprintln!("");
-                    panic!("ABORT: '{}' build_type_env took {:?}", name, env_elapsed);
-                }
-
-                let t_full = Instant::now();
-                let tc_result = crate::v1_compiler_infer::typecheck_module(
-                    resolved.clone(),
-                    module_index.clone(),
-                    variant_surfaces.clone(),
-                    source_indices.clone(),
-                    intern_table.clone(),
-                    crate::v1_compiler_infer_env::empty_symbol_index(),
-                    equality_by_target.clone(),
-                );
-                let full_elapsed = t_full.elapsed();
-                let rss_after = get_rss_bytes();
-                let delta = rss_after.saturating_sub(rss_before);
-                let diag_count = profile_errors(&tc_result.diagnostics);
-                eprintln!(
-                    "full={:>8.2?}  | RSS: {} (+{})  | errs: {}",
-                    full_elapsed,
-                    format_bytes(rss_after),
-                    format_bytes(delta),
-                    diag_count
-                );
-
-                if delta > 512 * 1024 * 1024 {
-                    panic!(
-                        "ABORT: '{}' grew RSS by {} (>512MB)",
-                        name,
-                        format_bytes(delta)
-                    );
-                }
-                if full_elapsed.as_secs() > 10 {
-                    panic!("ABORT: '{}' took {:?} (>10s)", name, full_elapsed);
-                }
-
-                let typed = tc_result.typed.clone();
-                let typed_path = crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    typed.module.clone(),
-                );
-                variant_surfaces = crate::v1_rt::rc_map_insert(
-                    variant_surfaces.clone(),
-                    typed_path,
-                    crate::v1_compiler_infer::build_variant_export_surface(
-                        typed.clone(),
-                        variant_surfaces.clone(),
-                        source_indices.clone(),
-                    ),
-                );
-                equality_by_target = crate::v1_compiler_infer::equality_table_with_module(
-                    equality_by_target,
-                    typed.clone(),
-                    source_indices.clone(),
-                );
-                mi_raw.insert(name, typed);
-            }
-
-            let rss_final = get_rss_bytes();
-            eprintln!(
-                "\n  RSS final: {} (from baseline: +{})",
-                format_bytes(rss_final),
-                format_bytes(rss_final.saturating_sub(rss_baseline))
-            );
-            eprintln!("=== DONE ===\n");
-        })
-        .expect("profile_reconcile_per_module panicked");
-    }
-
     #[test]
     fn generic_binding_is_refined_by_the_concrete_actual_at_the_root() {
         run_compiler_test(64, || {
@@ -7902,25 +7113,19 @@ mod compiler_tests {
         // extdeps.filesystem.filesystem_io Filesystem). RED WITHOUT THE FIX: the with-service run
         // refuses. CONTROL: the same subject with no service in the closure runs on both seeds.
         run_compiler_test(8, || {
-                let source = |path: &str, content: &str| {
-                    std::rc::Rc::new(crate::v1_compiler_compile::SourceFile {
-                        path: path.to_string(),
-                        content: content.to_string(),
-                    })
-                };
-                let service = source(
+                let service = test_source(
                     "zz_svc.dag",
                     "module zz_svc\nservice ZzEcho {\n  operation Say {\n    input { word: String }\n    output {\n      stdout: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"{word}\"] }\n  }\n}\n",
                 );
-                let arm = source(
+                let arm = test_source(
                     "zz_arm.dag",
                     "module zz_arm\ntype Access = BlockAccess | ZzEcho\nfn chosen_access() -> Access { ZzEcho }\nfn chosen_access_is_the_arm() -> Bool {\n  match chosen_access() {\n    BlockAccess => false\n    ZzEcho => true\n  }\n}\n",
                 );
-                let with_service = source(
+                let with_service = test_source(
                     "zz_with_service.dag",
                     "module zz_with_service\nimport zz_svc { ZzEcho }\nimport zz_arm { chosen_access_is_the_arm }\nfn shadow_entry() -> Bool { chosen_access_is_the_arm() }\n",
                 );
-                let without_service = source(
+                let without_service = test_source(
                     "zz_without_service.dag",
                     "module zz_without_service\nimport zz_arm { chosen_access_is_the_arm }\nfn shadow_entry() -> Bool { chosen_access_is_the_arm() }\n",
                 );

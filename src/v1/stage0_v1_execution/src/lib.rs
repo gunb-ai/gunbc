@@ -34,9 +34,6 @@ pub mod gunbc_file_transport_generated;
 #[path = "../../stage0/src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs"]
 pub mod gunbc_namespace_cut_namespace_reference_derived_closure_admission;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_execution_mode.rs"]
-pub mod std_execution_mode;
-#[rustfmt::skip]
 #[path = "../../stage0/src/std_occurrence_binding.rs"]
 pub mod std_occurrence_binding;
 #[rustfmt::skip]
@@ -57,6 +54,9 @@ pub mod v1_gunbc_occurrence_binding_parser_walk;
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_gunbc_parsed_import_statements.rs"]
 pub mod v1_gunbc_parsed_import_statements;
+#[rustfmt::skip]
+#[path = "../../stage0/src/v1_gunbc_parsed_module_heads.rs"]
+pub mod v1_gunbc_parsed_module_heads;
 #[cfg(not(test))]
 #[rustfmt::skip]
 #[path = "../../stage0/src/coproduct_reflection.rs"]

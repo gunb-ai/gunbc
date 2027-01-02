@@ -27,3 +27,15 @@ test fn w_the_controllers_family_is_read_and_the_boards_fan_route_is_still_unbou
     std.optional.Present { value: control } => product.fan_policy_standing.converge_route_obligation(route: control.route) != std.optional.Absent
   }
 }
+
+test fn w_a_recorded_capture_with_wrong_bytes_and_a_broken_body_names_the_digest_first() -> Bool {
+  match gunbc.machine_intake.mtjade1_access_observation.decode_recorded_manager_capture_bound(
+    content: "\{\"Id\": \"Self\"",
+    expected_sha256: "0000000000000000000000000000000000000000000000000000000000000000" as std.types.NonEmptyStr,
+    binding: gunbc.machine_intake.mtjade1_access_observation.altrad8ud_manager_capture_binding,
+  ) {
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: gunbc.machine_intake.mtjade1_access_observation.CaptureDigestMismatch { expected: _, observed: _ } } => true
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: _ } => false
+  }
+}

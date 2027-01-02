@@ -25,6 +25,9 @@ pub use v1_stage0_std_core::*;
 #[path = "../../stage0/src/std_effects.rs"]
 pub mod std_effects;
 #[rustfmt::skip]
+#[path = "../../stage0/src/std_execution_mode.rs"]
+pub mod std_execution_mode;
+#[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_uri_path.rs"]
 pub mod extdeps_uri_path;
 #[rustfmt::skip]
@@ -72,6 +75,9 @@ pub mod extdeps_container_oci_digest;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_import_statement.rs"]
 pub mod std_import_statement;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_module_heads.rs"]
+pub mod std_module_heads;
 #[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_rust_emitted_edge.rs"]
 pub mod gunbc_rust_emitted_edge;

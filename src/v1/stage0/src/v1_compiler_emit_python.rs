@@ -2,22 +2,15 @@
 // Source module: v1.compiler.emit_python
 
 pub use crate::std_induction::SubValueRelation;
-use crate::std_induction::SubValueRelation::*;
 pub use crate::v1_compiler_artifact::RenderTarget;
-use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_emit::BoundOperation;
-use crate::v1_compiler_emit::BoundOperation::*;
 pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
 pub use crate::v1_compiler_infer_queries::InferScope;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{Connective, NewlineIndex, Node, ParsedModuleItemKind, TextFile};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -51,16 +44,17 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         let registry = typed.item_registry.clone();
         let test_projections =
             crate::v1_compiler_emit_core_support::extract_test_projections(typed.clone());
-        let module_files = Rc::new({
-            let mut __result = Vec::new();
-            for tm in typed.modules.clone().iter().cloned() {
-                __result.push(emit_py_module(tm.clone(), registry.clone()));
-            }
-            __result
-        });
-        let test_files = Rc::new({
-            let mut __result = Vec::new();
-            for f in {
+        let module_files = Rc::new(
+            typed
+                .modules
+                .clone()
+                .iter()
+                .cloned()
+                .map(|tm| emit_py_module(tm.clone(), registry.clone()))
+                .collect::<Vec<_>>(),
+        );
+        let test_files = Rc::new(
+            {
                 let mut __result = std::vec::Vec::new();
                 for tm in typed.modules.clone().iter().cloned() {
                     __result.push(emit_py_test_file(
@@ -68,32 +62,38 @@ pub fn emit_python(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
                             tm.type_env.source_indices.clone(),
                             tm.module.clone(),
                         ),
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for p in test_projections.iter().cloned() {
-                                if (p.module_name.clone()
-                                    == crate::v1_std_core::authored_name_at(
-                                        tm.type_env.source_indices.clone(),
-                                        tm.module.clone(),
-                                    ))
-                                {
-                                    __result.push(p);
-                                }
-                            }
-                            __result
-                        }),
+                        Rc::new(
+                            test_projections
+                                .iter()
+                                .cloned()
+                                .filter_map(|p| {
+                                    if (p.module_name.clone()
+                                        == crate::v1_std_core::authored_name_at(
+                                            tm.type_env.source_indices.clone(),
+                                            tm.module.clone(),
+                                        ))
+                                    {
+                                        std::option::Option::Some(p)
+                                    } else {
+                                        std::option::Option::None
+                                    }
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
                     ));
                 }
                 __result
             }
             .into_iter()
-            {
+            .filter_map(|f| {
                 if (v1_rt::string_length(&f.content.clone()) > 0) {
-                    __result.push(f);
+                    std::option::Option::Some(f)
+                } else {
+                    std::option::Option::None
                 }
-            }
-            __result
-        });
+            })
+            .collect::<Vec<_>>(),
+        );
         let init_file = emit_init_py(typed.modules.clone());
         let requirements =
             emit_requirements_txt(crate::v1_compiler_emit::has_service_items(typed.clone()));
@@ -135,10 +135,11 @@ pub fn py_default_value() -> String {
 
 pub fn emit_init_py(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<TextFile> {
     {
-        let import_lines = Rc::new({
-            let mut __result = Vec::new();
-            for tm in modules.iter().cloned() {
-                __result.push({
+        let import_lines = Rc::new(
+            modules
+                .iter()
+                .cloned()
+                .map(|tm| {
                     let mod_name = crate::gunbc_rust_emitted_edge::module_to_filename(
                         crate::v1_std_core::authored_name_at(
                             tm.type_env.source_indices.clone(),
@@ -157,10 +158,9 @@ pub fn emit_init_py(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<TextFile> {
                         (mod_name).as_str(),
                     ]
                     .concat()
-                });
-            }
-            __result
-        });
+                })
+                .collect::<Vec<_>>(),
+        );
         let content = [
             "# Generated by v1 compiler -- do not edit.\n\n",
             (import_lines.clone().join(&"\n".to_string())).as_str(),
@@ -184,10 +184,13 @@ pub fn emit_init_py(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<TextFile> {
 
 pub fn python_test_signature_comment(projection: Rc<TestProjection>) -> String {
     {
-        let params_str = Rc::new({
-            let mut __result = Vec::new();
-            for p in projection.params.clone().iter().cloned() {
-                __result.push(
+        let params_str = Rc::new(
+            projection
+                .params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| {
                     [
                         (crate::v1_std_core::param_node_name_at(
                             p.clone(),
@@ -202,11 +205,10 @@ pub fn python_test_signature_comment(projection: Rc<TestProjection>) -> String {
                         ))
                         .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        })
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        )
         .join(&", ".to_string());
         [
             "# Signature: ",
@@ -241,13 +243,13 @@ pub fn emit_py_test_file(
         })
     } else {
         {
-            let tests_str = Rc::new({
-                let mut __result = Vec::new();
-                for p in projections.iter().cloned() {
-                    __result.push(emit_py_operation_test(p.clone(), 0));
-                }
-                __result
-            })
+            let tests_str = Rc::new(
+                projections
+                    .iter()
+                    .cloned()
+                    .map(|p| emit_py_operation_test(p.clone(), 0))
+                    .collect::<Vec<_>>(),
+            )
             .join(&"\n\n".to_string());
             let content = [
                 "# Generated tests -- do not edit.\n# Source module: ",
@@ -276,17 +278,21 @@ pub fn emit_py_operation_test(projection: Rc<TestProjection>, depth: i64) -> Str
         );
         let indent =
             crate::v1_compiler_emit_core_support::make_indent(v1_rt::int_add(depth.clone(), 1));
-        let mock_setup = Rc::new({
-            let mut __result = Vec::new();
-            for mp in projection.mock_field_inits.clone().iter().cloned() {
-                __result.push(emit_py_mock_prop_setup(
-                    mp.clone(),
-                    v1_rt::int_add(depth.clone(), 1),
-                    projection.source_indices.clone(),
-                ));
-            }
-            __result
-        })
+        let mock_setup = Rc::new(
+            projection
+                .mock_field_inits
+                .clone()
+                .iter()
+                .cloned()
+                .map(|mp| {
+                    emit_py_mock_prop_setup(
+                        mp.clone(),
+                        v1_rt::int_add(depth.clone(), 1),
+                        projection.source_indices.clone(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )
         .join(&"\n".to_string());
         [
             (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Python)
@@ -351,17 +357,15 @@ pub fn emit_py_module(
         } else {
             ["\n", (imports_str).as_str()].concat()
         };
-        let items_str = Rc::new({
-            let mut __result = Vec::new();
-            for item in typed_module.items.clone().iter().cloned() {
-                __result.push(emit_py_typed_item(
-                    item.clone(),
-                    registry.clone(),
-                    scope.clone(),
-                ));
-            }
-            __result
-        })
+        let items_str = Rc::new(
+            typed_module
+                .items
+                .clone()
+                .iter()
+                .cloned()
+                .map(|item| emit_py_typed_item(item.clone(), registry.clone(), scope.clone()))
+                .collect::<Vec<_>>(),
+        )
         .join(&"\n\n\n".to_string());
         let filename = crate::gunbc_rust_emitted_edge::module_to_filename(mod_name_str.clone());
         let content = [
@@ -397,10 +401,11 @@ pub fn emit_py_imports(
         "".to_string()
     } else {
         {
-            let import_lines = Rc::new({
-                let mut __result = Vec::new();
-                for imp in imports.iter().cloned() {
-                    __result.push({
+            let import_lines = Rc::new(
+                imports
+                    .iter()
+                    .cloned()
+                    .map(|imp| {
                         let mod_name = crate::gunbc_rust_emitted_edge::module_to_filename(
                             crate::v1_std_core::authored_name_at(
                                 source_indices.clone(),
@@ -448,19 +453,22 @@ pub fn emit_py_imports(
                                 }
                             }
                         }
-                    });
-                }
-                __result
-            });
-            Rc::new({
-                let mut __result = Vec::new();
-                for line in import_lines.iter().cloned() {
-                    if (line.clone() != "".to_string()) {
-                        __result.push(line);
-                    }
-                }
-                __result
-            })
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            Rc::new(
+                import_lines
+                    .iter()
+                    .cloned()
+                    .filter_map(|line| {
+                        if (line.clone() != "".to_string()) {
+                            std::option::Option::Some(line)
+                        } else {
+                            std::option::Option::None
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            )
             .join(&"\n".to_string())
         }
     }
@@ -469,40 +477,18 @@ pub fn emit_py_imports(
 pub fn emit_py_prelude(typed_module: Rc<TypedModule>) -> String {
     {
         let items = typed_module.items.clone();
-        let has_structs = {
-            let mut __found = false;
-            for item in items.iter().cloned() {
-                if (crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
-                    && (item.connective.clone() == Connective::Conj))
-                {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
-        let has_enums = {
-            let mut __found = false;
-            for item in items.iter().cloned() {
-                if (crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
-                    && (item.connective.clone() == Connective::Disj))
-                {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
-        let has_services = {
-            let mut __found = false;
-            for item in items.iter().cloned() {
-                if (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
+        let has_structs = items.iter().cloned().any(|item| {
+            (crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
+                && (item.connective.clone() == Connective::Conj))
+        });
+        let has_enums = items.iter().cloned().any(|item| {
+            (crate::v1_compiler_emit_core_support::is_type_def_item(item.clone())
+                && (item.connective.clone() == Connective::Disj))
+        });
+        let has_services = items
+            .iter()
+            .cloned()
+            .any(|item| (item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemService));
         let future_import = "from __future__ import annotations\n".to_string();
         let dc_import = if has_structs.clone() {
             "from dataclasses import dataclass, field\n".to_string()
@@ -694,16 +680,13 @@ pub fn emit_py_dataclass_from_children(
         .concat()
     } else {
         {
-            let field_lines = Rc::new({
-                let mut __result = Vec::new();
-                for child in children.iter().cloned() {
-                    __result.push(emit_py_dataclass_field_from_child(
-                        child.clone(),
-                        env.clone(),
-                    ));
-                }
-                __result
-            });
+            let field_lines = Rc::new(
+                children
+                    .iter()
+                    .cloned()
+                    .map(|child| emit_py_dataclass_field_from_child(child.clone(), env.clone()))
+                    .collect::<Vec<_>>(),
+            );
             let fields_str = field_lines.clone().join(&"\n".to_string());
             [
                 (py_derive_attribute()).as_str(),
@@ -754,33 +737,30 @@ pub fn emit_py_enum_from_children(
     env: Rc<TypeEnv>,
 ) -> String {
     {
-        let has_data = {
-            let mut __found = false;
-            for child in children.iter().cloned() {
-                if ((child.children.clone().len() as i64) > 0) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
+        let has_data = children
+            .iter()
+            .cloned()
+            .any(|child| ((child.children.clone().len() as i64) > 0));
         if has_data.clone() {
             {
-                let variant_classes = Rc::new({
-                    let mut __result = Vec::new();
-                    for child in children.iter().cloned() {
-                        __result.push(emit_py_variant_class_from_child(
-                            name.clone(),
-                            child.clone(),
-                            env.clone(),
-                        ));
-                    }
-                    __result
-                });
-                let variant_names = Rc::new({
-                    let mut __result = Vec::new();
-                    for child in children.iter().cloned() {
-                        __result.push(
+                let variant_classes = Rc::new(
+                    children
+                        .iter()
+                        .cloned()
+                        .map(|child| {
+                            emit_py_variant_class_from_child(
+                                name.clone(),
+                                child.clone(),
+                                env.clone(),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                );
+                let variant_names = Rc::new(
+                    children
+                        .iter()
+                        .cloned()
+                        .map(|child| {
                             [
                                 (name).as_str(),
                                 (crate::v1_compiler_infer_env::authored_name(
@@ -789,11 +769,10 @@ pub fn emit_py_enum_from_children(
                                 ))
                                 .as_str(),
                             ]
-                            .concat(),
-                        );
-                    }
-                    __result
-                });
+                            .concat()
+                        })
+                        .collect::<Vec<_>>(),
+                );
                 let union_str = variant_names.clone().join(&", ".to_string());
                 let classes_str = variant_classes.clone().join(&"\n\n\n".to_string());
                 [
@@ -808,10 +787,11 @@ pub fn emit_py_enum_from_children(
             }
         } else {
             {
-                let variant_lines = Rc::new({
-                    let mut __result = Vec::new();
-                    for child in children.iter().cloned() {
-                        __result.push(
+                let variant_lines = Rc::new(
+                    children
+                        .iter()
+                        .cloned()
+                        .map(|child| {
                             [
                                 "    ",
                                 (crate::v1_compiler_infer_env::authored_name(
@@ -821,11 +801,10 @@ pub fn emit_py_enum_from_children(
                                 .as_str(),
                                 " = auto()",
                             ]
-                            .concat(),
-                        );
-                    }
-                    __result
-                });
+                            .concat()
+                        })
+                        .collect::<Vec<_>>(),
+                );
                 let variants_str = variant_lines.clone().join(&"\n".to_string());
                 [
                     (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Python)
@@ -865,13 +844,15 @@ pub fn emit_py_variant_class_from_child(
             .concat()
         } else {
             {
-                let field_lines = Rc::new({
-                    let mut __result = Vec::new();
-                    for f in child.children.clone().iter().cloned() {
-                        __result.push(emit_py_dataclass_field_from_child(f.clone(), env.clone()));
-                    }
-                    __result
-                });
+                let field_lines = Rc::new(
+                    child
+                        .children
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .map(|f| emit_py_dataclass_field_from_child(f.clone(), env.clone()))
+                        .collect::<Vec<_>>(),
+                );
                 let fields_str = field_lines.clone().join(&"\n".to_string());
                 [
                     (py_derive_attribute()).as_str(),
@@ -1084,21 +1065,23 @@ pub fn emit_py_func_params(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        let param_strs = Rc::new({
-            let mut __result = Vec::new();
-            for p in params.iter().cloned() {
-                __result.push(crate::v1_compiler_emit::emit_param_shared(
-                    p.clone(),
-                    RenderTarget::Python,
-                    source_indices.clone(),
-                ));
-            }
-            __result
-        });
-        let resource_strs = Rc::new({
-            let mut __result = Vec::new();
-            for u in uses.iter().cloned() {
-                __result.push(
+        let param_strs = Rc::new(
+            params
+                .iter()
+                .cloned()
+                .map(|p| {
+                    crate::v1_compiler_emit::emit_param_shared(
+                        p.clone(),
+                        RenderTarget::Python,
+                        source_indices.clone(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
+        let resource_strs = Rc::new(
+            uses.iter()
+                .cloned()
+                .map(|u| {
                     [
                         (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::resource_use_name_at(
@@ -1116,15 +1099,15 @@ pub fn emit_py_func_params(
                         ))
                         .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
-        let service_strs = Rc::new({
-            let mut __result = Vec::new();
-            for sn in service_names.iter().cloned() {
-                __result.push(
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
+        let service_strs = Rc::new(
+            service_names
+                .iter()
+                .cloned()
+                .map(|sn| {
                     [
                         (crate::v1_compiler_emit_core_support::service_var_name(sn.clone()))
                             .as_str(),
@@ -1132,11 +1115,10 @@ pub fn emit_py_func_params(
                         (crate::v1_compiler_emit_core_support::sanitize_service_name(sn.clone()))
                             .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
         let all_params = v1_rt::concat(
             v1_rt::concat(param_strs.clone(), resource_strs.clone()),
             service_strs.clone(),
@@ -1232,13 +1214,13 @@ pub fn emit_py_service_init(
             {
                 let params_str =
                     ["self, ", (params.clone().join(&", ".to_string())).as_str()].concat();
-                let assigns_str = Rc::new({
-                    let mut __result = Vec::new();
-                    for a in assigns.iter().cloned() {
-                        __result.push(["    ", (a).as_str()].concat());
-                    }
-                    __result
-                })
+                let assigns_str = Rc::new(
+                    assigns
+                        .iter()
+                        .cloned()
+                        .map(|a| ["    ", (a).as_str()].concat())
+                        .collect::<Vec<_>>(),
+                )
                 .join(&"\n".to_string());
                 [
                     "def __init__(",
@@ -1259,10 +1241,10 @@ pub fn emit_py_shell_call(
 ) -> String {
     {
         let envs = crate::v1_std_core::transport_env(transport, source_indices.clone());
-        let env_dict_entries = Rc::new({
-            let mut __result = Vec::new();
-            for e in envs.iter().cloned() {
-                __result.push(
+        let env_dict_entries = Rc::new(
+            envs.iter()
+                .cloned()
+                .map(|e| {
                     [
                         "\"",
                         (crate::v1_std_core::field_init_node_name_at(
@@ -1278,11 +1260,10 @@ pub fn emit_py_shell_call(
                         ))
                         .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
         let env_str = [
             "{",
             (env_dict_entries.clone().join(&", ".to_string())).as_str(),
@@ -1324,13 +1305,13 @@ pub fn emit_py_resource_def(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
             [(header).as_str(), "pass"].concat()
         } else {
             {
-                let methods = Rc::new({
-                    let mut __result = Vec::new();
-                    for c in cap_children.iter().cloned() {
-                        __result.push(emit_py_capability_method(c.clone(), env.clone()));
-                    }
-                    __result
-                });
+                let methods = Rc::new(
+                    cap_children
+                        .iter()
+                        .cloned()
+                        .map(|c| emit_py_capability_method(c.clone(), env.clone()))
+                        .collect::<Vec<_>>(),
+                );
                 let methods_str = methods.clone().join(&"\n\n".to_string());
                 [(header).as_str(), (methods_str).as_str()].concat()
             }
@@ -1340,10 +1321,13 @@ pub fn emit_py_resource_def(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
 
 pub fn emit_py_capability_method(cap_node: Rc<Node>, env: Rc<TypeEnv>) -> String {
     {
-        let input_params = Rc::new({
-            let mut __result = Vec::new();
-            for p in cap_node.params.clone().iter().cloned() {
-                __result.push(
+        let input_params = Rc::new(
+            cap_node
+                .params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| {
                     [
                         (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::param_node_name_at(
@@ -1361,11 +1345,10 @@ pub fn emit_py_capability_method(cap_node: Rc<Node>, env: Rc<TypeEnv>) -> String
                         ))
                         .as_str(),
                     ]
-                    .concat(),
-                );
-            }
-            __result
-        });
+                    .concat()
+                })
+                .collect::<Vec<_>>(),
+        );
         let params_str = input_params.clone().join(&", ".to_string());
         let all_params = if (params_str.clone() == "".to_string()) {
             "self".to_string()

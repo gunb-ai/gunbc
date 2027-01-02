@@ -1,0 +1,34 @@
+module test.claim.cargo_workspace_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn workspace_members_include_every_partition_once_including_the_emit_shell() -> Bool {
+  let members = gunbc.repo.cargo_workspace_emit.workspace().members
+  let rows = gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows()
+  contains(members, "src/v1/stage0") && contains(members, "src/v1/tests")
+    && contains(members, "src/v1/stage0_emit_core")
+    && count(members) == count(rows) + 2
+    && std.algebra.unique(xs: members, eq: fn(a, b) { a == b })
+    && (rows |> all(row => contains(members, row.crate_dir)))
+}
+
+test fn root_manifest_is_a_seed_artifact_read_before_compilation() -> Bool {
+  let artifact = gunbc.generated_artifact.CargoWorkspaceArtifact
+  gunbc.generated_artifact.artifact_path(a: artifact) == "Cargo.toml"
+    && gunbc.generated_artifact_commitment.artifact_is_committed(a: artifact)
+    && gunbc.generated_artifact_registry.registry_contains(a: artifact)
+    && (gunbc.seed_build_artifact_emit.seed_build_artifacts() |> any(a => gunbc.generated_artifact.artifact_eq(a: a, b: artifact)))
+}
+
+test fn workspace_profiles_and_dependency_options_survive_projection() -> Bool {
+  match gunbc.repo.cargo_workspace_emit.workspace_artifact() {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
+    gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+      contains(content, "[profile.dev.package.v1-compiler]\ndebug-assertions = false\nopt-level = 2\n")
+        && contains(content, "[profile.test.package.v1-compiler]\nopt-level = 3\n")
+        && contains(content, "[profile.release]\ndebug = 0\noverflow-checks = true\n")
+        && contains(content, "serde = { version = \"1.0\", features = [\"derive\", \"rc\"] }")
+        && contains(content, "num-bigint = { version = \"0.4\", default-features = false }")
+  }
+}

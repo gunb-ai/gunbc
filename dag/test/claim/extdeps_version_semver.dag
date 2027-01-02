@@ -1,30 +1,30 @@
 module test.claim.extdeps_version_semver
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn semver_identity_1_2_3() -> SemVerIdentity { "1.2.3" }
-fn semver_constraint_caret() -> SemVerConstraint { "^1.2" }
-fn semver_identity_1_0_0() -> SemVerIdentity { "1.0.0" }
-fn semver_constraint_one() -> SemVerConstraint { "1" }
+fn semver_identity_1_2_3() -> extdeps.version.semver.SemVerIdentity { "1.2.3" }
+fn semver_constraint_caret() -> extdeps.version.semver.SemVerConstraint { "^1.2" }
+fn semver_identity_1_0_0() -> extdeps.version.semver.SemVerIdentity { "1.0.0" }
+fn semver_constraint_one() -> extdeps.version.semver.SemVerConstraint { "1" }
 
-fn semver_1_0_0() -> SemVerVersion? {
+fn semver_1_0_0() -> extdeps.version.semver.SemVerVersion? {
   extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0" as String))
 }
 
-fn semver_1_0_0_alpha() -> SemVerVersion? {
+fn semver_1_0_0_alpha() -> extdeps.version.semver.SemVerVersion? {
   extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0-alpha" as String))
 }
 
-fn semver_1_0_0_alpha_1() -> SemVerVersion? {
+fn semver_1_0_0_alpha_1() -> extdeps.version.semver.SemVerVersion? {
   extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0-alpha.1" as String))
 }
 
-fn semver_1_0_0_alpha_0() -> SemVerVersion? {
+fn semver_1_0_0_alpha_0() -> extdeps.version.semver.SemVerVersion? {
   extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0-0.alpha.1" as String))
 }
 
-fn semver_1_0_0_build_1() -> SemVerVersion? {
+fn semver_1_0_0_build_1() -> extdeps.version.semver.SemVerVersion? {
   extdeps.version.semver.semver_version_parse(cps: std.host_text.chars(text: "1.0.0+1" as String))
 }
 
@@ -59,8 +59,8 @@ test fn w_semver_compare_identifier_numeric_less_than_alphanumeric() -> Bool {
     Absent => false
     Present { value: digits } =>
       match extdeps.version.semver.semver_compare_identifier(
-        a: SemVerNumericIdentifier { digits: digits },
-        b: SemVerAlphanumericIdentifier { label: "alpha" }
+        a: extdeps.version.semver.SemVerNumericIdentifier { digits: digits },
+        b: extdeps.version.semver.SemVerAlphanumericIdentifier { label: "alpha" }
       ) {
         Less => true
         _ => false
@@ -228,7 +228,7 @@ test fn w_semver_scheme_identity_round_trip_label() -> Bool {
 
 test fn w_semver_scheme_out_of_grammar_label_refuses_precedence() -> Bool {
   match extdeps.version.semver.semver_scheme.compare("1.02.3", "1.2.3") {
-    VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "1.02.3"
+    VersionComparisonRefused { side: side, identity: i, cause: _ } => side == extdeps.version.LeftOperand && i == "1.02.3"
     VersionCompared { ordering: _ } => false
   }
 }
@@ -236,7 +236,7 @@ test fn w_semver_scheme_out_of_grammar_label_refuses_precedence() -> Bool {
 
 test fn w_semver_pre_release_leading_zero_numeric_label_refuses() -> Bool {
   match extdeps.version.semver.semver_scheme.compare("1.0.0-01", "1.0.0-1") {
-    VersionComparisonRefused { side: side, identity: i, cause: _ } => side == LeftOperand && i == "1.0.0-01"
+    VersionComparisonRefused { side: side, identity: i, cause: _ } => side == extdeps.version.LeftOperand && i == "1.0.0-01"
     VersionCompared { ordering: _ } => false
   }
 }
@@ -251,7 +251,7 @@ test fn w_semver_refusal_cause_names_the_grammar_not_a_specific_defect() -> Bool
 
 test fn w_semver_build_leading_zero_identifier_still_parses() -> Bool {
   match extdeps.version.semver.semver_scheme.compare("1.0.0+0130", "1.0.0") {
-    VersionCompared { ordering: v } => v == Equal
+    VersionCompared { ordering: v } => v == std.algebra.Equal
     VersionComparisonRefused { side: _, identity: _, cause: _ } => false
   }
 }
@@ -259,7 +259,7 @@ test fn w_semver_build_leading_zero_identifier_still_parses() -> Bool {
 test fn w_semver_core_refuses_trailing_delimiter_label() -> Bool {
   match extdeps.version.semver.semver_scheme.compare("1.2.3.", "1.2.3") {
     VersionComparisonRefused { side: side, identity: i, cause: _ } =>
-      side == LeftOperand && i == "1.2.3."
+      side == extdeps.version.LeftOperand && i == "1.2.3."
     VersionCompared { ordering: _ } => false
   }
 }
@@ -306,17 +306,19 @@ data forged_leading_zero_field_source: String = "module probe_forged_leading_zer
 data forged_non_digit_field_source: String = "module probe_forged_non_digit_field\nimport extdeps.version.semver { SemVerNumericField }\nfn forged() -> SemVerNumericField { SemVerNumericField { digits: [65] } }\n"
 
 data forged_empty_field_source: String = "module probe_forged_empty_field\nimport extdeps.version.semver { SemVerNumericField }\nfn forged() -> SemVerNumericField { SemVerNumericField { digits: [] } }\n"
+data forged_valid_digits_field_source: String = "module probe_forged_valid_digits_field\nimport extdeps.version.semver { SemVerNumericField }\nfn forged() -> SemVerNumericField { SemVerNumericField { digits: [50] } }\n"
 
 test fn w_semver_numeric_field_construction_is_sealed_outside_its_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_leading_zero_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_non_digit_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_empty_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.extdeps_version_semver.forged_leading_zero_field_source)), rendered_path: "src/probe_forged_leading_zero_field.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "SemVerNumericField")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.extdeps_version_semver.forged_non_digit_field_source)), rendered_path: "src/probe_forged_non_digit_field.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "SemVerNumericField")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.extdeps_version_semver.forged_empty_field_source)), rendered_path: "src/probe_forged_empty_field.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "SemVerNumericField")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.extdeps_version_semver.forged_valid_digits_field_source)), rendered_path: "src/probe_forged_valid_digits_field.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "SemVerNumericField")])
   ])
 }
 
 data admitted_field_source: String = "module probe_admitted_field\nimport extdeps.version.semver { SemVerNumericField, semver_numeric_field }\nfn admitted() -> SemVerNumericField? { semver_numeric_field(cps: [50]) }\n"
 
 test fn w_semver_numeric_field_admission_has_no_sole_constructor_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admitted_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.extdeps_version_semver.admitted_field_source)), paths: ["src/probe_admitted_field.rs"])
 }

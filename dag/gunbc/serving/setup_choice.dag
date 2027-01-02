@@ -51,7 +51,7 @@ fn total_watts(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> 
 fn distance(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { std.nat.nat_saturating_sub(a: a, b: b) + std.nat.nat_saturating_sub(a: b, b: a) }
 
 fn attempt_ms(read_tokens: std.nat.Nat, written_tokens: std.nat.Nat, speed: SetupSpeed) -> std.nat.Nat {
-  read_tokens * 1000000 / std.measure.milli_tokens_per_second_count(r: speed.read) + written_tokens * 1000000 / std.measure.milli_tokens_per_second_count(r: speed.decode)
+  gunbc.serving.request_cost.rate_ms(tokens: read_tokens, rate: speed.read) + gunbc.serving.request_cost.rate_ms(tokens: written_tokens, rate: speed.decode)
 }
 
 type ReadSpeed {
@@ -142,9 +142,10 @@ fn candidate(
 fn work_ms(e: Estimate) -> std.nat.Nat { attempt_ms(read_tokens: std.measure.token_count_value(t: e.work.read), written_tokens: std.measure.token_count_value(t: e.work.written), speed: e.speed) }
 
 fn work_joules(e: Estimate) -> std.nat.Nat {
-  let reading = std.measure.token_count_value(t: e.work.read) * 1000000 / std.measure.milli_tokens_per_second_count(r: e.speed.read)
-  let writing = std.measure.token_count_value(t: e.work.written) * 1000000 / std.measure.milli_tokens_per_second_count(r: e.speed.decode)
-  (reading * e.speed.read_watts + writing * e.speed.decode_watts) / 1000
+  gunbc.serving.request_cost.spent_joules(
+    reading_ms: gunbc.serving.request_cost.rate_ms(tokens: std.measure.token_count_value(t: e.work.read), rate: e.speed.read), read_watts: e.speed.read_watts,
+    writing_ms: gunbc.serving.request_cost.rate_ms(tokens: std.measure.token_count_value(t: e.work.written), rate: e.speed.decode), write_watts: e.speed.decode_watts,
+  )
 }
 
 fn succeeded_per_hour_milli(e: Estimate) -> std.nat.Nat { e.work.succeeded * 3600000 * 1000 / work_ms(e: e) }

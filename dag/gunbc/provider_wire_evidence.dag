@@ -41,6 +41,38 @@ fn private_evidence_object_path(root: std.types.FilePath, hex: std.types.NonEmpt
   concat(root as String, concat("/", hex as String))
 }
 
+type PrivateEvidenceReadBack
+  = PrivateEvidenceReadBackOk { bytes: String }
+  | PrivateEvidenceReadBackUnreadable { detail: std.types.NonEmptyStr }
+  | PrivateEvidenceReadBackSubstituted { detail: std.types.NonEmptyStr }
+
+type PrivateEvidenceObjectRead
+  = PrivateEvidenceObjectUnreadable { error: std.types.NonEmptyStr }
+  | PrivateEvidenceObjectRead { bytes: String }
+
+fn private_evidence_read_back_of(read: PrivateEvidenceObjectRead, committed: String) -> PrivateEvidenceReadBack {
+  match read {
+    PrivateEvidenceObjectUnreadable { error: e } => PrivateEvidenceReadBackUnreadable { detail: e }
+    PrivateEvidenceObjectRead { bytes: text } =>
+      if text == committed {
+        PrivateEvidenceReadBackOk { bytes: text }
+      } else {
+        PrivateEvidenceReadBackSubstituted { detail: "the retained object read back with bytes other than those committed" as std.types.NonEmptyStr }
+      }
+  }
+}
+
+fn read_back_retained_evidence(root: std.types.FilePath, reference: PrivateEvidenceRef, committed: String) -> PrivateEvidenceReadBack {
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: private_evidence_object_path(root: root, hex: reference.content_address_hex))
+  private_evidence_read_back_of(
+    read: match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: back.content, success: back.success, error: back.error) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PrivateEvidenceObjectUnreadable { error: e as std.types.NonEmptyStr }
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => PrivateEvidenceObjectRead { bytes: text }
+    },
+    committed: committed,
+  )
+}
+
 type PrivateEvidenceRootReadiness
   = PrivateEvidenceRootReady
   | PrivateEvidenceRootRefused { cause: std.types.NonEmptyStr }
