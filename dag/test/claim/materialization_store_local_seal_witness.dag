@@ -35,11 +35,11 @@ fn missing_export(name: String) -> gunbc.instruments.multi_module_compile_fixtur
   gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: name)
 }
 
-data forged_family_hold_source: String = "module probe_store_forged_family_hold\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld }\nfn forged(h: LocalStoreFamilyHeld) -> LocalStoreFamilyHeld {\n  LocalStoreFamilyHeld { root_path: h.root_path, family: h.family, owner: h.owner, generation: h.generation, retention: h.retention }\n}\n"
+data forged_family_hold_source: String = "module probe_store_forged_family_hold\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld }\nfn forged(h: LocalStoreFamilyHeld) -> LocalStoreFamilyHeld {\n  LocalStoreFamilyHeld { binding: h.binding, family: h.family, owner: h.owner, generation: h.generation, window: h.window, acquisition_fence: h.acquisition_fence }\n}\n"
 
 data forged_family_hold_value_passed_source: String = "module probe_store_forged_family_hold\nfn forged(value: extdeps.realization.materialization_store_local.LocalStoreFamilyHeld) -> extdeps.realization.materialization_store_local.LocalStoreFamilyHeld {\n  value\n}\n"
 
-data forged_all_families_source: String = "module probe_store_forged_all_families\nimport extdeps.realization.materialization_store_local { LocalStoreAllFamiliesHeld }\nfn forged(a: LocalStoreAllFamiliesHeld) -> LocalStoreAllFamiliesHeld {\n  LocalStoreAllFamiliesHeld { root_path: a.root_path, held: a.held }\n}\n"
+data forged_all_families_source: String = "module probe_store_forged_all_families\nimport extdeps.realization.materialization_store_local { LocalStoreAllFamiliesHeld }\nfn forged(a: LocalStoreAllFamiliesHeld) -> LocalStoreAllFamiliesHeld {\n  LocalStoreAllFamiliesHeld { binding: a.binding, held: a.held }\n}\n"
 
 data forged_all_families_value_passed_source: String = "module probe_store_forged_all_families\nfn forged(value: extdeps.realization.materialization_store_local.LocalStoreAllFamiliesHeld) -> extdeps.realization.materialization_store_local.LocalStoreAllFamiliesHeld {\n  value\n}\n"
 
@@ -87,7 +87,7 @@ test data a_direct_settled_acquire_is_an_admission_refusal: gunbc.instruments.mu
 
 data direct_copy_and_link_source: String = "module probe_store_direct_copy_and_link\nimport std.types { String }\nimport std.materialization_object { ArtifactBlobPart }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreStagedPart, local_store_copy_and_link }\nfn direct(h: LocalStoreFamilyHeld, r: String, p: LocalStoreStagedPart, b: ArtifactBlobPart) -> String? {\n  local_store_copy_and_link(held: h, record: r, part: p, staged: b)\n}\n"
 
-data direct_copy_and_link_value_passed_source: String = "module probe_store_direct_copy_and_link\nfn direct(value: std.types.String?) -> std.types.String? {\n  value\n}\n"
+data direct_copy_and_link_value_passed_source: String = "module probe_store_direct_copy_and_link\nfn direct(value: String?) -> String? {\n  value\n}\n"
 
 data direct_commit_verified_source: String = "module probe_store_direct_commit_verified\nimport std.types { String }\nimport std.content_hash { ContentHash }\nimport std.materialization_object { OpenedMaterializationStore }\nimport std.materialization_provider { ArtifactRequest, ResultContentIdentity }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreCommit, local_store_commit_verified }\nfn direct(h: LocalStoreFamilyHeld, s: OpenedMaterializationStore, q: ArtifactRequest, k: ContentHash, n: String, o: String, d: ContentHash, r: ResultContentIdentity) -> LocalStoreCommit {\n  local_store_commit_verified(held: h, store: s, req: q, key: k, name: n, object: o, offered: d, offered_result: r)\n}\n"
 
