@@ -68,10 +68,8 @@ type ReportedStandby {
   standby_good_after_enable_about_seconds: std.nat.Nat
   fpga_ready_after_standby_good_about_seconds: std.nat.Nat
   controller_start_completed: Bool
-  standby_failure_without_enable_seconds: std.nat.Nat
   run_requested_automatically: Bool
   run_power_good_seen: Bool
-  run_good_low_about_seconds: std.nat.Nat
   host_marked_quiesced: Bool
   standing: extdeps.external_authority.CitedFigureStanding
 }
@@ -92,12 +90,86 @@ data k1_standby_report: extdeps.nvidia.p4261_k1_chassis.ReportedStandby = extdep
   standby_good_after_enable_about_seconds: 1,
   fpga_ready_after_standby_good_about_seconds: 8,
   controller_start_completed: true,
-  standby_failure_without_enable_seconds: 25,
   run_requested_automatically: true,
   run_power_good_seen: false,
-  run_good_low_about_seconds: 120,
   host_marked_quiesced: true,
   standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}
+
+type LogClock {
+  hour: std.nat.Nat
+  minute: std.nat.Nat
+  second: std.nat.Nat
+  hundredths: std.nat.Nat
+}
+
+fn log_clock_ms(stamp: extdeps.nvidia.p4261_k1_chassis.LogClock) -> std.nat.Nat {
+  ((stamp.hour * extdeps.units.iso8601.iso8601_minutes_per_hour() + stamp.minute) * extdeps.units.iso8601.iso8601_seconds_per_minute() + stamp.second) * std.measure.milliseconds_per_second() + stamp.hundredths * 10
+}
+
+fn log_interval_ms(earlier: extdeps.nvidia.p4261_k1_chassis.LogClock, later: extdeps.nvidia.p4261_k1_chassis.LogClock) -> std.nat.Nat? {
+  if extdeps.nvidia.p4261_k1_chassis.log_clock_ms(stamp: later) >= extdeps.nvidia.p4261_k1_chassis.log_clock_ms(stamp: earlier) {
+    std.optional.Present { value: extdeps.nvidia.p4261_k1_chassis.log_clock_ms(stamp: later) - extdeps.nvidia.p4261_k1_chassis.log_clock_ms(stamp: earlier) }
+  } else { std.optional.Absent }
+}
+
+type ExternalEnables
+  = ExternalEnablesHeldHigh
+  | ExternalEnablesNotHeld
+  | ExternalEnablesUnreported
+
+type ControllerStartLog {
+  controller_build: std.types.NonEmptyStr
+  that_builds_scripts_read: Bool
+  standby_wait_logged_at: extdeps.nvidia.p4261_k1_chassis.LogClock
+  unit_failed_at: extdeps.nvidia.p4261_k1_chassis.LogClock
+  failed_wait_enables: extdeps.nvidia.p4261_k1_chassis.ExternalEnables
+  second_start_after_first_seconds: std.nat.Nat
+  restart_count_read: std.nat.Nat
+  second_start_cause_known: Bool
+  second_start_enables: extdeps.nvidia.p4261_k1_chassis.ExternalEnables
+  stby_power_pg_after_stby_power_en_ms: std.nat.Nat
+  fpga_ready_after_resets_released_ms: std.nat.Nat
+  bmc_ready_after_fpga_ready_ms: std.nat.Nat
+  run_request_after_bmc_ready_about_seconds: std.nat.Nat
+  last_sample_before_quiesced_seconds: std.nat.Nat
+  sample_period_seconds: std.nat.Nat
+  run_process_name: std.types.NonEmptyStr
+  run_processes_at_each_sample: std.nat.Nat
+  run_inner_steps_logged: Bool
+  retry_seen: Bool
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data k1_tray_start_log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog = extdeps.nvidia.p4261_k1_chassis.ControllerStartLog {
+  controller_build: "GraceBMC-23.08-1-rc1",
+  that_builds_scripts_read: false,
+  standby_wait_logged_at: extdeps.nvidia.p4261_k1_chassis.LogClock { hour: 5, minute: 12, second: 26, hundredths: 28 },
+  unit_failed_at: extdeps.nvidia.p4261_k1_chassis.LogClock { hour: 5, minute: 12, second: 51, hundredths: 68 },
+  failed_wait_enables: extdeps.nvidia.p4261_k1_chassis.ExternalEnablesNotHeld,
+  second_start_after_first_seconds: 27,
+  restart_count_read: 0,
+  second_start_cause_known: false,
+  second_start_enables: extdeps.nvidia.p4261_k1_chassis.ExternalEnablesUnreported,
+  stby_power_pg_after_stby_power_en_ms: 960,
+  fpga_ready_after_resets_released_ms: 7500,
+  bmc_ready_after_fpga_ready_ms: 1100,
+  run_request_after_bmc_ready_about_seconds: 2,
+  last_sample_before_quiesced_seconds: 123,
+  sample_period_seconds: 6,
+  run_process_name: "powerctrl",
+  run_processes_at_each_sample: 1,
+  run_inner_steps_logged: false,
+  retry_seen: false,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}
+
+fn standby_wait_ms(log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog) -> std.nat.Nat? {
+  extdeps.nvidia.p4261_k1_chassis.log_interval_ms(earlier: log.standby_wait_logged_at, later: log.unit_failed_at)
+}
+
+fn quiesced_by_seconds(log: extdeps.nvidia.p4261_k1_chassis.ControllerStartLog) -> std.nat.Nat {
+  log.last_sample_before_quiesced_seconds + log.sample_period_seconds
 }
 
 type McioReport {

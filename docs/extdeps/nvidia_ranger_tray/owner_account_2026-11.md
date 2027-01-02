@@ -252,13 +252,16 @@ transcribed here.
 
 ## What was not supplied
 
-- A part number for the management module.
+- A part number for the management module. The notes of 2026-12-31 give what the tray's own
+  records and the module's faceplate call it, and no part number.
 - Which contact of BB-J13, BB-J14, BB-J7 or BB-J8 carries which line, the module's console
   included. The follow-up of 2026-12-31 identifies none by measurement; its placing of lines by
   socket is the owner's inference.
 - For the generic cable used on BB-J13: its part number, whether it crosses its rows, and from
   which end its contacts were counted.
-- Which of the E4833's USB ports the owner tried.
+- The scripts of the later controller build, GraceBMC-23.08-1-rc1, under which the K1 was started.
+- What started the K1's second start on December 14, and when the external enables were raised
+  relative to its two starts.
 - The signalling voltage of any line.
 - The whole tray's input current.
 - The pads' own pull settings in the SCU for the 26 lines (not read; message 5).
@@ -343,8 +346,9 @@ fitted as well as a 12 V input, and RUN_POWER_PG staying low does not say which 
 the stage, its power-good threshold or the absent module held it there.
 
 The earlier script account describes individual waits of 20 seconds for each
-power-good signal. The new observations leave the scope of the longer intervals
-unresolved. No new script constants or retry counts were supplied.
+power-good signal. This letter left the scope of the two longer intervals
+unresolved and supplied no script constants or retry counts. The notes sent
+later the same day, recorded below, give the controller's log of both.
 
 ### Module console and working E1 reference
 
@@ -393,9 +397,112 @@ IO board. A powered PCIe slot provided 12 V and the card drew about 0.18 A
 with a blinking heartbeat. Its DC jack alone did not start it. A USB port
 was reported never to enumerate and a network jack linked without obtaining
 an address. No P4261 start or communication with the baseboard was observed.
-No USB jack designator was supplied. The owner's working controller is the
+No USB jack designator was supplied in this letter; a note later the same day
+names J19. The owner's working controller is the
 tray management module in the front IO board's J18 DC-SCM slot. The owner
 reports the HMC has a different pinout and was kept out of that slot.
+
+## Two notes of 2026-12-31, later the same day
+
+These are anonymous reports from the same source, sent after the follow-up above in answer to
+three further questions: what the tray's own records call the management module in J18, whether
+the 25 seconds and the two minutes of the December 14 trial are single waits, and which USB port
+of the E4833 was tried. Sentences in quotation marks are the owner's; a sentence that begins
+"This repository" is a caution added here and is not the owner's.
+
+### The management module in J18
+
+No part number was supplied. The owner gave what the tray's records and the module's faceplate
+show.
+
+| Where | What it shows |
+| --- | --- |
+| Controller FRU objects | `P4265` and `P4265_0` |
+| Controller inventory | the card is called `TEMP_DCSCM` |
+| The card's record chip | a 24c02 on controller bus 11 at address 0x50 |
+| Host DMI table | a "System Management Module" from NVIDIA |
+| Faceplate | "a wide port printed SUV, an RJ45 printed MGMT, a power button, a button printed ID, a pinhole printed RST and a warning light" |
+| Seating | "Its card edge sits in the front IO board's slot printed J18 DC-SCM." |
+
+This repository's caution: `P4265` is the letter P followed by the last four characters of the
+second field of the tray's own part number, 675-24265-2020-T1C. The FRU name may therefore name
+the tray platform, and it does not by itself identify the module as a separate part. `P4265_0`
+is a second object name and is not that number. `TEMP_DCSCM` and "System Management Module" are
+recorded as labels: which field of the controller's inventory or of the host DMI table carries
+each was not reported, so neither is read as the module's product name. Only a part number
+would identify the module, and none was supplied.
+
+### December 14 — the two intervals, from the controller's log
+
+"Both are whole elapsed times, and neither holds a retry that we can see."
+
+**Standby.** The controller logged "Waiting for STBY_POWER_PG-I to assert" at 05:12:26.28 "and
+the unit failed at 05:12:51.68, so the one wait took 25.4 s". In the scripts of message 2 that
+wait is "200 passes of 0.1 s, 20 s nominal, and each pass costs more than 0.1 s". Those scripts
+were read on another tray. The K1 sat in a tray whose controller runs a later build,
+GraceBMC-23.08-1-rc1 against 23.06-2-rc1, "and we have not read that build's scripts".
+
+"The same unit then started a second time, 27 s after its first start. Its restart count reads
+0 and we do not know what started it." In that second run:
+
+| Interval | Reported |
+| --- | --- |
+| STBY_POWER_EN to STBY_POWER_PG | 0.96 s |
+| The two FPGA resets released to FPGA_READY | 7.5 s |
+| FPGA_READY to BMC_READY | 1.1 s |
+
+This repository's caution: the follow-up above reports the failed standby wait as the start
+without the override, and STBY_POWER_PG about one second after the external enables were
+asserted. These notes time the second run from STBY_POWER_EN, the controller's own output.
+They do not say that the enables were held in the second run, when they were raised relative
+to the two starts, or what started the second. The first start cannot have begun after its own
+logged wait, so the second start came at most about 1.6 s after the failure.
+
+**Run power.** The request began about 2 s after BMC_READY. The host was marked Quiesced
+between 123 and 129 s after BMC_READY; the state was sampled every 6 s. "One powerctrl process
+was running at every sample, and we did not log its inner steps." By the scripts of message 2
+the run power-good wait is 200 passes, and a miss is followed by a forced shutdown that waits
+up to 40 s for SHDN_OK_L. The owner: "That accounts for roughly half of the two minutes; we
+cannot account for the rest."
+
+This repository's arithmetic on those figures keeps the two builds apart. Observed on the K1's
+tray, under GraceBMC-23.08-1-rc1: the standby wait of 25.4 s, and a span from the request to
+Quiesced of about 121 to 127 s (the request time is "about 2 s" and the state was sampled every
+6 s). Stated by the scripts of message 2, read on another tray under GraceBMC-23.06-2-rc1: the
+pass counts, the pauses and the limits. The later build's scripts were not read, so every figure
+below that combines the two is conditional on that build running the same loops.
+
+| Figure | Standing |
+| --- | --- |
+| 25.4 s standby wait | observed under 23.08-1-rc1 |
+| 200 passes of 0.1 s, 20 s nominal | stated by the 23.06-2-rc1 scripts |
+| 5.4 s over the nominal wait | the difference of those two figures |
+| 127 ms a pass | holds only if the later build runs the same 200 passes |
+| about 121 to 127 s from the request to Quiesced | observed under 23.08-1-rc1, approximate |
+| 22 to 62 s after a missed run power-good | nominal path of the 23.06-2-rc1 scripts |
+| 59 to 105 s | the span less that nominal path; bounds nothing on the later build |
+
+The nominal path is the 20 s wait and the 2 s pause after the shutdown wait, 22 s, plus the
+wait for SHDN_OK_L, which is stated only as an upper limit of 40 s and whose length was not
+logged. The owner's "roughly half" matches the case in which that wait ran its whole 40 s. The
+later wait for RUN_POWER_PG to read 0 has no stated limit. One elapsed time does not count the
+executions of a loop: the standby figure is compared with the nominal wait and is not read as a
+number of waits or of passes. These figures replace "after 25 seconds" and "about two minutes"
+in the follow-up above.
+
+### The E4833's USB port
+
+"J19, with three different cords. It never enumerated."
+
+### The original reseller
+
+The owner reported that the seller of the trays "is gone", "so there is no one left to ask
+there". The reason given is personal to that seller and is not recorded. This repository reads
+the report as a reseller who no longer trades.
+
+Asked whether a tray's management set (front IO board, management module, power board and
+cables) ever goes unused there, the owner wrote: "On the management set I have no answer for
+you yet."
 
 ## Permission
 
