@@ -4,9 +4,13 @@ module gunbc.fleet.part_rest_readings
 data runs_path: std.types.NonEmptyStr = "artifacts/host-observations/part-rest-2027-01-01/runs.csv" as std.types.NonEmptyStr
 data switch_costs_path: std.types.NonEmptyStr = "artifacts/host-observations/part-rest-2027-01-01/switch-costs.csv" as std.types.NonEmptyStr
 
+data work_signals_path: std.types.NonEmptyStr = "artifacts/host-observations/part-rest-2027-01-01/work-signals.csv" as std.types.NonEmptyStr
+
 type PartRuns { machine: String, part: String, kind: String, runs: std.types.List<product.part_rest.Run> }
 
 type ReadRun { machine: String, kind: String, run: product.part_rest.Run }
+
+type ReadSignal { machine: String, part: String, signal: product.part_rest.WorkSignal }
 
 type ReadCost { kind: String, controller: String, cost: product.part_rest.SwitchCost }
 
@@ -33,10 +37,10 @@ fn parts_of(text: String) -> std.types.List<PartRuns> {
 }
 
 fn read_cost(f: std.types.List<String>) -> std.types.List<ReadCost> {
-  flat_map(numbers_at(f: f, n: 3), enters => flat_map(numbers_at(f: f, n: 4), leaves => map(numbers_at(f: f, n: 5), idles =>
+  flat_map(numbers_at(f: f, n: 3), enters => map(numbers_at(f: f, n: 4), leaves =>
     ReadCost { kind: at(fields: f, n: 0), controller: at(fields: f, n: 1), cost: product.part_rest.SwitchCost {
-      enters_in: std.measure.millisecond(count: enters), leaves_in: std.measure.millisecond(count: leaves), user_idles_below: std.measure.permille(count: idles),
-    } })))
+      enters_in: std.measure.millisecond(count: enters), leaves_in: std.measure.millisecond(count: leaves),
+    } }))
 }
 
 fn numbers_at(f: std.types.List<String>, n: std.nat.Nat) -> std.types.List<std.nat.Nat> {
@@ -44,6 +48,20 @@ fn numbers_at(f: std.types.List<String>, n: std.nat.Nat) -> std.types.List<std.n
 }
 
 fn costs_of(text: String) -> std.types.List<ReadCost> { flat_map(lines_after_the_heading(text: text), f => read_cost(f: f)) }
+
+fn signals_of(text: String) -> std.types.List<ReadSignal> {
+  flat_map(lines_after_the_heading(text: text), f => flat_map(numbers_at(f: f, n: 3), idles => map(numbers_at(f: f, n: 4), works =>
+    ReadSignal { machine: at(fields: f, n: 0), part: at(fields: f, n: 1), signal: product.part_rest.WorkSignal { user: at(fields: f, n: 2), idles_below: std.measure.permille(count: idles), works_above: std.measure.permille(count: works) } })))
+}
+
+fn signal_for(signals: std.types.List<ReadSignal>, machine: String, part: String) -> product.part_rest.WorkSignal? {
+  match filter(signals, s => s.machine == machine && s.part == part).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => std.optional.Present { value: s.signal }
+  }
+}
+
+fn recorded_signals() -> std.types.List<ReadSignal> { signals_of(text: gunbc.fleet.part_heat_recordings.recorded_text(path: work_signals_path)) }
 
 fn cost_for(costs: std.types.List<ReadCost>, kind: String, controller: String) -> product.part_rest.SwitchCost? {
   match filter(costs, c => c.kind == kind && c.controller == controller).first() {
