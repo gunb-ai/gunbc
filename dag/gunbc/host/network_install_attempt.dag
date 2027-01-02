@@ -395,20 +395,21 @@ fn network_install_attempt_write(root: std.types.NonEmptyStr, key: std.types.Non
                 standing => AttemptNotRecorded { reason: "the slot no longer stands where the write expected it; no proof is minted" as std.types.NonEmptyStr, standing: standing }
               }
             std.durable_compare_and_set.CasStoreRefused { cause: cause } =>
-              match network_install_attempt_non_empty(value: concat("the store refused the write: ", std.durable_compare_and_set.cas_store_failure_detail(cause: cause) as String, "; no proof is minted")) {
-                std.optional.Absent =>
-                  match network_install_attempt_slot_standing(root: root, key: key, unit: new.unit) {
-                    SlotOpen { record: standing } => AttemptNotRecorded { reason: "the store refused the write; the attempt must be treated as possibly open, and no proof is minted" as std.types.NonEmptyStr, standing: SlotOpen { record: standing } }
-                    standing => AttemptNotRecorded { reason: "the store refused the write; it is unknown whether the attempt stands open, and no proof is minted" as std.types.NonEmptyStr, standing: standing }
-                  }
-                std.optional.Present { value: refused_reason } =>
-                  match network_install_attempt_slot_standing(root: root, key: key, unit: new.unit) {
-                    SlotOpen { record: standing } => AttemptNotRecorded { reason: refused_reason, standing: SlotOpen { record: standing } }
-                    standing => AttemptNotRecorded { reason: refused_reason, standing: standing }
-                  }
-              }
+              network_install_attempt_store_refused_answer(root: root, key: key, unit: new.unit, cause: cause)
           }
       }
+  }
+}
+
+fn network_install_attempt_store_refused_answer(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, unit: gunbc.machine_intake.subject.UnitKey, cause: std.durable_compare_and_set.CasStoreFailure) -> NetworkInstallAttemptRecordAnswer {
+  let standing = network_install_attempt_slot_standing(root: root, key: key, unit: unit)
+  match network_install_attempt_non_empty(value: concat("the store refused the write: ", std.durable_compare_and_set.cas_store_failure_detail(cause: cause) as String, "; no proof is minted")) {
+    std.optional.Absent =>
+      match standing {
+        SlotOpen { record: _ } => AttemptNotRecorded { reason: "the store refused the write; the attempt must be treated as possibly open, and no proof is minted" as std.types.NonEmptyStr, standing: standing }
+        _ => AttemptNotRecorded { reason: "the store refused the write; it is unknown whether the attempt stands open, and no proof is minted" as std.types.NonEmptyStr, standing: standing }
+      }
+    std.optional.Present { value: refused_reason } => AttemptNotRecorded { reason: refused_reason, standing: standing }
   }
 }
 
@@ -498,10 +499,19 @@ fn network_install_attempt_close(root: std.types.NonEmptyStr, unit: gunbc.machin
             gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } =>
               match gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: verified) {
                 std.durable_compare_and_set.CasCommitted { committed: committed } => AttemptClosed { generation: committed.generation }
-                std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => AttemptCloseRefused {
-                  reason: "another generation stands in the slot; the close did not land" as std.types.NonEmptyStr,
-                  standing: network_install_attempt_slot_standing(root: root, key: key, unit: unit),
-                }
+                std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } =>
+                  match network_install_attempt_slot_standing(root: root, key: key, unit: unit) {
+                    SlotClosed { record: standing } =>
+                      if standing.attempt_id == attempt_id {
+                        AttemptCloseRefused {
+                          reason: "the closed record that stands is the one this run wrote; its answer was lost" as std.types.NonEmptyStr,
+                          standing: SlotClosed { record: standing },
+                        }
+                      } else {
+                        AttemptCloseRefused { reason: "another generation stands in the slot; the close did not land" as std.types.NonEmptyStr, standing: SlotClosed { record: standing } }
+                      }
+                    standing => AttemptCloseRefused { reason: "another generation stands in the slot; the close did not land" as std.types.NonEmptyStr, standing: standing }
+                  }
                 std.durable_compare_and_set.CasStoreRefused { cause: cause } => AttemptCloseRefused {
                   reason: std.durable_compare_and_set.cas_store_failure_detail(cause: cause),
                   standing: network_install_attempt_slot_standing(root: root, key: key, unit: unit),

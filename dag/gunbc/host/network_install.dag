@@ -389,7 +389,12 @@ type NetworkInstallDispatchRefusalCause
       reason: std.types.NonEmptyStr
       standing: gunbc.host.network_install_attempt.NetworkInstallAttemptStanding
     }
-  | AttemptCloseRefusedAlongside { host: product.host_identity.HostIdentity, primary: NetworkInstallDispatchRefusalCause, close: std.types.NonEmptyStr }
+  | AttemptCloseRefusedAlongside {
+      host: product.host_identity.HostIdentity
+      primary: NetworkInstallDispatchRefusalCause
+      close: std.types.NonEmptyStr
+      standing: gunbc.host.network_install_attempt.NetworkInstallAttemptStanding
+    }
 
 type NetworkInstallDispatch
   = NetworkInstallDispatchAdmitted {
@@ -1641,10 +1646,13 @@ fn network_install_close_refused_alongside(
   close_cause: NetworkInstallDispatchRefusalCause
 ) -> NetworkInstallDispatchRefusalCause {
   match close_cause {
-    AttemptCloseRefused { host: _, attempt_id: _, reason: reason, standing: _ } =>
-      AttemptCloseRefusedAlongside { host: host, primary: primary, close: reason }
+    AttemptCloseRefused { host: _, attempt_id: _, reason: reason, standing: standing } =>
+      AttemptCloseRefusedAlongside { host: host, primary: primary, close: reason, standing: standing }
     _ => AttemptCloseRefusedAlongside {
-      host: host, primary: primary, close: network_install_refusal_text(cause: close_cause)
+      host: host,
+      primary: primary,
+      close: network_install_refusal_text(cause: close_cause),
+      standing: gunbc.host.network_install_attempt.SlotNotRead,
     }
   }
 }
@@ -2074,13 +2082,15 @@ fn network_install_refusal_text(cause: NetworkInstallDispatchRefusalCause) -> St
         ),
         concat("; in the slot stands ", network_install_attempt_standing_text(standing: standing))
       )
-    AttemptCloseRefusedAlongside { host: host, primary: primary, close: close } =>
+    AttemptCloseRefusedAlongside { host: host, primary: primary, close: close, standing: standing } =>
       concat(
         network_install_refusal_text(cause: primary),
-        "; the install attempt of ",
+        "; the install attempt close of ",
         host as String,
-        " was left open: ",
-        close as String
+        " refused: ",
+        close as String,
+        "; in the slot stands ",
+        network_install_attempt_standing_text(standing: standing)
       )
   }
 }

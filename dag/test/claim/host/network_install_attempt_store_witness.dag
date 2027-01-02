@@ -582,10 +582,12 @@ test fn a_close_whose_write_landed_reports_the_closed_record_that_stands() -> Bo
         generation: std.durable_compare_and_set.cas_generation_first(),
       ) {
         gunbc.host.network_install_attempt.AttemptCloseRefused {
-          reason: _,
+          reason: reason,
           standing: gunbc.host.network_install_attempt.SlotClosed { record: standing },
         } =>
           standing.attempt_id == test.claim.host.network_install_attempt_store_witness.witness_attempt_id
+            && std.algebra.string_contains(s: reason as String, pattern: "its answer was lost")
+            && ! std.algebra.string_contains(s: reason as String, pattern: "did not land")
             && std.algebra.string_contains(
                  s: test.claim.host.network_install_attempt_store_witness.open_standing_text(
                    standing: gunbc.host.network_install_attempt.SlotClosed { record: standing }
@@ -620,7 +622,7 @@ test fn a_close_that_fails_while_the_attempt_stands_open_names_the_open_record()
         generation: std.durable_compare_and_set.cas_generation_first(),
       ) {
         gunbc.host.network_install_attempt.AttemptCloseRefused {
-          reason: _,
+          reason: reason,
           standing: gunbc.host.network_install_attempt.SlotOpen { record: standing },
         } =>
           standing.attempt_id == test.claim.host.network_install_attempt_store_witness.witness_attempt_id
