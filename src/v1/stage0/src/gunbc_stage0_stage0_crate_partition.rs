@@ -24,7 +24,6 @@ pub struct Stage0PartitionCrateRow {
     pub kind: Stage0PartitionCrateKind,
     pub modules: Rc<Vec<String>>,
     pub reexport_packages: Rc<Vec<String>>,
-    pub carries_non_empty_wrappers: bool,
 }
 
 pub fn stage0_r3_emit_reexport_surface_modules() -> Rc<Vec<String>> {
@@ -350,7 +349,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             kind: Stage0PartitionCrateKind::Stage0FoundationCrate,
             modules: stage0_runtime_modules(),
             reexport_packages: Rc::new(vec![]),
-            carries_non_empty_wrappers: true,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-std-core".to_string(),
@@ -358,7 +356,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_std_core_modules(),
             reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string()]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-std-nodes".to_string(),
@@ -366,7 +363,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_std_nodes_modules(),
             reexport_packages: stage0_standard_layer_dependencies(),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-std-surface".to_string(),
@@ -374,7 +370,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_std_surface_modules(),
             reexport_packages: stage0_standard_layer_dependencies(),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-extdeps-languages".to_string(),
@@ -382,7 +377,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_extdeps_language_modules(),
             reexport_packages: stage0_language_dependencies(),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-parse".to_string(),
@@ -390,7 +384,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_v1_parse_modules(),
             reexport_packages: stage0_foundation_packages(),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-artifact".to_string(),
@@ -398,7 +391,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
             kind: Stage0PartitionCrateKind::Stage0LayeredCoreCrate,
             modules: stage0_v1_artifact_modules(),
             reexport_packages: stage0_foundation_packages(),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-semantics".to_string(),
@@ -409,7 +401,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-runtime".to_string(),
                 "v1-stage0-v1-artifact".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-infer".to_string(),
@@ -423,7 +414,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-runtime".to_string(),
                 "v1-stage0-v1-semantics".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-emit-support".to_string(),
@@ -434,7 +424,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-runtime".to_string(),
                 "v1-stage0-v1-artifact".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-emit".to_string(),
@@ -445,7 +434,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-runtime".to_string(),
                 "v1-stage0-v1-semantics".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-emit-decls".to_string(),
@@ -457,7 +445,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-v1-semantics".to_string(),
                 "v1-stage0-v1-emit-support".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-rust-render".to_string(),
@@ -469,7 +456,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-v1-semantics".to_string(),
                 "v1-stage0-v1-emit-support".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-host-support".to_string(),
@@ -482,7 +468,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-v1-emit".to_string(),
                 "v1-stage0-v1-rust-render".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-emit-rust".to_string(),
@@ -495,7 +480,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-v1-emit-decls".to_string(),
                 "v1-stage0-v1-rust-render".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-analysis".to_string(),
@@ -507,7 +491,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-v1-semantics".to_string(),
                 "v1-stage0-v1-parse".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
         Rc::new(Stage0PartitionCrateRow {
             package_name: "v1-stage0-v1-execution".to_string(),
@@ -519,7 +502,6 @@ pub fn stage0_module_bearing_crate_rows() -> Rc<Vec<Rc<Stage0PartitionCrateRow>>
                 "v1-stage0-v1-analysis".to_string(),
                 "v1-stage0-v1-emit-support".to_string(),
             ]),
-            carries_non_empty_wrappers: false,
         }),
     ])
 }
@@ -531,7 +513,6 @@ pub fn stage0_r3_emit_shell_crate_row() -> Rc<Stage0PartitionCrateRow> {
         kind: Stage0PartitionCrateKind::Stage0EmitCoreCrate,
         modules: stage0_r3_emit_reexport_surface_modules(),
         reexport_packages: Rc::new(vec![]),
-        carries_non_empty_wrappers: false,
     })
 }
 

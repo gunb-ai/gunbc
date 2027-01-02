@@ -484,7 +484,7 @@ pub fn function_value_target(
             ..
         } => match ms.clone() {
             Some(_) => std::option::Option::None,
-            std::option::Option::None => match texpr.children.clone().first().cloned() {
+            std::option::Option::None => match texpr.children.first().cloned() {
                 Some(receiver) => visible_or_qualified_key(
                     visible.clone(),
                     [
@@ -531,7 +531,7 @@ pub fn dotted_reference_text(
                 binding_kind: _, ..
             } => crate::v1_std_core::authored_name_at(source_indices.clone(), texpr.clone()),
             crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
-                match texpr.children.clone().first().cloned() {
+                match texpr.children.first().cloned() {
                     Some(base) => [
                         (dotted_reference_text(base.clone(), source_indices.clone())).as_str(),
                         ".",
@@ -907,7 +907,7 @@ pub fn emit_artifact(
                 artifact.target.clone(),
             ),
         );
-        if ((emission_refusals.clone().len() as i64) > 0) {
+        if ((emission_refusals.len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: emission_refusals.clone(),
@@ -2239,10 +2239,9 @@ pub fn serialize_param(
 
 pub fn is_import_statement_node(n: Rc<Node>) -> bool {
     (crate::v1_std_core::import_is_all(n.clone())
-        || (((((n.children.clone().len() as i64) > 0)
-            && (n.body.clone() == std::option::Option::None))
+        || (((((n.children.len() as i64) > 0) && (n.body.clone() == std::option::Option::None))
             && (n.expr_data.clone() == Rc::new(ExprData::NoExprData)))
-            && ((n.params.clone().len() as i64) == 0)))
+            && ((n.params.len() as i64) == 0)))
 }
 
 pub fn serialize_node_params_json(
@@ -2272,13 +2271,13 @@ pub fn serialize_module_imports_json(
 ) -> String {
     {
         let imports = crate::v1_std_core::module_imports(node);
-        if ((imports.clone().len() as i64) == 0) {
+        if ((imports.len() as i64) == 0) {
             "[]".to_string()
         } else {
             if imports
                 .iter()
                 .cloned()
-                .all(|imp| ((imp.params.clone().len() as i64) == 0))
+                .all(|imp| ((imp.params.len() as i64) == 0))
             {
                 json_list(Rc::new(
                     imports
@@ -2485,7 +2484,7 @@ pub fn emit_dag_artifact(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         let order = collected.order.clone();
         let node_ids = crate::v1_compiler_dag_collect::build_dag_node_ids(order.clone());
         let ref_errors = dag_emit_ref_errors(order.clone(), node_ids.clone());
-        if ((ref_errors.clone().len() as i64) > 0) {
+        if ((ref_errors.len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: ref_errors.clone(),
@@ -2625,7 +2624,7 @@ pub fn emittable_graph(resolved: Rc<ResolvedPipelineResult>) -> Option<Rc<Emitta
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((blocking.clone().len() as i64) > 0) {
+        if ((blocking.len() as i64) > 0) {
             std::option::Option::None
         } else {
             match resolved.graph.clone() {
@@ -2656,7 +2655,7 @@ pub fn emit_from_artifact_plan_with_packages(
     packages: Rc<Stage0EmittedTreePackages>,
 ) -> Rc<EmitResult> {
     {
-        if ((artifact_plan.artifacts.clone().len() as i64) == 0) {
+        if ((artifact_plan.artifacts.len() as i64) == 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: Rc::new(vec![compile_bundle_error(
@@ -2667,7 +2666,7 @@ pub fn emit_from_artifact_plan_with_packages(
             });
         }
         let boundary_diags = validate_boundaries(artifact_plan.clone());
-        if ((boundary_diags.clone().len() as i64) > 0) {
+        if ((boundary_diags.len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
                 diagnostics: boundary_diags.clone(),
@@ -3200,19 +3199,19 @@ pub fn stage0_self_compile_refusal_message(
             result.diagnostics.clone(),
             result.source_indices.clone(),
         );
-        if ((hard_messages.clone().len() as i64) > 0) {
+        if ((hard_messages.len() as i64) > 0) {
             Some(
                 [
                     (subject).as_str(),
                     " produced ",
-                    ((hard_messages.clone().len() as i64).to_string()).as_str(),
+                    ((hard_messages.len() as i64).to_string()).as_str(),
                     " hard diagnostic(s):\n",
                     (hard_messages.clone().join(&"\n".to_string())).as_str(),
                 ]
                 .concat(),
             )
         } else {
-            if ((result.files.clone().len() as i64) == 0) {
+            if ((result.files.len() as i64) == 0) {
                 Some([(subject).as_str(), " emitted no files"].concat())
             } else {
                 std::option::Option::None
@@ -3450,7 +3449,7 @@ pub fn emit_resolved_for_target_selected(
                     })
                     .collect::<Vec<_>>(),
             );
-            let final_files = if ((emit_errors.clone().len() as i64) > 0) {
+            let final_files = if ((emit_errors.len() as i64) > 0) {
                 Rc::new(vec![])
             } else {
                 emit_files.clone()
@@ -3463,12 +3462,12 @@ pub fn emit_resolved_for_target_selected(
                 artifact_plan: artifact_plan.clone(),
                 source_indices: resolved.source_indices.clone(),
                 newline_indices: resolved.newline_indices.clone(),
-                emitted_edges: if ((emit_errors.clone().len() as i64) > 0) {
+                emitted_edges: if ((emit_errors.len() as i64) > 0) {
                     Rc::new(vec![])
                 } else {
                     emit_result.emitted_edges.clone()
                 },
-                rust_crates: if ((emit_errors.clone().len() as i64) > 0) {
+                rust_crates: if ((emit_errors.len() as i64) > 0) {
                     Rc::new(vec![])
                 } else {
                     emit_result.rust_crates.clone()

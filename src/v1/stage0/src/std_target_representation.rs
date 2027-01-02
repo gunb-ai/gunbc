@@ -68,12 +68,12 @@ pub fn resolve_exact_binding<R: Clone>(
         }
         Some(s) => {
             let hits = exact_binding_candidates(s.clone(), rows);
-            let candidate_count = (hits.clone().len() as i64);
+            let candidate_count = (hits.len() as i64);
             if (candidate_count.clone() == 0) {
                 Rc::new(ExactBindingResolution::ExactBindingAbsent)
             } else {
                 if (candidate_count.clone() == 1) {
-                    match hits.clone().first().cloned() {
+                    match hits.first().cloned() {
                         Some(b) => Rc::new(ExactBindingResolution::ResolvedExactBinding {
                             binding: b.clone(),
                         }),
@@ -306,9 +306,9 @@ pub fn variant_value_from_hits<R: Clone>(
     hits: Rc<Vec<Rc<SourceVariantTargetValue<R>>>>,
 ) -> Rc<VariantValueRealization> {
     {
-        let n = (hits.clone().len() as i64);
+        let n = (hits.len() as i64);
         if (n.clone() == 1) {
-            match hits.clone().first().cloned() {
+            match hits.first().cloned() {
                 Some(v) => Rc::new(VariantValueRealization::VariantRealizesAsTargetValue {
                     value_spelling: v.value.value_spelling.clone(),
                 }),
@@ -353,7 +353,7 @@ pub fn variant_value_realization<R: Clone>(
     crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
     crate::std_target_representation::VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => {
         let kernel_rows = Rc::new(values.iter().cloned().filter_map(|v| if variant_parent_key_eq(v.parent.clone(), key.clone()) { std::option::Option::Some(v) } else { std::option::Option::None }).collect::<Vec<_>>());
-if ((kernel_rows.clone().len() as i64) == 0) {
+if ((kernel_rows.len() as i64) == 0) {
             Rc::new(VariantValueRealization::VariantRealizesStructurally)
         } else {
             variant_value_from_hits(key.clone(), variant.clone(), variant_rows_for(key.clone(), variant.clone(), values.clone()))

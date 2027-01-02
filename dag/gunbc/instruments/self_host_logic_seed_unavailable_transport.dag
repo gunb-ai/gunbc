@@ -1,41 +1,27 @@
 module gunbc.instruments.self_host_logic_seed_unavailable_transport
 
 
-data slbu_logic_source_rel: String = "dag/std/logic.dag"
-
-data slbu_driver_main_source: String = "use v1_compiled::std_logic;\n\nfn eq(e: std_logic::Classical, v: std_logic::Classical) -> bool {\n    matches!((e, v),\n        (std_logic::Classical::True, std_logic::Classical::True)\n            | (std_logic::Classical::False, std_logic::Classical::False)\n    )\n}\n\nfn main() {\n    let tru = std_logic::Classical::True;\n    let fls = std_logic::Classical::False;\n    let mut all_pass = true;\n    let mut cases = 0;\n\n    // classical_not\n    all_pass = all_pass && eq(std_logic::classical_not(tru), fls); cases += 1;\n    all_pass = all_pass && eq(std_logic::classical_not(fls), tru); cases += 1;\n\n    // classical_and\n    all_pass = all_pass && eq(std_logic::classical_and(tru, tru), tru); cases += 1;\n    all_pass = all_pass && eq(std_logic::classical_and(tru, fls), fls); cases += 1;\n    all_pass = all_pass && eq(std_logic::classical_and(fls, tru), fls); cases += 1;\n    all_pass = all_pass && eq(std_logic::classical_and(fls, fls), fls); cases += 1;\n\n    // classical_or\n    all_pass = all_pass && eq(std_logic::classical_or(tru, tru), tru); cases += 1;\n    all_pass = all_pass && eq(std_logic::classical_or(tru, fls), tru); cases += 1;\n    all_pass = all_pass && eq(std_logic::classical_or(fls, tru), tru); cases += 1;\n    all_pass = all_pass && eq(std_logic::classical_or(fls, fls), fls); cases += 1;\n\n    println!(\"SELF_HOST_LOGIC_SEED_UNAVAIL_CASES: {}\", cases);\n\n    if all_pass {\n        println!(\"SELF_HOST_LOGIC_SEED_UNAVAIL: PASS\");\n        std::process::exit(0);\n    } else {\n        println!(\"SELF_HOST_LOGIC_SEED_UNAVAIL: FAIL\");\n        std::process::exit(1);\n    }\n}\n"
-
 data slbu_pass_marker: String = "SELF_HOST_LOGIC_SEED_UNAVAIL: PASS"
 
 data slbu_fail_marker: String = "SELF_HOST_LOGIC_SEED_UNAVAIL: FAIL"
 
-data slbu_expected_cases: Int = 10
-
-fn slbu_cases_marker() -> String {
-  concat("SELF_HOST_LOGIC_SEED_UNAVAIL_CASES: ", to_string(slbu_expected_cases))
-}
-
-fn slbu_repo_path(root: String, rel: String) -> String {
-  concat(root, concat("/", rel))
-}
-
-fn slbu_check_no_seed_crate_refs(src_dir: String, writes_ok: Bool) -> Bool {
+fn slbu_check_no_seed_crate_refs(src_dir: String) -> Bool {
   let found = extdeps.shell.shell.Find.FilesByNameSorted(root: src_dir, name_glob: "*.rs" as std.types.NonEmptyStr)
   let ok = found.success
   let files = filter(split(s: found.stdout, delimiter: "\n"), p: fn(s) { s != "" })
-  let subject_present = std.algebra.length(xs: filter(files, p: fn(f) { string_contains(s: f, pattern: "std_logic.rs") })) > 0
+  let subject_present = std.algebra.length(xs: filter(files, p: fn(f) { f == "std_logic.rs" || ends_with(s: f, suffix: "/std_logic.rs") })) > 0
   std.algebra.fold_list(
     xs: files,
     empty: true,
     cons: fn(ok, path) {
-      if string_contains(s: path, pattern: "/v1_rt.rs") || path == "v1_rt.rs" {
+      if ends_with(s: path, suffix: "/v1_rt.rs") || path == "v1_rt.rs" {
         ok
       } else {
         let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
         ok && read.success && !string_contains(s: read.content, pattern: "v1_compiler::")
       }
     }
-  ) && writes_ok && ok && subject_present
+  ) && ok && subject_present
 }
 
 fn slbu_seed_unavailable_receipt() -> v2.std.subject_evidence.SubjectEvidence<gunbc.instruments.host_prelude.WitnessBinRefusal, Bool> {
@@ -49,71 +35,24 @@ fn slbu_seed_unavailable_receipt() -> v2.std.subject_evidence.SubjectEvidence<gu
 }
 
 fn slbu_seed_unavailable_run(root: String, gunbc_bin: String) -> Bool {
-  let logic_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: slbu_repo_path(root: root, rel: slbu_logic_source_rel))
-
-  let stage_root = extdeps.shell.shell.Mkdir.Parents(path: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/wet-stage-seed-unavail"))
-  let scratch_src = extdeps.shell.shell.Mktemp.DirWithTemplate(
-    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: root), "/wet-stage-seed-unavail/logic-src-XXXXXX")
-  )
-  let scratch_src_std = extdeps.shell.shell.Mkdir.Parents(path: concat(scratch_src.path, "/std"))
-  let logic_written = extdeps.filesystem.filesystem_io.Filesystem.Write(
-    path: concat(scratch_src.path, "/std/logic.dag"),
-    content: logic_read.content
-  )
-
   let out_dir = extdeps.shell.shell.Mktemp.Dir()
-
-  let emitted_src_dir = concat(out_dir.path, "/src")
-
-  let emit = extdeps.gunbc.gunbc.WitnessBin.Run(
-    workdir: root,
-    bin_path: gunbc_bin,
-    args: [
-      "compile",
-      "--source-root", scratch_src.path,
-      "--entry", concat(scratch_src.path, "/std/logic.dag"),
-      "--output-dir", out_dir.path,
-      "--target", "rust",
-      "--dependency-pool-index", "primary-precedence"
-    ]
-  )
-
-  let cargo_toml = gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_derived(
-    derivation: gunbc.instruments.emitted_crate_harness_manifest.derive_harness_manifest_in_place(crate_dir: out_dir.path, target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent)
-  )
-
-  let main_rs = extdeps.filesystem.filesystem_io.Filesystem.Write(
-    path: concat(out_dir.path, "/src/main.rs"),
-    content: slbu_driver_main_source
-  )
-
-  let no_seed_crate_refs = slbu_check_no_seed_crate_refs(src_dir: emitted_src_dir, writes_ok: cargo_toml && main_rs.success)
-
-  let build = extdeps.rust.cargo_build.cargo.Build.BuildManifest(
-    workdir: out_dir.path,
-    manifest_path: concat(out_dir.path, "/Cargo.toml"),
-    target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: out_dir.path),
-    extra_args: ["--release"]
-  )
-
-  let witness_bin_path = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: out_dir.path), "/witness")
-  let pass_run = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: witness_bin_path)
-
-  let staged = logic_read.success
-    && stage_root.success
-    && scratch_src.success && scratch_src_std.success && logic_written.success
-    && out_dir.success && emit.success
-    && cargo_toml && main_rs.success
-
-  let verdict = staged
-    && no_seed_crate_refs
-    && build.success
-    && string_contains(s: pass_run.stdout, pattern: slbu_cases_marker())
-    && pass_run.success
-    && string_contains(s: pass_run.stdout, pattern: slbu_pass_marker)
-
-  let cleanup_out = extdeps.shell.shell.Remove.RecursiveForce(path: out_dir.path).success
-  let cleanup_src = extdeps.shell.shell.Remove.RecursiveForce(path: scratch_src.path).success
-
-  verdict && cleanup_out && cleanup_src
+  if !out_dir.success {
+    false
+  } else {
+    let verdict = match gunbc.instruments.self_host_logic_emission.build_logic_witness(
+      root: root, gunbc_bin: gunbc_bin, crate_dir: out_dir.path, pass_marker: slbu_pass_marker
+    ) {
+      gunbc.instruments.self_host_logic_emission.StageIncomplete => false
+      gunbc.instruments.self_host_logic_emission.DriverBuildFailed => false
+      gunbc.instruments.self_host_logic_emission.WitnessBuilt { path } => {
+        let no_seed = slbu_check_no_seed_crate_refs(src_dir: concat(out_dir.path, "/src"))
+        let run = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: out_dir.path, bin_path: path)
+        no_seed && run.success
+          && string_contains(s: run.stdout, pattern: slbu_pass_marker)
+          && !string_contains(s: run.stdout, pattern: slbu_fail_marker)
+      }
+    }
+    let cleanup = extdeps.shell.shell.Remove.RecursiveForce(path: out_dir.path)
+    cleanup.success && verdict
+  }
 }

@@ -51,7 +51,7 @@ pub fn instantiate_scrutinee_expansion(
     {
         let is_generic_coproduct_use = (((use_site.connective.clone()
             == Connective::NoConnective)
-            && ((use_site.children.clone().len() as i64) > 0))
+            && ((use_site.children.len() as i64) > 0))
             && (expanded.connective.clone() == Connective::Disj));
         if is_generic_coproduct_use.clone() {
             {
@@ -60,7 +60,7 @@ pub fn instantiate_scrutinee_expansion(
                     use_site.clone(),
                 );
                 let decl_is_generic_coproduct = ((decl.connective.clone() == Connective::Disj)
-                    && ((decl.params.clone().len() as i64) > 0));
+                    && ((decl.params.len() as i64) > 0));
                 if decl_is_generic_coproduct.clone() {
                     instantiate_pattern_declaration(decl.clone(), use_site.clone(), env.clone())
                 } else {
@@ -87,7 +87,7 @@ pub fn instantiate_pattern_declaration(
                 .cloned()
                 .map(|arg| match arg.inferred.clone().as_deref().cloned() {
                     Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => {
-                        if (((arg.children.clone().len() as i64) == 0)
+                        if (((arg.children.len() as i64) == 0)
                             && (arg.connective.clone() == Connective::NoConnective))
                         {
                             target.clone()
@@ -138,9 +138,7 @@ pub fn expand_scrut_from_decl(
     if ((decl.connective.clone() == Connective::Disj)
         || (decl.connective.clone() == Connective::Conj))
     {
-        if (((decl.params.clone().len() as i64) > 0)
-            && ((scrut_node.children.clone().len() as i64) > 0))
-        {
+        if (((decl.params.len() as i64) > 0) && ((scrut_node.children.len() as i64) > 0)) {
             crate::v1_compiler_infer_env::substitute_type_slots_scoped(
                 decl.clone(),
                 generic_use_slot_bindings(scrut_node.clone(), decl.clone(), env.clone()),
@@ -157,7 +155,7 @@ pub fn expand_scrut_from_decl(
         }
     } else {
         if ((decl.connective.clone() == Connective::NoConnective)
-            && ((decl.children.clone().len() as i64) == 0))
+            && ((decl.children.len() as i64) == 0))
         {
             match decl.inferred.clone().as_deref().cloned() {
                 Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => {
@@ -182,7 +180,7 @@ pub fn expand_scrut_from_type_name(scrut_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc
         let name =
             crate::v1_std_core::authored_name_at(env.source_indices.clone(), scrut_node.clone());
         let is_generic_use = (((scrut_node.connective.clone() == Connective::NoConnective)
-            && ((scrut_node.children.clone().len() as i64) > 0))
+            && ((scrut_node.children.len() as i64) > 0))
             && crate::v1_compiler_infer_resolve::is_user_generic_use_site(
                 scrut_node.clone(),
                 env.clone(),
@@ -215,7 +213,7 @@ pub fn expand_scrut_from_type_name(scrut_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc
                                             (target.connective.clone() == Connective::Disj);
                                         let target_is_generic_use = ((target.connective.clone()
                                             == Connective::NoConnective)
-                                            && ((target.children.clone().len() as i64) > 0));
+                                            && ((target.children.len() as i64) > 0));
                                         if target_is_disj.clone() {
                                             target.clone()
                                         } else {
@@ -253,7 +251,7 @@ pub fn instantiate_qualified_arm_from_use_site(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
     if ((scrut_node.connective.clone() != Connective::NoConnective)
-        || ((scrut_node.children.clone().len() as i64) == 0))
+        || ((scrut_node.children.len() as i64) == 0))
     {
         std::option::Option::None
     } else {
@@ -263,10 +261,9 @@ pub fn instantiate_qualified_arm_from_use_site(
                 {
                     Some(decl) => {
                         if ((((decl.connective.clone() == Connective::Disj)
-                            && ((decl.params.clone().len() as i64)
-                                == (scrut_node.children.clone().len() as i64)))
-                            && ((decl.params.clone().len() as i64) > 0))
-                            && ((decl.children.clone().len() as i64) > 0))
+                            && ((decl.params.len() as i64) == (scrut_node.children.len() as i64)))
+                            && ((decl.params.len() as i64) > 0))
+                            && ((decl.children.len() as i64) > 0))
                         {
                             {
                                 let instantiated = instantiate_pattern_declaration(
@@ -382,7 +379,7 @@ pub fn synthesize_optional_present_variant(scrut: Rc<Node>) -> Rc<Node> {
 
 pub fn synthesize_witness_holds_variant(scrut: Rc<Node>) -> Rc<Node> {
     {
-        let inner = match scrut.children.clone().first().cloned() {
+        let inner = match scrut.children.first().cloned() {
             Some(child) => crate::v1_compiler_infer_types::child_type_node(child.clone()),
             std::option::Option::None => crate::v1_std_core::error_type(),
         };
@@ -439,7 +436,7 @@ pub fn pattern_subject_from_node(n: Rc<Node>) -> Rc<PatternSubject> {
             Rc::new(PatternSubject::PatternLookupBlocked)
         } else {
             if ((n.connective.clone() == Connective::NoConnective)
-                && ((n.children.clone().len() as i64) > 0))
+                && ((n.children.len() as i64) > 0))
             {
                 match n.inferred.clone().as_deref().cloned() {
     Some(crate::v1_std_core::InferredNode::Resolved { node: target, .. }) => match (*pattern_subject_from_node(target.clone())).clone() {
@@ -826,7 +823,7 @@ pub fn lookup_variant_in_type(
                     let scrut_opt = (scrut_node.return_cardinality.clone()
                         == crate::v1_std_core::Cardinality::CardOptional);
                     if (((scrut_node.connective.clone() == Connective::NoConnective)
-                        && ((scrut_node.children.clone().len() as i64) == 0))
+                        && ((scrut_node.children.len() as i64) == 0))
                         && (scrut_opt.clone() == false))
                     {
                         node_lookup_failed(Rc::new(vec![]))
@@ -840,7 +837,7 @@ pub fn lookup_variant_in_type(
                                 (is_witness_type_name(crate::v1_std_core::authored_name_at(
                                     source_indices.clone(),
                                     scrut_node.clone(),
-                                )) && ((scrut_node.children.clone().len() as i64) == 1));
+                                )) && ((scrut_node.children.len() as i64) == 1));
                             if (optional_cardinality_subject.clone()
                                 && (variant_name.clone() == "Present".to_string()))
                             {
@@ -1008,7 +1005,7 @@ pub fn variant_pattern_coverage_key(name: String) -> String {
                 .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
         );
-        if ((segs.clone().len() as i64) == 0) {
+        if ((segs.len() as i64) == 0) {
             name.clone()
         } else {
             segs.iter()
@@ -1043,10 +1040,10 @@ pub fn find_variant_child_keyed(
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((matches.clone().len() as i64) > 1) {
+        if ((matches.len() as i64) > 1) {
             std::option::Option::None
         } else {
-            match matches.clone().first().cloned() {
+            match matches.first().cloned() {
                 Some(ch) => Some(ch.clone()),
                 std::option::Option::None => std::option::Option::None,
             }
@@ -1102,7 +1099,7 @@ pub fn constructor_roster_for(type_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Const
         let resolved_is_witness = (is_witness_type_name(crate::v1_std_core::authored_name_at(
             env.source_indices.clone(),
             resolved.clone(),
-        )) && ((resolved.children.clone().len() as i64) == 1));
+        )) && ((resolved.children.len() as i64) == 1));
         if resolved_is_optional.clone() {
             Rc::new(ConstructorRoster::ConstructorsClosed {
                 names: Rc::new(vec!["Present".to_string(), "Absent".to_string()]),
@@ -1212,10 +1209,10 @@ pub fn node_is_never_declaration(resolved: Rc<Node>, env: Rc<TypeEnv>) -> bool {
 
 pub fn is_uninhabited_sum(resolved: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     if (resolved.connective.clone() == Connective::Disj) {
-        ((resolved.children.clone().len() as i64) == 0)
+        ((resolved.children.len() as i64) == 0)
     } else {
         if ((resolved.connective.clone() != Connective::NoConnective)
-            || ((resolved.children.clone().len() as i64) != 0))
+            || ((resolved.children.len() as i64) != 0))
         {
             false
         } else {
@@ -1268,7 +1265,7 @@ pub fn constructor_fields(
 }
 
 pub fn pattern_row_head(row: Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>) -> Rc<MatchPattern> {
-    match row.clone().first().cloned() {
+    match row.first().cloned() {
         Some(p) => p.clone(),
         std::option::Option::None => Rc::new(MatchPattern::Wildcard),
     }
@@ -1417,7 +1414,7 @@ pub fn render_constructor_witness(
                     std::option::Option::None => acc.clone(),
                 },
             );
-        if ((parts.clone().len() as i64) == 0) {
+        if ((parts.len() as i64) == 0) {
             ctor.clone()
         } else {
             [
@@ -1466,9 +1463,9 @@ pub fn exhaustiveness_witnesses(
     module_name: String,
 ) -> Rc<Vec<Rc<PatternWitnessRow>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match columns.clone().first().cloned() {
+        match columns.first().cloned() {
             std::option::Option::None => {
-                if ((rows.clone().len() as i64) > 0) {
+                if ((rows.len() as i64) > 0) {
                     Rc::new(vec![])
                 } else {
                     Rc::new(vec![Rc::new(PatternWitnessRow {
@@ -1481,9 +1478,7 @@ pub fn exhaustiveness_witnesses(
                 match (*constructor_roster_for(head_type.clone(), env.clone())).clone() {
                     crate::v1_compiler_infer_patterns::ConstructorRoster::ConstructorsOpen => {
                         let defaulted = default_pattern_rows(rows.clone());
-                        if (((defaulted.clone().len() as i64) == 0)
-                            && ((rows.clone().len() as i64) > 0))
-                        {
+                        if (((defaulted.len() as i64) == 0) && ((rows.len() as i64) > 0)) {
                             Rc::new(vec![])
                         } else {
                             Rc::new(
@@ -1526,7 +1521,7 @@ pub fn exhaustiveness_witnesses(
                                 })
                                 .collect::<Vec<_>>(),
                         );
-                        if ((absent_ctors.clone().len() as i64) > 0) {
+                        if ((absent_ctors.len() as i64) > 0) {
                             {
                                 let sub = exhaustiveness_witnesses(
                                     default_pattern_rows(rows.clone()),
@@ -1571,7 +1566,7 @@ pub fn exhaustiveness_witnesses(
                                         env.clone(),
                                         module_name.clone(),
                                     );
-                                    let field_count = (fields.clone().len() as i64);
+                                    let field_count = (fields.len() as i64);
                                     let sub = exhaustiveness_witnesses(
                                         Rc::new(
                                             rows.iter()
@@ -1638,7 +1633,7 @@ pub fn exhaustiveness_witnesses(
 }
 
 pub fn witness_row_missing_name(w: Rc<PatternWitnessRow>) -> String {
-    match w.cells.clone().first().cloned() {
+    match w.cells.first().cloned() {
         Some(c) => c.clone(),
         std::option::Option::None => {
             "<unnameable witness: exhaustiveness_witnesses returned a cell-less row>".to_string()
@@ -1670,7 +1665,7 @@ pub fn check_match_exhaustiveness(
                 env.clone(),
                 module_name.clone(),
             );
-            if ((witnesses.clone().len() as i64) > 0) {
+            if ((witnesses.len() as i64) > 0) {
                 Rc::new(vec![crate::v1_std_core::make_error_node(
                     Rc::new(CompilerDiagnostic::NonExhaustiveMatch {
                         missing: Rc::new(
