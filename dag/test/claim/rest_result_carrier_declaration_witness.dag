@@ -220,34 +220,35 @@ test data a_rest_carrier_with_two_type_parameters_is_refused: gunbc.instruments.
   ])
 
 
-test data se345_probe_dot_method: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+
+data service_in_carrier_source: String = "module extdeps.transports.rest\ntype RestResult<Body>\n  = RestAnswered \{ answer: Body \}\n  | RestRefused \{ refusal: String \}\n\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n"
+
+data bare_caller_pathservice_source: String = "module rcdw.bare\n\nfn probe() -> Bool \{\n  let response = extdeps.transports.rest.Fetcher.Get()\n  true\n\}\n"
+
+fn probe_service_in_carrier_fixture() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: service_in_carrier_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: bare_caller_pathservice_source)
+    ],
+    entry: "rcdw/bare.dag"
+  )
+}
+
+test data se345_probe_b_service_in_carrier: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: test.claim.rest_result_carrier_declaration_witness.variant_only_bare_accepted_fixture(),
+    fixture: probe_service_in_carrier_fixture(),
     emitted_file: "src/rcdw_bare.rs",
-    includes: ["rest transport method:"],
-    excludes: []
+    includes: ["pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"],
+    excludes: ["compile_error!("]
   )
 
-test data se345_probe_dot_response: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: test.claim.rest_result_carrier_declaration_witness.variant_only_bare_accepted_fixture(),
-    emitted_file: "src/rcdw_bare.rs",
-    includes: ["compile_error!(\"REST response_200", "compile_error!(\"REST typed"],
-    excludes: []
-  )
+data model_shape_with_config_response_source: String = "module extdeps.transports.rest\ntype RestRefusal\n  = RestStatusRefused \{ status: std.types.HttpStatus, body: String \}\n  | RestTransportRefused \{ cause: std.types.NonEmptyStr \}\n  | RestBodyUndecodable \{ status: std.types.HttpStatus, cause: std.types.NonEmptyStr \}\n  | RestCredentialRefused \{ refusal: std.access.AccessRefusal \}\ntype RestResult<Body>\n  = RestAnswered \{ answer: Body \}\n  | RestRefused \{ refusal: extdeps.transports.rest.RestRefusal \}\n\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  let response = extdeps.transports.rest.Fetcher.Get()\n  true\n\}\n"
 
-test data se345_probe_dot_auth: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+test data se345_probe_c_model_shape_config_response: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: test.claim.rest_result_carrier_declaration_witness.variant_only_bare_accepted_fixture(),
-    emitted_file: "src/rcdw_bare.rs",
-    includes: ["compile_error!(\"rest transport auth", "compile_error!(\"rest transport tls"],
-    excludes: []
-  )
-
-test data se345_probe_dot_transport: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: test.claim.rest_result_carrier_declaration_witness.variant_only_bare_accepted_fixture(),
-    emitted_file: "src/rcdw_bare.rs",
-    includes: ["compile_error!(\"transport"],
-    excludes: []
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: model_shape_with_config_response_source)),
+    emitted_file: "src/extdeps_transports_rest.rs",
+    includes: ["pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"],
+    excludes: ["compile_error!("]
   )
