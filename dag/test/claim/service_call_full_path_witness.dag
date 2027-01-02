@@ -95,13 +95,13 @@ fn sc_probe_text(source: String, rendered_path: String, needles: std.types.List<
 test data a_service_call_at_an_undeclared_module_path_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     test.claim.service_call_full_path_witness.sc_probe(
-      "module test.scfp_probe\n\nfn run() -> String {\n  let r = test.fixture.service_full_path_provider.wrong.s.E.Get(name: \"x\")\n  r.out\n}\n",
+      "module test.scfp_probe\n\nfn fetch() -> String {\n  let v = test.fixture.service_full_path_provider.s.E.Get(name: \"v\")\n  v.out\n}\n\nfn run() -> String {\n  let r = test.fixture.service_full_path_provider.wrong.s.E.Get(name: \"x\")\n  r.out\n}\n",
       "src/test_scfp_probe.rs",
       [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedQualifiedReference", subject: "test.fixture.service_full_path_provider.wrong.s.E.Get")]
     ),
     test.claim.service_call_full_path_witness.sc_probe_text(
-      "module test.scfp_probe\n\nfn run() -> String {\n  let r = test.fixture.service_full_path_provider.s.E.Get(name: \"x\")\n  r.out\n}\n",
+      "module test.scfp_probe\n\nfn fetch() -> String {\n  let v = test.fixture.service_full_path_provider.s.E.Get(name: \"v\")\n  v.out\n}\n\nfn run() -> String {\n  let r = test.fixture.service_full_path_provider.s.E.Get(name: \"x\")\n  r.out\n}\n",
       "src/test_scfp_probe.rs",
-      ["pub async fn run(s_e: &crate::test_fixture_service_full_path_provider::S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = s_e.get(\"x\".to_string()).await?;\nOk(r.clone())\n}"]
+      ["pub async fn fetch(s_e: &crate::test_fixture_service_full_path_provider::S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let v = s_e.get(\"v\".to_string()).await?;\nOk(v.clone())\n}", "pub async fn run(s_e: &crate::test_fixture_service_full_path_provider::S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = s_e.get(\"x\".to_string()).await?;\nOk(r.clone())\n}"]
     ),
   ])
