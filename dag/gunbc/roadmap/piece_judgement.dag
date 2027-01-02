@@ -227,7 +227,7 @@ fn judge(
       match gunbc.roadmap.piece_judge.assess(pairs: compared) {
         gunbc.roadmap.piece_judge.Rejected { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.unclear_verdict(request: request, tests: tests, missing: missing, red_at: red_at, base: base,
-          proves_nothing: base == request.main && gunbc.roadmap.piece_judge.unproven(pairs: compared) && gunbc.roadmap.piece_judgement.unproven_at_its_merge(request: request, places: places, current: current, undone_at: red_at, run: run))
+          proves_nothing: gunbc.roadmap.piece_judge.unproven(pairs: compared) && gunbc.roadmap.piece_judgement.unproven_at_its_merge(request: request, places: places, current: current, undone_at: red_at, run: run))
         gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.Proven { tests, moved } => match gunbc.roadmap.piece_judgement.tests_still_ask(moved: moved, edits: gunbc.roadmap.piece_judgement.test_edits(moved: moved, current: current, kept: kept, base: base, main: request.main), ask: ask, model: model) {
           gunbc.roadmap.piece_reading.Accepts => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_judgement.work_and_uses(goal: request.goal, change: change, ask: ask, model: model,
