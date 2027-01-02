@@ -73,8 +73,7 @@ fn emitted_workspace_unit_rows(modules: std.types.List<gunbc.crate_partition.Mod
             std.optional.Present { value: u } => u == unit_id
             std.optional.Absent => false
           }) |> map(m => m as String) |> sort_by(m => m),
-        reexport_packages: [],
-        carries_non_empty_wrappers: false
+        reexport_packages: []
       }
     }
   })
@@ -86,8 +85,7 @@ fn emitted_workspace_row_reexporting(row: gunbc.stage0.stage0_crate_partition.St
     crate_dir: row.crate_dir,
     kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
     modules: row.modules,
-    reexport_packages: reexports,
-    carries_non_empty_wrappers: false
+    reexport_packages: reexports
   }
 }
 
@@ -97,8 +95,7 @@ fn emitted_workspace_runtime_row() -> gunbc.stage0.stage0_crate_partition.Stage0
     crate_dir: emitted_workspace_crate_dir(package: emitted_workspace_runtime_package),
     kind: gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate,
     modules: [gunbc.rust_emitted_edge.rust_runtime_prelude_module],
-    reexport_packages: [],
-    carries_non_empty_wrappers: true
+    reexport_packages: []
   }
 }
 
@@ -180,8 +177,7 @@ fn emitted_workspace_red_rows(rows: std.types.List<gunbc.stage0.stage0_crate_par
         crate_dir: row.crate_dir,
         kind: row.kind,
         modules: row.modules,
-        reexport_packages: row.reexport_packages |> filter(p => p != red.dropped_package),
-        carries_non_empty_wrappers: row.carries_non_empty_wrappers
+        reexport_packages: row.reexport_packages |> filter(p => p != red.dropped_package)
       }
     } else { row }
   )
@@ -238,8 +234,7 @@ fn emitted_workspace_top_row(crate_name: String, layout_rows: std.types.List<gun
     crate_dir: emitted_workspace_root_crate_dir,
     kind: gunbc.stage0.stage0_crate_partition.Stage0FacadeCrate,
     modules: layout_rows |> flat_map(r => r.modules),
-    reexport_packages: [],
-    carries_non_empty_wrappers: false
+    reexport_packages: []
   }
 }
 

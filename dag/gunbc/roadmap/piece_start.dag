@@ -1,0 +1,66 @@
+module gunbc.roadmap.piece_start
+
+
+data own_lines: std.types.List<String> = ["prepare-programs: ", "gunbc: "]
+
+data progress: std.types.List<String> = ["loading ", "readbacks ", "ready "]
+
+fn load_words(program: String) -> std.types.List<String> {
+  ["-u", "GUNBC_WORKSPACE_ROOT", program, "stage0", "prepare-programs", "--source-root", "dag", "--source-root", "src/v2", gunbc.live_deploy.spec.piece_acceptor_entry_file, gunbc.live_deploy.spec.piece_acceptor_function]
+}
+
+type Ended { exit_code: Int, stderr: String, cut: Bool }
+
+fn cause_in(line: String) -> String? {
+  match first(filter(gunbc.roadmap.piece_start.own_lines, p => starts_with(s: line, prefix: p))) {
+    Present { value: own } => {
+      let said = substring(s: line, start: string_length(s: own), end: string_length(s: line))
+      if any(gunbc.roadmap.piece_start.progress, p => starts_with(s: said, prefix: p)) { none } else { Present { value: said } }
+    }
+    Absent => none
+  }
+}
+
+fn why_not(ended: Ended) -> String? {
+  if ended.exit_code == 0 { none }
+  else {
+    match first(flat_map(split(s: ended.stderr, delimiter: "\n"), l => match gunbc.roadmap.piece_start.cause_in(line: l) { Present { value: said } => [said]  Absent => [] })) {
+      Present { value: said } => Present { value: said }
+      Absent => Present { value: join([if ended.exit_code < 0 { "it ended without an exit code" } else { concat("it ended with exit ", to_string(value: ended.exit_code)) }, if ended.cut { " and its output was cut off before the cause" } else { " and gave no cause" }], "") }
+    }
+  }
+}
+
+fn sentence(why: String, released: String, main: String) -> String {
+  join(["The check before the pass did not load the judge's code (lab checkout ", released, ", main ", main, "): ", why], "")
+}
+
+fn commit_of(dir: String) -> String {
+  match gunbc.roadmap.piece_control.git(dir: dir, args: ["rev-parse", "HEAD"]) {
+    gunbc.roadmap.piece_control.Done { text } => text
+    gunbc.roadmap.piece_control.Stopped { step: _, reason: _ } => "unknown"
+  }
+}
+
+fn load(program: String, checkout: String) -> Ended {
+  let r = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: checkout as std.types.FilePath, bin_path: "/usr/bin/env" as std.types.FilePath, args: gunbc.roadmap.piece_start.load_words(program: program),
+    stderr_capture: std.shell_stream_capture.BoundedTail { bytes: std.measure.byte_size(count: 1048576) }, expect: gunbc.output_policy.OutcomeIsData,
+  )
+  Ended { exit_code: r.exit_code, stderr: r.stderr, cut: r.stderr_truncated }
+}
+
+fn told(said: String, unwritten: String?) -> std.process.ProcessExit {
+  match unwritten {
+    Present { value: cause } => std.process.exit_failure(reason: join([said, if said == "" { "" } else { " " }, "The workspace page was not told: ", cause], ""))
+    Absent => if said == "" { std.process.ExitSuccess } else { std.process.exit_failure(reason: said) }
+  }
+}
+
+fn ready(program: String, released: String, checkout: String, state: String) -> std.process.ProcessExit {
+  let said = match gunbc.roadmap.piece_start.why_not(ended: gunbc.roadmap.piece_start.load(program: program, checkout: checkout)) {
+    Present { value: why } => gunbc.roadmap.piece_start.sentence(why: why, released: gunbc.roadmap.piece_start.commit_of(dir: released), main: gunbc.roadmap.piece_start.commit_of(dir: checkout))
+    Absent => ""
+  }
+  gunbc.roadmap.piece_start.told(said: said, unwritten: gunbc.roadmap.piece_start_note.written(state: state, said: said))
+}

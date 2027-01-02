@@ -54,6 +54,9 @@ pub mod v1_gunbc_occurrence_binding_parser_walk;
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_gunbc_parsed_import_statements.rs"]
 pub mod v1_gunbc_parsed_import_statements;
+#[rustfmt::skip]
+#[path = "../../stage0/src/v1_gunbc_parsed_module_heads.rs"]
+pub mod v1_gunbc_parsed_module_heads;
 #[cfg(not(test))]
 #[rustfmt::skip]
 #[path = "../../stage0/src/coproduct_reflection.rs"]

@@ -1,0 +1,42 @@
+module gunbc.roadmap.piece_start_note
+
+
+fn judge_state(instance_root: String) -> String { concat(instance_root, "/piece-acceptor") }
+
+fn note_path(state: String) -> String { concat(state, "/last-start.txt") }
+
+fn dated(said: String, at: String) -> String { if said == "" { "" } else { join(["Start check at ", at, ": ", said], "") } }
+
+fn written(state: String, said: String) -> String? {
+  let path = gunbc.roadmap.piece_start_note.note_path(state: state)
+  let next = concat(path, ".next")
+  let _ = extdeps.shell.shell.Remove.FileForce(path: next as std.types.FilePath)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: next, content: gunbc.roadmap.piece_start_note.dated(said: said, at: extdeps.clock.Clock.Now().timestamp))
+  if !wrote.success { Present { value: wrote.error } }
+  else {
+    match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: next, destination: path), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => Present { value: std.algebra.trim(s: stderr) }
+      extdeps.shell.exec.ProcessOutputPresent { text: _ } => none
+      extdeps.shell.exec.ProcessOutputAbsent => none
+    }
+  }
+}
+
+fn shown(read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> String {
+  match read {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => std.algebra.trim(s: content)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => concat("Whether the judge could start is unknown: ", error)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => concat("Whether the judge could start is unknown: ", error)
+  }
+}
+
+fn on_page(mode: gunbc.roadmap.piece_switch.Mode, read: fn() -> String) -> String { if gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) { read() } else { "" } }
+
+fn observed(instance_root: String, mode: gunbc.roadmap.piece_switch.Mode) -> String {
+  gunbc.roadmap.piece_start_note.on_page(mode: mode, read: fn() {
+    let path = gunbc.roadmap.piece_start_note.note_path(state: gunbc.roadmap.piece_start_note.judge_state(instance_root: instance_root))
+    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+  })
+}

@@ -104,7 +104,7 @@ pub fn declared_return_type_node(item: Rc<Node>) -> Rc<Node> {
 pub fn is_where_refinement_type(ty: Rc<Node>) -> bool {
     (((ty.connective.clone() == Connective::Conj)
         && (ty.type_annotation.clone() != std::option::Option::None))
-        && ((ty.children.clone().len() as i64) == 1))
+        && ((ty.children.len() as i64) == 1))
 }
 
 pub fn match_unguarded_absent_arm_index(arm_nodes: Rc<Vec<Rc<Node>>>) -> i64 {
@@ -252,7 +252,7 @@ pub fn rest_result_carrier_declaration_is_valid(decl: Rc<Node>, env: Rc<TypeEnv>
         == "RestResult".to_string())
         && (decl.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration))
         && (decl.connective.clone() == Connective::Disj))
-        && ((decl.params.clone().len() as i64) == 1))
+        && ((decl.params.len() as i64) == 1))
         && match v1_rt::map_get(
             &env.symbol_index.file_modules.clone(),
             decl.span.file.clone(),
@@ -353,14 +353,14 @@ pub fn is_deferred_field_access_base(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
         true
     } else {
         if (((n.connective.clone() == Connective::NoConnective)
-            && ((n.children.clone().len() as i64) == 0))
+            && ((n.children.len() as i64) == 0))
             && (n.inferred.clone() == std::option::Option::None))
         {
             {
                 let name =
                     crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
                 match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), name) {
-                    Some(decl) => ((decl.params.clone().len() as i64) > 0),
+                    Some(decl) => ((decl.params.len() as i64) > 0),
                     std::option::Option::None => false,
                 }
             }
@@ -380,7 +380,7 @@ pub fn needs_alias_field_expansion(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
             false
         } else {
             if (((n.connective.clone() == Connective::NoConnective)
-                && ((n.children.clone().len() as i64) > 0))
+                && ((n.children.len() as i64) > 0))
                 && (n.inferred.clone() == std::option::Option::None))
             {
                 crate::v1_compiler_infer_resolve::is_user_generic_use_site(n.clone(), env.clone())
@@ -391,16 +391,16 @@ pub fn needs_alias_field_expansion(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
                             || (binding.connective.clone() == Connective::Disj))
                         {
                             ((n.connective.clone() == Connective::NoConnective)
-                                && ((n.children.clone().len() as i64) == 0))
+                                && ((n.children.len() as i64) == 0))
                         } else {
                             if (((binding.connective.clone() == Connective::NoConnective)
-                                && ((binding.children.clone().len() as i64) == 0))
+                                && ((binding.children.len() as i64) == 0))
                                 && (binding.inferred.clone() != std::option::Option::None))
                             {
                                 true
                             } else {
                                 if ((binding.connective.clone() == Connective::NoConnective)
-                                    && ((binding.children.clone().len() as i64) > 0))
+                                    && ((binding.children.len() as i64) > 0))
                                 {
                                     (crate::v1_compiler_infer_resolve::is_user_generic_use_site(
                                         binding.clone(),
@@ -440,7 +440,7 @@ pub fn peel_alias_once_for_field_access(
             once
         } else {
             if (((resolved_once.connective.clone() == Connective::NoConnective)
-                && ((resolved_once.children.clone().len() as i64) > 0))
+                && ((resolved_once.children.len() as i64) > 0))
                 && (resolved_once.inferred.clone() == std::option::Option::None))
             {
                 if (resolved_once.clone() == n.clone()) {
@@ -493,7 +493,7 @@ pub fn record_field_type_is_unresolved_param(
     match crate::v1_compiler_infer_lookup::product_field_result_type(field) {
         Some(ft) => {
             if ((ft.connective.clone() == Connective::NoConnective)
-                && ((ft.children.clone().len() as i64) == 0))
+                && ((ft.children.len() as i64) == 0))
             {
                 match ft.inferred.clone() {
                     Some(inf) => is_type_variable(inf.clone()),
@@ -538,7 +538,7 @@ pub fn record_has_unresolved_param_field(record: Rc<Node>, env: Rc<TypeEnv>) -> 
 }
 
 pub fn alias_chain_generic_decl(env: Rc<TypeEnv>, carrier: Rc<Node>, target: Rc<Node>) -> Rc<Node> {
-    if ((target.params.clone().len() as i64) > 0) {
+    if ((target.params.len() as i64) > 0) {
         target
     } else {
         crate::v1_compiler_infer_resolve::resolve_generic_use_decl(env, carrier)
@@ -551,8 +551,8 @@ pub fn alias_chain_type_arg_arity_mismatch(
     type_args: Rc<Vec<Rc<Node>>>,
 ) -> bool {
     {
-        let declared = (decl.params.clone().len() as i64);
-        let supplied = (type_args.clone().len() as i64);
+        let declared = (decl.params.len() as i64);
+        let supplied = (type_args.len() as i64);
         ((((carrier.connective.clone() == Connective::NoConnective) && (declared.clone() > 0))
             && (supplied.clone() > 0))
             && (declared.clone() != supplied.clone()))
@@ -611,7 +611,7 @@ pub fn alias_chain_arity_diagnostics(
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let type_args = carrier.children.clone();
-        if (((carrier_name.clone() == "".to_string()) || ((type_args.clone().len() as i64) == 0))
+        if (((carrier_name.clone() == "".to_string()) || ((type_args.len() as i64) == 0))
             || crate::std_types::is_container_type(carrier_name.clone()))
         {
             Rc::new(vec![])
@@ -631,8 +631,8 @@ pub fn alias_chain_arity_diagnostics(
                         Rc::new(vec![crate::v1_std_core::make_error_node(
                             Rc::new(CompilerDiagnostic::TypeArgumentArityMismatch {
                                 type_name: carrier_name.clone(),
-                                supplied: (type_args.clone().len() as i64),
-                                declared: (decl.params.clone().len() as i64),
+                                supplied: (type_args.len() as i64),
+                                declared: (decl.params.len() as i64),
                                 span: carrier.span.clone(),
                             }),
                             module_name,
@@ -654,7 +654,7 @@ pub fn alias_chain_target_after_args(
 ) -> Rc<Node> {
     {
         let type_args = carrier.children.clone();
-        if ((type_args.clone().len() as i64) == 0) {
+        if ((type_args.len() as i64) == 0) {
             target.clone()
         } else {
             {
@@ -669,7 +669,7 @@ pub fn alias_chain_target_after_args(
                     Some(subst) => {
                         let is_parameterized_alias = (((decl.inferred.clone()
                             != std::option::Option::None)
-                            && ((decl.children.clone().len() as i64) == 0))
+                            && ((decl.children.len() as i64) == 0))
                             && (decl.connective.clone() == Connective::NoConnective));
                         if is_parameterized_alias.clone() {
                             match decl.inferred.clone().as_deref().cloned() {
@@ -748,7 +748,7 @@ pub fn expand_alias_chain_for_field_access(
             {
                 let resolved_record =
                     if ((record_has_unresolved_param_field(structural.clone(), env.clone())
-                        && ((carrier.children.clone().len() as i64) > 0))
+                        && ((carrier.children.len() as i64) > 0))
                         && (carrier_name.clone() != "".to_string()))
                     {
                         match crate::v1_compiler_infer_env::lookup_type_by_name(
@@ -821,7 +821,7 @@ pub fn expand_alias_chain_for_field_access(
                                 Some(target) => {
                                     let next_seen =
                                         v1_rt::rc_map_insert(seen.clone(), next_name.clone(), true);
-                                    let type_arg_count = (carrier.children.clone().len() as i64);
+                                    let type_arg_count = (carrier.children.len() as i64);
                                     let next_n = if (type_arg_count.clone() > 0) {
                                         alias_chain_target_after_args(
                                             target.clone(),
@@ -897,7 +897,7 @@ pub fn resolved_type_name(
         Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
             crate::v1_std_core::authored_name_at(source_indices.clone(), rt.clone())
         }
-        _ => match n.children.clone().first().cloned() {
+        _ => match n.children.first().cloned() {
             Some(c) => crate::v1_std_core::authored_name_at(source_indices.clone(), c.clone()),
             std::option::Option::None => "".to_string(),
         },
@@ -985,9 +985,9 @@ pub fn substitute_generics_apply(
             }
             _ => {
                 let nm = type_node_label(n.clone(), source_indices.clone());
-                let is_bare = ((((n.children.clone().len() as i64) == 0)
+                let is_bare = ((((n.children.len() as i64) == 0)
                     && (n.connective.clone() == Connective::NoConnective))
-                    && ((n.params.clone().len() as i64) == 0));
+                    && ((n.params.len() as i64) == 0));
                 if is_bare.clone() {
                     match v1_rt::map_get(&subst, nm.clone()) {
                         Some(c) => crate::v1_std_core::preserve_outer_optional_cardinality(
@@ -1072,8 +1072,8 @@ pub fn variant_has_positional_payload_shape(
     variant: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    (((variant.children.clone().len() as i64) == 1)
-        && match variant.children.clone().first().cloned() {
+    (((variant.children.len() as i64) == 1)
+        && match variant.children.first().cloned() {
             Some(f) => {
                 (crate::v1_std_core::field_node_name_at(f.clone(), source_indices)
                     == "0".to_string())
@@ -1120,7 +1120,7 @@ pub fn enum_variant_shape_sets_for_item(
                     .concat();
                     let is_positional_payload =
                         variant_has_positional_payload_shape(variant.clone(), si.clone());
-                    let has_fields = ((variant.children.clone().len() as i64) > 0);
+                    let has_fields = ((variant.children.len() as i64) > 0);
                     if is_positional_payload.clone() {
                         Rc::new(EnumVariantShapeSets {
                             fielded: vacc.fielded.clone(),
@@ -1218,7 +1218,7 @@ pub fn env_name_is_kernel_grounded_carrier(name: String, env: Rc<TypeEnv>) -> bo
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((rows.clone().len() as i64) == 0) {
+        if ((rows.len() as i64) == 0) {
             false
         } else {
             match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), name.clone()) {
@@ -1325,7 +1325,7 @@ pub fn build_emit_declarations(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
 ) -> Rc<EmitDeclarations> {
     {
-        let qualified_names = match modules.clone().first().cloned() {
+        let qualified_names = match modules.first().cloned() {
             Some(m) => m.type_env.symbol_index.clone(),
             std::option::Option::None => crate::v1_compiler_infer_env::empty_symbol_index(),
         };

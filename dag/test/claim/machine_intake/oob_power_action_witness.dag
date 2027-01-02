@@ -1,9 +1,9 @@
 module test.claim.machine_intake.oob_power_action_witness
 
 
-fn off() -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation { extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : off\n") }
+data off: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation = extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : off\n")
 
-fn on() -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation { extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : on\n") }
+data on: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation = extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : on\n")
 
 type ReadbackOutcome
   = ReadbackObserved
@@ -28,14 +28,14 @@ fn observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerAction,
 }
 
 test fn an_off_host_selects_power_up_not_the_restart_verb() -> Bool {
-  match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: off()) {
+  match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: test.claim.machine_intake.oob_power_action_witness.off) {
     gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: a } => gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) == "on"
     gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => false
   }
 }
 
 test fn an_on_host_selects_power_cycle_and_never_power_up() -> Bool {
-  match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: on()) {
+  match gunbc.machine_intake.oob_boot_handoff.oob_power_action_selection(observed: test.claim.machine_intake.oob_power_action_witness.on) {
     gunbc.machine_intake.oob_boot_handoff.PowerActionSelected { action: a } => gunbc.machine_intake.oob_boot_handoff.oob_power_action_verb(action: a) == "cycle"
     gunbc.machine_intake.oob_boot_handoff.PowerActionUnselectable { observed_state: _ } => false
   }
@@ -77,18 +77,18 @@ test fn a_system_power_line_with_trailing_fields_selects_nothing() -> Bool {
 }
 
 test fn an_off_host_cycled_with_no_transition_is_not_observed() -> Bool {
-  !observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [off(), off(), off(), off()])
+  !test.claim.machine_intake.oob_power_action_witness.observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [test.claim.machine_intake.oob_power_action_witness.off, test.claim.machine_intake.oob_power_action_witness.off, test.claim.machine_intake.oob_power_action_witness.off, test.claim.machine_intake.oob_power_action_witness.off])
 }
 
 test fn a_cycle_that_never_leaves_on_is_not_observed() -> Bool {
-  match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [on(), on(), on()]) {
+  match test.claim.machine_intake.oob_power_action_witness.read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [test.claim.machine_intake.oob_power_action_witness.on, test.claim.machine_intake.oob_power_action_witness.on, test.claim.machine_intake.oob_power_action_witness.on]) {
     ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerNeverLeftOn } => true
     _ => false
   }
 }
 
 test fn a_cycle_that_reached_off_and_exhausted_keeps_the_off_half() -> Bool {
-  (match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [on(), off(), extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable]) {
+  (match test.claim.machine_intake.oob_power_action_witness.read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [test.claim.machine_intake.oob_power_action_witness.on, test.claim.machine_intake.oob_power_action_witness.off, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable]) {
     ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerReachedOffNotReturnedOn } => true
     _ => false
   }) && (match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable]) {
@@ -98,12 +98,12 @@ test fn a_cycle_that_reached_off_and_exhausted_keeps_the_off_half() -> Bool {
 }
 
 test fn a_cycle_observed_off_then_on_within_the_bound_passes() -> Bool {
-  observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [on(), off(), extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, on()])
+  test.claim.machine_intake.oob_power_action_witness.observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerCycle, samples: [test.claim.machine_intake.oob_power_action_witness.on, test.claim.machine_intake.oob_power_action_witness.off, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, test.claim.machine_intake.oob_power_action_witness.on])
 }
 
 test fn a_power_up_observed_on_within_the_bound_passes() -> Bool {
-  observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerUp, samples: [off(), off(), on()])
-    && (match read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerUp, samples: [off(), extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, off()]) {
+  test.claim.machine_intake.oob_power_action_witness.observed_within(action: gunbc.machine_intake.oob_boot_handoff.OobPowerUp, samples: [test.claim.machine_intake.oob_power_action_witness.off, test.claim.machine_intake.oob_power_action_witness.off, test.claim.machine_intake.oob_power_action_witness.on])
+    && (match test.claim.machine_intake.oob_power_action_witness.read_back(action: gunbc.machine_intake.oob_boot_handoff.OobPowerUp, samples: [test.claim.machine_intake.oob_power_action_witness.off, extdeps.bmc.ipmi_chassis_control.ChassisUnreadable, test.claim.machine_intake.oob_power_action_witness.off]) {
       ReadbackExhausted { progress: gunbc.machine_intake.oob_boot_handoff.PowerNeverReachedOn } => true
       _ => false
     })

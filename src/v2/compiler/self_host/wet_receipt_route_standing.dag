@@ -14,14 +14,6 @@ type WetReceiptUnavailableCause
   = BindingRevokedOnMeasuredRed { cadence_run: String }
   | BindingNeverEstablished
 
-type WetReceiptDriver
-  = DriverInlineSource { citation: String }
-  | DriverEmittedContract { contract_entry: String, contract_function: String }
-
-fn wet_receipt_driver_of(driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver) -> WetReceiptDriver {
-  DriverEmittedContract { contract_entry: driver.contract_entry_rel, contract_function: driver.contract_function }
-}
-
 type WetReceiptObsoleteCause
   = TransportConfigAbsent
   | PassMarkerNotDerivable
@@ -29,7 +21,7 @@ type WetReceiptObsoleteCause
 type WetReceiptRouteStanding
   = WetReceiptExecutable {
       receipt: WetReceiptIdentity
-      driver: WetReceiptDriver
+      driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver
       binding: WetReceiptEnrolment
       expected_fault_marker: String
     }
@@ -89,7 +81,7 @@ fn wet_receipt_module_row_standing(
           }
           std.optional.Present { value: _ } => WetReceiptExecutable {
             receipt: receipt,
-            driver: wet_receipt_driver_of(driver: cfg.driver),
+            driver: cfg.driver,
             binding: ModuleBinding { module_path: module_path },
             expected_fault_marker: fault_marker
           }
@@ -101,7 +93,7 @@ fn wet_receipt_module_row_standing(
 
 fn wet_receipt_template_row_standing(
   receipt: WetReceiptIdentity,
-  driver: WetReceiptDriver,
+  driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver,
   pass_marker: String
 ) -> WetReceiptRouteStanding {
   let fault_marker = wet_receipt_fault_marker(pass_marker: pass_marker)
@@ -186,9 +178,7 @@ data wet_receipt_route_standings: std.types.List<WetReceiptRouteStanding> = [
       entry: "dag/test/claim/self_host_logic_behavioral_witness.dag",
       function: "self_host_logic_behavioral_receipt_holds"
     },
-    driver: DriverInlineSource {
-      citation: "gunbc.instruments.self_host_logic_behavioral_transport slb_driver_main_source"
-    },
+    driver: gunbc.instruments.self_host_logic_emission.logic_driver,
     pass_marker: gunbc.instruments.self_host_logic_behavioral_transport.slb_receipt_pass_marker
   ),
   wet_receipt_module_row_standing(

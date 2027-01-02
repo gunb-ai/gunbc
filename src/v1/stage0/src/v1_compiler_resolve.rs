@@ -150,7 +150,7 @@ pub fn resolve_modules_with_occurrence_transport(
                         in_degree_map: v1_rt::rc_map_insert(
                             acc.in_degree_map,
                             m.name.clone(),
-                            (result.dependencies.clone().len() as i64),
+                            (result.dependencies.len() as i64),
                         ),
                         imports_by_name: v1_rt::rc_map_insert(
                             acc.imports_by_name,
@@ -331,7 +331,7 @@ pub fn resolve_module_imports(
             {
                 let mut __result = std::vec::Vec::new();
                 for r in found.iter().cloned() {
-                    if ((r.diagnostics.clone().len() as i64) == 0) {
+                    if ((r.diagnostics.len() as i64) == 0) {
                         __result.push(r);
                     }
                 }
@@ -827,7 +827,7 @@ pub fn topological_sort(
             __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
             __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
         });
-        let module_count = (module_names.clone().len() as i64);
+        let module_count = (module_names.len() as i64);
         let result = kahn_drain(
             initial_queue,
             Rc::new(vec![]),
@@ -835,7 +835,7 @@ pub fn topological_sort(
             adjacency,
             module_count.clone(),
         );
-        if ((result.sorted.clone().len() as i64) == module_count.clone()) {
+        if ((result.sorted.len() as i64) == module_count.clone()) {
             Rc::new(TopoResult {
                 sorted: result.sorted.clone(),
                 cycle_error: std::option::Option::None,
@@ -896,7 +896,7 @@ pub fn kahn_drain(
             let in_degree_map = __tco_loop_in_degree_map;
             let adjacency = __tco_loop_adjacency;
             let fuel = __tco_loop_fuel;
-            if ((queue.clone().len() as i64) == 0) {
+            if ((queue.len() as i64) == 0) {
                 return Rc::new(KahnDrainState {
                     sorted: sorted.clone(),
                     in_degree_map: in_degree_map.clone(),

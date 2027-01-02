@@ -789,8 +789,8 @@ mod tests {
     use super::project_emitted_cargo_lock;
     use crate::gunbc_rust_emitted_crate::{EmittedCrateDependencyDemand, EmittedRustCrate};
     use crate::gunbc_rust_emitted_edge::{
-        declared_import_edge, rust_module_emit_filename, rust_prelude_emitted_edges, EmittedEdge,
-        EmittedEdgeProvenance,
+        declared_import_edge, emitted_fragment_edges, rust_module_emit_filename,
+        rust_prelude_emitted_edges, scanned_references, EmittedEdge, EmittedEdgeProvenance,
     };
     use crate::v1_compiler_emitted_workspace::{
         emitted_workspace_realization, EmittedWorkspaceRealization,
@@ -1048,14 +1048,12 @@ mod tests {
             .iter()
             .map(|m| (m.to_string(), true))
             .collect();
-        crate::v1_compiler_rust_render::emitted_inline_path_edges(
-            text("src/fx_a.rs", content),
-            Rc::new(modules),
-        )
-        .iter()
-        .filter(|e| matches!(e.provenance, EmittedEdgeProvenance::InlinePathReference))
-        .map(|e| e.to.clone())
-        .collect()
+        let references = scanned_references("fx_a".into(), content.into());
+        emitted_fragment_edges(Rc::new(im::vector![references]), Rc::new(modules))
+            .iter()
+            .filter(|e| matches!(e.provenance, EmittedEdgeProvenance::InlinePathReference))
+            .map(|e| e.to.clone())
+            .collect()
     }
 
     /// A call by path is an edge; a comment, a string literal, a `use` line (returned with its own

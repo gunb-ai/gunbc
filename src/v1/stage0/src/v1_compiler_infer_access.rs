@@ -37,7 +37,7 @@ pub fn access_result(
     span: Rc<SourceSpan>,
     fallback_message: String,
 ) -> Rc<AccessCheckResultNode> {
-    if ((diagnostics.clone().len() as i64) == 0) {
+    if ((diagnostics.len() as i64) == 0) {
         Rc::new(AccessCheckResultNode {
             inferred: Some(Rc::new(InferredNode::Resolved {
                 node: inferred.clone(),
@@ -46,7 +46,7 @@ pub fn access_result(
         })
     } else {
         {
-            let message = match diagnostics.clone().first().cloned() {
+            let message = match diagnostics.first().cloned() {
                 Some(diag) => crate::v1_std_core::diagnostic_to_message(diag.diagnostic.clone()),
                 std::option::Option::None => fallback_message.clone(),
             };
@@ -66,9 +66,9 @@ pub fn keyed_collection_parts(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<KeyedCollectionParts>> {
     if (crate::v1_compiler_infer_types::node_is_keyed_collection(n.clone(), source_indices)
-        && ((n.children.clone().len() as i64) >= 2))
+        && ((n.children.len() as i64) >= 2))
     {
-        match n.children.clone().first().cloned() {
+        match n.children.first().cloned() {
             Some(key_child) => match n.children.clone().get((1) as usize).cloned() {
                 Some(value_child) => Some(Rc::new(KeyedCollectionParts {
                     key_type: crate::v1_compiler_infer_types::resolved_type(key_child.clone()),

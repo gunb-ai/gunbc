@@ -1,14 +1,11 @@
 module test.claim.non_text_cast_into_text_wall_witness
 
 
-fn blocking_nonzero(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+fn clean(source: String, emitted_file: String, emitted_fn: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), emitted_file: emitted_file, includes: [emitted_fn], excludes: [])
 }
-fn clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-fn refusals_at_rows(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+fn refusals_at_rows(source: String, subject: String, rendered_path: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), rendered_path: rendered_path, rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: subject)])
 }
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
@@ -53,49 +50,105 @@ data non_empty_text_as_string_source: String = "module probe_non_empty_text_as_s
 
 data non_text_target_source: String = "module probe_non_text_cast_float_target\nimport std.types { Int, Float }\nfn widen(n: Int) -> Float { n as Float }\n"
 
-test fn w_int_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: int_source) }
 
-test fn w_bool_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_source) }
+data twin_int_source: String = "module probe_non_text_cast_int_twin\nimport std.types { Int, NonEmptyStr }\nfn label(n: Int, out: NonEmptyStr) -> NonEmptyStr { out }\n"
 
-test fn w_float_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: float_source) }
+data twin_bool_source: String = "module probe_non_text_cast_bool_twin\nimport std.types { Bool, NonEmptyStr }\nfn label(b: Bool, out: NonEmptyStr) -> NonEmptyStr { out }\n"
 
-test fn w_unit_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: unit_source) }
+data twin_float_source: String = "module probe_non_text_cast_float_twin\nimport std.types { Float, NonEmptyStr }\nfn label(x: Float, out: NonEmptyStr) -> NonEmptyStr { out }\n"
 
-test fn w_nat_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: nat_source) }
+data twin_unit_source: String = "module probe_non_text_cast_unit_twin\nimport std.types { Unit, NonEmptyStr }\nfn label(u: Unit, out: NonEmptyStr) -> NonEmptyStr { out }\n"
 
-test fn w_string_literal_cast_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: literal_source) }
+data twin_nat_source: String = "module probe_non_text_cast_nat_twin\nimport std.types { NonEmptyStr }\nimport std.nat { Nat }\nfn label(k: Nat, out: NonEmptyStr) -> NonEmptyStr { out }\n"
 
-test fn w_string_value_cast_is_not_this_wall() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: string_value_source) }
+data twin_int_as_string_source: String = "module probe_non_text_cast_int_string_twin\nimport std.types { Int, String }\nfn label(n: Int, out: String) -> String { out }\n"
 
-test fn w_non_empty_text_identity_cast_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: identity_source) }
+data twin_bool_as_string_source: String = "module probe_non_text_cast_bool_string_twin\nimport std.types { Bool, String }\nfn label(b: Bool, out: String) -> String { out }\n"
 
-test fn w_non_text_cast_not_into_text_is_still_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: non_text_target_source) }
+data twin_float_as_string_source: String = "module probe_non_text_cast_float_string_twin\nimport std.types { Float, String }\nfn label(x: Float, out: String) -> String { out }\n"
+
+data twin_unit_as_string_source: String = "module probe_non_text_cast_unit_string_twin\nimport std.types { Unit, String }\nfn label(u: Unit, out: String) -> String { out }\n"
+
+data twin_nat_as_string_source: String = "module probe_non_text_cast_nat_string_twin\nimport std.types { String }\nimport std.nat { Nat }\nfn label(k: Nat, out: String) -> String { out }\n"
+
+data twin_bool_as_int_source: String = "module probe_bool_as_int_still_refused_twin\nimport std.types { Bool, Int }\nfn indicator(b: Bool, out: Int) -> Int { out }\n"
+
+data twin_bool_as_nat_source: String = "module probe_bool_as_nat_refused_twin\nimport std.types { Bool }\nimport std.nat { Nat }\nfn count_of(b: Bool, out: Nat) -> Nat { out }\n"
+
+data twin_bool_as_record_source: String = "module probe_bool_as_record_refused_twin\nimport std.types { Bool }\ntype Flag { on: Bool }\nfn flag_of(b: Bool, out: Flag) -> Flag { out }\n"
+
+data twin_user_declared_int_source: String = "module probe_user_declared_int_twin\nimport std.types { String, NonEmptyStr }\ntype Int { label: String }\nfn label(x: Int, out: NonEmptyStr) -> NonEmptyStr { out }\n"
+
+
+test fn w_int_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([test.claim.non_text_cast_into_text_wall_witness.refusals_at_rows(source: test.claim.non_text_cast_into_text_wall_witness.int_source, subject: "invalid cast: Int as NonEmptyStr -- a non-text value has no route into text; …", rendered_path: "src/probe_non_text_cast_int.rs"), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_int_source, emitted_file: "src/probe_non_text_cast_int_twin.rs", emitted_fn: "fn label(")])
+}
+
+test fn w_bool_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.bool_source)), rendered_path: "src/probe_non_text_cast_bool.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Bool as NonEmptyStr -- a non-text value has no route into text;…"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Bool as NonEmptyStr: a nominal value has no declared conversion")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_bool_source, emitted_file: "src/probe_non_text_cast_bool_twin.rs", emitted_fn: "fn label(")])
+}
+
+test fn w_float_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([test.claim.non_text_cast_into_text_wall_witness.refusals_at_rows(source: test.claim.non_text_cast_into_text_wall_witness.float_source, subject: "invalid cast: Float as NonEmptyStr -- a non-text value has no route into text…", rendered_path: "src/probe_non_text_cast_float.rs"), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_float_source, emitted_file: "src/probe_non_text_cast_float_twin.rs", emitted_fn: "fn label(")])
+}
+
+test fn w_unit_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.unit_source)), rendered_path: "src/probe_non_text_cast_unit.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Unit as NonEmptyStr: a nominal value has no declared conversion")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_unit_source, emitted_file: "src/probe_non_text_cast_unit_twin.rs", emitted_fn: "fn label(")])
+}
+
+test fn w_nat_as_non_empty_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.nat_source)), rendered_path: "src/probe_non_text_cast_nat.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Nat as NonEmptyStr -- a non-text value has no route into text; …"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Nat as NonEmptyStr -- no declared conversion route onto std.typ…")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_nat_source, emitted_file: "src/probe_non_text_cast_nat_twin.rs", emitted_fn: "fn label(")])
+}
+
+test fn w_string_literal_cast_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.literal_source, emitted_file: "src/probe_text_cast_literal.rs", emitted_fn: "fn label(") }
+
+test fn w_string_value_cast_is_not_this_wall() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.string_value_source, emitted_file: "src/probe_text_cast_string.rs", emitted_fn: "fn label(") }
+
+test fn w_non_empty_text_identity_cast_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.identity_source, emitted_file: "src/probe_text_cast_identity.rs", emitted_fn: "fn label(") }
+
+test fn w_non_text_cast_not_into_text_is_still_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.non_text_target_source, emitted_file: "src/probe_non_text_cast_float_target.rs", emitted_fn: "fn widen(") }
 
 test fn w_user_declared_type_spelled_int_is_not_the_kernel_int() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([refusals_at_rows(source: user_declared_int_source, subject: "invalid cast: Int as NonEmptyStr -- a non-text value has no route into text; …", k: 0), refusals_at_rows(source: user_declared_int_source, subject: "invalid cast: Int as NonEmptyStr: a nominal value has no declared conversion", k: 1)])
+  gunbc.instruments.multi_module_compile_fixture.rows_all([test.claim.non_text_cast_into_text_wall_witness.refusals_at_rows(source: test.claim.non_text_cast_into_text_wall_witness.user_declared_int_source, subject: "invalid cast: Int as NonEmptyStr: a nominal value has no declared conversion", rendered_path: "src/probe_user_declared_int.rs"), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_user_declared_int_source, emitted_file: "src/probe_user_declared_int_twin.rs", emitted_fn: "fn label(")])
 }
 
 
-test fn w_int_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: int_as_string_source) }
+test fn w_int_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([test.claim.non_text_cast_into_text_wall_witness.refusals_at_rows(source: test.claim.non_text_cast_into_text_wall_witness.int_as_string_source, subject: "invalid cast: Int as String -- a non-text value has no route into text; build…", rendered_path: "src/probe_non_text_cast_int_string.rs"), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_int_as_string_source, emitted_file: "src/probe_non_text_cast_int_string_twin.rs", emitted_fn: "fn label(")])
+}
 
-test fn w_bool_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_string_source) }
+test fn w_bool_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.bool_as_string_source)), rendered_path: "src/probe_non_text_cast_bool_string.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Bool as String -- a non-text value has no route into text; buil…"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Bool as String: a nominal value has no declared conversion")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_bool_as_string_source, emitted_file: "src/probe_non_text_cast_bool_string_twin.rs", emitted_fn: "fn label(")])
+}
 
-test fn w_float_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: float_as_string_source) }
+test fn w_float_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([test.claim.non_text_cast_into_text_wall_witness.refusals_at_rows(source: test.claim.non_text_cast_into_text_wall_witness.float_as_string_source, subject: "invalid cast: Float as String -- a non-text value has no route into text; bui…", rendered_path: "src/probe_non_text_cast_float_string.rs"), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_float_as_string_source, emitted_file: "src/probe_non_text_cast_float_string_twin.rs", emitted_fn: "fn label(")])
+}
 
-test fn w_unit_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: unit_as_string_source) }
+test fn w_unit_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.unit_as_string_source)), rendered_path: "src/probe_non_text_cast_unit_string.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Unit as String: a nominal value has no declared conversion")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_unit_as_string_source, emitted_file: "src/probe_non_text_cast_unit_string_twin.rs", emitted_fn: "fn label(")])
+}
 
-test fn w_nat_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: nat_as_string_source) }
+test fn w_nat_as_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.nat_as_string_source)), rendered_path: "src/probe_non_text_cast_nat_string.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Nat as String -- a non-text value has no route into text; build…"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Nat as String -- no declared conversion route")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_nat_as_string_source, emitted_file: "src/probe_non_text_cast_nat_string_twin.rs", emitted_fn: "fn label(")])
+}
 
 test fn w_int_as_string_refusal_names_the_cast() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusals_at_rows(source: int_as_string_source, subject: "invalid cast: Int as String -- a non-text value has no route into text; build…", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.rows_all([test.claim.non_text_cast_into_text_wall_witness.refusals_at_rows(source: test.claim.non_text_cast_into_text_wall_witness.int_as_string_source, subject: "invalid cast: Int as String -- a non-text value has no route into text; build…", rendered_path: "src/probe_non_text_cast_int_string.rs"), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_int_as_string_source, emitted_file: "src/probe_non_text_cast_int_string_twin.rs", emitted_fn: "fn label(")])
 }
 
-test fn w_declared_int_to_text_route_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: declared_route_source) }
+test fn w_declared_int_to_text_route_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.declared_route_source, emitted_file: "src/probe_int_to_text_declared_route.rs", emitted_fn: "fn label(") }
 
-test fn w_non_empty_text_as_string_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: non_empty_text_as_string_source) }
+test fn w_non_empty_text_as_string_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.non_empty_text_as_string_source, emitted_file: "src/probe_non_empty_text_as_string.rs", emitted_fn: "fn widen(") }
 
-test fn w_bool_as_int_is_still_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_int_source) }
+test fn w_bool_as_int_is_still_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.bool_as_int_source)), rendered_path: "src/probe_bool_as_int_still_refused.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Bool as Int: a nominal value has no declared conversion")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_bool_as_int_source, emitted_file: "src/probe_bool_as_int_still_refused_twin.rs", emitted_fn: "fn indicator(")])
+}
 
-test fn w_bool_as_nat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_nat_source) }
+test fn w_bool_as_nat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.non_text_cast_into_text_wall_witness.bool_as_nat_source)), rendered_path: "src/probe_bool_as_nat_refused.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "invalid cast: Bool as Nat: a nominal value has no declared conversion")]), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_bool_as_nat_source, emitted_file: "src/probe_bool_as_nat_refused_twin.rs", emitted_fn: "fn count_of(")])
+}
 
-test fn w_bool_as_record_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: bool_as_record_source) }
+test fn w_bool_as_record_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([test.claim.non_text_cast_into_text_wall_witness.refusals_at_rows(source: test.claim.non_text_cast_into_text_wall_witness.bool_as_record_source, subject: "invalid cast: Bool as Flag: a nominal value has no declared conversion", rendered_path: "src/probe_bool_as_record_refused.rs"), test.claim.non_text_cast_into_text_wall_witness.clean(source: test.claim.non_text_cast_into_text_wall_witness.twin_bool_as_record_source, emitted_file: "src/probe_bool_as_record_refused_twin.rs", emitted_fn: "fn flag_of(")])
+}

@@ -44,7 +44,7 @@ pub fn resolved_rust_fn_lookup(
                 })
                 .collect::<Vec<_>>(),
         );
-        match matches.clone().first().cloned() {
+        match matches.first().cloned() {
             Some(sig) => Rc::new(ResolvedRustFnLookup::ResolvedRustFnFound {
                 signature: sig.clone(),
             }),

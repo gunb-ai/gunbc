@@ -312,7 +312,7 @@ pub fn rest_declaration_reads(
                     .flat_map(v1_rt::take_owned)
                     .collect::<Vec<_>>(),
             );
-            if ((transports.clone().len() as i64) == 0) {
+            if ((transports.len() as i64) == 0) {
                 Rc::new(vec![])
             } else {
                 {
@@ -423,14 +423,14 @@ pub fn declaration_reads(
                 })
                 .collect::<Vec<_>>(),
         );
-        let sidecar = if ((coproducts.clone().len() as i64) == 0) {
+        let sidecar = if ((coproducts.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             Rc::new(vec![module_demand(
                 [(owner).as_str(), "_contracts"].concat(),
             )])
         };
-        let wire = if ((coproducts.clone().len() as i64) == 0) {
+        let wire = if ((coproducts.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             v1_rt::rc_list_push(
