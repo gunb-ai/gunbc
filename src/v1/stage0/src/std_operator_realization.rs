@@ -113,7 +113,7 @@ pub enum HostRealizationReason {
 }
 
 pub fn provenance_label(p: Rc<TypeDeclarationProvenance>) -> String {
-    match (*p.clone()).clone() {
+    match (*p.as_ref()).clone() {
         crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
             ["declared in `", (f).as_str(), "`"].concat()
         }
@@ -322,7 +322,7 @@ pub enum OperatorRealization {
 }
 
 pub fn operator_realization_refusal_message(cause: Rc<OperatorRealizationRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::std_operator_realization::OperatorRealizationRefusal::NoStructuralOperationDeclared { declaration: d, operator: o, .. } => ["operator realization: host operator `", (binop_label(o.clone())).as_str(), "` on structural operand ", (d.module_path.clone()).as_str(), ".", (d.decl_name.clone()).as_str(), " -- the declaration has no host realization and declares no operation for this operator; spell the operation as a call to the declared structural operation"].concat(),
     crate::std_operator_realization::OperatorRealizationRefusal::StructuralOrderingDuplicated { declaration: d, row_count: n, .. } => ["operator realization: structural ordering for ", (d.module_path.clone()).as_str(), ".", (d.decl_name.clone()).as_str(), " has more than one declared comparison (gunbc.structural_realization_bindings authoring defect)"].concat(),
     crate::std_operator_realization::OperatorRealizationRefusal::OperandIdentityUnavailableAt { operator: o, facts: f, .. } => ["operator realization: host operator `", (binop_label(o.clone())).as_str(), "` on an operand whose declaration could not be read (authored `", (f.authored_name.clone()).as_str(), "`, connective ", (f.connective.clone()).as_str(), ", children ", (crate::std_integer::int_to_decimal_string(f.child_count.clone())).as_str(), ", resolved ", (if f.resolved.clone() {
@@ -338,7 +338,7 @@ pub fn operator_realization_for(
     operand: Rc<OperandRealization>,
     ordering_rows: Rc<Vec<Rc<StructuralOrderingBinding>>>,
 ) -> Rc<OperatorRealization> {
-    match (*operand.clone()).clone() {
+    match (*operand.as_ref()).clone() {
         crate::std_operator_realization::OperandRealization::HostNumericOperand => {
             Rc::new(OperatorRealization::HostOperator)
         }

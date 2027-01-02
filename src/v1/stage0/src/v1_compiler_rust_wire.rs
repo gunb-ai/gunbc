@@ -290,7 +290,7 @@ pub fn wire_context_for_module(
 pub fn rust_serde_policy_for_naming_decision(
     naming: Rc<WireNamingDecision>,
 ) -> Rc<RustEnumWireSerde> {
-    match (*naming.clone()).clone() {
+    match (*naming.as_ref()).clone() {
     crate::v1_compiler_infer_types::WireNamingDecision::NamingAsAuthored => rust_string_as_authored_policy(),
     crate::v1_compiler_infer_types::WireNamingDecision::NamingSnakeCase => rust_snake_string_policy(),
     crate::v1_compiler_infer_types::WireNamingDecision::NamingScreamingSnakeCase => rust_screaming_snake_string_policy(),
@@ -396,7 +396,7 @@ pub fn wire_policy_for_declared_encoding(
     payload_arm_names: Rc<Vec<String>>,
     encoding: Rc<WireEncodingDecision>,
 ) -> Rc<RustEnumWireSerde> {
-    match (*encoding.clone()).clone() {
+    match (*encoding.as_ref()).clone() {
         crate::v1_compiler_infer_types::WireEncodingDecision::EncodingStringVariant {
             naming: naming,
             ..
@@ -795,7 +795,7 @@ pub fn wire_variant_tag_for_policy(
 pub fn policy_serde_tag_field(policy: Rc<RustEnumWireSerde>) -> Option<String> {
     match policy.wire_form.clone() {
         std::option::Option::None => std::option::Option::None,
-        Some(form) => match (*form.clone()).clone() {
+        Some(form) => match (*form.as_ref()).clone() {
             crate::v1_compiler_rust_wire::RustWireForm::WireFormTaggedObject {
                 tag_field: tag_field,
                 ..
@@ -813,7 +813,7 @@ pub fn policy_serde_tag_field(policy: Rc<RustEnumWireSerde>) -> Option<String> {
 pub fn policy_is_untagged(policy: Rc<RustEnumWireSerde>) -> bool {
     match policy.wire_form.clone() {
         std::option::Option::None => false,
-        Some(form) => match (*form.clone()).clone() {
+        Some(form) => match (*form.as_ref()).clone() {
             crate::v1_compiler_rust_wire::RustWireForm::WireFormUntaggedObject => true,
             crate::v1_compiler_rust_wire::RustWireForm::WireFormBareString => false,
             crate::v1_compiler_rust_wire::RustWireForm::WireFormTaggedObject {
@@ -827,7 +827,7 @@ pub fn policy_is_untagged(policy: Rc<RustEnumWireSerde>) -> bool {
 pub fn policy_is_string_variant(policy: Rc<RustEnumWireSerde>) -> bool {
     match policy.wire_form.clone() {
         std::option::Option::None => false,
-        Some(form) => match (*form.clone()).clone() {
+        Some(form) => match (*form.as_ref()).clone() {
             crate::v1_compiler_rust_wire::RustWireForm::WireFormBareString => true,
             crate::v1_compiler_rust_wire::RustWireForm::WireFormUntaggedObject => false,
             crate::v1_compiler_rust_wire::RustWireForm::WireFormTaggedObject {

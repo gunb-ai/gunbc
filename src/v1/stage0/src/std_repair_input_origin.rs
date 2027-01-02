@@ -203,8 +203,8 @@ pub fn repair_input_origin_candidates(
 }
 
 pub fn repair_input_origin_candidate_name(candidate: Rc<RepairInputOriginCandidate>) -> String {
-    match (*candidate.clone()).clone() {
-    crate::std_repair_input_origin::RepairInputOriginCandidate::SourceCarrierCandidate { identity: identity, .. } => match (*identity.candidate_spelling.clone()).clone() {
+    match (*candidate.as_ref()).clone() {
+    crate::std_repair_input_origin::RepairInputOriginCandidate::SourceCarrierCandidate { identity: identity, .. } => match (*identity.candidate_spelling).clone() {
     crate::std_repair_input_origin::CandidateSpelling::BareCandidate { name: name, .. } => name.clone(),
     crate::std_repair_input_origin::CandidateSpelling::QualifiedCandidate { authored_qualifier, member, .. } => [(authored_qualifier).as_str(), ".", (member).as_str()].concat(),
 },
@@ -228,9 +228,9 @@ pub fn repair_input_origin_compatibility_names(
 pub fn qualified_item_emit_surface_compatibility_names(
     candidates: Rc<Vec<Rc<RepairInputOriginCandidate>>>,
 ) -> Rc<Vec<String>> {
-    Rc::new(candidates.iter().cloned().map(|candidate| match (*candidate.clone()).clone() {
+    Rc::new(candidates.iter().cloned().map(|candidate| match (*candidate.as_ref()).clone() {
     crate::std_repair_input_origin::RepairInputOriginCandidate::SourceCarrierCandidate { identity: identity, .. } => match identity.producer_origin.clone() {
-    crate::std_repair_input_origin::SourceCarrierOrigin::ItemEmitSurfaceOrigin => match (*identity.candidate_spelling.clone()).clone() {
+    crate::std_repair_input_origin::SourceCarrierOrigin::ItemEmitSurfaceOrigin => match (*identity.candidate_spelling).clone() {
     crate::std_repair_input_origin::CandidateSpelling::QualifiedCandidate { authored_qualifier, member, .. } => Rc::new(vec![[(authored_qualifier).as_str(), ".", (member).as_str()].concat()]),
     crate::std_repair_input_origin::CandidateSpelling::BareCandidate { name: _, .. } => Rc::new(vec![]),
 },

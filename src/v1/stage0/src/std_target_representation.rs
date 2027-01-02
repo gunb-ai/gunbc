@@ -92,7 +92,7 @@ pub fn resolve_exact_binding<R: Clone>(
 }
 
 pub fn exact_binding_is_resolved<R: Clone>(resolution: Rc<ExactBindingResolution<R>>) -> bool {
-    match (*resolution.clone()).clone() {
+    match *(resolution.as_ref()) {
     crate::std_target_representation::ExactBindingResolution::ResolvedExactBinding { binding: _, .. } => true,
     crate::std_target_representation::ExactBindingResolution::ExactBindingAbsent => false,
     crate::std_target_representation::ExactBindingResolution::ExactBindingAmbiguous { candidate_count: _, .. } => false,
@@ -140,7 +140,7 @@ pub struct CheckpointRowMigration {
 pub fn checkpoint_row_disposition_keeps_bare_row(
     disposition: Rc<CheckpointRowDisposition>,
 ) -> bool {
-    match (*disposition.clone()).clone() {
+    match *(disposition.as_ref()) {
         crate::std_target_representation::CheckpointRowDisposition::MigratedToExactBinding {
             bindings: _,
             ..
@@ -189,11 +189,11 @@ pub enum VariantParentKey {
 }
 
 pub fn variant_parent_key_eq(a: Rc<VariantParentKey>, b: Rc<VariantParentKey>) -> bool {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
             declaration: da,
             ..
-        } => match (*b.clone()).clone() {
+        } => match (*b.as_ref()).clone() {
             crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
                 declaration: db,
                 ..
@@ -206,7 +206,7 @@ pub fn variant_parent_key_eq(a: Rc<VariantParentKey>, b: Rc<VariantParentKey>) -
         crate::std_target_representation::VariantParentKey::VariantParentKernelType {
             kernel_name: ka,
             ..
-        } => match (*b.clone()).clone() {
+        } => match (*b.as_ref()).clone() {
             crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
                 declaration: _,
                 ..
@@ -220,7 +220,7 @@ pub fn variant_parent_key_eq(a: Rc<VariantParentKey>, b: Rc<VariantParentKey>) -
 }
 
 pub fn variant_parent_key_label(k: Rc<VariantParentKey>) -> String {
-    match (*k.clone()).clone() {
+    match (*k.as_ref()).clone() {
         crate::std_target_representation::VariantParentKey::VariantParentDeclaration {
             declaration: d,
             ..
@@ -343,14 +343,14 @@ pub fn variant_value_realization<R: Clone>(
     values: Rc<Vec<Rc<SourceVariantTargetValue<R>>>>,
     same_representation: impl Fn(R, R) -> bool + Clone,
 ) -> Rc<VariantValueRealization> {
-    match (*parent.clone()).clone() {
+    match (*parent.as_ref()).clone() {
     crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference => Rc::new(VariantValueRealization::VariantParentIdentityUnavailable {
     cause: "the variant was never read by inference".to_string(),
 }),
     crate::std_target_representation::VariantParentIdentity::VariantParentUnrecovered { cause: c, .. } => Rc::new(VariantValueRealization::VariantParentIdentityUnavailable {
     cause: c.clone(),
 }),
-    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.clone()).clone() {
+    crate::std_target_representation::VariantParentIdentity::VariantParentIdentified { key: key, .. } => match (*key.as_ref()).clone() {
     crate::std_target_representation::VariantParentKey::VariantParentKernelType { kernel_name: _, .. } => {
         let kernel_rows = Rc::new(values.iter().cloned().filter_map(|v| if variant_parent_key_eq(v.parent.clone(), key.clone()) { std::option::Option::Some(v) } else { std::option::Option::None }).collect::<Vec<_>>());
 if ((kernel_rows.clone().len() as i64) == 0) {
@@ -376,7 +376,7 @@ if ((kernel_rows.clone().len() as i64) == 0) {
 }
 
 pub fn variant_value_realization_refusal_message(r: Rc<VariantValueRealization>) -> Option<String> {
-    match (*r.clone()).clone() {
+    match (*r.as_ref()).clone() {
     crate::std_target_representation::VariantValueRealization::VariantRealizesAsTargetValue { value_spelling: _, .. } => std::option::Option::None,
     crate::std_target_representation::VariantValueRealization::VariantRealizesStructurally => std::option::Option::None,
     crate::std_target_representation::VariantValueRealization::VariantTargetValueUnbound { parent: p, variant: v, .. } => Some(["variant realization: ", (variant_parent_key_label(p.clone())).as_str(), " realizes natively on this target but its arm `", (v.clone()).as_str(), "` has no target value row; the source spelling cannot be emitted against the native carrier"].concat()),

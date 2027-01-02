@@ -54,15 +54,25 @@ data nested_declared_argument_eq_green_source: String = "module eq_probe_nested_
 data nested_routed_argument_eq_red_source: String = "module eq_probe_nested_routed_argument\nimport v2.std.node { Node }\ntype Inner<K> {\n  key: K\n}\ntype Outer<K> {\n  inner: Inner<K>\n}\ntype Carrier {\n  outer: Outer<Node>\n  tag: String\n}\nfn same(a: Carrier, b: Carrier) -> Bool { a == b }\n"
 
 test fn nested_own_parameter_equality_stays_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(eq_census_fixture(nested_own_param_eq_green_source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.self_host_equality_admission_witness.eq_census_fixture(test.claim.self_host_equality_admission_witness.nested_own_param_eq_green_source), "src/eq_probe_nested_own_param.rs", ["fn same("], ["fn equality_derived_carrier("]
+  )
 }
 
 test fn nested_declared_by_target_argument_equality_stays_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(eq_census_fixture(nested_declared_argument_eq_green_source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.self_host_equality_admission_witness.eq_census_fixture(test.claim.self_host_equality_admission_witness.nested_declared_argument_eq_green_source), "src/eq_probe_nested_declared_argument.rs", ["fn same("], ["fn equality_derived_carrier("]
+  )
 }
 
 test fn nested_routed_argument_equality_still_refuses_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(eq_census_fixture(nested_routed_argument_eq_red_source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: test.claim.self_host_equality_admission_witness.eq_census_fixture(test.claim.self_host_equality_admission_witness.nested_routed_argument_eq_red_source),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/eq_probe_nested_routed_argument.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EqualityMemberUnjudgeable", subject: "Outer")]
+    )
+  )
 }
 
 data nested_structural_argument_eq_source: String = "module eq_probe_nested_structural_argument\nimport std.types { Map, Int, String }\ntype Ident { name: String }\ntype Entry<V> {\n  identity: Ident\n  weight: Int\n  value: Optional<V>\n}\ntype Engine<V> {\n  entries: Map<Ident, Entry<V>>\n  ready: List<Ident>\n}\ntype LeafTag { label: Ident }\ntype LeafVal\n  = Plain { tag: LeafTag }\n  | Weighted { tag: LeafTag, weight: Int }\ntype Carrier {\n  engine: Engine<LeafVal>\n  tag: String\n}\nfn same(a: Carrier, b: Carrier) -> Bool { a == b }\n"
@@ -85,11 +95,23 @@ test fn runtime_value_equality_admits_on_the_finite_map_model() -> gunbc.instrum
 }
 
 test fn fn_member_record_equality_refuses_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(eq_census_fixture(fn_member_record_eq_red_source), ["EqualityOnFunctionMember"], gunbc.instruments.multi_module_compile_fixture.severity_blocking(), 1)
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: test.claim.self_host_equality_admission_witness.eq_census_fixture(test.claim.self_host_equality_admission_witness.fn_member_record_eq_red_source),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/eq_probe_fn_record.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EqualityOnFunctionMember", subject: "Ops")]
+    )
+  )
 }
 
 test fn fn_member_coproduct_equality_refuses_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(eq_census_fixture(fn_member_coproduct_eq_red_source), ["EqualityOnFunctionMember"], gunbc.instruments.multi_module_compile_fixture.severity_blocking(), 1)
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: test.claim.self_host_equality_admission_witness.eq_census_fixture(test.claim.self_host_equality_admission_witness.fn_member_coproduct_eq_red_source),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/eq_probe_fn_coproduct.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EqualityOnFunctionMember", subject: "Carrier.Op")]
+    )
+  )
 }
 
 test fn partial_function_equality_refuses_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -510,4 +532,26 @@ test fn sibling_with_function_member_refuses_at_its_own_name_through_a_container
       0,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
+}
+
+test data equality_round_keeps_each_declaration_decision: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module test.claim.eq_round_probe\nimport v2.std.node { Node }\ntype Plain { n: Int }\ntype Routed { n: Node }\ntype Operations { step: fn(Int) -> Int }\ntype Envelope { item: Routed }\nfn same(a: Envelope, b: Envelope) -> Bool { a == b }\n"
+      )
+    ),
+    "src/test_claim_eq_round_probe.rs",
+    ["fn equality_derived_routed(", "fn equality_derived_envelope(", "equality_derived_envelope(a, b)"],
+    ["fn equality_derived_plain(", "fn equality_derived_operations("]
+  )
+
+test fn equality_round_rechecks_an_application_after_its_argument_loses_target_equality() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: test.claim.self_host_equality_admission_witness.eq_census_fixture("module revalidation\ntype Bad { step: fn(Int) -> Int }\ntype Holder<K> { key: K }\ntype Middle { held: Holder<Bad> }\ntype Envelope<K> { value: K }\ntype Top { outer: Envelope<Middle> }\nfn same(a: Top, b: Top) -> Bool { a == b }\n"),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/revalidation.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "EqualityMemberUnjudgeable", subject: "Envelope")]
+    )
+  )
 }

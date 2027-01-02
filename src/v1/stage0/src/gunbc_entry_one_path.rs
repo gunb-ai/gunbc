@@ -346,7 +346,7 @@ pub fn path_under(base: String, identity: String) -> String {
 }
 
 pub fn root_display(root: Rc<RootText>) -> String {
-    match (*root.clone()).clone() {
+    match (*root.as_ref()).clone() {
         crate::gunbc_entry_one_path::RootText::RootAsText { text: text, .. } => text.clone(),
         crate::gunbc_entry_one_path::RootText::RootNoText {
             display: display, ..
@@ -355,7 +355,7 @@ pub fn root_display(root: Rc<RootText>) -> String {
 }
 
 pub fn root_is_nameable(root: Rc<RootText>) -> bool {
-    match (*root.clone()).clone() {
+    match (*root.as_ref()).clone() {
         crate::gunbc_entry_one_path::RootText::RootAsText { text: text, .. } => {
             !v1_rt::string_contains(&text, "\\".to_string())
         }
@@ -364,7 +364,7 @@ pub fn root_is_nameable(root: Rc<RootText>) -> bool {
 }
 
 pub fn root_refusal_reason(root: Rc<RootText>, read: String) -> Rc<EntryRefusalReason> {
-    match (*root.clone()).clone() {
+    match *(root.as_ref()) {
         crate::gunbc_entry_one_path::RootText::RootAsText { text: _, .. } => {
             Rc::new(EntryRefusalReason::ReasonRootBackslash { read: read.clone() })
         }
@@ -607,7 +607,7 @@ pub fn case_fold(
     root: Rc<RootText>,
     absolute: bool,
 ) -> Rc<EntryShape> {
-    match (*fold.clone()).clone() {
+    match (*fold.as_ref()).clone() {
         crate::gunbc_entry_one_path::FoldResult::FoldRefused { cause: cause, .. } => refused_shape(
             spelling.clone(),
             root_text.clone(),
@@ -651,7 +651,7 @@ pub fn case_fold(
 }
 
 pub fn entry_probes(shape: Rc<EntryShape>, folder: Rc<FolderText>) -> Rc<ProbePlan> {
-    match (*shape.clone()).clone() {
+    match (*shape.as_ref()).clone() {
         crate::gunbc_entry_one_path::EntryShape::RefusedShape { shape: shape, .. } => {
             Rc::new(ProbePlan::ProbeNothing {
                 shape: shape.clone(),
@@ -666,7 +666,7 @@ pub fn entry_probes(shape: Rc<EntryShape>, folder: Rc<FolderText>) -> Rc<ProbePl
             })
         }
         crate::gunbc_entry_one_path::EntryShape::RelativeShape { shape: shape, .. } => {
-            match (*folder.clone()).clone() {
+            match (*folder.as_ref()).clone() {
                 crate::gunbc_entry_one_path::FolderText::FolderNoText {
                     display: display, ..
                 } => Rc::new(ProbePlan::ProbeUnreadableFolder {
@@ -710,7 +710,7 @@ pub fn entry_probes(shape: Rc<EntryShape>, folder: Rc<FolderText>) -> Rc<ProbePl
 }
 
 pub fn facts_root_only(shape: Rc<EntryShape>, under_root: Rc<PathProbe>) -> Rc<EntryFacts> {
-    match (*shape.clone()).clone() {
+    match (*shape.as_ref()).clone() {
         crate::gunbc_entry_one_path::EntryShape::RelativeShape { shape: s, .. } => {
             Rc::new(EntryFacts::FactsRelative {
                 shape: s.clone(),
@@ -774,7 +774,7 @@ pub fn facts_folder_unreadable(
 }
 
 pub fn probe_is_there(probe: Rc<PathProbe>) -> bool {
-    match (*probe.clone()).clone() {
+    match *(probe.as_ref()) {
         crate::gunbc_entry_one_path::PathProbe::There => true,
         crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: _, .. } => false,
         crate::gunbc_entry_one_path::PathProbe::NotThere => false,
@@ -790,11 +790,11 @@ pub fn twin_of_probes(
     folder_probe: Rc<PathProbe>,
     same: crate::std_optional::Optional<bool>,
 ) -> FolderTwin {
-    match (*root_probe.clone()).clone() {
+    match *(root_probe.as_ref()) {
         crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: _, .. } => {
             FolderTwin::Unreadable {}
         }
-        _ => match (*folder_probe.clone()).clone() {
+        _ => match *(folder_probe.as_ref()) {
             crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: _, .. } => {
                 FolderTwin::Unreadable {}
             }
@@ -824,7 +824,7 @@ pub fn no_answer_facts(shape: Rc<EntryShape>, read: String) -> Rc<EntryFacts> {
             read: read.clone(),
             cause: crate::gunbc_entry_one_path::no_answer_cause(),
         });
-        match (*shape.clone()).clone() {
+        match (*shape.as_ref()).clone() {
             crate::gunbc_entry_one_path::EntryShape::RelativeShape { shape: s, .. } => {
                 Rc::new(EntryFacts::FactsRefused {
                     shape: Rc::new(ShapeRefusal {
@@ -869,7 +869,7 @@ pub fn facts_of_plan(
     folder_probe: crate::std_optional::Optional<Rc<PathProbe>>,
     same: crate::std_optional::Optional<bool>,
 ) -> Rc<EntryFacts> {
-    match (*plan.clone()).clone() {
+    match (*plan.as_ref()).clone() {
         crate::gunbc_entry_one_path::ProbePlan::ProbeNothing { shape: shape, .. } => {
             Rc::new(EntryFacts::FactsRefused {
                 shape: shape.clone(),
@@ -922,7 +922,7 @@ pub fn facts_after_probes(
     folder_probe: Rc<PathProbe>,
     same: crate::std_optional::Optional<bool>,
 ) -> Rc<EntryFacts> {
-    match (*root_probe.clone()).clone() {
+    match *(root_probe.as_ref()) {
         crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: _, .. } => {
             Rc::new(EntryFacts::FactsRelative {
                 shape: shape.clone(),
@@ -931,7 +931,7 @@ pub fn facts_after_probes(
                 }),
             })
         }
-        crate::gunbc_entry_one_path::PathProbe::There => match (*folder_probe.clone()).clone() {
+        crate::gunbc_entry_one_path::PathProbe::There => match *(folder_probe.as_ref()) {
             crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: _, .. } => {
                 facts_not_under_root(shape.clone(), folder.clone(), folder_probe.clone())
             }
@@ -948,7 +948,7 @@ pub fn facts_after_probes(
 }
 
 pub fn reason_is_missing(reason: Rc<EntryRefusalReason>) -> bool {
-    match (*reason.clone()).clone() {
+    match *(reason.as_ref()) {
         crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissing => true,
         crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissingFolderHolds {
             folder_display: _,
@@ -991,7 +991,7 @@ pub fn refused(
 }
 
 pub fn entry_verdict(facts: Rc<EntryFacts>) -> Rc<EntryVerdict> {
-    match (*facts.clone()).clone() {
+    match (*facts.as_ref()).clone() {
         crate::gunbc_entry_one_path::EntryFacts::FactsRefused { shape: r, .. } => refused(
             r.reason.clone(),
             r.spelling.clone(),
@@ -1002,7 +1002,7 @@ pub fn entry_verdict(facts: Rc<EntryFacts>) -> Rc<EntryVerdict> {
             shape: s,
             under_root,
             ..
-        } => match (*under_root.clone()).clone() {
+        } => match (*under_root.as_ref()).clone() {
             crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: cause, .. } => refused(
                 Rc::new(EntryRefusalReason::ReasonProbeUnreadable {
                     read: path_under(s.root.clone(), s.identity.clone()),
@@ -1048,11 +1048,11 @@ pub fn entry_verdict(facts: Rc<EntryFacts>) -> Rc<EntryVerdict> {
 pub fn verdict_relative(shape: Rc<ShapeRelative>, facts: Rc<RelativeFacts>) -> Rc<EntryVerdict> {
     {
         let read = path_under(shape.root.clone(), shape.identity.clone());
-        match (*facts.clone()).clone() {
+        match (*facts.as_ref()).clone() {
             crate::gunbc_entry_one_path::RelativeFacts::OneCandidate {
                 under_root: under_root,
                 ..
-            } => match (*under_root.clone()).clone() {
+            } => match (*under_root.as_ref()).clone() {
                 crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: cause, .. } => {
                     refused(
                         Rc::new(EntryRefusalReason::ReasonProbeUnreadable {
@@ -1097,11 +1097,11 @@ pub fn verdict_two_candidates(
 ) -> Rc<EntryVerdict> {
     {
         let folder_read = path_under(folder, shape.identity.clone());
-        match (*position.clone()).clone() {
+        match (*position.as_ref()).clone() {
             crate::gunbc_entry_one_path::RootPosition::NotUnderRoot {
                 folder_probe: folder_probe,
                 ..
-            } => match (*folder_probe.clone()).clone() {
+            } => match (*folder_probe.as_ref()).clone() {
                 crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: cause, .. } => {
                     refused(
                         Rc::new(EntryRefusalReason::ReasonProbeUnreadable {
@@ -1175,7 +1175,7 @@ pub fn verdict_two_candidates(
 }
 
 pub fn entry_refusal_phase(reason: Rc<EntryRefusalReason>) -> String {
-    match (*reason.clone()).clone() {
+    match *(reason.as_ref()) {
         crate::gunbc_entry_one_path::EntryRefusalReason::ReasonNotPlain { cause: _, .. } => {
             "entry-read".to_string()
         }
@@ -1211,7 +1211,7 @@ pub fn entry_refusal_sentence(
     root: String,
     read: String,
 ) -> String {
-    match (*reason.clone()).clone() {
+    match (*reason.as_ref()).clone() {
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonNotPlain { cause: cause, .. } => not_plain_sentence(cause.clone(), spelling.clone(), crate::gunbc_entry_one_path::not_plain_remedy()),
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonOutside => ["the entry `", ([(spelling).as_str(), (["` is outside the workspace root ", ([(quoted(root.clone())).as_str(), ". cause: it is an absolute path and that root holds no such file. remedy: name a file inside the checkout, or run from the checkout that holds the file."].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
     crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissing => missing_sentence(spelling.clone(), root.clone(), read.clone(), "".to_string()),
@@ -1238,7 +1238,7 @@ pub fn root_unnameable_sentence(
 }
 
 pub fn entry_verdict_phase(verdict: Rc<EntryVerdict>) -> String {
-    match (*verdict.clone()).clone() {
+    match (*verdict.as_ref()).clone() {
         crate::gunbc_entry_one_path::EntryVerdict::Found { entry: _, .. } => {
             "entry-read".to_string()
         }
@@ -1249,7 +1249,7 @@ pub fn entry_verdict_phase(verdict: Rc<EntryVerdict>) -> String {
 }
 
 pub fn entry_verdict_text(verdict: Rc<EntryVerdict>) -> String {
-    match (*verdict.clone()).clone() {
+    match (*verdict.as_ref()).clone() {
         crate::gunbc_entry_one_path::EntryVerdict::Found { entry: entry, .. } => [
             "found ",
             ([

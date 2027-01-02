@@ -466,7 +466,7 @@ pub fn kernel_named_import_diags(
     importing_module: String,
     span: Rc<SourceSpan>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    match (*standing.clone()).clone() {
+    match (*standing.as_ref()).clone() {
     crate::std_literal_elaboration::KernelNamedImportStanding::KernelNamedImportAdmitted => Rc::new(vec![]),
     crate::std_literal_elaboration::KernelNamedImportStanding::KernelNamedImportCollides { kernel_declaration_module: kernel_mod, .. } => Rc::new(vec![kernel_name_collision_diag(name.clone(), import_path.clone(), importing_module.clone(), kernel_mod.clone(), span.clone())]),
     crate::std_literal_elaboration::KernelNamedImportStanding::KernelNamedImportMintAmbiguous { row_count: n, .. } => Rc::new(vec![kernel_mint_ambiguous_import_diag(name.clone(), import_path.clone(), importing_module.clone(), n.clone(), span.clone())]),

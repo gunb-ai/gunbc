@@ -662,7 +662,7 @@ pub fn integer_standard_integer_type_width_bits(
 }
 
 pub fn integer_magnitude_upper_bound(magnitude: Rc<DecimalMagnitude>) -> Rc<IntegerIntervalBound> {
-    match (*magnitude.clone()).clone() {
+    match (*magnitude.as_ref()).clone() {
         crate::std_integer_interval::DecimalMagnitude::DecimalZero => {
             Rc::new(IntegerIntervalBound::IntegerConcreteZero)
         }
@@ -828,9 +828,9 @@ pub fn integer_interval_bound_compare(
     left: Rc<IntegerIntervalBound>,
     right: Rc<IntegerIntervalBound>,
 ) -> Ordering {
-    match (*left.clone()).clone() {
+    match (*left.as_ref()).clone() {
         crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
-            match (*right.clone()).clone() {
+            match (*right.as_ref()).clone() {
                 crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
                     Ordering::Equal
                 }
@@ -859,7 +859,7 @@ pub fn integer_interval_bound_compare(
             sign: left_sign,
             magnitude: left_magnitude,
             ..
-        } => match (*right.clone()).clone() {
+        } => match (*right.as_ref()).clone() {
             crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
                 match left_sign.clone() {
                     crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
@@ -920,7 +920,7 @@ pub fn integer_interval_bound_compare(
             signedness: left_signedness,
             endpoint: left_endpoint,
             ..
-        } => match (*right.clone()).clone() {
+        } => match (*right.as_ref()).clone() {
             crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
                 ordering_invert(integer_concrete_zero_compare_to_pointer_width(
                     left_signedness.clone(),
@@ -962,7 +962,7 @@ pub fn integer_interval_bound_less_or_equal(
 }
 
 pub fn integer_interval_bound_is_pointer_width(bound: Rc<IntegerIntervalBound>) -> bool {
-    match (*bound.clone()).clone() {
+    match *(bound.as_ref()) {
         crate::std_integer_interval::IntegerIntervalBound::IntegerPointerWidthBound { .. } => true,
         crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => false,
         crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteBound { .. } => false,
@@ -970,7 +970,7 @@ pub fn integer_interval_bound_is_pointer_width(bound: Rc<IntegerIntervalBound>) 
 }
 
 pub fn integer_interval_spec_is_pointer_width(spec: Rc<IntegerExtent>) -> bool {
-    match (*spec.clone()).clone() {
+    match (*spec.as_ref()).clone() {
         crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
             inclusive_min: lo,
             inclusive_max: hi,
@@ -984,7 +984,7 @@ pub fn integer_interval_spec_is_pointer_width(spec: Rc<IntegerExtent>) -> bool {
 }
 
 pub fn integer_interval_spec_is_concrete(spec: Rc<IntegerExtent>) -> bool {
-    match (*spec.clone()).clone() {
+    match (*spec.as_ref()).clone() {
         crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
             inclusive_min: lo,
             inclusive_max: hi,
@@ -1001,13 +1001,13 @@ pub fn integer_interval_spec_contains(
     container: Rc<IntegerExtent>,
     contained: Rc<IntegerExtent>,
 ) -> bool {
-    match (*contained.clone()).clone() {
+    match *(contained.as_ref()) {
         crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => true,
-        _ => match (*container.clone()).clone() {
+        _ => match (*container.as_ref()).clone() {
             crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => false,
             crate::std_integer_interval::IntegerExtent::UnboundedIntegers => true,
             crate::std_integer_interval::IntegerExtent::UnboundedNaturals => {
-                match (*contained.clone()).clone() {
+                match (*contained.as_ref()).clone() {
                     crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => true,
                     crate::std_integer_interval::IntegerExtent::UnboundedIntegers => false,
                     crate::std_integer_interval::IntegerExtent::UnboundedNaturals => true,
@@ -1024,7 +1024,7 @@ pub fn integer_interval_spec_contains(
                 inclusive_min: outer_lo,
                 inclusive_max: outer_hi,
                 ..
-            } => match (*contained.clone()).clone() {
+            } => match (*contained.as_ref()).clone() {
                 crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => true,
                 crate::std_integer_interval::IntegerExtent::UnboundedIntegers => false,
                 crate::std_integer_interval::IntegerExtent::UnboundedNaturals => false,
@@ -1085,7 +1085,7 @@ pub fn integer_host_value_bound(value: i64) -> Rc<IntegerIntervalBound> {
 }
 
 pub fn integer_extent_admits(extent: Rc<IntegerExtent>, value: i64) -> bool {
-    match (*extent.clone()).clone() {
+    match (*extent.as_ref()).clone() {
         crate::std_integer_interval::IntegerExtent::EmptyIntegerExtent => false,
         crate::std_integer_interval::IntegerExtent::UnboundedIntegers => true,
         crate::std_integer_interval::IntegerExtent::UnboundedNaturals => (value.clone() >= 0),
@@ -1302,7 +1302,7 @@ pub fn integer_standard_type_from_width(
 }
 
 pub fn integer_bound_decimal_spelling(bound: Rc<IntegerIntervalBound>) -> Option<String> {
-    match (*bound.clone()).clone() {
+    match (*bound.as_ref()).clone() {
         crate::std_integer_interval::IntegerIntervalBound::IntegerConcreteZero => {
             Some("0".to_string())
         }
@@ -1351,7 +1351,7 @@ pub enum IntegerWidthHostRealization {
 pub fn integer_width_host_realization(
     value: Rc<IntegerIntervalBound>,
 ) -> IntegerWidthHostRealization {
-    match (*int64_interval_spec()).clone() {
+    match (*int64_interval_spec().as_ref()).clone() {
         crate::std_integer_interval::IntegerExtent::BoundedIntegerInterval {
             inclusive_min: lo,
             inclusive_max: hi,

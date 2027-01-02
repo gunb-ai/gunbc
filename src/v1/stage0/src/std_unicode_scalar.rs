@@ -51,7 +51,7 @@ pub fn scalar_of_code_point(
 }
 
 pub fn not_unicode_scalar_code_point(n: Rc<NotUnicodeScalar>) -> i64 {
-    match (*n.clone()).clone() {
+    match (*n.as_ref()).clone() {
         crate::std_unicode_scalar::NotUnicodeScalar::SurrogateCodePoint {
             code_point: cp, ..
         } => cp.clone(),

@@ -40,7 +40,7 @@ pub fn has_path_params(template: Rc<PathTemplate>) -> bool {
         .clone()
         .iter()
         .cloned()
-        .any(|t| match (*t.clone()).clone() {
+        .any(|t| match *(t.as_ref()) {
             crate::extdeps_uri_path::UrlPathToken::ParamToken { .. } => true,
             crate::extdeps_uri_path::UrlPathToken::LiteralToken { .. } => false,
         })
@@ -55,7 +55,7 @@ pub fn last_path_param(template: Rc<PathTemplate>) -> Option<String> {
                 .iter()
                 .cloned()
                 .filter_map(|t| {
-                    if match (*t.clone()).clone() {
+                    if match *(t.as_ref()) {
                         crate::extdeps_uri_path::UrlPathToken::ParamToken { .. } => true,
                         crate::extdeps_uri_path::UrlPathToken::LiteralToken { .. } => false,
                     } {
@@ -67,7 +67,7 @@ pub fn last_path_param(template: Rc<PathTemplate>) -> Option<String> {
                 .collect::<Vec<_>>(),
         );
         match crate::std_algebra::list_last(params) {
-            Some(tok) => match (*tok.clone()).clone() {
+            Some(tok) => match (*tok.as_ref()).clone() {
                 crate::extdeps_uri_path::UrlPathToken::ParamToken { name: n, .. } => {
                     Some(n.clone())
                 }
@@ -109,7 +109,7 @@ pub fn render_path_template(
 ) -> String {
     template.tokens.clone().iter().cloned().fold(
         "".to_string(),
-        |acc: String, tok: Rc<UrlPathToken>| match (*tok.clone()).clone() {
+        |acc: String, tok: Rc<UrlPathToken>| match (*tok.as_ref()).clone() {
             crate::extdeps_uri_path::UrlPathToken::LiteralToken { text: t, .. } => {
                 [(acc).as_str(), (t).as_str()].concat()
             }
@@ -317,7 +317,7 @@ pub fn match_path_tokens(
                     }
                     crate::extdeps_uri_path::PathTemplateMatch::PathMatched {
                         params: ps, ..
-                    } => match (*tok.clone()).clone() {
+                    } => match (*tok.as_ref()).clone() {
                         crate::extdeps_uri_path::UrlPathToken::LiteralToken { text: t, .. } => {
                             if (t.clone() == seg.clone()) {
                                 Rc::new(PathTemplateMatch::PathMatched { params: ps.clone() })
@@ -410,7 +410,7 @@ pub fn parse_path_template(raw: String) -> Rc<PathTemplateParseResult> {
     template: Rc::new(PathTemplate {
     tokens: first_tokens.clone(),
 }),
-}), |acc: Rc<PathTemplateParseResult>, seg: String| match (*acc.clone()).clone() {
+}), |acc: Rc<PathTemplateParseResult>, seg: String| match (*acc.as_ref()).clone() {
     crate::extdeps_uri_path::PathTemplateParseResult::MalformedPathTemplate { .. } => acc.clone(),
     crate::extdeps_uri_path::PathTemplateParseResult::ParsedPathTemplate { template: path, .. } => match (*parse_segment_tokens(seg.clone())).clone() {
     crate::extdeps_uri_path::PathSegmentTokensResult::MalformedPathSegment { segment: s, reason: r, .. } => Rc::new(PathTemplateParseResult::MalformedPathTemplate {
@@ -456,7 +456,7 @@ pub fn parse_query_template(raw: String) -> Rc<PathTemplateParseResult> {
     template: Rc::new(PathTemplate {
     tokens: Rc::new(vec![]),
 }),
-}), |acc: Rc<PathTemplateParseResult>, pair: String| match (*acc.clone()).clone() {
+}), |acc: Rc<PathTemplateParseResult>, pair: String| match (*acc.as_ref()).clone() {
     crate::extdeps_uri_path::PathTemplateParseResult::MalformedPathTemplate { .. } => acc.clone(),
     crate::extdeps_uri_path::PathTemplateParseResult::ParsedPathTemplate { template: t, .. } => if (pair.clone() == "".to_string()) {
                 Rc::new(PathTemplateParseResult::ParsedPathTemplate {

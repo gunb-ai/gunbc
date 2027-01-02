@@ -320,7 +320,7 @@ pub fn pair_completion_arm_uses_rhs(arm: Rc<PairCompletionArm>) -> bool {
 }
 
 pub fn pair_completion_body_uses_rhs(body: Rc<PairCompletionBody>) -> bool {
-    match (*body.clone()).clone() {
+    match (*body.as_ref()).clone() {
         crate::std_trait_derive_shape::PairCompletionBody::PairCompletionSumOfProducts {
             pos,
             neg,

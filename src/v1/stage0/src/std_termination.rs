@@ -148,7 +148,7 @@ pub enum PositiveDescentAmount {
 
 pub fn positive_descent_count(steps: Rc<PositiveDescentAmount>) -> i64 {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*steps.clone()).clone() {
+        match (*steps.as_ref()).clone() {
             crate::std_termination::PositiveDescentAmount::OneStep => 1,
             crate::std_termination::PositiveDescentAmount::AdditionalStep {
                 previous: p, ..
@@ -165,10 +165,12 @@ pub enum ProportionalDivisor {
 }
 
 pub fn proportional_divisor_to_int(d: Rc<ProportionalDivisor>) -> i64 {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match (*d.clone()).clone() {
-        crate::std_termination::ProportionalDivisor::DivideByTwo => 2,
-        crate::std_termination::ProportionalDivisor::StrictlyLarger { inner: p, .. } => {
-            v1_rt::int_add(1, proportional_divisor_to_int(p.clone()))
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match (*d.as_ref()).clone() {
+            crate::std_termination::ProportionalDivisor::DivideByTwo => 2,
+            crate::std_termination::ProportionalDivisor::StrictlyLarger { inner: p, .. } => {
+                v1_rt::int_add(1, proportional_divisor_to_int(p.clone()))
+            }
         }
     })
 }

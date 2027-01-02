@@ -283,7 +283,7 @@ pub fn gunbc_cli_version_identity(
 }
 
 pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
-    match (*identity.clone()).clone() {
+    match (*identity.as_ref()).clone() {
         crate::gunbc_cli_dispatch_surface::CliVersionIdentity::CliCleanSourceCommit {
             commit: commit,
             ..
@@ -411,7 +411,7 @@ pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
 }
 
 pub fn cli_realization_missing_refusal(realization: Rc<CliArmRealization>) -> Option<String> {
-    match (*realization.clone()).clone() {
+    match (*realization.as_ref()).clone() {
         crate::gunbc_cli_dispatch_surface::CliArmRealization::CliKnownOperationNoRealization {
             operation: operation,
             ..
@@ -1211,7 +1211,7 @@ pub fn emit_cli_dispatch_host_method(sub: Rc<CliSubcommandRow>, method: String) 
 }
 
 pub fn cli_dispatch_host_method_name(sub: Rc<CliSubcommandRow>) -> Option<String> {
-    match (*sub.realization.clone()).clone() {
+    match (*sub.realization).clone() {
         crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRetainedHostKernel => {
             Some("retained_host_kernel".to_string())
         }
@@ -1253,7 +1253,7 @@ pub fn emit_generated_dispatch_match_arm(
         }).as_str(), ", _) => ", (executor_name).as_str(), ".", (method).as_str(), "(", (binds).as_str(), "),"].concat(),
     crate_targets: Rc::new(vec![]),
 }),
-    std::option::Option::None => match (*sub.realization.clone()).clone() {
+    std::option::Option::None => match (*sub.realization).clone() {
     crate::gunbc_cli_dispatch_surface::CliArmRealization::CliRefusesUnwired { successor: successor, .. } => Rc::new(crate::gunbc_rust_emitted_edge::RustFragment {
     text: ["        (Commands::", (sub.variant.clone()).as_str(), " { .. }, _) => { eprintln!(\"REFUSED: ", (successor).as_str(), " is not wired\"); std::process::exit(2); },"].concat(),
     crate_targets: Rc::new(vec![]),
@@ -1511,7 +1511,7 @@ pub fn cli_option_arg_attribute_body(opt: Rc<CliOptionRow>) -> String {
 }
 
 pub fn cli_option_default_literal(value: Rc<CliOptionValue>) -> Option<String> {
-    match (*value.clone()).clone() {
+    match (*value.as_ref()).clone() {
         crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue {
             text_default: d, ..
         } => d.clone(),
@@ -1536,7 +1536,7 @@ pub fn cli_option_default_literal(value: Rc<CliOptionValue>) -> Option<String> {
 
 pub fn cli_option_rust_type(opt: Rc<CliOptionRow>) -> String {
     {
-        let base = match (*opt.value.clone()).clone() {
+        let base = match *(opt.value) {
             crate::gunbc_cli_dispatch_surface::CliOptionValue::CliTextValue { .. } => {
                 "String".to_string()
             }

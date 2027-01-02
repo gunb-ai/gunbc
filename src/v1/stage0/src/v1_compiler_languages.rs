@@ -223,7 +223,7 @@ pub enum ServiceReturnStrategy {
 }
 
 pub fn service_self_param(spec: Rc<LanguageSpec>) -> String {
-    match (*spec.service_method.clone()).clone() {
+    match (*spec.service_method).clone() {
         crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
             self_param: sp,
             ..
@@ -236,7 +236,7 @@ pub fn service_self_param(spec: Rc<LanguageSpec>) -> String {
 }
 
 pub fn service_receiver_str(spec: Rc<LanguageSpec>, service_name: String) -> String {
-    match (*spec.service_method.clone()).clone() {
+    match (*spec.service_method).clone() {
         crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
             self_param: _, ..
         } => "".to_string(),
@@ -248,7 +248,7 @@ pub fn service_receiver_str(spec: Rc<LanguageSpec>, service_name: String) -> Str
 }
 
 pub fn service_method_depth(spec: Rc<LanguageSpec>) -> i64 {
-    match (*spec.service_method.clone()).clone() {
+    match *(spec.service_method) {
         crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
             self_param: _, ..
         } => 1,
@@ -260,7 +260,7 @@ pub fn service_method_depth(spec: Rc<LanguageSpec>) -> i64 {
 }
 
 pub fn service_methods_inside_class(spec: Rc<LanguageSpec>) -> bool {
-    match (*spec.service_method.clone()).clone() {
+    match *(spec.service_method) {
         crate::v1_compiler_languages::ServiceMethodStrategy::SelfInParams {
             self_param: _, ..
         } => true,
@@ -272,7 +272,7 @@ pub fn service_methods_inside_class(spec: Rc<LanguageSpec>) -> bool {
 }
 
 pub fn service_return_str(spec: Rc<LanguageSpec>, ret_type: String) -> String {
-    match (*spec.service_return.clone()).clone() {
+    match (*spec.service_return).clone() {
         crate::v1_compiler_languages::ServiceReturnStrategy::ArrowReturn => [
             (spec.items.return_arrow.clone()).as_str(),
             (ret_type).as_str(),

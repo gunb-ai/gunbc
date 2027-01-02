@@ -208,7 +208,7 @@ pub fn http_retry_after_from_text(text: String) -> Rc<HttpRetryAfter> {
 }
 
 pub fn http_retry_after_wire(r: Rc<HttpRetryAfter>) -> String {
-    match (*r.clone()).clone() {
+    match (*r.as_ref()).clone() {
         crate::extdeps_ietf_http_semantics::HttpRetryAfter::RetryAfterSeconds {
             seconds: n,
             ..

@@ -181,7 +181,7 @@ pub enum OciContentDigest {
 }
 
 pub fn oci_content_digest_wire_algorithm(d: Rc<OciContentDigest>) -> String {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
         crate::extdeps_container_oci_digest::OciContentDigest::OciSha256Digest(_) => {
             "sha256".to_string()
         }
@@ -195,7 +195,7 @@ pub fn oci_content_digest_wire_algorithm(d: Rc<OciContentDigest>) -> String {
 }
 
 pub fn oci_content_digest_encoded_hex(d: Rc<OciContentDigest>) -> String {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
         crate::extdeps_container_oci_digest::OciContentDigest::OciSha256Digest(digest) => {
             digest.hex.clone()
         }

@@ -173,8 +173,8 @@ test data expanded_values_keep_the_first_output: gunbc.instruments.multi_module_
       )
     ),
     emitted_file: "src/storage_probe_expanded.rs",
-    includes: ["for __item in", "__result.or(std::option::Option::Some(__item))"],
-    excludes: ["__result.extend(", ".collect::<", "break;"]
+    includes: [".flat_map(v1_rt::take_owned).next()"],
+    excludes: ["__result.extend(", "__result.or(", ".collect::<", "break;"]
   )
 
 test data counting_mapped_values_still_evaluates_the_body: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -258,6 +258,90 @@ test data refusing_projection_borrows_but_finishes_before_any: gunbc.instruments
     emitted_file: "src/storage_probe_refusing_projection.rs",
     includes: ["std::vec::Vec::new()", "xs.iter()", "v1_rt::int_div(", ".into_iter()"],
     excludes: [".iter().cloned()", ".map(|p|"]
+  )
+
+test data safe_first_pipeline: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.safe_first\nimport std.types { List, Int }\ntype Point { value: Int }\nfn head(xs: List<Point>) -> Int? { xs |> map(p => p.value) |> filter(x => x > 0) |> first }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_safe_first.rs",
+    includes: [".iter().map(", ".filter_map(", ".next()"],
+    excludes: [".iter().cloned()", "__result", "collect::<"]
+  )
+
+test data safe_count_pipeline: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.safe_count\nimport std.types { List, Int }\ntype Point { value: Int }\nfn size(xs: List<Point>) -> Int { xs |> map(p => p.value) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_safe_count.rs",
+    includes: ["xs.iter().count() as i64"],
+    excludes: [".value.clone()", ".cloned()", "__result", ".map("]
+  )
+
+test data guarded_first_pipeline: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.guarded_first\nimport std.types { List, Int }\nfn head(xs: List<Int>) -> Int? { xs |> map(x => 10 / x) |> filter(x => x > 0) |> first }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_guarded_first.rs",
+    includes: ["int_div(", "std::vec::Vec::new()", ".into_iter().filter_map(", ".next()"],
+    excludes: [".map(|x|"]
+  )
+
+test data captured_first_pipeline: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.captured_first\nimport std.types { List, Int }\nfn head(xs: List<Int>, limit: Int) -> Int? { xs |> filter(x => x > limit) |> first }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_captured_first.rs",
+    includes: ["__result.or("],
+    excludes: [".next()", ".find("]
+  )
+
+test data expanded_count_pipeline: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.expanded_count\nimport std.types { List, Int }\nfn size(xs: List<List<Int>>) -> Int { xs |> flat_map(row => row) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_expanded_count.rs",
+    includes: ["for __item in", "__result += 1"],
+    excludes: [".iter().count()", ".collect::<"]
+  )
+
+test data shared_match_only_copies_bound_payloads: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.subject\nimport std.types { Int }\ntype Payload = Empty | Data { value: Int }\ntype Wrapped { item: Payload }\nfn inspect(w: Wrapped) -> Bool { match w.item { Empty => false Data { value: _ } => true } }\nfn extract(w: Wrapped) -> Int { match w.item { Empty => 0 Data { value: n } => n } }\nfn valid(p: Payload) -> Bool { match p { Data { value: _ } => true _ => false } }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_subject.rs",
+    includes: ["match *(w.item)", "match (*w.item).clone()", "match *(p.as_ref())"],
+    excludes: ["(*w.item.clone()).clone()", "(*p.clone()).clone()"]
+  )
+
+test data nested_match_normalizes_a_borrowed_handle: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.nested_subject\nimport std.types { Int }\ntype Bound = Low { k: Int } | High { k: Int }\ntype Binding = Missing | Known { value: Bound }\ntype Reading = NoneRead | Parsed { binding: Binding }\nfn extract(r: Reading) -> Int { match r { Parsed { binding: Known { value: bound } } => match bound { Low { k: n } => n High { k: n } => n } _ => 0 } }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_nested_subject.rs",
+    includes: ["match (*bound.as_ref()).clone()"],
+    excludes: ["match (*bound).clone()", "match (*bound.clone()).clone()"]
   )
 
 test data published_filters_and_expansions_collect_the_entire_sequence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =

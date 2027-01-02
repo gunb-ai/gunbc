@@ -1030,7 +1030,7 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
         let span_start = pos.pos.clone();
         let body_start = v1_rt::int_add(pos.pos.clone(), 1);
         let result = scan_string_body(source.clone(), body_start, Rc::new(vec![]));
-        match (*result.clone()).clone() {
+        match (*result.as_ref()).clone() {
             crate::v1_compiler_tokenize::StringScanResult::ClosedString {
                 content,
                 end_pos,
@@ -1098,7 +1098,7 @@ pub fn scan_string(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<ScanResult> {
 pub fn scan_str_cont(source: Rc<SourceRef>, pos: Rc<TokPos>, span_start: i64) -> Rc<ScanResult> {
     {
         let result = scan_string_body(source.clone(), pos.pos.clone(), Rc::new(vec![]));
-        match (*result.clone()).clone() {
+        match (*result.as_ref()).clone() {
             crate::v1_compiler_tokenize::StringScanResult::ClosedString {
                 content,
                 end_pos,

@@ -52,3 +52,22 @@ test fn reader_summary_distinguishes_occurrences_claims_and_unknowns() -> Bool {
     && !map_has(m: summary.claims, key: "c")
     && summary.unread == [v2.workflow.floor_pure_producer_share.ProjectionBaseUnreadable]
 }
+
+test fn cardinality_elision_needs_one_output_and_a_skippable_callback() -> Bool {
+  let read = std.computation.input_expression(input: std.computation.InputWhole)
+  let checked = std.computation.potentially_refusing(operands: read)
+  std.computation.sequence_execution(yields: std.computation.MappedValue, demand: std.computation.OutputCount, properties: read) == std.computation.CountInputs
+    && std.computation.sequence_execution(yields: std.computation.MappedValue, demand: std.computation.OutputCount, properties: checked) == std.computation.CountOutputs
+    && std.computation.sequence_execution(yields: std.computation.MatchingInput, demand: std.computation.OutputCount, properties: read) == std.computation.CountOutputs
+    && std.computation.sequence_execution(yields: std.computation.InnerValues, demand: std.computation.OutputCount, properties: read) == std.computation.CountOutputs
+}
+
+test fn the_consumer_and_evaluation_order_determine_storage() -> Bool {
+  let projection = std.computation.input_expression(input: std.computation.InputProjected)
+  let unknown = std.computation.unknown_expression()
+  std.computation.sequence_execution(yields: std.computation.MappedValue, demand: std.computation.PublishedSequence, properties: projection) == std.computation.PublishOutputs
+    && std.computation.sequence_execution(yields: std.computation.MappedValue, demand: std.computation.ImmediateTraversal, properties: projection) == std.computation.StreamOutputs
+    && std.computation.sequence_execution(yields: std.computation.MappedValue, demand: std.computation.ImmediateTraversal, properties: unknown) == std.computation.BufferOutputs
+    && std.computation.sequence_execution(yields: std.computation.MappedValue, demand: std.computation.FirstOutput, properties: projection) == std.computation.StopAtFirst
+    && std.computation.sequence_execution(yields: std.computation.MappedValue, demand: std.computation.FirstOutput, properties: unknown) == std.computation.RetainFirst
+}

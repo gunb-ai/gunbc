@@ -165,7 +165,7 @@ pub fn native_claim_rows(
 ) -> Rc<NativeClaimRowsParse> {
     lines.iter().cloned().fold(Rc::new(NativeClaimRowsParse::NativeClaimRowsParsed {
     rows: acc.clone(),
-}), |state: Rc<NativeClaimRowsParse>, line: String| match (*state.clone()).clone() {
+}), |state: Rc<NativeClaimRowsParse>, line: String| match (*state.as_ref()).clone() {
     crate::gunbc_native_claim_program::NativeClaimRowsParse::NativeClaimRowsMalformed { line: bad, .. } => state.clone(),
     crate::gunbc_native_claim_program::NativeClaimRowsParse::NativeClaimRowsParsed { rows: rows, .. } => match (*native_claim_row(line.clone())).clone() {
     crate::gunbc_native_claim_program::NativeClaimRowParse::NativeClaimRowParsed { row: r, .. } => Rc::new(NativeClaimRowsParse::NativeClaimRowsParsed {

@@ -31,7 +31,7 @@ pub fn demand_key_row_of_call(
 ) -> Rc<Vec<Rc<DemandKeyRow>>> {
     match cs.clone().as_deref().cloned() {
         Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics { target, .. }) => {
-            match (*target.clone()).clone() {
+            match (*target.as_ref()).clone() {
                 crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
                     owner_module_path: owner,
                     decl_name: decl,
@@ -68,7 +68,7 @@ pub fn demand_key_row_of_call(
 
 pub fn demand_key_rows_of(texpr: Rc<Node>) -> Rc<Vec<Rc<DemandKeyRow>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*texpr.expr_data.clone()).clone() {
+        let here = match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => demand_key_row_of_call(texpr.clone(), cs.clone()),

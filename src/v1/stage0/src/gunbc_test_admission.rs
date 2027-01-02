@@ -15,7 +15,7 @@ pub fn admit_resolvable_exact_targets(
     registry_binds: impl Fn(Rc<Label>) -> bool + Clone,
     module_resolves: impl Fn(Rc<Label>) -> bool + Clone,
 ) -> Rc<TestOperandSelection> {
-    match (*selection.clone()).clone() {
+    match (*selection.as_ref()).clone() {
         crate::gunbc_test_operands::TestOperandSelection::TestOperandsEmpty => {
             Rc::new(TestOperandSelection::TestOperandsEmpty)
         }
@@ -83,7 +83,7 @@ pub enum TestBatchRoute {
 }
 
 pub fn test_selection_batch_route(selection: Rc<TestOperandSelection>) -> Rc<TestBatchRoute> {
-    match (*selection.clone()).clone() {
+    match (*selection.as_ref()).clone() {
         crate::gunbc_test_operands::TestOperandSelection::TestOperandsEmpty => {
             Rc::new(TestBatchRoute::NoOperandsSelected)
         }
@@ -319,7 +319,7 @@ pub fn admit_test_execution_mode(
 }
 
 pub fn test_execution_mode_refusal_rendered(cause: Rc<TestExecutionModeRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::gunbc_test_admission::TestExecutionModeRefusal::OptionOnOtherRoute { option: o, .. } => [(o).as_str(), " is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim"].concat(),
     crate::gunbc_test_admission::TestExecutionModeRefusal::TwoModeFlags { first: f, second: s, .. } => [([([(["two mode flags are not one batch's mode: ", (f).as_str()].concat()).as_str(), " and "].concat()).as_str(), (s).as_str()].concat()).as_str(), ". Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination"].concat(),
     crate::gunbc_test_admission::TestExecutionModeRefusal::DryRunRequestsWetEffects => "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks".to_string(),
@@ -435,7 +435,7 @@ impl BinaryFreshness {
 }
 
 pub fn assess_binary_freshness(observed: Rc<BinaryProvenanceObservation>) -> Rc<BinaryFreshness> {
-    match (*observed.clone()).clone() {
+    match (*observed.as_ref()).clone() {
         crate::gunbc_test_admission::BinaryProvenanceObservation::CheckoutSliceUnreadable {
             binary: b,
             reason: r,
@@ -467,7 +467,7 @@ pub fn assess_binary_freshness(observed: Rc<BinaryProvenanceObservation>) -> Rc<
 }
 
 pub fn binary_freshness_rendered(f: Rc<BinaryFreshness>) -> String {
-    match (*f.clone()).clone() {
+    match (*f.as_ref()).clone() {
         crate::gunbc_test_admission::BinaryFreshness::BinaryFresh {
             binary: b,
             identity: i,

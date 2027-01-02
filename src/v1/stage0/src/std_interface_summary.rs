@@ -85,7 +85,7 @@ pub fn export_kind_tag(kind: ExportKind) -> String {
 }
 
 pub fn export_entry_fingerprint(entry: Rc<ExportEntry>) -> Rc<Fnv1a64Structural> {
-    match (*entry.contract.clone()).clone() {
+    match (*entry.contract).clone() {
         crate::std_interface_summary::InterfaceContract::ContractAbsent => {
             crate::std_content_hash::content_hash_tagged_structural(
                 "export".to_string(),

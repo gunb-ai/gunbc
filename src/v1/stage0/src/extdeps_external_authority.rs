@@ -48,7 +48,7 @@ pub fn observed_receipt_ref(observed: Rc<ObservedReceipt>) -> Rc<DeclarationRef>
 }
 
 pub fn cited_figure_read_obligation(standing: Rc<CitedFigureStanding>) -> Option<String> {
-    match (*standing.clone()).clone() {
+    match (*standing.as_ref()).clone() {
         crate::extdeps_external_authority::CitedFigureStanding::CitedToAuthority {
             authority: _,
             ..

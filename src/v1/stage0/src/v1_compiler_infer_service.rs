@@ -39,11 +39,11 @@ pub fn service_receiver_resolved_name(
     receiver: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match (*receiver.expr_data.clone()).clone() {
+    match (*receiver.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprVar {
             binding_kind: Some(bk),
             ..
-        } => match (*bk.clone()).clone() {
+        } => match *(bk.as_ref()) {
             crate::v1_std_core::VarBindingKind::ServiceValueBinding => Some(
                 crate::v1_std_core::expr_var_name_at(receiver.clone(), source_indices),
             ),
@@ -93,7 +93,7 @@ pub fn collect_typed_service_calls_into(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<UniqueAccum> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let this_acc = match (*texpr.expr_data.clone()).clone() {
+        let this_acc = match *(texpr.expr_data) {
             crate::v1_std_core::ExprData::ExprMethodCall {
                 method_semantics: _,
                 ..
@@ -220,7 +220,7 @@ pub enum CalleeEdgeDedup {
 }
 
 pub fn callee_edge_dedup_key(edge: Rc<CalleeEdge>) -> Rc<CalleeEdgeDedup> {
-    match (*edge.clone()).clone() {
+    match (*edge.as_ref()).clone() {
         crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
                 key: [
@@ -257,7 +257,7 @@ pub fn collect_callee_edges_into(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<CalleeAccum> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let this_acc = match (*texpr.expr_data.clone()).clone() {
+        let this_acc = match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => {
@@ -400,7 +400,7 @@ if has_no_body.clone() {
             } else {
                 {
                     let called = entry.called.clone();
-let extra = Rc::new(called.iter().cloned().map(|edge| match (*edge.clone()).clone() {
+let extra = Rc::new(called.iter().cloned().map(|edge| match (*edge.as_ref()).clone() {
     crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, .. } => match v1_rt::map_get(&reg2, crate::v1_std_core::callable_identity(callee_identity.clone())) {
     Some(callee_info) => callee_info.service_names.clone(),
     std::option::Option::None => Rc::new(vec![]),
@@ -487,7 +487,7 @@ pub enum EffectIncompleteness {
 pub fn unresolved_callee_edges(
     module_callees: Rc<Vec<Rc<ModuleCallees>>>,
 ) -> Rc<Vec<Rc<EffectIncompleteness>>> {
-    Rc::new(module_callees.iter().cloned().map(|m| Rc::new(m.items.clone().iter().cloned().map(|entry| Rc::new(entry.called.clone().iter().cloned().map(|edge| match (*edge.clone()).clone() {
+    Rc::new(module_callees.iter().cloned().map(|m| Rc::new(m.items.clone().iter().cloned().map(|entry| Rc::new(entry.called.clone().iter().cloned().map(|edge| match (*edge.as_ref()).clone() {
     crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { spelling, call_site, .. } => Rc::new(vec![Rc::new(EffectIncompleteness::UnresolvedCalleeEdge {
     item_identity: entry.item_identity.clone(),
     spelling: spelling.clone(),
@@ -509,7 +509,7 @@ pub fn unjoinable_callee_edges(
     Some(_) => if !entry.has_body.clone() {
         Rc::new(vec![])
     } else {
-        Rc::new(entry.called.clone().iter().cloned().map(|edge| match (*edge.clone()).clone() {
+        Rc::new(entry.called.clone().iter().cloned().map(|edge| match (*edge.as_ref()).clone() {
     crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, call_site, .. } => match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(callee_identity.clone())) {
     Some(_) => Rc::new(vec![]),
     std::option::Option::None => Rc::new(vec![Rc::new(EffectIncompleteness::ResolvedCalleeRegistryRowAbsent {
@@ -627,7 +627,7 @@ pub fn expand_transitive_services(
             expansion_pass_bound(registry.clone()),
             total_service_count(registry.clone()),
         );
-        match (*closed.clone()).clone() {
+        match (*closed.as_ref()).clone() {
             crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsComplete {
                 registry: closed_registry,
                 ..
@@ -951,7 +951,7 @@ pub fn endpoint_reader_probe_name(
 ) -> String {
     match crate::v1_std_core::service_config_endpoint(service, source_indices.clone()) {
         std::option::Option::None => "".to_string(),
-        Some(endpoint_node) => match (*endpoint_node.expr_data.clone()).clone() {
+        Some(endpoint_node) => match *(endpoint_node.expr_data) {
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
@@ -1009,7 +1009,7 @@ pub fn imported_data_string_literal(
 
 pub fn data_string_literal_text(d: Rc<Node>) -> Option<String> {
     match d.body.clone() {
-        Some(v) => match (*v.expr_data.clone()).clone() {
+        Some(v) => match (*v.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLiteral {
                 value: ref __rc_value,
                 ..
@@ -1047,7 +1047,7 @@ pub fn service_endpoint_supply(
 ) -> Rc<ServiceEndpointSupply> {
     match crate::v1_std_core::service_config_endpoint(service.clone(), source_indices.clone()) {
         std::option::Option::None => Rc::new(ServiceEndpointSupply::EndpointNotDeclared),
-        Some(endpoint_node) => match (*endpoint_node.expr_data.clone()).clone() {
+        Some(endpoint_node) => match (*endpoint_node.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLiteral {
                 value: ref __rc_value,
                 ..

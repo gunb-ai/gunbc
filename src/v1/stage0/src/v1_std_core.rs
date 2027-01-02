@@ -155,7 +155,7 @@ pub fn divergent_type() -> Rc<Node> {
 }
 
 pub fn inferred_to_node(inferred: Rc<InferredNode>) -> Option<Rc<Node>> {
-    match (*inferred.clone()).clone() {
+    match (*inferred.as_ref()).clone() {
         crate::v1_std_core::InferredNode::Resolved { node: n, .. } => Some(n.clone()),
         crate::v1_std_core::InferredNode::CompilerError { .. } => std::option::Option::None,
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => std::option::Option::None,
@@ -164,7 +164,7 @@ pub fn inferred_to_node(inferred: Rc<InferredNode>) -> Option<Rc<Node>> {
 }
 
 pub fn is_compiler_error(inferred: Rc<InferredNode>) -> bool {
-    match (*inferred.clone()).clone() {
+    match *(inferred.as_ref()) {
         crate::v1_std_core::InferredNode::Resolved { node: _, .. } => false,
         crate::v1_std_core::InferredNode::CompilerError { .. } => true,
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => false,
@@ -373,7 +373,7 @@ pub enum MatchPattern {
 }
 
 pub fn match_pattern_is_irrefutable(pattern: Rc<MatchPattern>) -> bool {
-    match (*pattern.clone()).clone() {
+    match *(pattern.as_ref()) {
         crate::v1_std_core::MatchPattern::Wildcard => true,
         crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
         crate::v1_std_core::MatchPattern::VariantPattern { .. } => false,
@@ -924,7 +924,7 @@ pub struct ErrorDAG {
 pub fn occurrence_transport_refusal_diagnostic_span(
     refusal: Rc<OccurrenceTransportRefusal>,
 ) -> Option<Rc<SourceSpan>> {
-    match (*refusal.clone()).clone() {
+    match (*refusal.as_ref()).clone() {
     crate::std_occurrence_identity::OccurrenceTransportRefusal::MissingAuthoredOccurrenceIdentity { diagnostic_span: span, .. } => Some(span.clone()),
     crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateAuthoredOccurrenceIdentity { diagnostic_span: span, .. } => Some(span.clone()),
     crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateSuppliedCandidateIdentity { diagnostic_span: span, .. } => Some(span.clone()),
@@ -937,7 +937,7 @@ pub fn occurrence_transport_refusal_diagnostic_span(
 pub fn occurrence_transport_refusal_diagnostic_message(
     refusal: Rc<OccurrenceTransportRefusal>,
 ) -> String {
-    match (*refusal.clone()).clone() {
+    match (*refusal.as_ref()).clone() {
     crate::std_occurrence_identity::OccurrenceTransportRefusal::MissingAuthoredOccurrenceIdentity { diagnostic_span: _, .. } => "occurrence transport refused: missing authored occurrence identity".to_string(),
     crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateAuthoredOccurrenceIdentity { occurrence, .. } => ["occurrence transport refused: duplicate authored occurrence identity ", ((occurrence.value.clone()).to_string()).as_str()].concat(),
     crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateSuppliedCandidateIdentity { occurrence, .. } => ["occurrence binding refused: duplicate supplied candidate identity ", ((occurrence.value.clone()).to_string()).as_str()].concat(),
@@ -948,7 +948,7 @@ pub fn occurrence_transport_refusal_diagnostic_message(
 }
 
 pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
         crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { span: s, .. } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::MissingExport { span: s, .. } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition {
@@ -1186,7 +1186,7 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
 }
 
 pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
     crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { module_path: m, importing_module: i, .. } => ["unresolved import: module '", (m).as_str(), "' not found (imported by '", (i).as_str(), "')"].concat(),
     crate::v1_std_core::CompilerDiagnostic::MissingExport { name: n, module_path: m, importing_module: i, .. } => ["name '", (n).as_str(), "' not found in module '", (m).as_str(), "' (imported by '", (i).as_str(), "')"].concat(),
     crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition { name: n, module_path: m, importing_module: i, .. } => ["import of '", (n).as_str(), "' from module '", (m).as_str(), "' is discarded: '", (i).as_str(), "' also defines '", (n).as_str(), "' at module scope, and the LOCAL DEFINITION binds every bare use of the name. The import you wrote is not the binding you get. Qualify the call as '", (m).as_str(), ".", (n).as_str(), "(...)' to reach the imported one, or rename one of the two."].concat(),
@@ -1296,7 +1296,7 @@ pub struct FrontierOccurrenceKey {
 pub fn diagnostic_frontier_occurrence_key(
     d: Rc<CompilerDiagnostic>,
 ) -> Option<Rc<FrontierOccurrenceKey>> {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
         crate::v1_std_core::CompilerDiagnostic::ReceiverTypeUnestablished { method: m, .. } => {
             Some(Rc::new(FrontierOccurrenceKey {
                 method: m.clone(),
@@ -1337,7 +1337,7 @@ pub fn typecheck_notice() -> Rc<DiagnosticDisposition> {
 }
 
 pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposition> {
-    match (*d.clone()).clone() {
+    match (*d.as_ref()).clone() {
     crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { .. } => blocking_error(),
     crate::v1_std_core::CompilerDiagnostic::MissingExport { .. } => blocking_error(),
     crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => blocking_error(),
@@ -1455,7 +1455,7 @@ pub fn where_refinement_deferral_reason_scaffold_note() -> Rc<DissolutionConditi
 }
 
 pub fn is_interpreter_blocking_diagnostic(d: Rc<CompilerDiagnostic>) -> bool {
-    match (*diagnostic_disposition(d).gate.clone()).clone() {
+    match *(diagnostic_disposition(d).gate) {
         crate::v1_std_core::DiagnosticGateDisposition::GateBlocking => true,
         crate::v1_std_core::DiagnosticGateDisposition::GateAdvisoryTypecheck => false,
         crate::v1_std_core::DiagnosticGateDisposition::GateRenderedUncounted {
@@ -1465,7 +1465,7 @@ pub fn is_interpreter_blocking_diagnostic(d: Rc<CompilerDiagnostic>) -> bool {
 }
 
 pub fn is_discovery_corpus_advisory_typecheck_diagnostic(d: Rc<CompilerDiagnostic>) -> bool {
-    match (*diagnostic_disposition(d).gate.clone()).clone() {
+    match *(diagnostic_disposition(d).gate) {
         crate::v1_std_core::DiagnosticGateDisposition::GateBlocking => false,
         crate::v1_std_core::DiagnosticGateDisposition::GateAdvisoryTypecheck => true,
         crate::v1_std_core::DiagnosticGateDisposition::GateRenderedUncounted {
@@ -2369,7 +2369,7 @@ pub fn function_size_effects() -> Rc<HashMap<String, Rc<FunctionSizeEffect>>> {
 
 pub fn is_tree_size_preserving(func_name: String) -> bool {
     match v1_rt::lookup(&function_size_effects(), func_name.clone()) {
-        Some(effect) => match (*effect.clone()).clone() {
+        Some(effect) => match *(effect.as_ref()) {
             crate::v1_std_core::FunctionSizeEffect::TreeSizePreserving => true,
             crate::v1_std_core::FunctionSizeEffect::PropertyContraction {
                 domain_size: _, ..
@@ -2382,7 +2382,7 @@ pub fn is_tree_size_preserving(func_name: String) -> bool {
 
 pub fn is_tree_size_reducing(func_name: String) -> bool {
     match v1_rt::lookup(&function_size_effects(), func_name.clone()) {
-        Some(effect) => match (*effect.clone()).clone() {
+        Some(effect) => match *(effect.as_ref()) {
             crate::v1_std_core::FunctionSizeEffect::TreeSizeReducing => true,
             _ => false,
         },
@@ -2392,7 +2392,7 @@ pub fn is_tree_size_reducing(func_name: String) -> bool {
 
 pub fn is_property_contraction(func_name: String) -> bool {
     match v1_rt::lookup(&function_size_effects(), func_name.clone()) {
-        Some(effect) => match (*effect.clone()).clone() {
+        Some(effect) => match *(effect.as_ref()) {
             crate::v1_std_core::FunctionSizeEffect::PropertyContraction {
                 domain_size: _, ..
             } => true,
@@ -2619,7 +2619,7 @@ pub fn admit_callers_entry_uninterpretable_spans(
         entries
             .iter()
             .cloned()
-            .map(|e| match (*e.clone()).clone() {
+            .map(|e| match (*e.as_ref()).clone() {
                 crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
                     coords: _,
                     ..
@@ -2641,7 +2641,7 @@ pub fn admit_callers_entry_coords(
         entries
             .iter()
             .cloned()
-            .map(|e| match (*e.clone()).clone() {
+            .map(|e| match (*e.as_ref()).clone() {
                 crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
                     coords: c,
                     ..
@@ -2707,7 +2707,7 @@ pub fn field_access_field_at(
 }
 
 pub fn expr_field_access_summary(texpr: Rc<Node>) -> Option<Rc<FieldSummary>> {
-    match (*texpr.expr_data.clone()).clone() {
+    match (*texpr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprFieldAccess { summary: s, .. } => s.clone(),
         _ => std::option::Option::None,
     }
@@ -2723,33 +2723,31 @@ pub fn field_access_spine(
     texpr: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<FieldAccessSpine>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprVar {
-                binding_kind: _, ..
-            } => {
-                let name = expr_var_name_at(texpr.clone(), source_indices.clone());
-                Some(Rc::new(FieldAccessSpine {
-                    root: name.clone(),
-                    dotted: name.clone(),
-                }))
-            }
-            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
-                match field_access_spine(field_access_base(texpr.clone()), source_indices.clone()) {
-                    Some(base_spine) => Some(Rc::new(FieldAccessSpine {
-                        root: base_spine.root.clone(),
-                        dotted: [
-                            (base_spine.dotted.clone()).as_str(),
-                            ".",
-                            (field_access_field_at(texpr.clone(), source_indices.clone())).as_str(),
-                        ]
-                        .concat(),
-                    })),
-                    std::option::Option::None => std::option::Option::None,
-                }
-            }
-            _ => std::option::Option::None,
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(texpr.expr_data) {
+        crate::v1_std_core::ExprData::ExprVar {
+            binding_kind: _, ..
+        } => {
+            let name = expr_var_name_at(texpr.clone(), source_indices.clone());
+            Some(Rc::new(FieldAccessSpine {
+                root: name.clone(),
+                dotted: name.clone(),
+            }))
         }
+        crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+            match field_access_spine(field_access_base(texpr.clone()), source_indices.clone()) {
+                Some(base_spine) => Some(Rc::new(FieldAccessSpine {
+                    root: base_spine.root.clone(),
+                    dotted: [
+                        (base_spine.dotted.clone()).as_str(),
+                        ".",
+                        (field_access_field_at(texpr.clone(), source_indices.clone())).as_str(),
+                    ]
+                    .concat(),
+                })),
+                std::option::Option::None => std::option::Option::None,
+            }
+        }
+        _ => std::option::Option::None,
     })
 }
 
@@ -2776,7 +2774,7 @@ pub fn expr_method_name_at(
 }
 
 pub fn expr_method_call_semantics(texpr: Rc<Node>) -> Option<Rc<MethodSemantics>> {
-    match (*texpr.expr_data.clone()).clone() {
+    match (*texpr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprMethodCall {
             method_semantics: ms,
             ..
@@ -3240,15 +3238,15 @@ pub fn find_property_string(
 
 pub fn expr_literal_int_optional(expr: Rc<Node>) -> Option<i64> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*expr.expr_data.clone()).clone() {
+        match (*expr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
-                match (*lit.clone()).clone() {
+                match (*lit.as_ref()).clone() {
                     crate::std_syntax::LiteralValue::LitInt { value: v, .. } => Some(v.clone()),
                     _ => std::option::Option::None,
                 }
             }
             crate::v1_std_core::ExprData::ExprElaboratedLiteral { value: lit, .. } => {
-                match (*lit.clone()).clone() {
+                match (*lit.as_ref()).clone() {
                     crate::std_syntax::LiteralValue::LitInt { value: v, .. } => Some(v.clone()),
                     _ => std::option::Option::None,
                 }
@@ -3266,9 +3264,9 @@ pub fn expr_literal_int_optional(expr: Rc<Node>) -> Option<i64> {
 }
 
 pub fn expr_literal_string_optional(expr: Rc<Node>) -> Option<String> {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
-            match (*lit.clone()).clone() {
+            match (*lit.as_ref()).clone() {
                 crate::std_syntax::LiteralValue::LitStr { value: v, .. } => Some(v.clone()),
                 _ => std::option::Option::None,
             }
@@ -3278,9 +3276,9 @@ pub fn expr_literal_string_optional(expr: Rc<Node>) -> Option<String> {
 }
 
 pub fn expr_literal_symbol_optional(expr: Rc<Node>) -> Option<String> {
-    match (*expr.expr_data.clone()).clone() {
+    match (*expr.expr_data).clone() {
         crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
-            match (*lit.clone()).clone() {
+            match (*lit.as_ref()).clone() {
                 crate::std_syntax::LiteralValue::LitSymbol { value: v, .. } => Some(v.clone()),
                 _ => std::option::Option::None,
             }
@@ -3293,9 +3291,9 @@ pub fn expr_is_any_literal(mut __tco_loop_expr: Rc<Node>) -> bool {
     {
         loop {
             let expr = __tco_loop_expr;
-            match (*expr.expr_data.clone()).clone() {
+            match (*expr.expr_data).clone() {
                 crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
-                    match (*lit.clone()).clone() {
+                    match *(lit.as_ref()) {
                         crate::std_syntax::LiteralValue::LitNull => {
                             break false;
                         }
@@ -3323,7 +3321,7 @@ pub fn expr_is_any_literal(mut __tco_loop_expr: Rc<Node>) -> bool {
 }
 
 pub fn record_lit_expr_optional(expr: Rc<Node>) -> Option<Rc<Node>> {
-    match (*expr.expr_data.clone()).clone() {
+    match *(expr.expr_data) {
         crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => Some(expr.clone()),
         _ => std::option::Option::None,
     }
@@ -3673,21 +3671,19 @@ pub fn expr_has_self_call(
     fn_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                if (expr_call_func_at(texpr.clone(), source_indices.clone()) == fn_name.clone()) {
-                    true
-                } else {
-                    texpr.children.clone().iter().cloned().any(|child| {
-                        expr_has_self_call(child.clone(), fn_name.clone(), source_indices.clone())
-                    })
-                }
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(texpr.expr_data) {
+        crate::v1_std_core::ExprData::ExprCall { .. } => {
+            if (expr_call_func_at(texpr.clone(), source_indices.clone()) == fn_name.clone()) {
+                true
+            } else {
+                texpr.children.clone().iter().cloned().any(|child| {
+                    expr_has_self_call(child.clone(), fn_name.clone(), source_indices.clone())
+                })
             }
-            _ => texpr.children.clone().iter().cloned().any(|child| {
-                expr_has_self_call(child.clone(), fn_name.clone(), source_indices.clone())
-            }),
         }
+        _ => texpr.children.clone().iter().cloned().any(|child| {
+            expr_has_self_call(child.clone(), fn_name.clone(), source_indices.clone())
+        }),
     })
 }
 
@@ -3697,22 +3693,11 @@ pub fn expr_has_non_tail_self_call(
     in_tail: bool,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                if (expr_call_func_at(texpr.clone(), source_indices.clone()) == fn_name.clone()) {
-                    if (in_tail.clone() == false) {
-                        true
-                    } else {
-                        texpr.children.clone().iter().cloned().any(|child| {
-                            expr_has_non_tail_self_call(
-                                child.clone(),
-                                fn_name.clone(),
-                                false,
-                                source_indices.clone(),
-                            )
-                        })
-                    }
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(texpr.expr_data) {
+        crate::v1_std_core::ExprData::ExprCall { .. } => {
+            if (expr_call_func_at(texpr.clone(), source_indices.clone()) == fn_name.clone()) {
+                if (in_tail.clone() == false) {
+                    true
                 } else {
                     texpr.children.clone().iter().cloned().any(|child| {
                         expr_has_non_tail_self_call(
@@ -3723,14 +3708,7 @@ pub fn expr_has_non_tail_self_call(
                         )
                     })
                 }
-            }
-            crate::v1_std_core::ExprData::ExprError { .. } => false,
-            crate::v1_std_core::ExprData::ExprVar {
-                binding_kind: _, ..
-            } => false,
-            crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => false,
-            crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => false,
-            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+            } else {
                 texpr.children.clone().iter().cloned().any(|child| {
                     expr_has_non_tail_self_call(
                         child.clone(),
@@ -3740,146 +3718,162 @@ pub fn expr_has_non_tail_self_call(
                     )
                 })
             }
-            crate::v1_std_core::ExprData::ExprMethodCall {
-                method_semantics: _,
-                ..
-            } => texpr.children.clone().iter().cloned().any(|child| {
+        }
+        crate::v1_std_core::ExprData::ExprError { .. } => false,
+        crate::v1_std_core::ExprData::ExprVar {
+            binding_kind: _, ..
+        } => false,
+        crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => false,
+        crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => false,
+        crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+            texpr.children.clone().iter().cloned().any(|child| {
                 expr_has_non_tail_self_call(
                     child.clone(),
                     fn_name.clone(),
                     false,
                     source_indices.clone(),
                 )
-            }),
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond_bad = expr_has_non_tail_self_call(
-                    if_condition(texpr.clone()),
-                    fn_name.clone(),
-                    false,
-                    source_indices.clone(),
-                );
-                let then_bad = expr_has_non_tail_self_call(
-                    if_then_branch(texpr.clone()),
+            })
+        }
+        crate::v1_std_core::ExprData::ExprMethodCall {
+            method_semantics: _,
+            ..
+        } => texpr.children.clone().iter().cloned().any(|child| {
+            expr_has_non_tail_self_call(
+                child.clone(),
+                fn_name.clone(),
+                false,
+                source_indices.clone(),
+            )
+        }),
+        crate::v1_std_core::ExprData::ExprIf => {
+            let cond_bad = expr_has_non_tail_self_call(
+                if_condition(texpr.clone()),
+                fn_name.clone(),
+                false,
+                source_indices.clone(),
+            );
+            let then_bad = expr_has_non_tail_self_call(
+                if_then_branch(texpr.clone()),
+                fn_name.clone(),
+                in_tail.clone(),
+                source_indices.clone(),
+            );
+            let else_bad = match if_else_branch(texpr.clone()) {
+                Some(e) => expr_has_non_tail_self_call(
+                    e.clone(),
                     fn_name.clone(),
                     in_tail.clone(),
                     source_indices.clone(),
-                );
-                let else_bad = match if_else_branch(texpr.clone()) {
-                    Some(e) => expr_has_non_tail_self_call(
-                        e.clone(),
+                ),
+                std::option::Option::None => false,
+            };
+            ((cond_bad.clone() || then_bad.clone()) || else_bad.clone())
+        }
+        crate::v1_std_core::ExprData::ExprMatch => {
+            let scrut_bad = expr_has_non_tail_self_call(
+                match_scrutinee(texpr.clone()),
+                fn_name.clone(),
+                false,
+                source_indices.clone(),
+            );
+            let arms_bad = match_arm_nodes(texpr.clone())
+                .iter()
+                .cloned()
+                .any(|arm_node| {
+                    expr_has_non_tail_self_call(
+                        arm_body(arm_node.clone()),
                         fn_name.clone(),
                         in_tail.clone(),
                         source_indices.clone(),
-                    ),
-                    std::option::Option::None => false,
-                };
-                ((cond_bad.clone() || then_bad.clone()) || else_bad.clone())
-            }
-            crate::v1_std_core::ExprData::ExprMatch => {
-                let scrut_bad = expr_has_non_tail_self_call(
-                    match_scrutinee(texpr.clone()),
+                    )
+                });
+            (scrut_bad.clone() || arms_bad.clone())
+        }
+        crate::v1_std_core::ExprData::ExprLet => {
+            let val_bad = expr_has_non_tail_self_call(
+                let_value(texpr.clone()),
+                fn_name.clone(),
+                false,
+                source_indices.clone(),
+            );
+            let body_bad = match let_body(texpr.clone()) {
+                Some(b) => expr_has_non_tail_self_call(
+                    b.clone(),
                     fn_name.clone(),
-                    false,
+                    in_tail.clone(),
                     source_indices.clone(),
-                );
-                let arms_bad = match_arm_nodes(texpr.clone())
-                    .iter()
-                    .cloned()
-                    .any(|arm_node| {
+                ),
+                std::option::Option::None => false,
+            };
+            (val_bad.clone() || body_bad.clone())
+        }
+        crate::v1_std_core::ExprData::ExprBlock => {
+            let ss = texpr.children.clone();
+            let ss_count = (ss.clone().len() as i64);
+            if (ss_count.clone() == 0) {
+                false
+            } else {
+                {
+                    let init_bad = {
+                        let mut __result = std::vec::Vec::new();
+                        for p in ss.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
+                            if (p.0.clone() < v1_rt::int_sub(ss_count.clone(), 1)) {
+                                __result.push(p);
+                            }
+                        }
+                        __result
+                    }
+                    .into_iter()
+                    .any(|p| {
                         expr_has_non_tail_self_call(
-                            arm_body(arm_node.clone()),
+                            p.1.clone(),
                             fn_name.clone(),
-                            in_tail.clone(),
+                            false,
                             source_indices.clone(),
                         )
                     });
-                (scrut_bad.clone() || arms_bad.clone())
-            }
-            crate::v1_std_core::ExprData::ExprLet => {
-                let val_bad = expr_has_non_tail_self_call(
-                    let_value(texpr.clone()),
-                    fn_name.clone(),
-                    false,
-                    source_indices.clone(),
-                );
-                let body_bad = match let_body(texpr.clone()) {
-                    Some(b) => expr_has_non_tail_self_call(
-                        b.clone(),
-                        fn_name.clone(),
-                        in_tail.clone(),
-                        source_indices.clone(),
-                    ),
-                    std::option::Option::None => false,
-                };
-                (val_bad.clone() || body_bad.clone())
-            }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                let ss = texpr.children.clone();
-                let ss_count = (ss.clone().len() as i64);
-                if (ss_count.clone() == 0) {
-                    false
-                } else {
-                    {
-                        let init_bad = {
-                            let mut __result = std::vec::Vec::new();
-                            for p in ss.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
-                                if (p.0.clone() < v1_rt::int_sub(ss_count.clone(), 1)) {
-                                    __result.push(p);
-                                }
-                            }
-                            __result
-                        }
-                        .into_iter()
-                        .any(|p| {
-                            expr_has_non_tail_self_call(
-                                p.1.clone(),
-                                fn_name.clone(),
-                                false,
-                                source_indices.clone(),
-                            )
-                        });
-                        let last_bad = match ss.clone().last().cloned() {
-                            Some(last_expr) => expr_has_non_tail_self_call(
-                                last_expr.clone(),
-                                fn_name.clone(),
-                                in_tail.clone(),
-                                source_indices.clone(),
-                            ),
-                            std::option::Option::None => false,
-                        };
-                        (init_bad.clone() || last_bad.clone())
-                    }
+                    let last_bad = match ss.clone().last().cloned() {
+                        Some(last_expr) => expr_has_non_tail_self_call(
+                            last_expr.clone(),
+                            fn_name.clone(),
+                            in_tail.clone(),
+                            source_indices.clone(),
+                        ),
+                        std::option::Option::None => false,
+                    };
+                    (init_bad.clone() || last_bad.clone())
                 }
             }
-            crate::v1_std_core::ExprData::ExprReturn => {
-                texpr.children.clone().iter().cloned().any(|child| {
-                    expr_has_non_tail_self_call(
-                        child.clone(),
-                        fn_name.clone(),
-                        true,
-                        source_indices.clone(),
-                    )
-                })
-            }
-            crate::v1_std_core::ExprData::NoExprData => {
-                texpr.children.clone().iter().cloned().any(|child| {
-                    expr_has_non_tail_self_call(
-                        child.clone(),
-                        fn_name.clone(),
-                        in_tail.clone(),
-                        source_indices.clone(),
-                    )
-                })
-            }
-            _ => texpr.children.clone().iter().cloned().any(|child| {
+        }
+        crate::v1_std_core::ExprData::ExprReturn => {
+            texpr.children.clone().iter().cloned().any(|child| {
                 expr_has_non_tail_self_call(
                     child.clone(),
                     fn_name.clone(),
-                    false,
+                    true,
                     source_indices.clone(),
                 )
-            }),
+            })
         }
+        crate::v1_std_core::ExprData::NoExprData => {
+            texpr.children.clone().iter().cloned().any(|child| {
+                expr_has_non_tail_self_call(
+                    child.clone(),
+                    fn_name.clone(),
+                    in_tail.clone(),
+                    source_indices.clone(),
+                )
+            })
+        }
+        _ => texpr.children.clone().iter().cloned().any(|child| {
+            expr_has_non_tail_self_call(
+                child.clone(),
+                fn_name.clone(),
+                false,
+                source_indices.clone(),
+            )
+        }),
     })
 }
 
@@ -4335,7 +4329,7 @@ pub fn type_reference_declaration_identity(n: Rc<Node>) -> Rc<TypeReferenceIdent
 }
 
 pub fn provenance_reported_file(p: Rc<TypeDeclarationProvenance>) -> String {
-    match (*p.clone()).clone() {
+    match (*p.as_ref()).clone() {
         crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
             f.clone()
         }
@@ -4635,7 +4629,7 @@ pub fn locate_span(
 }
 
 pub fn unlocated_cause_phrase(cause: Rc<UnlocatedCause>) -> String {
-    match (*cause.clone()).clone() {
+    match *(cause.as_ref()) {
         crate::v1_std_core::UnlocatedCause::FileHasNoLexemes { file: _, .. } => {
             "file has no lexemes)".to_string()
         }
@@ -4652,7 +4646,7 @@ pub fn unlocated_cause_phrase(cause: Rc<UnlocatedCause>) -> String {
 }
 
 pub fn unlocated_cause_file(cause: Rc<UnlocatedCause>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
         crate::v1_std_core::UnlocatedCause::FileHasNoLexemes { file: file, .. } => file.clone(),
         crate::v1_std_core::UnlocatedCause::NoSourceIndex { file: file, .. } => file.clone(),
         crate::v1_std_core::UnlocatedCause::SpanOutsideIndexedSource { file: file, .. } => {
@@ -4672,7 +4666,7 @@ pub fn render_span_location(
 }
 
 pub fn render_span_location_of(location: Rc<SpanLocation>) -> String {
-    match (*location.clone()).clone() {
+    match (*location.as_ref()).clone() {
         crate::v1_std_core::SpanLocation::Located { at: at, .. } => [
             (at.file.clone()).as_str(),
             ([

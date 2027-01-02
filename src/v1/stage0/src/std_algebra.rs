@@ -724,7 +724,7 @@ pub fn template_param_position(
 }
 
 pub fn template_step_position(t: Rc<AlgebraFieldTemplate>) -> Option<i64> {
-    template_param_position(t, |p| match (*p.clone()).clone() {
+    template_param_position(t, |p| match *(p.as_ref()) {
         crate::std_algebra::AlgebraTypeTemplate::CallableOf { .. } => true,
         crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => false,
         crate::std_algebra::AlgebraTypeTemplate::ReceiverElement => false,
@@ -752,7 +752,7 @@ pub fn template_accumulator_position(t: Rc<AlgebraFieldTemplate>) -> Option<i64>
             std::option::Option::None,
             |acc: _, p: Rc<AlgebraTypeTemplate>| match acc.clone() {
                 Some(_) => acc.clone(),
-                std::option::Option::None => match (*p.clone()).clone() {
+                std::option::Option::None => match (*p.as_ref()).clone() {
                     crate::std_algebra::AlgebraTypeTemplate::CallableOf {
                         return_type: r, ..
                     } => Some(r.clone()),
@@ -798,7 +798,7 @@ pub fn template_accumulator_position(t: Rc<AlgebraFieldTemplate>) -> Option<i64>
                 if (acc_type.clone() == Rc::new(AlgebraTypeTemplate::ReceiverSelf)) {
                     std::option::Option::None
                 } else {
-                    template_param_position(t.clone(), |p| match (*p.clone()).clone() {
+                    template_param_position(t.clone(), |p| match *(p.as_ref()) {
                         crate::std_algebra::AlgebraTypeTemplate::CallableOf { .. } => false,
                         crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
                             (p.clone() == acc_type.clone())
@@ -1069,7 +1069,7 @@ pub fn algebra_carriers() -> Rc<Vec<Rc<AlgebraCarrier>>> {
 }
 
 pub fn carrier_spelling_row_present(m: Rc<CarrierRowMembership>) -> bool {
-    match (*m.clone()).clone() {
+    match *(m.as_ref()) {
         crate::std_algebra::CarrierRowMembership::RowPresent => true,
         crate::std_algebra::CarrierRowMembership::RowAbsent { reason: _, .. } => false,
     }
@@ -2828,7 +2828,7 @@ pub fn list_at_reference<T: Clone>(xs: Rc<FreeMonoid<T>>, index: i64) -> Option<
         Rc::new(ListAtLookup::ListAtMissing {
             remaining: index.clone(),
         }),
-        |acc, item| match (*acc.clone()).clone() {
+        |acc, item| match (*acc.as_ref()).clone() {
             crate::std_algebra::ListAtLookup::ListAtFound { value: _, .. } => acc.clone(),
             crate::std_algebra::ListAtLookup::ListAtMissing { remaining: r, .. } => {
                 if (r.clone() == 0) {

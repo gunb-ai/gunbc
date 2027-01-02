@@ -21,7 +21,7 @@ pub fn exit_failure(reason: String) -> Rc<ProcessExit> {
 }
 
 pub fn exit_ok(e: Rc<ProcessExit>) -> bool {
-    match (*e.clone()).clone() {
+    match (*e.as_ref()).clone() {
         crate::std_process::ProcessExit::ExitSuccess => true,
         crate::std_process::ProcessExit::ExitFailure { code, reason, .. } => false,
     }

@@ -302,7 +302,7 @@ pub fn parse_cgroup_memory_events_systemd_property(raw: String) -> Rc<CgroupMemo
 }
 
 pub fn cgroup_memory_events_wire(reading: Rc<CgroupMemoryEventsReading>) -> String {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryEventsReading::CgroupMemoryEventsObserved { counters: c, .. } => Rc::new(vec!["low=".to_string(), crate::std_nat::nat_to_decimal_string(c.low.clone()), " high=".to_string(), crate::std_nat::nat_to_decimal_string(c.high.clone()), " max=".to_string(), crate::std_nat::nat_to_decimal_string(c.max.clone()), " oom=".to_string(), crate::std_nat::nat_to_decimal_string(c.oom.clone()), " oom_kill=".to_string(), crate::std_nat::nat_to_decimal_string(c.oom_kill.clone())]).join(&"".to_string()),
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryEventsReading::CgroupMemoryEventsUnreadable { detail: d, .. } => ["unreadable(", (d).as_str(), ")"].concat(),
 }
@@ -330,7 +330,7 @@ pub fn parse_cgroup_memory_limit(body: String) -> Rc<CgroupMemoryLimitValue> {
 }
 
 pub fn cgroup_memory_limit_kernel_text(v: Rc<CgroupMemoryLimitValue>) -> String {
-    match (*v.clone()).clone() {
+    match (*v.as_ref()).clone() {
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryLimitValue::CgroupMemoryLimited { bytes: b, .. } => crate::std_nat::nat_to_decimal_string(crate::std_measure::byte_size_count(b.clone())),
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryLimitValue::CgroupMemoryUnlimited => "max".to_string(),
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryLimitValue::CgroupMemoryLimitUnparseable { body: x, .. } => x.clone(),
@@ -390,8 +390,8 @@ pub enum CgroupHardMemoryLimit {
 }
 
 pub fn cgroup_level_hard_limit(level: Rc<CgroupMemoryLevel>) -> Rc<CgroupHardMemoryLimit> {
-    match (*level.clone()).clone() {
-    crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryLevel::CgroupMemoryLevelRead { dir: d, max: m, .. } => match (*m.clone()).clone() {
+    match (*level.as_ref()).clone() {
+    crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryLevel::CgroupMemoryLevelRead { dir: d, max: m, .. } => match (*m.as_ref()).clone() {
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryLimitValue::CgroupMemoryLimited { bytes: b, .. } => Rc::new(CgroupHardMemoryLimit::CgroupHardLimitBinds {
     dir: d.clone(),
     bytes: b.clone(),
@@ -408,9 +408,9 @@ pub fn cgroup_tighter_hard_limit(
     a: Rc<CgroupHardMemoryLimit>,
     b: Rc<CgroupHardMemoryLimit>,
 ) -> Rc<CgroupHardMemoryLimit> {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
     crate::extdeps_linux_cgroup_v2_memory::CgroupHardMemoryLimit::CgroupNoHardLimit => b.clone(),
-    crate::extdeps_linux_cgroup_v2_memory::CgroupHardMemoryLimit::CgroupHardLimitBinds { bytes: x, .. } => match (*b.clone()).clone() {
+    crate::extdeps_linux_cgroup_v2_memory::CgroupHardMemoryLimit::CgroupHardLimitBinds { bytes: x, .. } => match (*b.as_ref()).clone() {
     crate::extdeps_linux_cgroup_v2_memory::CgroupHardMemoryLimit::CgroupNoHardLimit => a.clone(),
     crate::extdeps_linux_cgroup_v2_memory::CgroupHardMemoryLimit::CgroupHardLimitBinds { bytes: y, .. } => if (crate::std_measure::byte_size_count(y.clone()) < crate::std_measure::byte_size_count(x.clone())) {
         b.clone()
@@ -693,7 +693,7 @@ pub fn cgroup_body_echo(body: String) -> String {
 }
 
 pub fn cgroup_memory_read_refusal_text(refusal: Rc<CgroupMemoryReadRefusal>) -> String {
-    match (*refusal.clone()).clone() {
+    match (*refusal.as_ref()).clone() {
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryReadRefusal::CgroupFileUnreadable { path: p, cause: c, .. } => Rc::new(vec!["CgroupFileUnreadable — ".to_string(), p.clone(), ": ".to_string(), c.clone()]).join(&"".to_string()),
     crate::extdeps_linux_cgroup_v2_memory::CgroupMemoryReadRefusal::CgroupValueUnparseable { file: f, body: b, .. } => Rc::new(vec!["CgroupValueUnparseable — ".to_string(), f.clone(), " held \"".to_string(), cgroup_body_echo(b.clone()), "\"".to_string()]).join(&"".to_string()),
 }
@@ -704,7 +704,7 @@ pub fn cgroup_file_refusal(
     name: String,
     read: Rc<CgroupFileRead>,
 ) -> Rc<CgroupMemoryReadRefusal> {
-    match (*read.clone()).clone() {
+    match (*read.as_ref()).clone() {
         crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead::CgroupFileIOFailed {
             cause: c,
             ..
@@ -1057,7 +1057,7 @@ pub fn cgroup_memory_stat_field(body: String, key: String) -> String {
 }
 
 pub fn cgroup_limit_display(read: Rc<CgroupFileRead>) -> String {
-    match (*read.clone()).clone() {
+    match (*read.as_ref()).clone() {
         crate::extdeps_linux_cgroup_v2_memory::CgroupFileRead::CgroupFileBody {
             body: body,
             ..

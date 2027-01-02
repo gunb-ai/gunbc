@@ -461,7 +461,7 @@ pub fn module_exposure_declaration_missing_path_refusal(
         declaration.occurrence.value.clone(),
     ) {
         std::option::Option::None => std::option::Option::None,
-        Some(exposure) => match (*exposure.clone()).clone() {
+        Some(exposure) => match *(exposure.as_ref()) {
             crate::std_occurrence_binding_candidates::DeclarationExposure::ModuleExposure {
                 module: _,
                 ..
@@ -666,7 +666,7 @@ pub fn declaration_exposed_on_reference_chain(
 ) -> bool {
     match exposure_of_occurrence(exposure_by_occurrence, declaration.occurrence.clone()) {
         std::option::Option::None => false,
-        Some(exposure) => match (*exposure.clone()).clone() {
+        Some(exposure) => match (*exposure.as_ref()).clone() {
             crate::std_occurrence_binding_candidates::DeclarationExposure::LexicalExposure {
                 exposing_scope: exposing_scope,
                 ..
@@ -746,7 +746,7 @@ pub fn declarations_by_name_build(
     {
         let fold_result = declarations.iter().cloned().fold(Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldReady {
     by_name: v1_rt::rc_empty_map::<_, _>(),
-}), |acc: Rc<DeclarationsByNameFold>, declaration: Rc<DeclarationOccurrence>| match (*acc.clone()).clone() {
+}), |acc: Rc<DeclarationsByNameFold>, declaration: Rc<DeclarationOccurrence>| match (*acc.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::DeclarationsByNameFold::DeclarationsByNameFoldMissing { occurrence: _, .. } => acc.clone(),
     crate::std_occurrence_binding_candidates::DeclarationsByNameFold::DeclarationsByNameFoldReady { by_name: by_name, .. } => match v1_rt::map_get(&entries_by_id, declaration.occurrence.value.clone()) {
     std::option::Option::None => Rc::new(DeclarationsByNameFold::DeclarationsByNameFoldMissing {
@@ -757,7 +757,7 @@ pub fn declarations_by_name_build(
 }),
 },
 });
-        match (*fold_result.clone()).clone() {
+        match (*fold_result.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::DeclarationsByNameFold::DeclarationsByNameFoldReady { by_name: by_name, .. } => Rc::new(DeclarationsByNameBuild::DeclarationsByNameReady {
     by_name: by_name.clone(),
 }),
@@ -1022,7 +1022,7 @@ pub fn bound_reference_population_fold_step(
     acc: Rc<BoundReferencePopulationBuild>,
     projection: Rc<ReferenceBindingProjection>,
 ) -> Rc<BoundReferencePopulationBuild> {
-    match (*projection.clone()).clone() {
+    match (*projection.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionBound { provider: provider, .. } => { let (__rb_next, mut __rb_h) = (BoundReferencePopulationBuild { providers_reversed: v1_rt::concat(Rc::new(vec![provider.clone()]), acc.providers_reversed.clone()), first_failure: acc.first_failure.clone(), more_failures_reversed: acc.more_failures_reversed.clone() }, acc); match Rc::get_mut(&mut __rb_h) { Some(__rb_p) => *__rb_p = __rb_next, None => __rb_h = Rc::new(__rb_next), } __rb_h },
     crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionUnbound { occurrence: _, .. } => match acc.first_failure.clone() {
     std::option::Option::None => { let (__rb_next, mut __rb_h) = (BoundReferencePopulationBuild { providers_reversed: acc.providers_reversed.clone(), first_failure: Some(projection.clone()), more_failures_reversed: acc.more_failures_reversed.clone() }, acc); match Rc::get_mut(&mut __rb_h) { Some(__rb_p) => *__rb_p = __rb_next, None => __rb_h = Rc::new(__rb_next), } __rb_h },
@@ -1103,7 +1103,7 @@ pub enum DirectModuleDependencyBuild {
 pub fn direct_module_dependencies_from_bound_population(
     population: Rc<BoundReferencePopulation>,
 ) -> Rc<DirectModuleDependencyBuild> {
-    match (*population.clone()).clone() {
+    match (*population.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::BoundReferencePopulation::AllReferencesBound { providers: providers, .. } => Rc::new(DirectModuleDependencyBuild::DirectModuleDependencyListReady {
     edges: direct_module_dependencies_from_providers(providers.clone()),
 }),
@@ -1356,7 +1356,7 @@ pub fn cross_file_binding_provenance_fold_step(
     {
         let projection =
             cross_file_binding_provenance_from_provider(provider, acc.module_files.clone());
-        match (*projection.clone()).clone() {
+        match (*projection.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::CrossFileBindingProvenanceProjection::CrossFileBindingProvenanceProjectionBound { provenance: provenance, .. } => { let (__rb_next, mut __rb_h) = (CrossFileBindingProvenanceBuild { module_files: acc.module_files.clone(), provenances_reversed: v1_rt::concat(Rc::new(vec![provenance.clone()]), acc.provenances_reversed.clone()), first_failure: acc.first_failure.clone(), more_failures_reversed: acc.more_failures_reversed.clone() }, acc); match Rc::get_mut(&mut __rb_h) { Some(__rb_p) => *__rb_p = __rb_next, None => __rb_h = Rc::new(__rb_next), } __rb_h },
     crate::std_occurrence_binding_candidates::CrossFileBindingProvenanceProjection::CrossFileBindingProvenanceProjectionFilePathMissing { module_path: _, .. } => match acc.first_failure.clone() {
     std::option::Option::None => { let (__rb_next, mut __rb_h) = (CrossFileBindingProvenanceBuild { module_files: acc.module_files.clone(), provenances_reversed: acc.provenances_reversed.clone(), first_failure: Some(projection.clone()), more_failures_reversed: acc.more_failures_reversed.clone() }, acc); match Rc::get_mut(&mut __rb_h) { Some(__rb_p) => *__rb_p = __rb_next, None => __rb_h = Rc::new(__rb_next), } __rb_h },
@@ -1370,7 +1370,7 @@ pub fn cross_file_binding_provenance_from_bound_population(
     population: Rc<BoundReferencePopulation>,
     module_files: Rc<HashMap<String, String>>,
 ) -> Rc<CrossFileBindingProvenancePopulation> {
-    match (*population.clone()).clone() {
+    match (*population.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::BoundReferencePopulation::ReferencePopulationRefused { .. } => Rc::new(CrossFileBindingProvenancePopulation::CrossFileBindingPopulationBindingRefused {
     population: population.clone(),
 }),
@@ -1537,7 +1537,7 @@ pub enum DirectFileDependencyBuild {
 pub fn direct_file_dependencies_from_cross_file_population(
     population: Rc<CrossFileBindingProvenancePopulation>,
 ) -> Rc<DirectFileDependencyBuild> {
-    match (*population.clone()).clone() {
+    match (*population.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::CrossFileBindingProvenancePopulation::AllCrossFileBindingsBound { provenances: provenances, .. } => Rc::new(DirectFileDependencyBuild::DirectFileDependencyListReady {
     dependencies: direct_file_dependencies_from_provenances(provenances.clone()),
 }),
@@ -1627,7 +1627,7 @@ pub fn reference_derived_dependency_binding_references(
     {
         let build = references.iter().cloned().fold(Rc::new(ReferenceDerivedDependencyBindingReferenceBuild {
     references_reversed: Rc::new(vec![]),
-}), |acc: Rc<ReferenceDerivedDependencyBindingReferenceBuild>, reference: Rc<ReferenceOccurrence>| match (*crate::std_occurrence_identity::occurrence_category_clause_e_dependency_inducing_verdict(reference.category.clone())).clone() {
+}), |acc: Rc<ReferenceDerivedDependencyBindingReferenceBuild>, reference: Rc<ReferenceOccurrence>| match *(crate::std_occurrence_identity::occurrence_category_clause_e_dependency_inducing_verdict(reference.category.clone())) {
     crate::std_occurrence_identity::OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing => Rc::new(ReferenceDerivedDependencyBindingReferenceBuild {
     references_reversed: v1_rt::concat(Rc::new(vec![reference.clone()]), acc.references_reversed.clone()),
 }),
@@ -1989,7 +1989,7 @@ pub fn rekey_occurrence_binding_inputs(
     state: module_paths_build.state.clone(),
 }), |acc: Rc<OccurrenceExposureRekeyBuild>, row: Rc<DeclarationExposureRow>| {
             let remapped_occ = remap_occurrence_id(row.occurrence.clone(), acc.state.clone());
-match (*row.exposure.clone()).clone() {
+match (*row.exposure).clone() {
     crate::std_occurrence_binding_candidates::DeclarationExposure::LexicalExposure { exposing_scope: exposing_scope, .. } => {
                 let remapped_scope = remap_containment_path(exposing_scope.clone(), remapped_occ.state.clone());
 Rc::new(OccurrenceExposureRekeyBuild {
@@ -2283,10 +2283,10 @@ pub enum AssembledClosureDependencyProjection {
 pub fn reference_derived_dependency_projection_for_assembled_closure(
     closure: Rc<AssembledCrossFileBindingClosure>,
 ) -> Rc<AssembledClosureDependencyProjection> {
-    match (*closure.clone()).clone() {
+    match (*closure.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused { refusal: refusal, .. } => Rc::new(AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionModulePathFileRefused {
-    refusal: match (*refusal.clone()).clone() {
+    refusal: match (*refusal.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosureRefusal::AssembledCrossFileBindingClosureModulePathFileRefused { refusal: module_refusal, .. } => module_refusal.clone(),
 },
 }),
@@ -2343,7 +2343,7 @@ pub fn reference_derived_provider_files_for_assembled_closure(
     closure: Rc<AssembledCrossFileBindingClosure>,
 ) -> Rc<ReferenceDerivedProviderFilesForAssembledClosure> {
     match (*reference_derived_dependency_projection_for_assembled_closure(closure)).clone() {
-    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.clone()).clone() {
+    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { file_dependencies: dependencies, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureReady {
     provider_files: Rc::new(dependencies.iter().map(|edge| edge.provider_file.clone()).collect::<Vec<_>>()),
 }),
@@ -2397,14 +2397,14 @@ pub enum ReferenceDerivedClauseEProduction {
 pub fn reference_derived_clause_e_production_from_assembled_closure(
     closure: Rc<AssembledCrossFileBindingClosure>,
 ) -> Rc<ReferenceDerivedClauseEProduction> {
-    match (*closure.clone()).clone() {
+    match (*closure.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureRefused { refusal: refusal, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionRefused {
     refusal: Rc::new(ReferenceDerivedClauseEProductionRefusal::ReferenceDerivedClauseEProductionAssemblyRefused {
     refusal: refusal.clone(),
 }),
 }),
     crate::std_occurrence_binding_candidates::AssembledCrossFileBindingClosure::AssembledCrossFileBindingClosureReady { consumer_file, .. } => match (*reference_derived_dependency_projection_for_assembled_closure(closure.clone())).clone() {
-    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.clone()).clone() {
+    crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.as_ref()).clone() {
     crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { binding_provenance: provenances, file_dependencies: dependencies, bound_population, .. } => Rc::new(ReferenceDerivedClauseEProduction::ReferenceDerivedClauseEProductionReady {
     projection: Rc::new(ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady {
     binding_provenance: provenances.clone(),
@@ -2536,7 +2536,7 @@ pub fn resolve_reference_via_structural_candidates(
     crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: refusal, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionTransportRefused {
     refusal: refusal.clone(),
 }),
-    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: result, .. } => match (*result.clone()).clone() {
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: result, .. } => match (*result.as_ref()).clone() {
     OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => Rc::new(ReferenceBindingProjection::ReferenceBindingProjectionUnbound {
     occurrence: reference.occurrence.clone(),
 }),
@@ -2895,7 +2895,7 @@ pub fn section13_adjudicate_row(
     observations: Rc<Vec<Rc<Section13ExactHeadExecutionObservation>>>,
     required_head: String,
 ) -> Rc<Section13PopulationLawRosterVerdict> {
-    match (*row.evidence.clone()).clone() {
+    match (*row.evidence).clone() {
     crate::std_occurrence_binding_candidates::Section13PopulationLawEvidence::Section13PopulationLawExecuting { receipt: receipt, .. } => if !section13_module_path_is_symbolic(receipt.module_path.clone()) {
         Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedPositionalModulePath {
     receipt: receipt.clone(),
@@ -2938,7 +2938,7 @@ pub fn section13_population_law_roster_adjudicate(
     Some(law) => Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedUncoveredLaw {
     law: law.clone(),
 }),
-    std::option::Option::None => rows.iter().cloned().fold(Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds), |verdict: Rc<Section13PopulationLawRosterVerdict>, row: Rc<Section13PopulationLawRosterRow>| match (*verdict.clone()).clone() {
+    std::option::Option::None => rows.iter().cloned().fold(Rc::new(Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds), |verdict: Rc<Section13PopulationLawRosterVerdict>, row: Rc<Section13PopulationLawRosterRow>| match *(verdict.as_ref()) {
     crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds => section13_adjudicate_row(row.clone(), observations.clone(), required_head.clone()),
     crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDuplicateLaw { law: _, .. } => verdict.clone(),
     crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedUncoveredLaw { law: _, .. } => verdict.clone(),
@@ -2956,7 +2956,7 @@ pub fn section13_population_law_roster_denominator_holds(
     observations: Rc<Vec<Rc<Section13ExactHeadExecutionObservation>>>,
     required_head: String,
 ) -> bool {
-    match (*section13_population_law_roster_adjudicate(observations, required_head)).clone() {
+    match *(section13_population_law_roster_adjudicate(observations, required_head)) {
     crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterHolds => true,
     crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedDuplicateLaw { law: _, .. } => false,
     crate::std_occurrence_binding_candidates::Section13PopulationLawRosterVerdict::Section13PopulationLawRosterRefusedUncoveredLaw { law: _, .. } => false,

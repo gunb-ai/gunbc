@@ -419,7 +419,7 @@ pub fn applied_arg_is_width_resolution_position(
 }
 
 pub fn is_width_nat_type_literal(n: Rc<Node>) -> bool {
-    match (*n.expr_data.clone()).clone() {
+    match *(n.expr_data) {
         crate::v1_std_core::ExprData::ExprLiteral {
             value: ref __rc_value,
             ..
@@ -439,7 +439,7 @@ pub fn is_width_nat_type_literal(n: Rc<Node>) -> bool {
 }
 
 pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
-    match (*inferred.clone()).clone() {
+    match *(inferred.as_ref()) {
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => true,
         _ => false,
     }
@@ -2518,7 +2518,7 @@ pub fn resolve_transport_binding(
                 transport.clone(),
                 env.source_indices.clone(),
             ) {
-                Some(b) => match (*b.expr_data.clone()).clone() {
+                Some(b) => match *(b.expr_data) {
                     crate::v1_std_core::ExprData::ExprRecordLit { .. } => Rc::new(vec![]),
                     _ => Rc::new(vec![crate::v1_std_core::make_error_node(
                         Rc::new(CompilerDiagnostic::InternalError {
@@ -2556,7 +2556,7 @@ pub fn resolve_expr_types(
     binders: Rc<Vec<Rc<Node>>>,
 ) -> Rc<ExprResolveResult> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
+        match (*texpr.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => {
                 Rc::new(ExprResolveResult {
                     expr: texpr.clone(),
@@ -3295,7 +3295,7 @@ pub fn resolve_expr_types(
                         .clone()
                         .iter()
                         .cloned()
-                        .map(|part_node| match (*part_node.expr_data.clone()).clone() {
+                        .map(|part_node| match *(part_node.expr_data) {
                             crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => {
                                 Rc::new(ExprResolveResult {
                                     expr: part_node.clone(),
@@ -3628,35 +3628,30 @@ pub fn fn_type_param_names(
 
 pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String> {
     {
-        let mut __result = std::option::Option::None;
-        for pair in {
-            let mut __result = std::vec::Vec::new();
-            for pair in names
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-            {
-                if Rc::new(v1_rt::list_skip(
-                    &names.clone(),
-                    v1_rt::int_add(pair.0.clone(), 1),
-                ))
-                .iter()
-                .cloned()
-                .any(|other| (other.clone() == pair.1.clone()))
-                {
-                    __result.push(pair);
-                }
-            }
-            __result
-        }
-        .into_iter()
+        let mut __result = std::vec::Vec::new();
+        for pair in names
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
         {
-            __result = __result.or(std::option::Option::Some(pair.1.clone()));
+            if Rc::new(v1_rt::list_skip(
+                &names.clone(),
+                v1_rt::int_add(pair.0.clone(), 1),
+            ))
+            .iter()
+            .cloned()
+            .any(|other| (other.clone() == pair.1.clone()))
+            {
+                __result.push(pair);
+            }
         }
         __result
     }
+    .into_iter()
+    .map(|pair| pair.1.clone())
+    .next()
 }
 
 pub fn field_inferred_with_declaration(
@@ -3971,7 +3966,7 @@ pub fn checked_cast_reference(
     env: Rc<TypeEnv>,
     caller: String,
 ) -> Rc<Node> {
-    match (*reading.clone()).clone() {
+    match (*reading.as_ref()).clone() {
     crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::TypeReferenceIsTypeVariable { id: binder, .. } => if (caller.clone() == "".to_string()) {
         Rc::new(Node { declaration: std::option::Option::None, inferred: Some(Rc::new(InferredNode::TypeVariable {
     id: binder.clone(),

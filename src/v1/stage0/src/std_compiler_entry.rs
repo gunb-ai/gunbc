@@ -333,7 +333,7 @@ pub enum NativeDriverCostRowStanding {
 pub fn native_driver_cost_row_standing(
     child: Rc<NativeDriverChildStanding>,
 ) -> NativeDriverCostRowStanding {
-    match (*child.clone()).clone() {
+    match (*child.as_ref()).clone() {
         crate::std_compiler_entry::NativeDriverChildStanding::NativeDriverChildStillRunning => {
             NativeDriverCostRowStanding::NativeDriverCostRowsPending
         }

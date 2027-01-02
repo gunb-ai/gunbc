@@ -19,7 +19,7 @@ pub fn container_diagnostics_at(
     module_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    match (*n.expr_data.clone()).clone() {
+    match *(n.expr_data) {
         crate::v1_std_core::ExprData::NoExprData => {
             match (*crate::v1_std_core::authored_container_spelling_verdict(
                 n.clone(),
@@ -126,7 +126,7 @@ pub fn check_bare_containers(
             Rc::new(vec![])
         } else {
             match n.inferred.clone() {
-                Some(inf) => match (*inf.clone()).clone() {
+                Some(inf) => match (*inf.as_ref()).clone() {
                     crate::v1_std_core::InferredNode::Resolved { node: rn, .. } => {
                         check_bare_containers(
                             rn.clone(),

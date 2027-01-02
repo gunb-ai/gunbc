@@ -50,7 +50,7 @@ pub enum DissolutionStatus {
 }
 
 pub fn dissolution_trigger_ref(trigger: Rc<DissolutionTrigger>) -> Rc<DeclarationRef> {
-    match (*trigger.clone()).clone() {
+    match (*trigger.as_ref()).clone() {
         crate::std_dissolution::DissolutionTrigger::DeclarationAppears { ref_: r, .. } => r.clone(),
         crate::std_dissolution::DissolutionTrigger::DeclarationRetires { ref_: r, .. } => r.clone(),
     }
@@ -65,7 +65,7 @@ pub fn dissolution_trigger_fired(
             dissolution_trigger_ref(trigger.clone()),
             present_decls,
         );
-        match (*trigger.clone()).clone() {
+        match *(trigger.as_ref()) {
             crate::std_dissolution::DissolutionTrigger::DeclarationAppears { ref_: _, .. } => {
                 present.clone()
             }
@@ -80,7 +80,7 @@ pub fn dissolution_status(
     condition: Rc<DissolutionCondition>,
     present_decls: Rc<Vec<Rc<DeclarationRef>>>,
 ) -> DissolutionStatus {
-    match (*condition.clone()).clone() {
+    match (*condition.as_ref()).clone() {
         crate::std_dissolution::DissolutionCondition::BoundDissolution { trigger: t, .. } => {
             if dissolution_trigger_fired(t.clone(), present_decls) {
                 DissolutionStatus::DissolutionFired
@@ -121,7 +121,7 @@ pub fn dissolution_is_bound(condition: Rc<DissolutionCondition>) -> bool {
 }
 
 pub fn dissolution_description(condition: Rc<DissolutionCondition>) -> String {
-    match (*condition.clone()).clone() {
+    match (*condition.as_ref()).clone() {
         crate::std_dissolution::DissolutionCondition::BoundDissolution { trigger: t, .. } => {
             crate::std_decl_ref::declaration_ref_display_key(dissolution_trigger_ref(t.clone()))
         }

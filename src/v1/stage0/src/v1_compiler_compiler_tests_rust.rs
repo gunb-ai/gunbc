@@ -363,7 +363,7 @@ pub fn coercion_literal(s: String) -> String {
 }
 
 pub fn render_coercion_assertion_rust(a: Rc<CoercionAssertion>) -> String {
-    match (*a.clone()).clone() {
+    match (*a.as_ref()).clone() {
         crate::v1_compiler_coercion::CoercionAssertion::CheckpointAssertion {
             target: t,
             dag_name: name,

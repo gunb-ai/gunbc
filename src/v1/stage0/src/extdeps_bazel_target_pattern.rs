@@ -216,7 +216,7 @@ pub fn parse_target_pattern(text: String) -> Rc<TargetPatternParse> {
 }
 
 pub fn package_segments(p: Rc<PackageName>) -> Rc<Vec<String>> {
-    match (*p.clone()).clone() {
+    match (*p.as_ref()).clone() {
         crate::extdeps_bazel_label::PackageName::RootPackage => Rc::new(vec![]),
         crate::extdeps_bazel_label::PackageName::PackagePath {
             segments: segments, ..
@@ -282,7 +282,7 @@ pub struct SegmentPick {
 }
 
 pub fn target_pattern_matches(pattern: Rc<TargetPattern>, target: Rc<Label>) -> bool {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget {
             label: label, ..
         } => crate::extdeps_bazel_label::label_eq(label.clone(), target),
@@ -298,7 +298,7 @@ pub fn target_pattern_matches(pattern: Rc<TargetPattern>, target: Rc<Label>) -> 
 }
 
 pub fn target_pattern_package(pattern: Rc<TargetPattern>) -> Rc<PackageName> {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget {
             label: label, ..
         } => label.package.clone(),
@@ -314,7 +314,7 @@ pub fn target_pattern_package(pattern: Rc<TargetPattern>) -> Rc<PackageName> {
 }
 
 pub fn target_pattern_within(inner: Rc<TargetPattern>, outer: Rc<TargetPattern>) -> bool {
-    match (*outer.clone()).clone() {
+    match (*outer.as_ref()).clone() {
         crate::extdeps_bazel_target_pattern::TargetPattern::SubtreeTargets {
             package: package,
             ..
@@ -322,7 +322,7 @@ pub fn target_pattern_within(inner: Rc<TargetPattern>, outer: Rc<TargetPattern>)
         crate::extdeps_bazel_target_pattern::TargetPattern::PackageTargets {
             package: package,
             ..
-        } => match (*inner.clone()).clone() {
+        } => match (*inner.as_ref()).clone() {
             crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget {
                 label: label,
                 ..
@@ -338,7 +338,7 @@ pub fn target_pattern_within(inner: Rc<TargetPattern>, outer: Rc<TargetPattern>)
         },
         crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget {
             label: label, ..
-        } => match (*inner.clone()).clone() {
+        } => match (*inner.as_ref()).clone() {
             crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget {
                 label: inner_label,
                 ..
@@ -356,7 +356,7 @@ pub fn target_pattern_within(inner: Rc<TargetPattern>, outer: Rc<TargetPattern>)
 }
 
 pub fn render_target_pattern(pattern: Rc<TargetPattern>) -> String {
-    match (*pattern.clone()).clone() {
+    match (*pattern.as_ref()).clone() {
         crate::extdeps_bazel_target_pattern::TargetPattern::SingleTarget {
             label: label, ..
         } => crate::extdeps_bazel_label::render_label(label.clone()),
@@ -372,7 +372,7 @@ pub fn render_target_pattern(pattern: Rc<TargetPattern>) -> String {
         crate::extdeps_bazel_target_pattern::TargetPattern::SubtreeTargets {
             package: package,
             ..
-        } => match (*package.clone()).clone() {
+        } => match *(package.as_ref()) {
             crate::extdeps_bazel_label::PackageName::RootPackage => "//...".to_string(),
             crate::extdeps_bazel_label::PackageName::PackagePath { segments: _, .. } => {
                 Rc::new(vec![
@@ -387,7 +387,7 @@ pub fn render_target_pattern(pattern: Rc<TargetPattern>) -> String {
 }
 
 pub fn target_pattern_refusal_text(r: Rc<TargetPatternRefusal>) -> String {
-    match (*r.clone()).clone() {
+    match (*r.as_ref()).clone() {
     crate::extdeps_bazel_target_pattern::TargetPatternRefusal::PatternNotAbsolute { text: text, .. } => Rc::new(vec!["target pattern is not absolute (must start with //): ".to_string(), text.clone()]).join(&"".to_string()),
     crate::extdeps_bazel_target_pattern::TargetPatternRefusal::PatternPackageRefused { cause: cause, .. } => ["target pattern names a package the label grammar refuses: ", (crate::extdeps_bazel_label::label_refusal_text(cause.clone())).as_str()].concat(),
     crate::extdeps_bazel_target_pattern::TargetPatternRefusal::PatternLabelRefused { cause: cause, .. } => ["target pattern names a single target the label grammar refuses: ", (crate::extdeps_bazel_label::label_refusal_text(cause.clone())).as_str()].concat(),

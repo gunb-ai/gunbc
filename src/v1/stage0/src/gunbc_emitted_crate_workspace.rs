@@ -259,7 +259,7 @@ pub fn emitted_workspace_derived_rows(
 ) -> Rc<DerivedRowsBuild> {
     unit_rows.clone().iter().cloned().fold(Rc::new(DerivedRowsBuild::DerivedRowsOk {
     rows: Rc::new(vec![emitted_workspace_runtime_row()]),
-}), |acc: Rc<DerivedRowsBuild>, row: Rc<UnitCrateRow>| match (*acc).clone() {
+}), |acc: Rc<DerivedRowsBuild>, row: Rc<UnitCrateRow>| match (*acc.as_ref()).clone() {
     crate::gunbc_emitted_crate_workspace::DerivedRowsBuild::DerivedRowsRefused { cause: c, .. } => Rc::new(DerivedRowsBuild::DerivedRowsRefused {
     cause: c.clone(),
 }),
@@ -663,7 +663,7 @@ pub fn emitted_workspace_build(
 }
 
 pub fn emitted_workspace_edge_refusal_message(cause: Rc<EmittedEdgeRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
         crate::gunbc_crate_partition::EmittedEdgeRefusal::EmitterReverseEdge {
             from: f,
             to: t,
@@ -690,9 +690,9 @@ pub fn emitted_workspace_edge_refusal_message(cause: Rc<EmittedEdgeRefusal>) -> 
 }
 
 pub fn emitted_workspace_refusal_message(cause: Rc<EmittedWorkspaceRefusal>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspaceEdgeMergeRefused { cause: c, .. } => emitted_workspace_edge_refusal_message(c.clone()),
-    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspacePartitionRefused { cause: c, .. } => match (*c.clone()).clone() {
+    crate::gunbc_emitted_crate_workspace::EmittedWorkspaceRefusal::EmittedWorkspacePartitionRefused { cause: c, .. } => match (*c.as_ref()).clone() {
     crate::gunbc_crate_partition::ResolvePartitionRefusalCause::PolicyTargetCountNotPositive { policy: _, .. } => "PolicyTargetCountNotPositive".to_string(),
     crate::gunbc_crate_partition::ResolvePartitionRefusalCause::AssignmentOmitsModule { module_id: m, .. } => ["AssignmentOmitsModule ", (m.clone()).as_str()].concat(),
     crate::gunbc_crate_partition::ResolvePartitionRefusalCause::AssignmentNamesModuleOutsideDag { module_id: m, .. } => ["AssignmentNamesModuleOutsideDag ", (m.clone()).as_str()].concat(),

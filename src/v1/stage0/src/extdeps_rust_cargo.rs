@@ -104,7 +104,7 @@ pub fn cargo_target_source_path(
     target: Rc<CargoTarget>,
     package_name: String,
 ) -> Rc<FilePathParts> {
-    match (*target.clone()).clone() {
+    match (*target.as_ref()).clone() {
         crate::extdeps_rust_cargo::CargoTarget::Lib => Rc::new(crate::std_types::FilePathParts {
             segments: Rc::new(vec!["src".to_string(), "lib.rs".to_string()]),
         }),

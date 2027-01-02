@@ -4,7 +4,9 @@
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_languages_rust_capabilities::RustCapability;
 pub use crate::extdeps_uri::UriScheme;
-pub use crate::std_computation::ExpressionProperties;
+pub use crate::std_computation::{
+    ExpressionProperties, SequenceDemand, SequenceExecution, SequenceYield,
+};
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 pub use crate::std_dissolution::DissolutionCondition;
 pub use crate::std_emit_model::SimpleMethodSpec;
@@ -631,11 +633,11 @@ pub enum RustListExtension {
 
 pub fn rust_list_assembly(head: String, extensions: Rc<Vec<Rc<RustListExtension>>>) -> String {
     {
-        let opens = Rc::new(v1_rt::reverse(extensions.clone()).iter().cloned().map(|step| match (*step.clone()).clone() {
+        let opens = Rc::new(v1_rt::reverse(extensions.clone()).iter().cloned().map(|step| match *(step.as_ref()) {
     crate::extdeps_languages_rust_emit::RustListExtension::RustSingletonElement { element: _, .. } => "v1_rt::rc_list_push(".to_string(),
     crate::extdeps_languages_rust_emit::RustListExtension::RustListOperand { operand: _, .. } => "v1_rt::concat(".to_string(),
 }).collect::<Vec<_>>());
-        let closes = Rc::new(extensions.iter().cloned().map(|step| match (*step.clone()).clone() {
+        let closes = Rc::new(extensions.iter().cloned().map(|step| match (*step.as_ref()).clone() {
     crate::extdeps_languages_rust_emit::RustListExtension::RustSingletonElement { element: e, .. } => [", ", (e).as_str(), ")"].concat(),
     crate::extdeps_languages_rust_emit::RustListExtension::RustListOperand { operand: xs, .. } => [", ", (xs).as_str(), ")"].concat(),
 }).collect::<Vec<_>>());
@@ -761,7 +763,7 @@ pub fn rust_host_seam_call_decision_with_rows(
     call_shape: Rc<RustHostSeamCallShape>,
     projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
 ) -> Option<Rc<RustHostSeamBridgeDecision>> {
-    match (*call_shape.clone()).clone() {
+    match (*call_shape.as_ref()).clone() {
         crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesDeclaration {
             declaration: carried,
             ..
@@ -778,7 +780,7 @@ pub fn rust_host_seam_call_decision_with_rows(
 pub fn rust_host_seam_call_decision(
     call_shape: Rc<RustHostSeamCallShape>,
 ) -> Option<Rc<RustHostSeamBridgeDecision>> {
-    match (*call_shape.clone()).clone() {
+    match (*call_shape.as_ref()).clone() {
         crate::extdeps_languages_rust_emit::RustHostSeamCallShape::CarriesDeclaration {
             declaration: carried,
             ..
@@ -842,7 +844,7 @@ pub fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> Stri
 pub fn rust_host_seam_selection_refusal_reason(
     selection: Rc<RustHostSeamBridgeDecision>,
 ) -> String {
-    match (*selection.clone()).clone() {
+    match (*selection.as_ref()).clone() {
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive, .. } => rust_host_seam_missing_realization_refusal_message(refused_declaration.clone(), refused_primitive.clone()),
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::NotAHostSeam { declaration: unrostered_declaration, .. } => rust_host_seam_unrostered_self_call_refusal_message(unrostered_declaration.clone()),
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { declaration: refused_declaration, row_count: seam_row_count, host_row_count: seam_host_row_count, .. } => rust_host_seam_ambiguity_refusal_message(refused_declaration.clone(), seam_row_count.clone(), seam_host_row_count.clone()),
@@ -860,7 +862,7 @@ pub fn rust_host_seam_definition_refusal_reason(declaration: Rc<DeclarationRef>)
 }
 
 pub fn rust_host_seam_call_refusal_reason(selection: Rc<RustHostSeamBridgeDecision>) -> String {
-    match (*selection.clone()).clone() {
+    match (*selection.as_ref()).clone() {
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::AmbiguousHostSeam { declaration: refused_declaration, row_count: seam_row_count, host_row_count: seam_host_row_count, .. } => rust_host_seam_ambiguity_refusal_message(refused_declaration.clone(), seam_row_count.clone(), seam_host_row_count.clone()),
     crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive, .. } => rust_host_seam_missing_realization_refusal_message(refused_declaration.clone(), refused_primitive.clone()),
     _ => "".to_string(),
@@ -1025,59 +1027,64 @@ pub fn rust_host_bridge_exists_by_runtime_name(runtime_name: String) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct HigherOrderMethodSpec {
-    pub method_name: String,
-    pub yields: Option<RustSequenceYield>,
-    pub inline_template: String,
-    pub fn_ref_template: String,
-    pub wraps_in_sharing: bool,
-}
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
 #[serde(tag = "_variant")]
-pub enum RustSequenceYield {
-    RustMappedValue,
-    RustMatchingInput,
-    RustInnerValues,
+pub enum HigherOrderMethodSpec {
+    RustTransform {
+        yields: crate::std_computation::SequenceYield,
+        demand: crate::std_computation::SequenceDemand,
+    },
+    RustAny,
+    RustAll,
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(tag = "_variant")]
-pub enum RustSequenceRetention {
-    RustKeepSequence,
-    RustKeepFirst,
-    RustKeepCount,
-}
-
-pub fn rust_scalar_retention(method: String) -> Option<RustSequenceRetention> {
+pub fn rust_scalar_demand(method: String) -> Option<SequenceDemand> {
     if (method.clone() == "first".to_string()) {
-        Some(RustSequenceRetention::RustKeepFirst)
+        Some(SequenceDemand::FirstOutput)
     } else {
         if (method.clone() == "count".to_string()) {
-            Some(RustSequenceRetention::RustKeepCount)
+            Some(SequenceDemand::OutputCount)
         } else {
             std::option::Option::None
         }
     }
 }
 
-pub fn rust_retain_value(retention: RustSequenceRetention, value: String) -> String {
-    match retention.clone() {
-        crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepSequence => {
-            ["__result.push(", (value).as_str(), ");"].concat()
+pub fn rust_sequence_transform(
+    method: String,
+    demand: SequenceDemand,
+) -> Option<Rc<HigherOrderMethodSpec>> {
+    if (method.clone() == "map".to_string()) {
+        Some(Rc::new(HigherOrderMethodSpec::RustTransform {
+            yields: SequenceYield::MappedValue,
+            demand: demand.clone(),
+        }))
+    } else {
+        if (method.clone() == "filter".to_string()) {
+            Some(Rc::new(HigherOrderMethodSpec::RustTransform {
+                yields: SequenceYield::MatchingInput,
+                demand: demand.clone(),
+            }))
+        } else {
+            if (method.clone() == "flat_map".to_string()) {
+                Some(Rc::new(HigherOrderMethodSpec::RustTransform {
+                    yields: SequenceYield::InnerValues,
+                    demand: demand.clone(),
+                }))
+            } else {
+                std::option::Option::None
+            }
         }
-        crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepFirst => [
-            "__result = __result.or(std::option::Option::Some(",
-            (value).as_str(),
-            "));",
-        ]
-        .concat(),
-        crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepCount => {
-            ["let _ = ", (value).as_str(), "; __result += 1;"].concat()
+    }
+}
+
+pub fn rust_higher_order_method(method: String) -> Option<Rc<HigherOrderMethodSpec>> {
+    if (method.clone() == "any".to_string()) {
+        Some(Rc::new(HigherOrderMethodSpec::RustAny))
+    } else {
+        if (method.clone() == "all".to_string()) {
+            Some(Rc::new(HigherOrderMethodSpec::RustAll))
+        } else {
+            rust_sequence_transform(method.clone(), SequenceDemand::PublishedSequence)
         }
     }
 }
@@ -1095,186 +1102,221 @@ pub enum RustElementDemand {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RustTraversalPlan {
     pub input: RustElementDemand,
-    pub adapter: Option<String>,
+    pub execution: Option<crate::std_computation::SequenceExecution>,
+    pub template: String,
+}
+
+pub fn rust_adapter(yields: SequenceYield, inline: bool) -> String {
+    {
+        let callback = if inline.clone() {
+            "|{param}| {body}".to_string()
+        } else {
+            "{arg}".to_string()
+        };
+        match yields.clone() {
+            crate::std_computation::SequenceYield::MappedValue => {
+                ["{iter}.map(", (callback).as_str(), ")"].concat()
+            }
+            crate::std_computation::SequenceYield::MatchingInput => {
+                if inline.clone() {
+                    "{iter}.filter_map(|{param}| if {body} { std::option::Option::Some({param}) } else { std::option::Option::None })".to_string()
+                } else {
+                    "{iter}.filter(|__item| ({arg})((*__item).clone()))".to_string()
+                }
+            }
+            crate::std_computation::SequenceYield::InnerValues => [
+                "{iter}.map(",
+                (callback).as_str(),
+                ").flat_map(v1_rt::take_owned)",
+            ]
+            .concat(),
+        }
+    }
+}
+
+pub fn rust_eager_loop(yields: SequenceYield, init: String, retain: String) -> String {
+    {
+        let step = match yields.clone() {
+            crate::std_computation::SequenceYield::MappedValue => {
+                v1_rt::replace(retain.clone(), "{value}".to_string(), "{body}".to_string())
+            }
+            crate::std_computation::SequenceYield::MatchingInput => [
+                "if {body} { ",
+                (v1_rt::replace(retain.clone(), "{value}".to_string(), "{param}".to_string()))
+                    .as_str(),
+                " }",
+            ]
+            .concat(),
+            crate::std_computation::SequenceYield::InnerValues => [
+                "for __item in {inner_iter} { ",
+                (v1_rt::replace(retain.clone(), "{value}".to_string(), "__item".to_string()))
+                    .as_str(),
+                " }",
+            ]
+            .concat(),
+        };
+        [
+            "{ let mut __result = ",
+            (init).as_str(),
+            "; for {param} in {iter} { ",
+            (step).as_str(),
+            " } __result }",
+        ]
+        .concat()
+    }
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum RustCallbackForm {
+    RustFunctionReference,
+    RustClosureBody,
+    RustLoopBody,
+}
+
+pub fn rust_transform_template(
+    yields: SequenceYield,
+    execution: SequenceExecution,
+    callback: RustCallbackForm,
+) -> String {
+    {
+        let inline = (callback.clone() != RustCallbackForm::RustFunctionReference);
+        match execution.clone() {
+            crate::std_computation::SequenceExecution::StreamOutputs => {
+                rust_adapter(yields.clone(), inline.clone())
+            }
+            crate::std_computation::SequenceExecution::StopAtFirst => [
+                (rust_adapter(yields.clone(), inline.clone())).as_str(),
+                ".next()",
+            ]
+            .concat(),
+            crate::std_computation::SequenceExecution::CountInputs => {
+                "({iter}.count() as i64)".to_string()
+            }
+            crate::std_computation::SequenceExecution::CountOutputs => {
+                if inline.clone() {
+                    rust_eager_loop(
+                        yields.clone(),
+                        "0i64".to_string(),
+                        "let _ = {value}; __result += 1;".to_string(),
+                    )
+                } else {
+                    [
+                        "(",
+                        (rust_adapter(yields.clone(), inline.clone())).as_str(),
+                        ".count() as i64)",
+                    ]
+                    .concat()
+                }
+            }
+            crate::std_computation::SequenceExecution::RetainFirst => {
+                if inline.clone() {
+                    rust_eager_loop(
+                        yields.clone(),
+                        "std::option::Option::None".to_string(),
+                        "__result = __result.or(std::option::Option::Some({value}));".to_string(),
+                    )
+                } else {
+                    [(rust_adapter(yields.clone(), inline.clone())).as_str(), ".fold(std::option::Option::None, |acc, item| acc.or(std::option::Option::Some(item)))"].concat()
+                }
+            }
+            _ => {
+                let buffer = rust_sequence_buffer(
+                    if (execution.clone() == SequenceExecution::PublishOutputs) {
+                        RustSequenceUse::RustSequenceValue
+                    } else {
+                        RustSequenceUse::RustImmediateTraversal
+                    },
+                );
+                if (inline.clone()
+                    && ((callback.clone() == RustCallbackForm::RustLoopBody)
+                        || (execution.clone() != SequenceExecution::PublishOutputs)))
+                {
+                    rust_eager_loop(
+                        yields.clone(),
+                        [(buffer).as_str(), "::new()"].concat(),
+                        "__result.push({value});".to_string(),
+                    )
+                } else {
+                    [
+                        (rust_adapter(yields.clone(), inline.clone())).as_str(),
+                        ".collect::<",
+                        (buffer).as_str(),
+                        "<_>>()",
+                    ]
+                    .concat()
+                }
+            }
+        }
+    }
 }
 
 pub fn rust_traversal_plan(
     spec: Rc<HigherOrderMethodSpec>,
-    demand: RustSequenceUse,
+    callback: RustCallbackForm,
     properties: Rc<ExpressionProperties>,
 ) -> Rc<RustTraversalPlan> {
-    match spec.yields.clone() {
-        std::option::Option::None => Rc::new(RustTraversalPlan {
-            input: RustElementDemand::RustNeedsValue,
-            adapter: std::option::Option::None,
-        }),
-        Some(yields) => {
-            let input = if ((yields.clone() != RustSequenceYield::RustMatchingInput)
-                && crate::std_computation::can_inspect_input(properties.clone()))
-            {
-                RustElementDemand::RustCanInspect
-            } else {
-                RustElementDemand::RustNeedsValue
-            };
-            let adapter = if (((demand.clone() == RustSequenceUse::RustImmediateTraversal)
-                && spec.wraps_in_sharing.clone())
-                && crate::std_computation::can_skip_or_reorder(properties.clone()))
-            {
-                Some(rust_inline_adapter(yields.clone()))
-            } else {
-                std::option::Option::None
-            };
+    match (*spec.as_ref()).clone() {
+        crate::extdeps_languages_rust_emit::HigherOrderMethodSpec::RustTransform {
+            yields,
+            demand,
+            ..
+        } => {
+            let execution = crate::std_computation::sequence_execution(
+                yields.clone(),
+                demand.clone(),
+                properties.clone(),
+            );
+            let inspect = crate::std_computation::sequence_can_inspect_input(
+                yields.clone(),
+                execution.clone(),
+                properties.clone(),
+            );
             Rc::new(RustTraversalPlan {
-                input: input.clone(),
-                adapter: adapter.clone(),
+                input: if inspect.clone() {
+                    RustElementDemand::RustCanInspect
+                } else {
+                    RustElementDemand::RustNeedsValue
+                },
+                execution: Some(execution.clone()),
+                template: rust_transform_template(
+                    yields.clone(),
+                    execution.clone(),
+                    callback.clone(),
+                ),
             })
         }
-    }
-}
-
-pub fn rust_inline_adapter(yields: RustSequenceYield) -> String {
-    match yields.clone() {
-    crate::extdeps_languages_rust_emit::RustSequenceYield::RustMappedValue => "{iter}.map(|{param}| {body})".to_string(),
-    crate::extdeps_languages_rust_emit::RustSequenceYield::RustMatchingInput => "{iter}.filter_map(|{param}| if {body} { std::option::Option::Some({param}) } else { std::option::Option::None })".to_string(),
-    crate::extdeps_languages_rust_emit::RustSequenceYield::RustInnerValues => "{iter}.map(|{param}| {body}).flat_map(v1_rt::take_owned)".to_string(),
-}
-}
-
-pub fn rust_collect_sequence(iter: String) -> String {
-    [(iter).as_str(), ".collect::<{buffer}<_>>()"].concat()
-}
-
-pub fn rust_transform_spec(
-    method: String,
-    yields: RustSequenceYield,
-    retention: RustSequenceRetention,
-) -> Rc<HigherOrderMethodSpec> {
-    {
-        let init = match retention.clone() {
-            crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepSequence => {
-                "{buffer}::new()".to_string()
-            }
-            crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepFirst => {
-                "std::option::Option::None".to_string()
-            }
-            crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepCount => {
-                "0i64".to_string()
-            }
-        };
-        let step = match yields.clone() {
-            crate::extdeps_languages_rust_emit::RustSequenceYield::RustMappedValue => {
-                rust_retain_value(retention.clone(), "{body}".to_string())
-            }
-            crate::extdeps_languages_rust_emit::RustSequenceYield::RustMatchingInput => [
-                "if {body} { ",
-                (rust_retain_value(retention.clone(), "{param}".to_string())).as_str(),
-                " }",
-            ]
-            .concat(),
-            crate::extdeps_languages_rust_emit::RustSequenceYield::RustInnerValues => [
-                "for __item in {inner_iter} { ",
-                (rust_retain_value(retention.clone(), "__item".to_string())).as_str(),
-                " }",
-            ]
-            .concat(),
-        };
-        let adapter = match yields.clone() {
-            crate::extdeps_languages_rust_emit::RustSequenceYield::RustMappedValue => {
-                ".map({arg})".to_string()
-            }
-            crate::extdeps_languages_rust_emit::RustSequenceYield::RustMatchingInput => {
-                ".filter(|__item| ({arg})((*__item).clone()))".to_string()
-            }
-            crate::extdeps_languages_rust_emit::RustSequenceYield::RustInnerValues => {
-                ".map({arg}).flat_map(v1_rt::take_owned)".to_string()
-            }
-        };
-        let iter = ["{iter}", (adapter).as_str()].concat();
-        let result = match retention.clone() {
-    crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepSequence => rust_collect_sequence(iter.clone()),
-    crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepFirst => [(iter).as_str(), ".fold(std::option::Option::None, |acc, item| acc.or(std::option::Option::Some(item)))"].concat(),
-    crate::extdeps_languages_rust_emit::RustSequenceRetention::RustKeepCount => ["(", (iter).as_str(), ".count() as i64)"].concat(),
-};
-        Rc::new(HigherOrderMethodSpec {
-            method_name: method.clone(),
-            yields: Some(yields.clone()),
-            inline_template: [
-                "{ let mut __result = ",
-                (init).as_str(),
-                "; for {param} in {iter} { ",
-                (step).as_str(),
-                " } __result }",
-            ]
-            .concat(),
-            fn_ref_template: result.clone(),
-            wraps_in_sharing: (retention.clone() == RustSequenceRetention::RustKeepSequence),
-        })
-    }
-}
-
-pub fn rust_sequence_transform(
-    method: String,
-    retention: RustSequenceRetention,
-) -> Option<Rc<HigherOrderMethodSpec>> {
-    if (method.clone() == "map".to_string()) {
-        Some(rust_transform_spec(
-            method.clone(),
-            RustSequenceYield::RustMappedValue,
-            retention.clone(),
-        ))
-    } else {
-        if (method.clone() == "filter".to_string()) {
-            Some(rust_transform_spec(
-                method.clone(),
-                RustSequenceYield::RustMatchingInput,
-                retention.clone(),
-            ))
-        } else {
-            if (method.clone() == "flat_map".to_string()) {
-                Some(rust_transform_spec(
-                    method.clone(),
-                    RustSequenceYield::RustInnerValues,
-                    retention.clone(),
-                ))
-            } else {
-                std::option::Option::None
-            }
+        crate::extdeps_languages_rust_emit::HigherOrderMethodSpec::RustAny => {
+            Rc::new(RustTraversalPlan {
+                input: RustElementDemand::RustNeedsValue,
+                execution: std::option::Option::None,
+                template: if (callback.clone() == RustCallbackForm::RustLoopBody) {
+                    "{ let mut __found = false; for {param} in {iter} { if {body} { __found = true; break; } } __found }".to_string()
+                } else {
+                    if (callback.clone() == RustCallbackForm::RustClosureBody) {
+                        "{iter}.any(|{param}| {body})".to_string()
+                    } else {
+                        "{iter}.any({arg})".to_string()
+                    }
+                },
+            })
         }
-    }
-}
-
-pub fn rust_predicate_methods() -> Rc<Vec<Rc<HigherOrderMethodSpec>>> {
-    thread_local! {
-            static CACHED: Rc<Vec<Rc<HigherOrderMethodSpec>>> = {
-                Rc::new(vec![Rc::new(HigherOrderMethodSpec {
-        method_name: "any".to_string(),
-        yields: std::option::Option::None,
-        inline_template: "{ let mut __found = false; for {param} in {iter} { if {body} { __found = true; break; } } __found }".to_string(),
-        fn_ref_template: "{iter}.any({arg})".to_string(),
-        wraps_in_sharing: false,
-    }), Rc::new(HigherOrderMethodSpec {
-        method_name: "all".to_string(),
-        yields: std::option::Option::None,
-        inline_template: "{ let mut __all = true; for {param} in {iter} { if !({body}) { __all = false; break; } } __all }".to_string(),
-        fn_ref_template: "{iter}.all({arg})".to_string(),
-        wraps_in_sharing: false,
-    })])
-            };
-        }
-    CACHED.with(|c: &Rc<Vec<Rc<HigherOrderMethodSpec>>>| c.clone())
-}
-
-pub fn rust_higher_order_method(method: String) -> Option<Rc<HigherOrderMethodSpec>> {
-    match rust_sequence_transform(method.clone(), RustSequenceRetention::RustKeepSequence) {
-        Some(spec) => Some(spec.clone()),
-        std::option::Option::None => {
-            let mut __result = std::option::Option::None;
-            for s in rust_predicate_methods().iter().cloned() {
-                if (s.method_name.clone() == method.clone()) {
-                    __result = __result.or(std::option::Option::Some(s));
-                }
-            }
-            __result
+        crate::extdeps_languages_rust_emit::HigherOrderMethodSpec::RustAll => {
+            Rc::new(RustTraversalPlan {
+                input: RustElementDemand::RustNeedsValue,
+                execution: std::option::Option::None,
+                template: if (callback.clone() == RustCallbackForm::RustLoopBody) {
+                    "{ let mut __all = true; for {param} in {iter} { if !({body}) { __all = false; break; } } __all }".to_string()
+                } else {
+                    if (callback.clone() == RustCallbackForm::RustClosureBody) {
+                        "{iter}.all(|{param}| {body})".to_string()
+                    } else {
+                        "{iter}.all({arg})".to_string()
+                    }
+                },
+            })
         }
     }
 }
@@ -1463,7 +1505,7 @@ pub fn rust_pair_completion_no_later_sources() -> Rc<Vec<String>> {
 }
 
 pub fn rust_pair_completion_body_render(body: Rc<PairCompletionBody>) -> String {
-    match (*body.clone()).clone() {
+    match (*body.as_ref()).clone() {
         crate::std_trait_derive_shape::PairCompletionBody::PairCompletionSumOfProducts {
             pos,
             neg,
@@ -1550,20 +1592,14 @@ pub struct RustTargetVector;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RustOwnedBuffer;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RustMappedValue;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RustMatchingInput;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RustInnerValues;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RustKeepSequence;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RustKeepFirst;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RustKeepCount;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RustNeedsValue;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RustNeedsReference;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RustCanInspect;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustFunctionReference;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustClosureBody;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustLoopBody;

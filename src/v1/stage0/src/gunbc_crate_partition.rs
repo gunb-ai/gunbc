@@ -378,7 +378,7 @@ pub fn resolve_partition_over(
 ) -> Rc<ResolvePartitionOutcome> {
     {
         let components = partition_components_dependencies_first(modules.clone(), edges.clone());
-        match (*parameter.clone()).clone() {
+        match (*parameter.as_ref()).clone() {
             crate::gunbc_crate_partition::PartitionParameter::ExplicitPartitionParam {
                 partition: explicit,
                 ..
@@ -882,7 +882,7 @@ pub fn derived_dep_packages(
         Rc::new(DerivedDepPackages::DerivedDepPackagesOk {
             packages: Rc::new(vec![]),
         }),
-        |acc: Rc<DerivedDepPackages>, dep: NonEmptyStr| match (*acc).clone() {
+        |acc: Rc<DerivedDepPackages>, dep: NonEmptyStr| match (*acc.as_ref()).clone() {
             crate::gunbc_crate_partition::DerivedDepPackages::DerivedDepPackagesUnitHasNoRow {
                 unit_id: unit_id,
                 ..

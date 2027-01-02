@@ -82,7 +82,7 @@ pub fn checked_reads(node: Rc<Node>) -> Rc<Vec<Rc<SourceDemand>>> {
             }
             _ => Rc::new(vec![]),
         };
-        let calls = match (*node.expr_data.clone()).clone() {
+        let calls = match (*node.expr_data).clone() {
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => match (*crate::v1_std_core::call_semantics_target(cs.clone())).clone() {
@@ -473,7 +473,7 @@ pub fn key_readers(owner: String) -> Rc<Vec<Rc<KeyReader>>> {
         crate::v1_compiler_infer::runtime_key_readers()
             .iter()
             .cloned()
-            .map(|reader| match (*reader.clone()).clone() {
+            .map(|reader| match (*reader.as_ref()).clone() {
                 crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
                     name,
                     reader_module,
@@ -897,7 +897,7 @@ pub fn project_declarations(
 }
 
 pub fn named_roots(scope: Rc<DeclarationScope>) -> Rc<Vec<Rc<SourceDemand>>> {
-    match (*scope.clone()).clone() {
+    match (*scope.as_ref()).clone() {
         crate::v1_compiler_infer::DeclarationScope::EveryDeclaration => Rc::new(vec![]),
         crate::v1_compiler_infer::DeclarationScope::ReachableFrom {
             requested: requested,

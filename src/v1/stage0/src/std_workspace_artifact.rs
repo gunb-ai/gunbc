@@ -20,7 +20,7 @@ pub enum IgnoreReason {
 }
 
 pub fn ignore_reason_label(r: Rc<IgnoreReason>) -> String {
-    match (*r.clone()).clone() {
+    match (*r.as_ref()).clone() {
         crate::std_workspace_artifact::IgnoreReason::RegenerableFromSource => {
             "regenerable from committed source".to_string()
         }
@@ -83,7 +83,7 @@ pub struct WorkspaceFootprint {
 }
 
 pub fn footprint_display(p: Rc<FootprintProvenance>) -> String {
-    match (*p.clone()).clone() {
+    match (*p.as_ref()).clone() {
         crate::std_workspace_artifact::FootprintProvenance::CitedUpstream {
             display: d,
             upstream: u,

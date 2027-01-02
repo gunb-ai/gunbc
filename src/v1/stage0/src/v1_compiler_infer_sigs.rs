@@ -161,7 +161,7 @@ pub struct CallableCandidate {
 }
 
 pub fn callable_identity_label(identity: Rc<CallableIdentity>) -> String {
-    match (*identity.clone()).clone() {
+    match (*identity.as_ref()).clone() {
         crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable {
             identity: identity,
             ..
@@ -232,7 +232,7 @@ pub enum CallTargetOutcome {
 }
 
 pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
-    match (*outcome.clone()).clone() {
+    match *(outcome.as_ref()) {
         crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => true,
         crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved { .. } => false,
         crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableIdentityResolved {
@@ -254,7 +254,7 @@ pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
 }
 
 pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<TypeBinding>> {
-    match (*outcome.clone()).clone() {
+    match (*outcome.as_ref()).clone() {
         crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee {
             binding: b, ..
         } => Some(b.clone()),
@@ -282,7 +282,7 @@ pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<Ty
 }
 
 pub fn call_target_declared_sig(outcome: Rc<CallTargetOutcome>) -> Option<Rc<ResolvedFuncSig>> {
-    match (*outcome.clone()).clone() {
+    match (*outcome.as_ref()).clone() {
         crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved {
             sig: s,
             ..
@@ -327,7 +327,7 @@ pub enum DerivedCalleeSig {
 }
 
 pub fn func_sig_for_derivation(lookup: Rc<FuncSigLookup>) -> Rc<DerivedCalleeSig> {
-    match (*lookup.clone()).clone() {
+    match (*lookup.as_ref()).clone() {
         crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig, .. } => {
             Rc::new(DerivedCalleeSig::DerivedFromSig { sig: sig.clone() })
         }
@@ -382,10 +382,10 @@ pub fn parent_closure_callable_candidates(
 }
 
 pub fn decide_callable_candidates(candidates: Rc<Vec<Rc<CallableCandidate>>>) -> Rc<FuncSigLookup> {
-    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new(candidates.iter().cloned().map(|c| callable_identity_label(c.identity.clone())).collect::<Vec<_>>()))).clone() {
+    match *(crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new(candidates.iter().cloned().map(|c| callable_identity_label(c.identity.clone())).collect::<Vec<_>>()))) {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => Rc::new(FuncSigLookup::FuncSigUnresolved),
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => match candidates.clone().first().cloned() {
-    Some(only) => match (*only.identity.clone()).clone() {
+    Some(only) => match (*only.identity).clone() {
     crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable { identity: identity, .. } => Rc::new(FuncSigLookup::FuncSigResolved {
     sig: only.sig.clone(),
     declared: identity.clone(),
@@ -522,7 +522,7 @@ pub fn local_callees_in_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Vec<String>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*body.expr_data.clone()).clone() {
+        let here = match *(body.expr_data) {
             crate::v1_std_core::ExprData::ExprCall { .. } => {
                 let name =
                     crate::v1_std_core::expr_call_func_at(body.clone(), source_indices.clone());

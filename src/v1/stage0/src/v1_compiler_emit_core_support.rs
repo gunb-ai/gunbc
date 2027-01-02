@@ -1114,7 +1114,7 @@ pub fn emit_ident(name: String, target: RenderTarget) -> String {
             .cloned()
             .any(|r| (r.clone() == sanitized.clone()));
         if is_reserved.clone() {
-            match (*spec.reserved_words.strategy.clone()).clone() {
+            match (*spec.reserved_words.strategy).clone() {
                 crate::v1_compiler_languages::ReservedWordStrategy::PrefixEscape {
                     prefix: p,
                     ..
@@ -1130,7 +1130,7 @@ pub fn emit_ident(name: String, target: RenderTarget) -> String {
                 crate::v1_compiler_languages::ReservedWordStrategy::NoEscape => sanitized.clone(),
             }
         } else {
-            match (*spec.reserved_words.strategy.clone()).clone() {
+            match (*spec.reserved_words.strategy).clone() {
                 crate::v1_compiler_languages::ReservedWordStrategy::SuffixEscape {
                     suffix: s,
                     ..
@@ -1159,7 +1159,7 @@ pub fn extract_string_interp_parts(expr: Rc<Node>) -> Rc<Vec<Rc<crate::v1_std_co
             .clone()
             .iter()
             .cloned()
-            .map(|child| match (*child.expr_data.clone()).clone() {
+            .map(|child| match (*child.expr_data).clone() {
                 crate::v1_std_core::ExprData::ExprLiteral {
                     value: ref __rc_value,
                     ..

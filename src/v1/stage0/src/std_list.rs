@@ -62,7 +62,7 @@ pub fn sole_where<T: Clone>(xs: Rc<Vec<T>>, keep: impl Fn(T) -> bool + Clone) ->
         Rc::new(SoleMatch::SoleMatchNone),
         |acc: Rc<SoleMatch<T>>, x: _| {
             if keep(x.clone()) {
-                match (*acc).clone() {
+                match (*acc.as_ref()).clone() {
                     crate::std_list::SoleMatch::SoleMatchNone => {
                         Rc::new(SoleMatch::SoleMatchOne { value: x.clone() })
                     }
@@ -90,7 +90,7 @@ pub fn first_duplicate_by_key<T: Clone>(
         Rc::new(FirstDuplicateScan::FirstDuplicateNotFound {
             seen: v1_rt::rc_empty_map::<_, _>(),
         }),
-        |acc: Rc<FirstDuplicateScan<T>>, x: _| match (*acc).clone() {
+        |acc: Rc<FirstDuplicateScan<T>>, x: _| match (*acc.as_ref()).clone() {
             crate::std_list::FirstDuplicateScan::FirstDuplicateFound { value: v, .. } => {
                 Rc::new(FirstDuplicateScan::FirstDuplicateFound { value: v.clone() })
             }

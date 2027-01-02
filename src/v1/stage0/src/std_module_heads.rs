@@ -42,7 +42,7 @@ pub enum MarkedTests {
 }
 
 pub fn marked_tests(heads: Rc<ModuleHeads>) -> Rc<MarkedTests> {
-    match (*heads.clone()).clone() {
+    match (*heads.as_ref()).clone() {
         crate::std_module_heads::ModuleHeads::ModuleHeadsRefused { cause: cause, .. } => {
             Rc::new(MarkedTests::MarkedTestsUnreadable {
                 cause: cause.clone(),
@@ -89,7 +89,7 @@ pub fn marked_tests(heads: Rc<ModuleHeads>) -> Rc<MarkedTests> {
 }
 
 pub fn parse_refusal(heads: Rc<ModuleHeads>) -> Option<String> {
-    match (*heads.clone()).clone() {
+    match (*heads.as_ref()).clone() {
         crate::std_module_heads::ModuleHeads::ModuleHeadsRefused { cause: cause, .. } => {
             Some(cause.clone())
         }

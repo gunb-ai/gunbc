@@ -265,7 +265,7 @@ pub fn emitted_workspace_realization_of(
             placements
                 .iter()
                 .cloned()
-                .map(|p| match (*p.clone()).clone() {
+                .map(|p| match (*p.as_ref()).clone() {
                     crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedNowhere {
                         path: path,
                         ..
@@ -279,7 +279,7 @@ pub fn emitted_workspace_realization_of(
             placements
                 .iter()
                 .cloned()
-                .map(|p| match (*p.clone()).clone() {
+                .map(|p| match (*p.as_ref()).clone() {
                     crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedEntry {
                         content: c,
                         ..
@@ -293,7 +293,7 @@ pub fn emitted_workspace_realization_of(
             placements
                 .iter()
                 .cloned()
-                .map(|p| match (*p.clone()).clone() {
+                .map(|p| match (*p.as_ref()).clone() {
                     crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule {
                         file: f,
                         ..
@@ -307,7 +307,7 @@ pub fn emitted_workspace_realization_of(
             placements
                 .iter()
                 .cloned()
-                .map(|p| match (*p.clone()).clone() {
+                .map(|p| match (*p.as_ref()).clone() {
                     crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedModule {
                         basename: b,
                         ..
@@ -321,7 +321,7 @@ pub fn emitted_workspace_realization_of(
             placements
                 .iter()
                 .cloned()
-                .map(|p| match (*p.clone()).clone() {
+                .map(|p| match (*p.as_ref()).clone() {
                     crate::v1_compiler_emitted_workspace::EmittedFilePlacement::PlacedTest {
                         file: f,
                         ..
@@ -384,7 +384,7 @@ Rc::new(EmittedWorkspaceRealization::EmittedWorkspaceRealizedOk {
 pub fn emitted_workspace_realization_refusal_message(
     cause: Rc<EmittedWorkspaceRealizationRefusal>,
 ) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
     crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspaceCrateNotUnique { count: n, .. } => ["EmittedCrateNotUnique: the emission names ", ((n.clone()).to_string()).as_str(), " Rust crates, not one"].concat(),
     crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspaceEntryAbsent => "EntryFileAbsent: the emission wrote no src/main.rs for the binary".to_string(),
     crate::v1_compiler_emitted_workspace::EmittedWorkspaceRealizationRefusal::EmittedWorkspaceFileUnplaced { path: path, .. } => ["EmittedFileUnplaced: the workspace has no place for emitted file ", (path).as_str()].concat(),

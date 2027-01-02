@@ -226,7 +226,7 @@ pub struct RegionKeyIndex {
 }
 
 pub fn region_label(scope: Rc<AnnotationScope>, names: Rc<HashMap<i64, String>>) -> String {
-    match (*scope.clone()).clone() {
+    match (*scope.as_ref()).clone() {
         crate::std_source_annotation::AnnotationScope::FileScope => "".to_string(),
         crate::std_source_annotation::AnnotationScope::OccurrenceScope {
             occurrence: o, ..
@@ -322,33 +322,31 @@ pub fn region_structural_key(
     scope: Rc<AnnotationScope>,
     depth: i64,
 ) -> String {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*scope.clone()).clone() {
-            crate::std_source_annotation::AnnotationScope::FileScope => "/".to_string(),
-            _ => {
-                if (depth.clone() <= 0) {
-                    "?".to_string()
-                } else {
-                    {
-                        let key = scope.clone();
-                        let step = match v1_rt::map_get(&index.step_of.clone(), key.clone()) {
-                            Some(s) => s.clone(),
-                            std::option::Option::None => "?".to_string(),
-                        };
-                        match v1_rt::map_get(&index.parent_of.clone(), key.clone()) {
-                            Some(parent) => [
-                                (region_structural_key(
-                                    index.clone(),
-                                    parent.clone(),
-                                    v1_rt::int_sub(depth.clone(), 1),
-                                ))
-                                .as_str(),
-                                "/",
-                                (step).as_str(),
-                            ]
-                            .concat(),
-                            std::option::Option::None => ["/?", (step).as_str()].concat(),
-                        }
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match *(scope.as_ref()) {
+        crate::std_source_annotation::AnnotationScope::FileScope => "/".to_string(),
+        _ => {
+            if (depth.clone() <= 0) {
+                "?".to_string()
+            } else {
+                {
+                    let key = scope.clone();
+                    let step = match v1_rt::map_get(&index.step_of.clone(), key.clone()) {
+                        Some(s) => s.clone(),
+                        std::option::Option::None => "?".to_string(),
+                    };
+                    match v1_rt::map_get(&index.parent_of.clone(), key.clone()) {
+                        Some(parent) => [
+                            (region_structural_key(
+                                index.clone(),
+                                parent.clone(),
+                                v1_rt::int_sub(depth.clone(), 1),
+                            ))
+                            .as_str(),
+                            "/",
+                            (step).as_str(),
+                        ]
+                        .concat(),
+                        std::option::Option::None => ["/?", (step).as_str()].concat(),
                     }
                 }
             }

@@ -24,7 +24,7 @@ pub enum ImportStatementParseCause {
 }
 
 pub fn import_statement_parse_cause_label(cause: Rc<ImportStatementParseCause>) -> String {
-    match (*cause.clone()).clone() {
+    match (*cause.as_ref()).clone() {
         crate::std_import_statement::ImportStatementParseCause::SourceHasNoModuleDeclaration => {
             "source does not open with a module declaration".to_string()
         }
@@ -201,7 +201,7 @@ pub fn import_strip_step(
     source_length: i64,
     statement: Rc<ParsedImportStatement>,
 ) -> Rc<ImportStripProgress> {
-    match (*progress.clone()).clone() {
+    match (*progress.as_ref()).clone() {
         crate::std_import_statement::ImportStripProgress::ImportStripHalted {
             refusal: refusal,
             ..
@@ -353,7 +353,7 @@ pub fn strip_import_statements(
                 )
             },
         );
-        match (*scanned.clone()).clone() {
+        match (*scanned.as_ref()).clone() {
             crate::std_import_statement::ImportStripProgress::ImportStripHalted {
                 refusal: refusal,
                 ..
