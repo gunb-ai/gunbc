@@ -931,6 +931,10 @@ fn clock_read(instant: std.types.Timestamp) -> std.optional.Optional<gunbc.auth.
   admit_callers: [
     decl_ref(
       module_path: "test.claim.deployment_gate_operator_steps_witness",
+      decl_name: "a_protection_read_naming_another_environment_never_becomes_a_standing"
+    ),
+    decl_ref(
+      module_path: "test.claim.deployment_gate_operator_steps_witness",
       decl_name: "a_read_without_a_clock_stamp_refuses_rather_than_substitutes_a_time"
     ),
     decl_ref(
@@ -1279,7 +1283,17 @@ test fn the_join_refuses_a_read_from_another_environment_or_another_repository()
            observed_at: clock_read(instant: standing_instant),
          ) {
            StandingRead { standing: _ } => false
-           gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => true
+           gunbc.auth.deployment_gate_authorization.StandingRefused {
+             because: gunbc.auth.deployment_gate_authorization.JoinWasRefused {
+               because: gunbc.auth.deployment_gate_authorization.ProtectionSubjectsDiffer {
+                 because: gunbc.auth.deployment_gate_authorization.EnvironmentDiffers {
+                   observed_environment: seen_environment,
+                   other_environment: asked_environment,
+                 },
+               },
+             },
+           } => seen_environment == test.claim.deployment_gate_operator_steps_witness.sibling_env && asked_environment == test.claim.deployment_gate_operator_steps_witness.gate_env
+           gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
          })
 }
 
@@ -2016,8 +2030,46 @@ test fn a_protection_read_naming_another_environment_never_becomes_a_standing() 
         rule_id: canonical_rule_id,
       ),
     ) {
-      ProtectionJoinRefused { because: _ } => true
+      gunbc.auth.deployment_gate_authorization.ProtectionJoinRefused {
+        because: gunbc.auth.deployment_gate_authorization.ProtectionReadWasRefused {
+          because: gunbc.auth.deployment_gate_authorization.ProtectionResponseNamedAnotherEnvironment {
+            requested_environment: asked_environment,
+            named_in_response: named_environment,
+          },
+        },
+      } => asked_environment == test.claim.deployment_gate_operator_steps_witness.gate_env && named_environment == (test.claim.deployment_gate_operator_steps_witness.sibling_env as String)
+      gunbc.auth.deployment_gate_authorization.ProtectionJoinRefused { because: _ } => false
       ProtectionJoinEstablished { protection: _ } => false
+    })
+    && (match gunbc.auth.deployment_gate_authorization.observe_removal_boundary_standing(
+      joined: gunbc.auth.deployment_gate_authorization.join_protection_to_ownership(
+        protection: test.claim.deployment_gate_operator_steps_witness.mismatched_protection_read(
+          requested: test.claim.deployment_gate_operator_steps_witness.gate_env,
+          named_in_response: test.claim.deployment_gate_operator_steps_witness.sibling_env,
+        ),
+        ownership: test.claim.deployment_gate_operator_steps_witness.ownership_for(
+          environment: test.claim.deployment_gate_operator_steps_witness.gate_env,
+          installation_id: test.claim.deployment_gate_operator_steps_witness.canonical_installation_id,
+          identity_repo: test.claim.deployment_gate_operator_steps_witness.gate_repo,
+          rule_id: test.claim.deployment_gate_operator_steps_witness.canonical_rule_id,
+        ),
+      ),
+      boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
+      attempt: test.claim.deployment_gate_operator_steps_witness.standing_attempt(),
+      observed_at: test.claim.deployment_gate_operator_steps_witness.clock_read(instant: test.claim.deployment_gate_operator_steps_witness.standing_instant),
+    ) {
+      gunbc.auth.deployment_gate_authorization.StandingRead { standing: _ } => false
+      gunbc.auth.deployment_gate_authorization.StandingRefused {
+        because: gunbc.auth.deployment_gate_authorization.JoinWasRefused {
+          because: gunbc.auth.deployment_gate_authorization.ProtectionReadWasRefused {
+            because: gunbc.auth.deployment_gate_authorization.ProtectionResponseNamedAnotherEnvironment {
+              requested_environment: asked_environment,
+              named_in_response: named_environment,
+            },
+          },
+        },
+      } => asked_environment == test.claim.deployment_gate_operator_steps_witness.gate_env && named_environment == (test.claim.deployment_gate_operator_steps_witness.sibling_env as String)
+      gunbc.auth.deployment_gate_authorization.StandingRefused { because: _ } => false
     })
 }
 
@@ -2055,7 +2107,12 @@ test fn a_same_named_repository_in_another_account_is_a_different_subject() -> B
         rule_id: canonical_rule_id,
       ),
     ) {
-      ProtectionJoinRefused { because: _ } => true
+      gunbc.auth.deployment_gate_authorization.ProtectionJoinRefused {
+        because: gunbc.auth.deployment_gate_authorization.ProtectionSubjectsDiffer {
+          because: gunbc.auth.deployment_gate_authorization.OwnerDiffers { observed_owner: seen_owner, other_owner: asked_owner },
+        },
+      } => seen_owner == "someone-else" && asked_owner == test.claim.deployment_gate_operator_steps_witness.gate_owner
+      gunbc.auth.deployment_gate_authorization.ProtectionJoinRefused { because: _ } => false
       ProtectionJoinEstablished { protection: _ } => false
     })
     && (match gunbc.auth.deployment_gate_authorization.observe_reviewer_removal(
@@ -2069,7 +2126,12 @@ test fn a_same_named_repository_in_another_account_is_a_different_subject() -> B
       ),
       observed_at: clock_read(instant: standing_instant),
     ) {
-      ReviewerRemovalCompletionRefused { because: _ } => true
+      gunbc.auth.deployment_gate_authorization.ReviewerRemovalCompletionRefused {
+        because: gunbc.auth.deployment_gate_authorization.CompletionReadIsOfAnotherSubject {
+          because: gunbc.auth.deployment_gate_authorization.OwnerDiffers { observed_owner: seen_owner, other_owner: asked_owner },
+        },
+      } => seen_owner == "someone-else" && asked_owner == test.claim.deployment_gate_operator_steps_witness.gate_owner
+      gunbc.auth.deployment_gate_authorization.ReviewerRemovalCompletionRefused { because: _ } => false
       ReviewerRemovalCompletionRecorded { receipt: _ } => false
     })
 }
