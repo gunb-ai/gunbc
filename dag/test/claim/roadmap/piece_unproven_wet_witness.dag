@@ -1,0 +1,51 @@
+module test.claim.roadmap.piece_unproven_wet_witness
+
+
+data entry: String = "dag/test/claim/roadmap/w.dag"
+
+fn passes_with_the_gate(dir: String, asked: std.types.List<gunbc.roadmap.piece_judge.Target>) -> gunbc.roadmap.piece_judge.Answer {
+  let gate = any(["/src/old", "/src/new"], f => { let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(dir, f)) r.success && std.algebra.string_contains(s: r.content, pattern: "gate") })
+  result(holds: gate)
+}
+
+fn result(holds: Bool) -> gunbc.roadmap.piece_judge.Answer {
+  let claim = if holds { test.claim.roadmap.piece_judge_witness.held(name: "b") } else { test.claim.roadmap.piece_judge_witness.broke(name: "b") }
+  gunbc.roadmap.piece_judge.Sent { modules: [test.claim.roadmap.piece_judge_witness.answer(at: entry, reading: test.claim.roadmap.piece_judge_witness.claims(cs: [claim]))], unfound: [], marked: [] }
+}
+
+fn word(root: String, name: String, main: String, merges: std.types.List<String>, run: fn(String, std.types.List<gunbc.roadmap.piece_judge.Target>) -> gunbc.roadmap.piece_judge.Answer) -> String {
+  let scratch = join([root, "/", name], "")
+  if !test.claim.roadmap.piece_control_wet_witness.folders(paths: [scratch]) { "no folder" }
+  else {
+    gunbc.roadmap.piece_history.text(key: "verdict", doc: gunbc.roadmap.piece_judgement.judge(
+      request: gunbc.roadmap.piece_judgement.Request { goal: "g", output: "o", tests: ["seed test.claim.roadmap.w::b"], digest: "d", main: main, merges: merges, referrals: [] },
+      places: gunbc.roadmap.piece_judgement.Places { source: concat(root, "/repo"), evidence: concat(root, "/evidence.git"), scratch: scratch, paths: test.claim.roadmap.piece_control_wet_witness.paths },
+      model: "m", run: run, ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "not asked" } }))
+  }
+}
+
+fn moved_later(root: String) -> Bool {
+  let ready = test.claim.roadmap.piece_control_wet_witness.fresh(root: root)
+  let repo = concat(root, "/repo")
+  let base = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/other"], text: "before")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(repo, "/src/old"), content: "gate\n").success
+  let work = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/other"], text: "after")
+  let main = test.claim.roadmap.piece_control_wet_witness.moved(repo: repo, from: "src/old", to: "src/new", text: "gate")
+  let always = fn(_, _) { result(holds: true) }
+  ready && wrote && base != work
+    && word(root: root, name: "moved", main: main, merges: [work], run: passes_with_the_gate) == "cannot_tell"
+    && word(root: root, name: "unproven", main: main, merges: [work], run: always) == "reject"
+    && word(root: root, name: "proven", main: work, merges: [work], run: passes_with_the_gate) == "not_judged"
+}
+
+fn merged_twice(root: String) -> Bool {
+  let ready = test.claim.roadmap.piece_control_wet_witness.fresh(root: root)
+  let repo = concat(root, "/repo")
+  let first = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "one")
+  let second = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/b"], text: "two")
+  ready && word(root: root, name: "twice", main: second, merges: [first, second], run: fn(_, _) { result(holds: true) }) == "cannot_tell"
+}
+
+test fn work_moved_by_a_later_change_is_not_sent_back() -> Bool { test.claim.roadmap.piece_control_wet_witness.in_scratch(body: root => moved_later(root: root)) }
+
+test fn work_with_two_merges_is_not_sent_back_for_its_tests() -> Bool { test.claim.roadmap.piece_control_wet_witness.in_scratch(body: root => merged_twice(root: root)) }

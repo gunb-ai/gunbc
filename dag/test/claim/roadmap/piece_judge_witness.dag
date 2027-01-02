@@ -147,24 +147,21 @@ test fn a_required_test_becomes_one_exact_label() -> Bool {
 test fn only_a_pass_on_main_and_a_failure_without_the_work_is_proof() -> Bool {
   judged(main: pass(ran: ["b"]), control: fail(ran: ["b"])) == "proven" && judged(main: pass(ran: ["b"]), control: fail(ran: [])) == "proven"
     && judged(main: fail(ran: ["b"]), control: fail(ran: ["b"])) == "rejected Does not pass on main: t"
-    && judged(main: pass(ran: ["b"]), control: pass(ran: ["b"])) == "rejected No required test fails without the work; the piece has to name one that does; Also passes without the work: t"
+    && judged(main: pass(ran: ["b"]), control: pass(ran: ["b"])) == "unclear Also passes without the work: t"
     && judged(main: gunbc.roadmap.piece_judge.Unread { why: "full" }, control: fail(ran: ["b"])) == "unclear No result on main: t (full)"
     && judged(main: pass(ran: ["b"]), control: gunbc.roadmap.piece_judge.Unread { why: "full" }) == "unclear No result without the work: t (full)"
     && finding(f: gunbc.roadmap.piece_judge.assess(pairs: [])) == "unclear The piece names no test"
 }
 
-fn two_tests(first: gunbc.roadmap.piece_judge.TestRead, second: gunbc.roadmap.piece_judge.TestRead) -> String {
-  finding(f: gunbc.roadmap.piece_judge.assess(pairs: [
-    gunbc.roadmap.piece_judge.Pair { name: "s", main: pass(ran: ["b"]), control: first, moved: [] },
-    gunbc.roadmap.piece_judge.Pair { name: "t", main: pass(ran: ["b"]), control: second, moved: [] }]))
+fn unproven(pairs: std.types.List<gunbc.roadmap.piece_judge.TestRead>, control: gunbc.roadmap.piece_judge.TestRead) -> Bool {
+  gunbc.roadmap.piece_judge.unproven(pairs: map(pairs, r => gunbc.roadmap.piece_judge.Pair { name: "t", main: r, control: control, moved: [] }))
 }
 
-test fn work_that_none_of_its_tests_proves_is_a_no_and_one_proof_beside_a_guard_is_not() -> Bool {
+test fn only_the_same_tests_passing_on_both_sides_prove_nothing() -> Bool {
   let passes = pass(ran: ["b"])
-  let falls = fail(ran: ["b"])
-  [two_tests(first: passes, second: passes), two_tests(first: falls, second: passes), two_tests(first: passes, second: gunbc.roadmap.piece_judge.Unread { why: "full" }), two_tests(first: falls, second: falls)]
-    == ["rejected No required test fails without the work; the piece has to name one that does; Also passes without the work: s; Also passes without the work: t",
-      "unclear Also passes without the work: t", "unclear No result without the work: t (full); Also passes without the work: s", "proven"]
+  unproven(pairs: [passes, passes], control: passes) && !unproven(pairs: [], control: passes) && !unproven(pairs: [passes], control: fail(ran: ["b"]))
+    && !unproven(pairs: [pass(ran: ["b", "c"])], control: passes) && !unproven(pairs: [pass(ran: [])], control: pass(ran: []))
+    && !any([gunbc.roadmap.piece_judge.NotAnswered { why: "busy" }, gunbc.roadmap.piece_judge.Unread { why: "x" }, gunbc.roadmap.piece_judge.FellBeside { ran: ["b"], why: "x" }, fail(ran: ["b"])], r => unproven(pairs: [passes, r], control: passes) || unproven(pairs: [passes], control: r))
 }
 
 test fn both_sides_must_run_the_same_tests() -> Bool {
@@ -215,12 +212,12 @@ fn at_merge_kept(with_work: String, without: String, kept: gunbc.roadmap.piece_j
 
 test fn work_undone_at_its_merge_counts_only_when_its_tests_passed_there() -> Bool {
   [at_merge(with_work: "pass", without: "fail"), at_merge(with_work: "pass", without: "pass"), at_merge(with_work: "fail", without: "fail"), at_merge(with_work: "gone", without: "fail"), at_merge(with_work: "unsent", without: "fail"), at_merge(with_work: "pass", without: "unsent")]
-    == ["proven", "rejected", "unclear", "unclear", "not judged", "not judged"]
+    == ["proven", "unclear", "unclear", "unclear", "not judged", "not judged"]
 }
 
 test fn work_whose_original_test_falls_on_main_is_proven_only_if_the_test_still_asks_the_same() -> Bool {
   map(["pass", "fail", "gone", "unsent"], k => at_merge(with_work: "pass", without: "fail", kept: k)) == ["proven", "proven if unchanged: old name", "unclear", "not judged"]
-    && at_merge(with_work: "pass", without: "pass", kept: "fail") == "rejected" && at_merge(with_work: "fail", without: "fail", kept: "fail") == "unclear"
+    && at_merge(with_work: "pass", without: "pass", kept: "fail") == "unclear" && at_merge(with_work: "fail", without: "fail", kept: "fail") == "unclear"
     && at_merge_kept(with_work: "pass", without: "fail", kept: gunbc.roadmap.piece_judge.Passed { ran: [] }) == "unclear"
     && at_merge_kept(with_work: "pass", without: "fail", kept: fail(ran: ["another"])) == "unclear"
     && at_merge_kept(with_work: "pass", without: "fail", kept: fail(ran: [])) == "proven if unchanged: old name"
