@@ -148,17 +148,17 @@ fn roadmap_carrier_prefix_before_random_slot(template: String) -> String {
 }
 
 type RoadmapCarrierMintFolderAnswer
-  = MintFolderRequestFailed { arm: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierMintRefusalArm }
-  | MintFolderNotTheRequested { arm: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierMintRefusalArm }
+  = MintFolderRequestFailed { detail: String, arm: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierMintRefusalArm }
+  | MintFolderNotTheRequested { detail: String, arm: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierMintRefusalArm }
   | MintFolderTheFolder { path: String }
 
 fn roadmap_carrier_mint_folder_answer(template: String, success: Bool, path: String) -> test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierMintFolderAnswer {
   if !success || std.algebra.trim(s: path) == "" {
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { arm: test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_by_mktemp }
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { detail: concat("mktemp could not mint a scratch from template ", template), arm: test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_by_mktemp }
   } else {
     match test.claim.temporary_folder.temporary_folder_of(prefix: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_prefix_before_random_slot(template: template), success: true, path: path) {
       std.optional.Present { value: folder } => test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderTheFolder { path: folder },
-      std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { arm: test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_after_shape }
+      std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { detail: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_foreign_path_refusal_detail(template: template), arm: test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_after_shape }
     }
   }
 }
@@ -168,37 +168,36 @@ test fn the_template_question_answers_the_three_cases_with_their_arms_without_ef
   let fitting = "/tmp/gunbc_carrier_answer.abc123"
   let foreign = "/tmp/gunbc_carrier_answerother"
   let failed_is_right = match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_mint_folder_answer(template: template, success: false, path: fitting) {
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { arm: arm } => arm == test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_by_mktemp
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { arm: _a } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { detail: d, arm: arm } => arm == test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_by_mktemp && d == "mktemp could not mint a scratch from template /tmp/gunbc_carrier_answer.XXXXXX"
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { detail: _d, arm: _a } => false
     test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderTheFolder { path: _p } => false
   }
   let empty_is_right = match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_mint_folder_answer(template: template, success: true, path: "") {
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { arm: arm } => arm == test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_by_mktemp
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { arm: _a } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { detail: d, arm: arm } => arm == test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_by_mktemp && d == "mktemp could not mint a scratch from template /tmp/gunbc_carrier_answer.XXXXXX"
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { detail: _d, arm: _a } => false
     test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderTheFolder { path: _p } => false
   }
   let foreign_is_right = match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_mint_folder_answer(template: template, success: true, path: foreign) {
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { arm: _a } => false
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { arm: arm } => arm == test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_after_shape
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { detail: _d, arm: _a } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { detail: d, arm: arm } => arm == test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_after_shape && d == "mktemp answered a path that is not a folder of the template /tmp/gunbc_carrier_answer.XXXXXX; it was left alone"
     test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderTheFolder { path: _p } => false
   }
   let fitting_is_right = match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_mint_folder_answer(template: template, success: true, path: fitting) {
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { arm: _a } => false
-    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { arm: _a } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { detail: _d, arm: _a } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { detail: _d, arm: _a } => false
     test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderTheFolder { path: p } => p == fitting
   }
-  let foreign_sentence_is_right = test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_foreign_path_refusal_detail(template: template) == "mktemp answered a path that is not a folder of the template /tmp/gunbc_carrier_answer.XXXXXX; it was left alone"
-  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a failed request, an empty answer, a folder of another template and the requested folder each answer their own case, the refusals bearing their arms and the foreign refusal its whole sentence, with nothing created", failed_is_right && empty_is_right && foreign_is_right && fitting_is_right && foreign_sentence_is_right)
+  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a failed request, an empty answer, a folder of another template and the requested folder each answer their own case, the refusals bearing their arms and their whole sentence as the decision gives them, with nothing created", failed_is_right && empty_is_right && foreign_is_right && fitting_is_right)
 }
 
-fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> RoadmapEventCarrierMint {
+fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMint {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: template as String) {
     std.optional.Present { value: sentence } => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: sentence, arm: test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_before_create },
     std.optional.Absent => {
     let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template as std.types.FilePath)
     match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_mint_folder_answer(template: template as String, success: made.success, path: made.path as String) {
-      test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { arm: arm } => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: concat("mktemp could not mint a scratch from template ", template as String), arm: arm }
-      test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { arm: arm } => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_foreign_path_refusal_detail(template: template as String), arm: arm }
+      test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { detail: detail, arm: arm } => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: detail, arm: arm }
+      test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { detail: detail, arm: arm } => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: detail, arm: arm }
       test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderTheFolder { path: path } => if !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_root_is_minted_scratch(root: path) {
         let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: path as std.types.FilePath).success
         let words = concat("the directory minted at ", path, " is not seen as a directory; reclamation")

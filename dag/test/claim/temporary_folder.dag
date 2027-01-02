@@ -2,6 +2,8 @@ module test.claim.temporary_folder
 
 fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
 
+data mktemp_replacement_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
 fn temporary_folder_of(prefix: String, success: Bool, path: String) -> std.optional.Optional<String> {
   if !success {
     std.optional.Absent
@@ -20,14 +22,14 @@ fn path_lies_directly_under(dir: String, prefix: String) -> Bool {
   } else if string_length(s: dir) != string_length(s: prefix) + 6 {
     false
   } else {
-    test.claim.temporary_folder.last_slot_bears_no_slash(slots: slots)
+    test.claim.temporary_folder.last_slot_bears_letters_and_digits(slots: slots)
   }
 }
 
-fn last_slot_bears_no_slash(slots: std.types.List<String>) -> Bool {
+fn last_slot_bears_letters_and_digits(slots: std.types.List<String>) -> Bool {
   match slots {
     std.algebra.Empty => false,
-    std.algebra.Cons { head, tail } => if count(tail) == 0 { !std.algebra.string_contains(s: head, pattern: "/") } else { test.claim.temporary_folder.last_slot_bears_no_slash(slots: tail) }
+    std.algebra.Cons { head, tail } => if count(tail) == 0 { v2.std.text.string_all_chars_in(s: head, alphabet: test.claim.temporary_folder.mktemp_replacement_alphabet) } else { test.claim.temporary_folder.last_slot_bears_letters_and_digits(slots: tail) }
   }
 }
 
@@ -45,6 +47,7 @@ test fn a_folder_request_answers_a_folder_only_when_it_succeeded_and_names_one_u
     && test.claim.temporary_folder.claim("a made request naming a path outside its prefix answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: "/home/someone/else/dir")))
     && test.claim.temporary_folder.claim("a made request naming a path under its prefix answers exactly that path", test.claim.temporary_folder.answers_folder(test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: named), named))
     && test.claim.temporary_folder.claim("a made request naming a folder whose rest is six characters with a slash in it answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: concat(prefix, "ab/cde"))))
+    && test.claim.temporary_folder.claim("a made request naming a folder whose rest is six characters with a dot among them answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: concat(prefix, "abc.23"))))
     && test.claim.temporary_folder.claim("a made request naming a folder whose rest is longer than six characters answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: concat(prefix, "abc123old"))))
 }
 
