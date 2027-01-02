@@ -1792,78 +1792,72 @@ pub fn v1_phantom_only_param_names_contains(names: Rc<Vec<String>>, param_name: 
         .any(|n| (n.clone() == param_name.clone()))
 }
 
-pub fn v1_declared_type_app_mentions_param_non_phantom_loop(
-    param_name: String,
-    decl_params: Rc<Vec<Rc<Node>>>,
-    type_args: Rc<Vec<Rc<Node>>>,
-    phantom_slot_names: Rc<Vec<String>>,
-    bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
-    type_decl_items: Rc<TypeDeclIndex>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match decl_params.clone().first().cloned() {
-            std::option::Option::None => false,
-            Some(decl_param) => match type_args.clone().first().cloned() {
-                std::option::Option::None => false,
-                Some(type_arg) => {
-                    let slot_name = crate::v1_std_core::generic_param_name_at(
-                        decl_param.clone(),
-                        source_indices.clone(),
-                    );
-                    let arg_expr = v1_wf_child_type_node(type_arg.clone(), source_indices.clone());
-                    let slot_is_phantom =
-                        v1_phantom_only_param_names_contains(phantom_slot_names.clone(), slot_name);
-                    let here = if slot_is_phantom.clone() {
-                        false
-                    } else {
-                        v1_type_expr_mentions_param_non_phantom(
-                            param_name.clone(),
-                            arg_expr,
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        )
-                    };
-                    (here.clone()
-                        || v1_declared_type_app_mentions_param_non_phantom_loop(
-                            param_name.clone(),
-                            Rc::new(v1_rt::list_skip(&decl_params.clone(), 1)),
-                            Rc::new(v1_rt::list_skip(&type_args.clone(), 1)),
-                            phantom_slot_names.clone(),
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        ))
-                }
-            },
-        }
-    })
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum ParamUseSite {
+    ParameterInSignature,
+    ParameterInCloneImpl,
 }
 
-pub fn v1_declared_type_app_mentions_param_non_phantom(
+pub fn v1_type_expr_uses_param(
     param_name: String,
-    decl_name: String,
-    decl: Rc<Node>,
-    type_args: Rc<Vec<Rc<Node>>>,
+    type_expr: Rc<Node>,
     bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    use_site: ParamUseSite,
 ) -> bool {
-    v1_declared_type_app_mentions_param_non_phantom_loop(
-        param_name,
-        decl.params.clone(),
-        type_args,
-        v1_item_phantom_only_param_names(
-            decl_name,
-            decl.clone(),
-            bounds.clone(),
-            source_indices.clone(),
-        ),
-        bounds.clone(),
-        type_decl_items,
-        source_indices.clone(),
-    )
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if ((type_expr.children.clone().len() as i64) == 0) {
+            v1_type_expr_is_bare_param(
+                param_name.clone(),
+                type_expr.clone(),
+                source_indices.clone(),
+            )
+        } else {
+            {
+                let signature_container = ((use_site.clone()
+                    == ParamUseSite::ParameterInSignature)
+                    && crate::std_types::is_container_type(crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        type_expr.clone(),
+                    )));
+                let args = if signature_container.clone() {
+                    type_expr.children.clone()
+                } else {
+                    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items.clone(), type_expr.clone(), source_indices.clone())).clone() {
+    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => {
+                        let phantom = v1_item_phantom_only_param_names(identity.clone(), decl.clone(), bounds.clone(), source_indices.clone());
+Rc::new(type_expr.children.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).map(|pair| match decl.params.clone().get((pair.0.clone()) as usize).cloned() {
+    Some(slot) => {
+                            let name = crate::v1_std_core::generic_param_name_at(slot.clone(), source_indices.clone());
+if v1_phantom_only_param_names_contains(phantom.clone(), name.clone()) {
+                                Rc::new(vec![])
+                            } else {
+                                Rc::new(vec![pair.1.clone()])
+                            }
+},
+    std::option::Option::None => Rc::new(vec![]),
+}).flat_map(v1_rt::take_owned).collect::<Vec<_>>())
+},
+    _ => type_expr.children.clone(),
+}
+                };
+                args.iter().cloned().any(|c| {
+                    v1_type_expr_uses_param(
+                        param_name.clone(),
+                        v1_wf_child_type_node(c.clone(), source_indices.clone()),
+                        bounds.clone(),
+                        type_decl_items.clone(),
+                        source_indices.clone(),
+                        use_site.clone(),
+                    )
+                })
+            }
+        }
+    })
 }
 
 pub fn v1_type_expr_mentions_param_non_phantom(
@@ -1873,40 +1867,14 @@ pub fn v1_type_expr_mentions_param_non_phantom(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if v1_type_expr_is_bare_param(
-            param_name.clone(),
-            type_expr.clone(),
-            source_indices.clone(),
-        ) {
-            true
-        } else {
-            {
-                let name =
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), type_expr.clone());
-                if (crate::std_types::is_container_type(name)
-                    && type_expr.children.clone().iter().cloned().any(|c| {
-                        v1_type_expr_mentions_param_non_phantom(
-                            param_name.clone(),
-                            v1_wf_child_type_node(c.clone(), source_indices.clone()),
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        )
-                    }))
-                {
-                    true
-                } else {
-                    match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items.clone(), type_expr.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => v1_declared_type_app_mentions_param_non_phantom(param_name.clone(), identity.clone(), decl.clone(), type_expr.children.clone(), bounds.clone(), type_decl_items.clone(), source_indices.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_mentions_param_non_phantom(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_mentions_param_non_phantom(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_mentions_param_non_phantom(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-}
-                }
-            }
-        }
-    })
+    v1_type_expr_uses_param(
+        param_name,
+        type_expr,
+        bounds,
+        type_decl_items,
+        source_indices,
+        ParamUseSite::ParameterInSignature,
+    )
 }
 
 pub fn v1_fn_phantom_only_generic_param_names(
@@ -2414,99 +2382,13 @@ pub fn v1_type_expr_clone_impl_needs_param(
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if v1_type_expr_is_bare_param(
-            param_name.clone(),
-            type_expr.clone(),
-            source_indices.clone(),
-        ) {
-            true
-        } else {
-            if ((type_expr.children.clone().len() as i64) == 0) {
-                false
-            } else {
-                match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(type_decl_items.clone(), type_expr.clone(), source_indices.clone())).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => v1_declared_type_app_clone_impl_needs_param(param_name.clone(), identity.clone(), decl.clone(), type_expr.children.clone(), bounds.clone(), type_decl_items.clone(), source_indices.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_clone_impl_needs_param(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_clone_impl_needs_param(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => type_expr.children.clone().iter().cloned().any(|c| v1_type_expr_clone_impl_needs_param(param_name.clone(), v1_wf_child_type_node(c.clone(), source_indices.clone()), bounds.clone(), type_decl_items.clone(), source_indices.clone())),
-}
-            }
-        }
-    })
-}
-
-pub fn v1_declared_type_app_clone_impl_needs_param_loop(
-    param_name: String,
-    decl_params: Rc<Vec<Rc<Node>>>,
-    type_args: Rc<Vec<Rc<Node>>>,
-    phantom_slot_names: Rc<Vec<String>>,
-    bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
-    type_decl_items: Rc<TypeDeclIndex>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match decl_params.clone().first().cloned() {
-            std::option::Option::None => false,
-            Some(decl_param) => match type_args.clone().first().cloned() {
-                std::option::Option::None => false,
-                Some(type_arg) => {
-                    let slot_name = crate::v1_std_core::generic_param_name_at(
-                        decl_param.clone(),
-                        source_indices.clone(),
-                    );
-                    let arg_expr = v1_wf_child_type_node(type_arg.clone(), source_indices.clone());
-                    let slot_is_phantom =
-                        v1_phantom_only_param_names_contains(phantom_slot_names.clone(), slot_name);
-                    let here = if slot_is_phantom.clone() {
-                        false
-                    } else {
-                        v1_type_expr_clone_impl_needs_param(
-                            param_name.clone(),
-                            arg_expr,
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        )
-                    };
-                    (here.clone()
-                        || v1_declared_type_app_clone_impl_needs_param_loop(
-                            param_name.clone(),
-                            Rc::new(v1_rt::list_skip(&decl_params.clone(), 1)),
-                            Rc::new(v1_rt::list_skip(&type_args.clone(), 1)),
-                            phantom_slot_names.clone(),
-                            bounds.clone(),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        ))
-                }
-            },
-        }
-    })
-}
-
-pub fn v1_declared_type_app_clone_impl_needs_param(
-    param_name: String,
-    decl_name: String,
-    decl: Rc<Node>,
-    type_args: Rc<Vec<Rc<Node>>>,
-    bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
-    type_decl_items: Rc<TypeDeclIndex>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    v1_declared_type_app_clone_impl_needs_param_loop(
+    v1_type_expr_uses_param(
         param_name,
-        decl.params.clone(),
-        type_args,
-        v1_item_phantom_only_param_names(
-            decl_name,
-            decl.clone(),
-            bounds.clone(),
-            source_indices.clone(),
-        ),
-        bounds.clone(),
+        type_expr,
+        bounds,
         type_decl_items,
-        source_indices.clone(),
+        source_indices,
+        ParamUseSite::ParameterInCloneImpl,
     )
 }
 
@@ -4481,3 +4363,7 @@ if ((unused.clone().len() as i64) > 0) {
 pub struct FreeMonoidHandWrittenImpl;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FreeMonoidSerdeBoundAttr;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParameterInSignature;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ParameterInCloneImpl;

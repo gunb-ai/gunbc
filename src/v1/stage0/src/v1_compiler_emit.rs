@@ -203,7 +203,9 @@ pub fn emit_simple_expr(
                         })
                         .collect::<Vec<_>>(),
                 );
-                emit_simple_string_interp(ps, target.clone(), source_indices.clone())
+                emit_typed_string_interp_unified(ps, target.clone(), |e| {
+                    emit_simple_expr(e, target.clone(), source_indices.clone())
+                })
             }
             crate::v1_std_core::ExprData::ExprListLit => match target.clone() {
                 crate::v1_compiler_artifact::RenderTarget::Go => {
@@ -251,97 +253,6 @@ pub fn emit_simple_expr(
             ),
         }
     })
-}
-
-pub fn emit_simple_string_interp(
-    parts: Rc<Vec<Rc<crate::v1_std_core::StringPart>>>,
-    target: RenderTarget,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
-        let interp = spec.string_interp.clone();
-        let has_interpolations = parts.iter().cloned().any(|p| match *(p.as_ref()) {
-            crate::v1_std_core::StringPart::Interpolation { expr: _, .. } => true,
-            _ => false,
-        });
-        match (*interp.style).clone() {
-            crate::v1_compiler_languages::InterpStyle::FormatArgs {
-                placeholder: ph, ..
-            } => {
-                let fmt_parts = Rc::new(parts.iter().cloned().map(|p| match (*p.as_ref()).clone() {
-    crate::v1_std_core::StringPart::Text { value: v, .. } => {
-                let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
-let escaped = if has_interpolations.clone() {
-                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
-                } else {
-                    base.clone()
-                };
-Rc::new(InterpPart {
-    format_segment: escaped.clone(),
-    arg_expr: "".to_string(),
-})
-},
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => Rc::new(InterpPart {
-    format_segment: ph.clone(),
-    arg_expr: emit_simple_expr(e.clone(), target.clone(), source_indices.clone()),
-}),
-}).collect::<Vec<_>>());
-                let fmt_str = Rc::new(
-                    fmt_parts
-                        .iter()
-                        .map(|p| p.format_segment.clone())
-                        .collect::<Vec<_>>(),
-                )
-                .join(&"".to_string());
-                let args = Rc::new(
-                    fmt_parts
-                        .iter()
-                        .map(|p| p.arg_expr.clone())
-                        .filter_map(|a| {
-                            if (a.clone() != "".to_string()) {
-                                std::option::Option::Some(a)
-                            } else {
-                                std::option::Option::None
-                            }
-                        })
-                        .collect::<Vec<_>>(),
-                );
-                if ((args.clone().len() as i64) == 0) {
-                    crate::v1_compiler_emit_core_support::apply_type_template1(
-                        interp.plain_template.clone(),
-                        fmt_str.clone(),
-                    )
-                } else {
-                    {
-                        let args_str = args.clone().join(&", ".to_string());
-                        crate::v1_compiler_emit_core_support::apply_type_template2(
-                            interp.format_template.clone(),
-                            fmt_str.clone(),
-                            args_str,
-                        )
-                    }
-                }
-            }
-            crate::v1_compiler_languages::InterpStyle::InlineExpr => {
-                let segments = Rc::new(parts.iter().cloned().map(|p| match (*p.as_ref()).clone() {
-    crate::v1_std_core::StringPart::Text { value: v, .. } => {
-                let base = crate::v1_compiler_emit_core_support::escape_string_literal_body(v.clone());
-if has_interpolations.clone() {
-                    crate::extdeps_languages_string_literal::apply_string_escape_pairs(base.clone(), interp.escape_pairs.clone())
-                } else {
-                    base.clone()
-                }
-},
-    crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => ["{", (emit_simple_expr(e.clone(), target.clone(), source_indices.clone())).as_str(), "}"].concat(),
-}).collect::<Vec<_>>());
-                crate::v1_compiler_emit_core_support::apply_type_template1(
-                    interp.format_template.clone(),
-                    segments.clone().join(&"".to_string()),
-                )
-            }
-        }
-    }
 }
 
 pub fn empty_emit_scope() -> Rc<InferScope> {
