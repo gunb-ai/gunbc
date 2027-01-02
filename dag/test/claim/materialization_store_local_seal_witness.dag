@@ -43,81 +43,111 @@ fn twin_source(name: String, imports: String, body: String) -> String {
   join(["module ", name, "\n", imports, body], "")
 }
 
-data forged_family_hold_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreFamilyHeld }\n"
 
-data forged_all_families_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreAllFamiliesHeld }\n"
 
-data forged_admission_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreAdmission }\n"
 
-data forged_capability_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStorePreOpen }\n"
 
-data forged_binding_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreCapability }\n"
 
-data forged_clean_sweep_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreCleanSweep }\n"
 
-data direct_write_index_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreIndex, LocalStoreIndexWrite, local_store_write_index }\nimport std.durable_compare_and_set { CasExpectation }\n"
 
-data direct_acquire_settled_source_imports: String = "import std.types { Bool, NonEmptyStr }\nimport std.cache_identity { ArtifactKindId }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.durable_cas_file_store { CasGenerationWindow }\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreHoldAcquisition, local_store_acquire_settled }\n"
 
-data direct_copy_and_link_source_imports: String = "import std.types { String }\nimport std.materialization_object { ArtifactBlobPart }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreStagedPart, local_store_copy_and_link }\n"
 
-data direct_commit_verified_source_imports: String = "import std.types { String }\nimport std.content_hash { ContentHash }\nimport std.materialization_object { OpenedMaterializationStore }\nimport std.materialization_provider { ArtifactRequest, ResultContentIdentity }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreCommit, local_store_commit_verified }\n"
 
-data direct_windowed_compare_and_set_source_imports: String = "import std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasGenerationPublication, VerifiedCasAttempt, CasGenerationWindow, CasFileWrite, file_compare_and_set_windowed }\n"
 
-data direct_windowed_hold_source_imports: String = "import std.types { NonEmptyStr }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.durable_cas_file_store { CasGenerationWindow }\nimport gunbc.durable_exclusive_hold_file_store { FileHoldAcquireOutcome, file_hold_acquire_windowed }\n"
 
-data direct_raw_outcome_source_imports: String = "import std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasGenerationPublication, VerifiedCasAttempt, CasSlotRetention, cas_compare_and_set_outcome }\nimport std.durable_compare_and_set { CasOutcome }\n"
 
-data direct_raw_observe_source_imports: String = "import std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasSlotRetention, CasSlotProbe, cas_observe_retained_slot }\n"
 
-data direct_raw_reclaim_source_imports: String = "import std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { CasGenerationWindow, CasWindowReclamation, cas_reclaim_below }\n"
 
-data direct_held_session_source_imports: String = "import std.cache_identity { ArtifactKindId }\nimport extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStoreFamilyHeld, LocalStoreBracket, local_store_held_session }\n"
 
-data direct_named_window_observe_source_imports: String = "import std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { cas_verify_named_window_head, CasNamedWindowVerify }\n"
 
-data forged_family_hold_value_passed_source: String = twin_source(name: "probe_store_forged_family_hold", imports: forged_family_hold_source_imports, body: "fn forged(value: LocalStoreFamilyHeld) -> LocalStoreFamilyHeld {\n  value\n}\n")
 
-data forged_all_families_value_passed_source: String = twin_source(name: "probe_store_forged_all_families", imports: forged_all_families_source_imports, body: "fn forged(value: LocalStoreAllFamiliesHeld) -> LocalStoreAllFamiliesHeld {\n  value\n}\n")
 
-data forged_admission_value_passed_source: String = twin_source(name: "probe_store_forged_admission", imports: forged_admission_source_imports, body: "fn forged(value: LocalStoreAdmission) -> LocalStoreAdmission {\n  value\n}\n")
 
-data forged_capability_value_passed_source: String = twin_source(name: "probe_store_forged_capability", imports: forged_capability_source_imports, body: "fn forged(value: LocalStoreCapability) -> LocalStoreCapability {\n  value\n}\n")
 
-data forged_binding_value_passed_source: String = twin_source(name: "probe_store_forged_binding", imports: forged_binding_source_imports, body: "fn forged(value: LocalStoreBinding) -> LocalStoreBinding {\n  value\n}\n")
 
-data forged_clean_sweep_value_passed_source: String = twin_source(name: "probe_store_forged_clean_sweep", imports: forged_clean_sweep_source_imports, body: "fn forged(value: LocalStoreCleanSweep) -> LocalStoreCleanSweep {\n  value\n}\n")
 
-data direct_write_index_value_passed_source: String = twin_source(name: "probe_store_direct_write_index", imports: direct_write_index_source_imports, body: "fn direct(value: LocalStoreIndexWrite) -> LocalStoreIndexWrite {\n  value\n}\n")
 
-data direct_acquire_settled_value_passed_source: String = twin_source(name: "probe_store_direct_acquire_settled", imports: direct_acquire_settled_source_imports, body: "fn direct(value: LocalStoreHoldAcquisition) -> LocalStoreHoldAcquisition {\n  value\n}\n")
 
-data direct_copy_and_link_value_passed_source: String = twin_source(name: "probe_store_direct_copy_and_link", imports: direct_copy_and_link_source_imports, body: "fn direct(value: String?) -> String? {\n  value\n}\n")
 
-data direct_commit_verified_value_passed_source: String = twin_source(name: "probe_store_direct_commit_verified", imports: direct_commit_verified_source_imports, body: "fn direct(value: LocalStoreCommit) -> LocalStoreCommit {\n  value\n}\n")
 
-data direct_windowed_compare_and_set_value_passed_source: String = twin_source(name: "probe_direct_windowed_compare_and_set", imports: direct_windowed_compare_and_set_source_imports, body: "fn direct(value: CasFileWrite) -> CasFileWrite {\n  value\n}\n")
 
-data direct_windowed_hold_value_passed_source: String = twin_source(name: "probe_direct_windowed_hold", imports: direct_windowed_hold_source_imports, body: "fn direct(value: FileHoldAcquireOutcome) -> FileHoldAcquireOutcome {\n  value\n}\n")
 
-data direct_raw_outcome_value_passed_source: String = twin_source(name: "probe_direct_raw_outcome", imports: direct_raw_outcome_source_imports, body: "fn direct(value: CasOutcome<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {\n  value\n}\n")
 
-data direct_raw_observe_value_passed_source: String = twin_source(name: "probe_direct_raw_observe", imports: direct_raw_observe_source_imports, body: "fn direct(value: CasSlotProbe) -> CasSlotProbe {\n  value\n}\n")
 
-data direct_raw_reclaim_value_passed_source: String = twin_source(name: "probe_direct_raw_reclaim", imports: direct_raw_reclaim_source_imports, body: "fn direct(value: CasWindowReclamation) -> CasWindowReclamation {\n  value\n}\n")
 
-data direct_held_session_value_passed_source: String = twin_source(name: "probe_direct_held_session", imports: direct_held_session_source_imports, body: "fn direct(value: LocalStoreBracket<LocalStoreFamilyHeld>) -> LocalStoreBracket<LocalStoreFamilyHeld> {\n  value\n}\n")
 
-data direct_named_window_observe_value_passed_source: String = twin_source(name: "probe_direct_named_window_observe", imports: direct_named_window_observe_source_imports, body: "fn direct(value: CasNamedWindowVerify) -> CasNamedWindowVerify {\n  value\n}\n")
 
-data publish_fold_mended_source: String = "module probe_publish_fold\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nfn f() -> Int {\n  1\n}\n"
 
-data commit_released_fold_mended_source: String = "module probe_commit_released_fold\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nfn f() -> Int {\n  1\n}\n"
+
+
+
+
 
 data forged_family_hold_source: String = "module probe_store_forged_family_hold\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld }\nfn forged(h: LocalStoreFamilyHeld) -> LocalStoreFamilyHeld {\n  LocalStoreFamilyHeld { root_path: h.root_path, family: h.family, owner: h.owner, generation: h.generation, retention: h.retention }\n}\n"
-
 data forged_all_families_source: String = "module probe_store_forged_all_families\nimport extdeps.realization.materialization_store_local { LocalStoreAllFamiliesHeld }\nfn forged(a: LocalStoreAllFamiliesHeld) -> LocalStoreAllFamiliesHeld {\n  LocalStoreAllFamiliesHeld { root_path: a.root_path, held: a.held }\n}\n"
+data forged_admission_source: String = "module probe_store_forged_admission\nimport extdeps.realization.materialization_store_local { LocalStoreAdmission }\nfn forged(a: LocalStoreAdmission) -> LocalStoreAdmission {\n  LocalStoreAdmission { budget: a.budget, evicted: a.evicted, retired: a.retired, reclamation: a.reclamation }\n}\n"
+data direct_write_index_source: String = "module probe_store_direct_write_index\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreIndex, LocalStoreIndexWrite, local_store_write_index }\nimport std.durable_compare_and_set { CasExpectation }\nfn direct(h: LocalStoreFamilyHeld, e: CasExpectation, i: LocalStoreIndex) -> LocalStoreIndexWrite {\n  local_store_write_index(held: h, expected: e, index: i)\n}\n"
+data direct_acquire_settled_source: String = "module probe_store_direct_acquire_settled\nimport std.types { Bool, NonEmptyStr }\nimport std.cache_identity { ArtifactKindId }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.durable_cas_file_store { CasGenerationWindow }\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreHoldAcquisition, local_store_acquire_settled }\nfn direct(b: LocalStoreBinding, f: ArtifactKindId, k: NonEmptyStr, o: DurableHoldOwnerRef, w: CasGenerationWindow) -> LocalStoreHoldAcquisition {\n  local_store_acquire_settled(binding: b, family: f, key: k, owner: o, window: w, recovered: false)\n}\n"
+data direct_copy_and_link_source: String = "module probe_store_direct_copy_and_link\nimport std.types { String }\nimport std.materialization_object { ArtifactBlobPart }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreStagedPart, local_store_copy_and_link }\nfn direct(h: LocalStoreFamilyHeld, r: String, p: LocalStoreStagedPart, b: ArtifactBlobPart) -> String? {\n  local_store_copy_and_link(held: h, record: r, part: p, staged: b)\n}\n"
+data direct_commit_verified_source: String = "module probe_store_direct_commit_verified\nimport std.types { String }\nimport std.content_hash { ContentHash }\nimport std.materialization_object { OpenedMaterializationStore }\nimport std.materialization_provider { ArtifactRequest, ResultContentIdentity }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreCommit, local_store_commit_verified }\nfn direct(h: LocalStoreFamilyHeld, s: OpenedMaterializationStore, q: ArtifactRequest, k: ContentHash, n: String, o: String, d: ContentHash, r: ResultContentIdentity) -> LocalStoreCommit {\n  local_store_commit_verified(held: h, store: s, req: q, key: k, name: n, object: o, offered: d, offered_result: r)\n}\n"
+data path_settle_slot_source: String = "module probe_store_path_settle_slot\nimport std.types { String, NonEmptyStr }\nimport extdeps.realization.materialization_store_local { LocalStoreSlotSettlement, local_store_settle_slot }\nfn direct(r: String, k: NonEmptyStr) -> LocalStoreSlotSettlement {\n  local_store_settle_slot(root_path: r, key: k)\n}\n"
+data binding_settle_slot_source: String = "module probe_store_binding_settle_slot\nimport std.types { String, NonEmptyStr }\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreSlotSettlement, local_store_settle_slot }\nfn direct(b: LocalStoreBinding, k: NonEmptyStr) -> LocalStoreSlotSettlement {\n  local_store_settle_slot(binding: b, key: k)\n}\n"
+data path_read_index_source: String = "module probe_store_path_read_index\nimport std.cache_identity { ArtifactKindId }\nimport extdeps.realization.materialization_store_local { LocalStoreIndexRead, local_store_read_index }\nfn direct(r: String, f: ArtifactKindId) -> LocalStoreIndexRead {\n  local_store_read_index(root_path: r, family: f)\n}\n"
+data binding_read_index_source: String = "module probe_store_binding_read_index\nimport std.cache_identity { ArtifactKindId }\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreIndexRead, local_store_read_index }\nfn direct(b: LocalStoreBinding, f: ArtifactKindId) -> LocalStoreIndexRead {\n  local_store_read_index(binding: b, family: f)\n}\n"
+data path_create_new_source: String = "module probe_store_path_create_new\nimport std.types { String }\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nimport std.materialization_object { StoreObjectPublish }\nfn direct(p: String, c: String) -> StoreObjectPublish {\n  local_store_create_new(path: p, content: c)\n}\n"
+data root_create_new_source: String = "module probe_store_root_create_new\nimport std.types { String }\nimport std.materialization_store_grant { MaterializationStoreRoot }\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nimport std.materialization_object { StoreObjectPublish }\nfn direct(r: MaterializationStoreRoot, c: String) -> StoreObjectPublish {\n  local_store_create_new(root: r, name: \"x\", content: c)\n}\n"
+data path_read_source: String = "module probe_store_path_read\nimport std.types { String }\nimport extdeps.filesystem.filesystem_io { FilesystemExactRead }\nimport extdeps.realization.materialization_store_local { local_store_read }\nfn direct(p: String) -> FilesystemExactRead {\n  local_store_read(path: p)\n}\n"
+data root_read_source: String = "module probe_store_root_read\nimport std.types { String }\nimport std.materialization_store_grant { MaterializationStoreRoot }\nimport extdeps.filesystem.filesystem_io { FilesystemExactRead }\nimport extdeps.realization.materialization_store_local { local_store_read }\nfn direct(r: MaterializationStoreRoot) -> FilesystemExactRead {\n  local_store_read(root: r, name: \"x\")\n}\n"
+data forged_capability_source: String = "module probe_store_forged_capability\nimport extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStorePreOpen }\nfn forged(p: LocalStorePreOpen, c: LocalStoreCapability) -> LocalStoreCapability {\n  LocalStoreCapability { binding: p.binding, sweep: c.sweep }\n}\n"
+data forged_binding_source: String = "module probe_store_forged_binding\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreCapability }\nfn forged(c: LocalStoreCapability) -> LocalStoreBinding {\n  LocalStoreBinding { root: c.binding.root, store: c.binding.store, budgets: [] }\n}\n"
+data forged_clean_sweep_source: String = "module probe_store_forged_clean_sweep\nimport extdeps.realization.materialization_store_local { LocalStoreCleanSweep }\nfn forged() -> LocalStoreCleanSweep {\n  LocalStoreCleanSweep { removed: [], releases: [] }\n}\n"
+data direct_windowed_compare_and_set_source: String = "module probe_direct_windowed_compare_and_set\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasGenerationPublication, VerifiedCasAttempt, CasGenerationWindow, CasFileWrite, file_compare_and_set_windowed }\nfn direct(r: NonEmptyStr, p: CasGenerationPublication, v: VerifiedCasAttempt, w: CasGenerationWindow) -> CasFileWrite {\n  file_compare_and_set_windowed(root: r, publication: p, verified: v, window: w)\n}\n"
+data direct_windowed_hold_source: String = "module probe_direct_windowed_hold\nimport std.types { NonEmptyStr }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.durable_cas_file_store { CasGenerationWindow }\nimport gunbc.durable_exclusive_hold_file_store { FileHoldAcquireOutcome, file_hold_acquire_windowed }\nfn direct(r: NonEmptyStr, k: NonEmptyStr, o: DurableHoldOwnerRef, w: CasGenerationWindow) -> FileHoldAcquireOutcome {\n  file_hold_acquire_windowed(root: r, slot_key: k, requested_owner: o, window: w)\n}\n"
+data direct_raw_outcome_source: String = "module probe_direct_raw_outcome\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasGenerationPublication, VerifiedCasAttempt, CasSlotRetention, cas_compare_and_set_outcome }\nimport std.durable_compare_and_set { CasOutcome }\nfn direct(r: NonEmptyStr, p: CasGenerationPublication, t: CasSlotRetention, v: VerifiedCasAttempt) -> CasOutcome<NonEmptyStr> {\n  cas_compare_and_set_outcome(root: r, publication: p, retention: t, verified: v)\n}\n"
+data direct_raw_observe_source: String = "module probe_direct_raw_observe\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasSlotRetention, CasSlotProbe, cas_observe_retained_slot }\nfn direct(r: NonEmptyStr, k: NonEmptyStr, t: CasSlotRetention) -> CasSlotProbe {\n  cas_observe_retained_slot(root: r, key: k, retention: t)\n}\n"
+data direct_raw_reclaim_source: String = "module probe_direct_raw_reclaim\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { CasGenerationWindow, CasWindowReclamation, cas_reclaim_below }\nfn direct(r: NonEmptyStr, k: NonEmptyStr, w: CasGenerationWindow, h: CasGeneration) -> CasWindowReclamation {\n  cas_reclaim_below(root: r, key: k, window: w, head: h)\n}\n"
+data direct_held_session_source: String = "module probe_direct_held_session\nimport std.cache_identity { ArtifactKindId }\nimport extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStoreFamilyHeld, LocalStoreBracket, local_store_held_session }\nfn direct(c: LocalStoreCapability, f: ArtifactKindId) -> LocalStoreBracket<LocalStoreFamilyHeld> {\n  local_store_held_session(capability: c, family: f, run: h => h)\n}\n"
+data direct_named_window_observe_source: String = "module probe_direct_named_window_observe\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { cas_verify_named_window_head, CasNamedWindowVerify }\nfn direct(r: NonEmptyStr, k: NonEmptyStr, g: CasGeneration) -> CasNamedWindowVerify {\n  cas_verify_named_window_head(root: r, key: k, generation: g)\n}\n"
+data publish_fold_source: String = "module probe_publish_fold\nimport extdeps.realization.materialization_store_local { store_publish_observation }\nfn f() -> Int {\n  1\n}\n"
+data commit_released_fold_source: String = "module probe_commit_released_fold\nimport extdeps.realization.materialization_store_local { local_store_commit_released }\nfn f() -> Int {\n  1\n}\n"
+data publish_lawful_source: String = "module probe_publish_lawful\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nfn f() -> Int {\n  1\n}\n"
+
+data forged_family_hold_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreFamilyHeld }\n"
+data forged_all_families_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreAllFamiliesHeld }\n"
+data forged_admission_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreAdmission }\n"
+data forged_capability_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStorePreOpen }\n"
+data forged_binding_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreCapability }\n"
+data forged_clean_sweep_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreCleanSweep }\n"
+data direct_write_index_source_imports: String = "import extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreIndex, LocalStoreIndexWrite, local_store_write_index }\nimport std.durable_compare_and_set { CasExpectation }\n"
+data direct_acquire_settled_source_imports: String = "import std.types { Bool, NonEmptyStr }\nimport std.cache_identity { ArtifactKindId }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.durable_cas_file_store { CasGenerationWindow }\nimport extdeps.realization.materialization_store_local { LocalStoreBinding, LocalStoreHoldAcquisition, local_store_acquire_settled }\n"
+data direct_copy_and_link_source_imports: String = "import std.types { String }\nimport std.materialization_object { ArtifactBlobPart }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreStagedPart, local_store_copy_and_link }\n"
+data direct_commit_verified_source_imports: String = "import std.types { String }\nimport std.content_hash { ContentHash }\nimport std.materialization_object { OpenedMaterializationStore }\nimport std.materialization_provider { ArtifactRequest, ResultContentIdentity }\nimport extdeps.realization.materialization_store_local { LocalStoreFamilyHeld, LocalStoreCommit, local_store_commit_verified }\n"
+data direct_windowed_compare_and_set_source_imports: String = "import std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasGenerationPublication, VerifiedCasAttempt, CasGenerationWindow, CasFileWrite, file_compare_and_set_windowed }\n"
+data direct_windowed_hold_source_imports: String = "import std.types { NonEmptyStr }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef }\nimport gunbc.durable_cas_file_store { CasGenerationWindow }\nimport gunbc.durable_exclusive_hold_file_store { FileHoldAcquireOutcome, file_hold_acquire_windowed }\n"
+data direct_raw_outcome_source_imports: String = "import std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasGenerationPublication, VerifiedCasAttempt, CasSlotRetention, cas_compare_and_set_outcome }\nimport std.durable_compare_and_set { CasOutcome }\n"
+data direct_raw_observe_source_imports: String = "import std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { CasSlotRetention, CasSlotProbe, cas_observe_retained_slot }\n"
+data direct_raw_reclaim_source_imports: String = "import std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { CasGenerationWindow, CasWindowReclamation, cas_reclaim_below }\n"
+data direct_held_session_source_imports: String = "import std.cache_identity { ArtifactKindId }\nimport extdeps.realization.materialization_store_local { LocalStoreCapability, LocalStoreFamilyHeld, LocalStoreBracket, local_store_held_session }\n"
+data direct_named_window_observe_source_imports: String = "import std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.durable_cas_file_store { cas_verify_named_window_head, CasNamedWindowVerify }\n"
+data forged_family_hold_value_passed_source: String = twin_source(name: "probe_store_forged_family_hold", imports: forged_family_hold_source_imports, body: "fn forged(value: LocalStoreFamilyHeld) -> LocalStoreFamilyHeld {\n  value\n}\n")
+data forged_all_families_value_passed_source: String = twin_source(name: "probe_store_forged_all_families", imports: forged_all_families_source_imports, body: "fn forged(value: LocalStoreAllFamiliesHeld) -> LocalStoreAllFamiliesHeld {\n  value\n}\n")
+data forged_admission_value_passed_source: String = twin_source(name: "probe_store_forged_admission", imports: forged_admission_source_imports, body: "fn forged(value: LocalStoreAdmission) -> LocalStoreAdmission {\n  value\n}\n")
+data forged_capability_value_passed_source: String = twin_source(name: "probe_store_forged_capability", imports: forged_capability_source_imports, body: "fn forged(value: LocalStoreCapability) -> LocalStoreCapability {\n  value\n}\n")
+data forged_binding_value_passed_source: String = twin_source(name: "probe_store_forged_binding", imports: forged_binding_source_imports, body: "fn forged(value: LocalStoreBinding) -> LocalStoreBinding {\n  value\n}\n")
+data forged_clean_sweep_value_passed_source: String = twin_source(name: "probe_store_forged_clean_sweep", imports: forged_clean_sweep_source_imports, body: "fn forged(value: LocalStoreCleanSweep) -> LocalStoreCleanSweep {\n  value\n}\n")
+data direct_write_index_value_passed_source: String = twin_source(name: "probe_store_direct_write_index", imports: direct_write_index_source_imports, body: "fn direct(value: LocalStoreIndexWrite) -> LocalStoreIndexWrite {\n  value\n}\n")
+data direct_acquire_settled_value_passed_source: String = twin_source(name: "probe_store_direct_acquire_settled", imports: direct_acquire_settled_source_imports, body: "fn direct(value: LocalStoreHoldAcquisition) -> LocalStoreHoldAcquisition {\n  value\n}\n")
+data direct_copy_and_link_value_passed_source: String = twin_source(name: "probe_store_direct_copy_and_link", imports: direct_copy_and_link_source_imports, body: "fn direct(value: String?) -> String? {\n  value\n}\n")
+data direct_commit_verified_value_passed_source: String = twin_source(name: "probe_store_direct_commit_verified", imports: direct_commit_verified_source_imports, body: "fn direct(value: LocalStoreCommit) -> LocalStoreCommit {\n  value\n}\n")
+data direct_windowed_compare_and_set_value_passed_source: String = twin_source(name: "probe_direct_windowed_compare_and_set", imports: direct_windowed_compare_and_set_source_imports, body: "fn direct(value: CasFileWrite) -> CasFileWrite {\n  value\n}\n")
+data direct_windowed_hold_value_passed_source: String = twin_source(name: "probe_direct_windowed_hold", imports: direct_windowed_hold_source_imports, body: "fn direct(value: FileHoldAcquireOutcome) -> FileHoldAcquireOutcome {\n  value\n}\n")
+data direct_raw_outcome_value_passed_source: String = twin_source(name: "probe_direct_raw_outcome", imports: direct_raw_outcome_source_imports, body: "fn direct(value: CasOutcome<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {\n  value\n}\n")
+data direct_raw_observe_value_passed_source: String = twin_source(name: "probe_direct_raw_observe", imports: direct_raw_observe_source_imports, body: "fn direct(value: CasSlotProbe) -> CasSlotProbe {\n  value\n}\n")
+data direct_raw_reclaim_value_passed_source: String = twin_source(name: "probe_direct_raw_reclaim", imports: direct_raw_reclaim_source_imports, body: "fn direct(value: CasWindowReclamation) -> CasWindowReclamation {\n  value\n}\n")
+data direct_held_session_value_passed_source: String = twin_source(name: "probe_direct_held_session", imports: direct_held_session_source_imports, body: "fn direct(value: LocalStoreBracket<LocalStoreFamilyHeld>) -> LocalStoreBracket<LocalStoreFamilyHeld> {\n  value\n}\n")
+data direct_named_window_observe_value_passed_source: String = twin_source(name: "probe_direct_named_window_observe", imports: direct_named_window_observe_source_imports, body: "fn direct(value: CasNamedWindowVerify) -> CasNamedWindowVerify {\n  value\n}\n")
+data publish_fold_mended_source: String = "module probe_publish_fold\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nfn f() -> Int {\n  1\n}\n"
+data commit_released_fold_mended_source: String = "module probe_commit_released_fold\nimport extdeps.realization.materialization_store_local { local_store_create_new }\nfn f() -> Int {\n  1\n}\n"
 
 test data a_forged_family_hold_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
