@@ -8,3 +8,7 @@ fn compute_exec(program: String, workdir: String, args: std.types.List<String>) 
   let r = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: workdir as std.types.FilePath, bin_path: program as std.types.FilePath, args: args, expect: gunbc.output_policy.OutcomeIsData)
   if r.success { ComputeExecOk { stdout: r.stdout, stderr: r.stderr } } else { ComputeExecFailed { exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr } }
 }
+
+fn compute_exec_command(workdir: String, command: extdeps.exec.command.ArgvCommand) -> gunbc.compute.compute_exec.ComputeExec {
+  gunbc.compute.compute_exec.compute_exec(program: command.program.invocation as String, workdir: workdir, args: command.arguments)
+}

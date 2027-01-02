@@ -45,6 +45,13 @@ fn git_guarded_env_bindings(extra: std.types.List<std.env_binding.EnvBinding>) -
   concat(extdeps.git.git_inherited_repository_env_bindings(), extra)
 }
 
+fn git_command(arguments: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_prefixed_command(
+    bindings: extdeps.git.git_inherited_repository_env_bindings(),
+    command: extdeps.exec.command.argv_command(program: extdeps.git.git_program(), arguments: arguments),
+  )
+}
+
 fn git_untrusted_config_env_bindings() -> std.types.List<std.env_binding.EnvBinding> {
   [git_config_global_env_binding, git_config_nosystem_env_binding]
 }
@@ -802,7 +809,7 @@ fn git_checkout_revision_command(repository_dir: String, revision: String) -> ex
 }
 
 fn git_hash_object_command(repository_dir: String, path: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "hash-object", path])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "hash-object", path])
 }
 
 fn git_rev_parse_tree_args(repository_dir: String, revision: String) -> std.types.List<String> {
@@ -814,11 +821,11 @@ fn git_rev_parse_tree_command(repository_dir: String, revision: String) -> extde
 }
 
 fn git_archive_tar_command(repository_dir: String, revision: String, output: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "archive", "--format=tar", "-o", output, revision])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "archive", "--format=tar", "-o", output, revision])
 }
 
 fn git_show_file_command(repository_dir: String, revision: String, path: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "show", concat(concat(revision, ":"), path)])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "show", concat(concat(revision, ":"), path)])
 }
 
 fn git_init_quiet_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
@@ -826,11 +833,11 @@ fn git_init_quiet_command(repository_dir: String) -> extdeps.exec.command.ArgvCo
 }
 
 fn git_add_all_force_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "add", "-A", "-f"])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "add", "-A", "-f"])
 }
 
 fn git_commit_snapshot_command(repository_dir: String, identity_name: String, identity_email: String, message: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: [
+  extdeps.git.git_command(arguments: [
     "-C", repository_dir,
     "-c", concat("user.name=", identity_name), "-c", concat("user.email=", identity_email),
     "commit", "-q", "--allow-empty", "--no-verify", "-m", message,
@@ -838,7 +845,7 @@ fn git_commit_snapshot_command(repository_dir: String, identity_name: String, id
 }
 
 fn git_diff_tree_equal_command(repository_dir: String, tree: String, revision: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "diff-tree", "--quiet", tree, revision])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "diff-tree", "--quiet", tree, revision])
 }
 
 fn git_rev_parse_head_args(repository_dir: String) -> std.types.List<String> {
@@ -941,7 +948,7 @@ fn git_worktree_move_into_workdir_args(repository: String, source: String) -> st
 }
 
 fn git_worktree_remove_force_command(repository_dir: String, path: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "worktree", "remove", "--force", path])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "worktree", "remove", "--force", path])
 }
 
 fn git_worktree_prune_command(repository_dir: String) -> extdeps.exec.command.ArgvCommand {
@@ -1136,11 +1143,11 @@ fn git_local_config_get_command(repo: std.types.FilePath, key: String) -> extdep
 }
 
 fn git_branch_command(repository_dir: String, branch: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "branch", branch as String])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "branch", branch as String])
 }
 
 fn git_show_ref_verify_quiet_command(repository_dir: String, target: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repository_dir, "show-ref", "--verify", "--quiet", target])
+  extdeps.git.git_command(arguments: ["-C", repository_dir, "show-ref", "--verify", "--quiet", target])
 }
 
 data git_config_local_get_option_words: std.types.List<String> = ["config", "--local", "--get"]

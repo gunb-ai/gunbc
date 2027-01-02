@@ -718,9 +718,8 @@ fn rust_sccache_misses(text: String) -> Int? {
 fn drop_checkout(toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, frame: Int, path: String) -> String {
   let probe = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
   let workspace = observe_workspace(instance: probe)
-  let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
   let drop = extdeps.git.git_worktree_remove_force_command(repository_dir: workspace, path: path)
-  match gunbc.compute.compute_exec.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: workspace, args: drop.arguments) {
+  match gunbc.compute.compute_exec.compute_exec_command(workdir: workspace, command: drop) {
     gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } => join(["worktree remove exited ", to_string(value: exit_code), ": ", stderr], "")
     gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => ""
   }
