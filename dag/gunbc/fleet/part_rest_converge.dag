@@ -342,7 +342,6 @@ fn converge_rest(desired: DesiredRest, standing: gunbc.serving.card_rest_policy.
   let found = inspect()
   if !command_differs(a: found) { settled(a: found) } else {
     match standing {
-      gunbc.serving.card_rest_policy.KeptAsItRuns { ruling: r } => gunbc.fleet.host_boot_script_step.HostStepReport { holds: a_helper_runs(a: found), text: join(["rest: LEFT AS IT IS by ", r.decl_name as String, "; ", assessment_text(a: found)], "") }
       gunbc.serving.card_rest_policy.Proposed => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: concat("rest: NOT APPLIED, its policy is only proposed; ", assessment_text(a: found)) }
       gunbc.serving.card_rest_policy.Approved { ruling: _ } => match apply() {
         std.optional.Present { value: stop } => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: join(["rest: REFUSED at ", stop.stage, ": ", stop.cause], "") }
@@ -352,10 +351,22 @@ fn converge_rest(desired: DesiredRest, standing: gunbc.serving.card_rest_policy.
   }
 }
 
-fn is_running(d: RestDeviation) -> Bool { match d { ControllerNotWanted { runs: _ } => true  ControllerRunsOtherwise { runs: _ } => true  _ => false } }
-
-fn a_helper_runs(a: std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String>) -> Bool {
-  match a { std.goal_assessment.GoalDiverged { deviations: d } => is_running(d: d.head) || any(d.tail, x => is_running(d: x))  _ => false }
+fn kept_report(kept: gunbc.serving.card_rest_policy.HelperKept, running: gunbc.host_command_binding.HostLeg, at_boot: gunbc.host_command_binding.HostLeg) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  let runs = match running_read(leg: running) {
+    Runs { command: c } => if c == kept.command { "" } else { concat("another helper runs: ", c) }
+    NoneRuns => "it does not run"
+    RunningUnread { cause: c } => c
+  }
+  let boots = match gunbc.fleet.host_boot_script_step.enabled_standing(unit: rest_unit_name, leg: at_boot) {
+    gunbc.fleet.host_boot_script_step.BootFilesInPlace => ""
+    gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: w } => w
+    gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: w } => w
+  }
+  let wrong = filter([runs, boots], w => w != "")
+  gunbc.fleet.host_boot_script_step.HostStepReport {
+    holds: wrong.length() == 0,
+    text: join(["rest: nothing is changed here by ", kept.ruling.decl_name as String, "; ", if wrong.length() == 0 { "the helper it keeps runs" } else { concat("THE HELPER IT KEEPS IS NOT IN ORDER: ", join(wrong, "; ")) }], ""),
+  }
 }
 
 fn settled(a: std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String>) -> gunbc.fleet.host_boot_script_step.HostStepReport {
@@ -420,8 +431,10 @@ fn running_read(leg: gunbc.host_command_binding.HostLeg) -> RunningRead {
   }
 }
 
+fn helper_command_argv() -> std.types.List<String> { ["ps", "-o", "args=", "-C", rest_program as String] }
+
 fn inspect_rest(desired: DesiredRest, files: fn() -> gunbc.fleet.host_boot_script_step.BootFilesStanding, run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnknown, String> {
-  match running_read(leg: run(["ps", "-o", "args=", "-C", rest_program as String])) {
+  match running_read(leg: run(helper_command_argv())) {
     RunningUnread { cause: c } => std.goal_assessment.GoalAssessmentRefused { cause: c }
     NoneRuns => inspect_beside(desired: desired, command: std.optional.Absent, files: files, run: run)
     Runs { command: c } => inspect_beside(desired: desired, command: std.optional.Present { value: c }, files: files, run: run)
@@ -493,12 +506,18 @@ fn rest_report() -> std.process.ProcessExit {
 }
 
 fn converge_rest_on(machine: String, subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.fleet.host_boot_script_step.HostStepReport {
-  let desired = desired_rest(machine: machine, planned: fleet_rests())
-  converge_rest(
-    desired: desired, standing: gunbc.serving.card_rest_policy.standing_on(machine: machine),
-    inspect: fn() { inspect_rest(desired: desired, files: rest_standing(subject: subject, context: context, desired: desired), run: fn(argv) { gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: argv) }) },
-    apply: fn() { if desired.cards.length() == 0 { withdraw_rest(subject: subject, context: context) } else { install_rest(subject: subject, context: context, desired: desired) } },
-  )
+  let run = fn(argv) { gunbc.fleet.host_boot_script_step.elevated(subject: subject, context: context, argv: argv) }
+  match gunbc.serving.card_rest_policy.kept_on(machine: machine) {
+    std.optional.Present { value: k } => kept_report(kept: k, running: run(helper_command_argv()), at_boot: run(extdeps.systemd.systemctl.systemctl_is_enabled_argv(unit: rest_unit_name)))
+    std.optional.Absent => {
+      let desired = desired_rest(machine: machine, planned: fleet_rests())
+      converge_rest(
+        desired: desired, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
+        inspect: fn() { inspect_rest(desired: desired, files: rest_standing(subject: subject, context: context, desired: desired), run: run) },
+        apply: fn() { if desired.cards.length() == 0 { withdraw_rest(subject: subject, context: context) } else { install_rest(subject: subject, context: context, desired: desired) } },
+      )
+    }
+  }
 }
 
 fn converge_rest_cli(host: std.types.NonEmptyStr) -> gunbc.cli_wire.CliWireResponse {

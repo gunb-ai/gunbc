@@ -315,11 +315,9 @@ test fn the_command_follows_from_the_recordings() -> Bool {
 
 fn converged_without_cards(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool) -> gunbc.fleet.host_boot_script_step.HostStepReport { converged_with_unit(d: d, command: command, at_boot: at_boot, unit: "ExecStart=gpu-rest.py 86 a,P8,5000\nRestart=on-failure\n") }
 
-fn converged_with_unit(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool, unit: String) -> gunbc.fleet.host_boot_script_step.HostStepReport { converged_standing(standing: gunbc.serving.card_rest_policy.card_rest_policy_standing, d: d, command: command, at_boot: at_boot, unit: unit) }
-
-fn converged_standing(standing: gunbc.serving.card_rest_policy.PolicyStanding, d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool, unit: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+fn converged_with_unit(d: gunbc.fleet.part_rest_converge.DesiredRest, command: String, at_boot: Bool, unit: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
   gunbc.fleet.part_rest_converge.converge_rest(
-    desired: d, standing: standing,
+    desired: d, standing: gunbc.serving.card_rest_policy.card_rest_policy_standing,
     inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: d, files: fn() { if at_boot { gunbc.fleet.host_boot_script_step.BootFilesInPlace } else { gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "not enabled" } } }, run: fn(argv) { if any(argv, a => a == "cat") { answered(code: 0, out: unit) } else if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: command) } }) },
     apply: nothing_applied,
   )
@@ -419,15 +417,29 @@ test fn a_question_that_failed_is_not_an_absence() -> Bool {
     && unit_unread(cat: failed(code: 255, out: "", why: "connection lost"))
 }
 
-fn converged_on(machine: String, command: String) -> gunbc.fleet.host_boot_script_step.HostStepReport {
-  let ken = gunbc.fleet.part_rest_converge.desired_rest(machine: "ken", planned: gunbc.fleet.part_rest_converge.fleet_rests())
-  let helper = join(["gpu-rest.py 86 ", join(ken.refused, " ")], "")
-  converged_standing(standing: gunbc.serving.card_rest_policy.standing_on(machine: machine), d: ken, command: if command == "" { "" } else { helper }, at_boot: true, unit: join(["ExecStart=", helper, "\n"], ""))
+fn kept_holds(running: gunbc.host_command_binding.HostLeg, at_boot: gunbc.host_command_binding.HostLeg) -> Bool {
+  match gunbc.serving.card_rest_policy.kept_on(machine: "ken") {
+    std.optional.Absent => false
+    std.optional.Present { value: k } => gunbc.fleet.part_rest_converge.kept_report(kept: k, running: running, at_boot: at_boot).holds
+  }
 }
 
-test fn a_helper_the_operator_keeps_is_neither_removed_nor_called_fine_when_it_stops() -> Bool {
-  let applied = "rest: REFUSED at apply: reached"
-  converged_on(machine: "ken", command: "runs").holds && converged_on(machine: "ken", command: "runs").text != applied
-    && !converged_on(machine: "ken", command: "").holds && converged_on(machine: "ken", command: "").text != applied
-    && converged_on(machine: "dan", command: "runs").text == applied
+fn kens_helper(cards: std.nat.Nat) -> gunbc.host_command_binding.HostLeg {
+  let ken = gunbc.fleet.part_rest_converge.desired_rest(machine: "ken", planned: gunbc.fleet.part_rest_converge.fleet_rests())
+  let words = map(["GPU-8327ce9a-6011-f8cf-0012-4af9596c3124", "GPU-a56f81eb-df65-ec75-e5ee-06c01ce8509e", "GPU-c4177907-3dc8-12be-4146-431ea120f818"].take(n: cards), g => if any(ken.refused, r => r == g) { concat(g, ",P8,5000") } else { "a card that was not recorded" })
+  answered(code: 0, out: concat(join(concat(["/usr/bin/python3 -I /usr/local/sbin/gpu-rest.py 86"], words), " "), "\n"))
+}
+
+test fn a_helper_the_operator_keeps_must_run_as_it_was_and_start_at_boot() -> Bool {
+  let enabled = answered(code: 0, out: "enabled\n")
+  let disabled = failed(code: 1, out: "disabled\n", why: "")
+  let none_runs = failed(code: 1, out: "", why: "")
+  kept_holds(running: kens_helper(cards: 3), at_boot: enabled)
+    && !kept_holds(running: kens_helper(cards: 2), at_boot: enabled)
+    && !kept_holds(running: kens_helper(cards: 3), at_boot: disabled)
+    && !kept_holds(running: none_runs, at_boot: enabled)
+    && !kept_holds(running: none_runs, at_boot: disabled)
+    && !kept_holds(running: none_runs, at_boot: failed(code: 4, out: "not-found\n", why: ""))
+    && !kept_holds(running: failed(code: 255, out: "", why: "connection lost"), at_boot: enabled)
+    && !any(["dan", "john"], m => match gunbc.serving.card_rest_policy.kept_on(machine: m) { std.optional.Present { value: _ } => true  std.optional.Absent => false })
 }
