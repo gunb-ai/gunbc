@@ -1,0 +1,75 @@
+module test.claim.serving.gpu_rest_loop_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data simulator: std.types.List<String> = [
+  "import hashlib,os,re,subprocess,sys,threading,time as real",
+  "text=open(sys.argv[1]).read(); case=sys.argv[2]; LOOK,ENTER,LEAVE,READS,LATE,WITHIN,LISTED,LIMIT=(int(x)/1000 for x in sys.argv[3:11]); IDLES,SPENDS=int(sys.argv[11])/1000,int(sys.argv[12])/1e6",
+  "loop=text[text.index(\"resting=\{\"):]; names=text[text.index(\"NAMES=\{\}\"):text.index(\"def stop(\")]",
+  "if case==\"identity\":",
+  "    def read(args):",
+  "        p=subprocess.Popen([sys.executable,\"-I\",\"-c\",\"input()\"]+args,stdin=subprocess.PIPE); real.sleep(.3)",
+  "        exe=hashlib.sha256(open(sys.executable,\"rb\").read()).hexdigest(); line=hashlib.sha256(b\"\\0\".join(x.encode() for x in [sys.executable,\"-I\",\"-c\",\"input()\",\"a\"])+b\"\\0\").hexdigest()",
+  "        ns=dict(os=os,hashlib=hashlib,threading=threading,ASKED=\{\"a\":(8,5,exe+\"-\"+line,IDLES)\}); exec(names,ns); first=ns[\"known\"](\"a\",p.pid); real.sleep(.5); then=ns[\"known\"](\"a\",p.pid); p.communicate(b\"\\n\"); return first,then",
+  "    got=read([\"a\"]),read([\"b\"]); print(got); sys.exit(got!=((False,True),(False,False)))",
+  "class Done(Exception): pass",
+  "def lost(at):",
+  "    now=[0.0]; woke=[None]; level=[16]; reads=[0]; new=case==\"newcomer\"; begins=at+LISTED if new else at",
+  "    def passed(s):",
+  "        now[0]+=s",
+  "        if now[0]>begins+1: raise Done",
+  "    class T: monotonic=staticmethod(lambda: now[0]); sleep=staticmethod(lambda s: passed(s+LATE))",
+  "    def force(h,l,z):",
+  "        passed(ENTER if l!=16 else LEAVE)",
+  "        if l==16 and level[0]!=16: woke[0]=now[0]",
+  "        level[0]=l; return 0",
+  "    def users(d): return \{7,8\} if new and now[0]>=at else \{7\}",
+  "    def busy(d): reads[0]+=1; passed(READS*(reads[0]//2%2)); return False",
+  "    def known(u,p): return p==7 and not (case==\"changed\" and now[0]>=at)",
+  "    def spent(p):",
+  "        t=now[0]-at",
+  "        return 0.0 if case!=\"work\" or t<WITHIN else SPENDS+.4*(t-WITHIN)",
+  "    ns=dict(time=T,cards=\{\"a\":(1,1)\},ASKED=\{\"a\":(8,5,\"x\",IDLES)\},TICK=LOOK,force=force,ok=lambda r,w:None,users=users,busy=busy,known=known,spent=spent,tell=lambda w:None,print=lambda *a,**k:None)",
+  "    try: exec(loop,ns)",
+  "    except Done: pass",
+  "    return 9 if woke[0] is None or level[0]!=16 and case!=\"work\" else max(0,woke[0]-begins)",
+  "most=max(lost(7+k/4000) for k in range(int((LOOK+LATE)*4*4000)+4)); print(case,\"%.2f ms\"%(most*1000)); sys.exit(most>(0 if case==\"newcomer\" else LIMIT)+1e-6)",
+]
+
+fn dan() -> gunbc.fleet.part_rest_converge.DesiredRest { gunbc.fleet.part_rest_converge.desired_rest(machine: "dan", planned: gunbc.fleet.part_rest_converge.fleet_rests()) }
+
+fn ms(m: std.measure.Millisecond) -> String { to_string(std.measure.millisecond_count(m: m)) }
+
+fn shortest_lead_allowed(c: product.part_rest.SwitchCost, looks: std.nat.Nat) -> std.nat.Nat { looks + std.measure.millisecond_count(m: c.enters_in) + std.measure.millisecond_count(m: c.reads_in) + std.measure.millisecond_count(m: c.leaves_in) + std.measure.millisecond_count(m: c.late_by) }
+
+fn figures(c: product.part_rest.SwitchCost, s: product.part_rest.WorkSignal, looks: std.nat.Nat) -> std.types.List<String> {
+  [to_string(looks), ms(m: c.enters_in), ms(m: c.leaves_in), ms(m: c.reads_in), ms(m: c.late_by), ms(m: s.within), to_string(shortest_lead_allowed(c: c, looks: looks)), ms(m: gunbc.serving.card_rest_policy.card_rest_policy.wake_delay_at_most), to_string(std.measure.permille_count(p: s.idles_below)), to_string(std.measure.microsecond_count(m: s.spends))]
+}
+
+fn ended(case: String, longer: std.nat.Nat) -> Int {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rest_loop.XXXXXX").path as String
+  let script = concat(dir, "/gpu-rest.py")
+  let sim = concat(dir, "/simulator.py")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: script, content: gunbc.fleet.part_rest_converge.rest_script_text()).success && extdeps.filesystem.filesystem_io.Filesystem.Write(path: sim, content: concat(join(simulator, "\n"), "\n")).success
+  let costs = gunbc.fleet.part_rest_readings.recorded_costs()
+  let code = match costs.first() {
+    std.optional.Absent => 90
+    std.optional.Present { value: c } => match dan().cards.first() {
+      std.optional.Absent => 91
+      std.optional.Present { value: card } => if !wrote { 92 } else {
+        extdeps.shell.exec.shell.Exec.RunArgv(program: "/usr/bin/python3", arguments: concat(["-I", sim, script, case], figures(c: c.cost, s: card.signal, looks: std.measure.millisecond_count(m: dan().looks_every) + longer))).exit_code
+      }
+    }
+  }
+  let _ = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
+  code
+}
+
+test fn work_finds_the_card_back_within_the_limit_whenever_it_comes() -> Bool { ended(case: "work", longer: 0) == 0 && ended(case: "work", longer: 4) == 1 }
+
+test fn a_user_that_changes_gets_the_card_back_within_the_limit() -> Bool { ended(case: "changed", longer: 0) == 0 }
+
+test fn a_new_user_has_the_card_back_before_it_can_work() -> Bool { ended(case: "newcomer", longer: 0) == 0 }
+
+test fn a_user_is_known_by_its_program_and_command_line() -> Bool { ended(case: "identity", longer: 0) == 0 }

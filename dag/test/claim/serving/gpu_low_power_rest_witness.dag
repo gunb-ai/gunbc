@@ -10,26 +10,26 @@ fn run(by: String, lasted: std.nat.Nat, idle: Bool, level: String, draws: std.na
   product.part_rest.Run { recording: "one", part: "card", controller: by, lasted: ms(n: lasted), idle: idle, level: level, draws: mw(n: draws) }
 }
 
-data high_then_low: std.types.List<product.part_rest.Run> = [run(by: "", lasted: 9000, idle: true, level: "high", draws: 40000), run(by: "", lasted: 7000, idle: true, level: "middle", draws: 30000), run(by: "", lasted: 2000, idle: true, level: "low", draws: 10000)]
-data held_high: std.types.List<product.part_rest.Run> = [run(by: "", lasted: 9000, idle: true, level: "high", draws: 40000), run(by: "", lasted: 1000, idle: false, level: "high", draws: 90000), run(by: "", lasted: 20000, idle: true, level: "high", draws: 40000)]
-data helped: std.types.List<product.part_rest.Run> = [run(by: "a helper", lasted: 5000, idle: true, level: "high", draws: 40000), run(by: "a helper", lasted: 60000, idle: true, level: "low", draws: 10000)]
+data high_then_low: std.types.List<product.part_rest.Run> = [run(by: "", lasted: 9000, idle: true, level: "P0", draws: 40000), run(by: "", lasted: 7000, idle: true, level: "P5", draws: 30000), run(by: "", lasted: 2000, idle: true, level: "P8", draws: 10000)]
+data held_high: std.types.List<product.part_rest.Run> = [run(by: "", lasted: 9000, idle: true, level: "P0", draws: 40000), run(by: "", lasted: 1000, idle: false, level: "P0", draws: 90000), run(by: "", lasted: 20000, idle: true, level: "P0", draws: 40000)]
+data helped: std.types.List<product.part_rest.Run> = [run(by: "a helper", lasted: 5000, idle: true, level: "P0", draws: 40000), run(by: "a helper", lasted: 60000, idle: true, level: "P8", draws: 10000)]
 
 test fn work_ends_a_stretch_and_a_drop_outweighs_a_shorter_hold() -> Bool {
-  product.part_rest.unaided_rest(runs: held_high) == product.part_rest.Holds { watched: ms(n: 20000), level: "high", draws: mw(n: 40000) }
-    && product.part_rest.unaided_rest(runs: high_then_low) == product.part_rest.Drops { level: "high", after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
-    && product.part_rest.unaided_rest(runs: concat(concat(held_high, [run(by: "", lasted: 1000, idle: false, level: "high", draws: 90000)]), high_then_low)) == product.part_rest.Drops { level: "high", after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
-    && product.part_rest.unaided_rest(runs: [run(by: "", lasted: 9000, idle: false, level: "high", draws: 40000)]) == product.part_rest.NeverSeenIdle
+  product.part_rest.unaided_rest(runs: held_high) == product.part_rest.Holds { watched: ms(n: 20000), level: "P0", draws: mw(n: 40000) }
+    && product.part_rest.unaided_rest(runs: high_then_low) == product.part_rest.Drops { level: "P0", after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
+    && product.part_rest.unaided_rest(runs: concat(concat(held_high, [run(by: "", lasted: 1000, idle: false, level: "P0", draws: 90000)]), high_then_low)) == product.part_rest.Drops { level: "P0", after: ms(n: 9000), from: mw(n: 40000), to: mw(n: 30000) }
+    && product.part_rest.unaided_rest(runs: [run(by: "", lasted: 9000, idle: false, level: "P0", draws: 40000)]) == product.part_rest.NeverSeenIdle
 }
 
-fn alone_for(lasted: std.nat.Nat) -> product.part_rest.Run { run(by: "", lasted: lasted, idle: true, level: "high", draws: 40000) }
+fn alone_for(lasted: std.nat.Nat) -> product.part_rest.Run { run(by: "", lasted: lasted, idle: true, level: "P0", draws: 40000) }
 
 test fn what_a_controller_did_never_counts_as_unaided() -> Bool {
   product.part_rest.unaided_rest(runs: helped) == product.part_rest.NeverReadUnaided
     && product.part_rest.unaided_rest(runs: concat(held_high, helped)) == product.part_rest.unaided_rest(runs: held_high)
-    && product.part_rest.unaided_rest(runs: [alone_for(lasted: 3000), run(by: "a helper", lasted: 1000, idle: false, level: "high", draws: 90000), alone_for(lasted: 3000)]) == product.part_rest.Holds { watched: ms(n: 3000), level: "high", draws: mw(n: 40000) }
+    && product.part_rest.unaided_rest(runs: [alone_for(lasted: 3000), run(by: "a helper", lasted: 1000, idle: false, level: "P0", draws: 90000), alone_for(lasted: 3000)]) == product.part_rest.Holds { watched: ms(n: 3000), level: "P0", draws: mw(n: 40000) }
 }
 
-fn switch(leaves: std.nat.Nat, enters: std.nat.Nat, late: std.nat.Nat) -> product.part_rest.SwitchCost { product.part_rest.SwitchCost { enters_in: ms(n: enters), leaves_in: ms(n: leaves), reads_in: ms(n: 5), late_by: ms(n: late) } }
+fn switch(leaves: std.nat.Nat, enters: std.nat.Nat, late: std.nat.Nat) -> product.part_rest.SwitchCost { product.part_rest.SwitchCost { enters_in: ms(n: enters), leaves_in: ms(n: leaves), reads_in: ms(n: 5), late_by: ms(n: late), listed_before: ms(n: 262) } }
 
 fn cost(leaves: std.nat.Nat) -> product.part_rest.SwitchCost? { std.optional.Present { value: switch(leaves: leaves, enters: 20, late: 0) } }
 
@@ -58,6 +58,10 @@ fn plan(unaided: std.types.List<product.part_rest.Run>, aided: std.types.List<pr
 
 fn looks_of(together: std.types.List<product.part_rest.Woken>) -> std.nat.Nat { product.part_rest.looks_for(woken: together, policy: allowed) }
 
+fn listed_late(before: std.nat.Nat) -> product.part_rest.Woken {
+  product.part_rest.Woken { cost: product.part_rest.SwitchCost { enters_in: ms(n: 15), leaves_in: ms(n: 42), reads_in: ms(n: 5), late_by: ms(n: 1), listed_before: ms(n: before) }, signal: std.optional.Present { value: sign(spends: 3400, within: 5) } }
+}
+
 test fn everything_a_machine_must_do_to_wake_comes_out_of_the_time_to_look() -> Bool {
   let dan = woken(leaves: 42, enters: 15, late: 1, within: 5)
   let quick = woken(leaves: 2, enters: 3, late: 0, within: 2)
@@ -67,6 +71,9 @@ test fn everything_a_machine_must_do_to_wake_comes_out_of_the_time_to_look() -> 
     && looks_of(together: [woken(leaves: 42, enters: 15, late: 4, within: 5)]) == 49
     && looks_of(together: [woken(leaves: 42, enters: 15, late: 1, within: 20)]) == 37
     && looks_of(together: [woken(leaves: 42, enters: 48, late: 1, within: 5)]) == 0
+    && looks_of(together: [listed_late(before: 115)]) == 52
+    && looks_of(together: [listed_late(before: 100)]) == 37
+    && looks_of(together: [listed_late(before: 80)]) == 0
     && looks_of(together: [dan, dan]) == 0
     && looks_of(together: [quick, slow_to_enter]) == 94
     && looks_of(together: [quick, slow_to_enter, slow_to_enter, slow_to_enter]) == 0
@@ -107,11 +114,11 @@ test fn whenever_work_comes_the_card_is_back_within_the_limit() -> Bool {
 }
 
 test fn another_draw_at_the_same_level_is_no_transition() -> Bool {
-  plan(unaided: held_high, aided: [run(by: "a helper", lasted: 60000, idle: true, level: "high", draws: 39000)], leaves: 20, delay: 100, slower: 20) == product.part_rest.NothingToSave
+  plan(unaided: held_high, aided: [run(by: "a helper", lasted: 60000, idle: true, level: "P0", draws: 39000)], leaves: 20, delay: 100, slower: 20) == product.part_rest.NothingToSave
 }
 
 fn ask(quiet: std.nat.Nat, looks: std.nat.Nat, saves: std.nat.Nat) -> product.part_rest.RestPlan {
-  product.part_rest.Ask { by: "a helper", level: "low", quiet: ms(n: quiet), looks_every: ms(n: looks), signal: sign(spends: 90000, within: 0), saves: mw(n: saves) }
+  product.part_rest.Ask { by: "a helper", level: "P8", quiet: ms(n: quiet), looks_every: ms(n: looks), signal: sign(spends: 90000, within: 0), saves: mw(n: saves) }
 }
 
 test fn the_policy_moves_the_wait_and_the_measured_cost_moves_only_the_looking() -> Bool {
@@ -123,7 +130,7 @@ test fn the_policy_moves_the_wait_and_the_measured_cost_moves_only_the_looking()
     && plan(unaided: held_high, aided: helped, leaves: 20, delay: 100, slower: 0) == product.part_rest.PolicyAllowsNoDelay
 }
 
-fn rests_at(draws: std.nat.Nat) -> std.types.List<product.part_rest.Run> { [run(by: "a helper", lasted: 60000, idle: true, level: "low", draws: draws)] }
+fn rests_at(draws: std.nat.Nat) -> std.types.List<product.part_rest.Run> { [run(by: "a helper", lasted: 60000, idle: true, level: "P8", draws: draws)] }
 
 test fn the_draw_read_at_rest_moves_the_saving_and_the_wait_only_once_little_is_saved() -> Bool {
   plan(unaided: held_high, aided: rests_at(draws: 20000), leaves: 20, delay: 100, slower: 20) == ask(quiet: 5000, looks: 80, saves: 20000)
@@ -141,7 +148,7 @@ test fn what_the_part_does_alone_decides_whether_help_is_wanted() -> Bool {
 test fn a_way_nobody_tried_or_timed_or_chose_is_not_assumed() -> Bool {
   let held = product.part_rest.unaided_rest(runs: held_high)
   let untimed = product.part_rest.transitions(runs: helped, cost_of: fn(_by) { none })
-  let two = product.part_rest.transitions(runs: concat(helped, [run(by: "another", lasted: 5000, idle: true, level: "low", draws: 9000)]), cost_of: fn(_by) { cost(leaves: 20) })
+  let two = product.part_rest.transitions(runs: concat(helped, [run(by: "another", lasted: 5000, idle: true, level: "P8", draws: 9000)]), cost_of: fn(_by) { cost(leaves: 20) })
   product.part_rest.rest_plan(unaided: held, available: [] as std.types.List<product.part_rest.Transition>, signal: clear_sign(), woken: beside(leaves: 20), policy: allowed) == product.part_rest.HoldsAndNothingTried { watched: ms(n: 20000), draws: mw(n: 40000) }
     && product.part_rest.rest_plan(unaided: held, available: untimed, signal: clear_sign(), woken: beside(leaves: 20), policy: allowed) == product.part_rest.SwitchCostUnread { by: "a helper" }
     && product.part_rest.rest_plan(unaided: held, available: product.part_rest.transitions(runs: helped, cost_of: fn(_by) { cost(leaves: 20) }), signal: none, woken: beside(leaves: 20), policy: allowed) == product.part_rest.WorkSignalUnread
@@ -154,7 +161,7 @@ fn signs(machine: String, cards: std.types.List<String>) -> std.types.List<gunbc
 
 fn recorded(machine: String, kind: String, timed_kind: String) -> String {
   let text = join(["a heading", join(["r", machine, "card", kind, "", "60000", "idle", "P0", "44000"], ","), join(["r", machine, "card", kind, "gpu-rest.service", "60000", "idle", "P8", "13000"], ",")], "\n")
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14", "5", "1"], ",")], "\n"))
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join([timed_kind, "gpu-rest.service", "somewhere", "14", "14", "5", "1", "262"], ",")], "\n"))
   join(map(gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: text), costs: costs, signals: signs(machine: machine, cards: ["card"]), policy: gunbc.serving.card_rest_policy.card_rest_policy), p => gunbc.fleet.part_rest_converge.plan_text(plan: p.plan)), "; ")
 }
 
@@ -176,11 +183,11 @@ test fn the_recording_asks_one_card_refuses_three_that_wake_in_turn_and_leaves_t
 }
 
 data desired: gunbc.fleet.part_rest_converge.DesiredRest = gunbc.fleet.part_rest_converge.DesiredRest {
-  looks_every: ms(n: 86), cards: [gunbc.fleet.part_rest_converge.CardRest { card: "card", level: "low", quiet: ms(n: 5000), signal: sign(spends: 3400, within: 5) }],
+  looks_every: ms(n: 86), cards: [gunbc.fleet.part_rest_converge.CardRest { card: "card", level: "P8", quiet: ms(n: 5000), signal: sign(spends: 3400, within: 5) }],
   refused: [] as std.types.List<String>, open: [] as std.types.List<String>,
 }
 
-fn observed(command: String?, says: String, runs: std.types.List<product.part_rest.Run>) -> gunbc.fleet.part_rest_converge.ObservedRest { gunbc.fleet.part_rest_converge.ObservedRest { command: command, configured: "", says: says, lost: [] as std.types.List<String>, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, runs: runs } }
+fn observed(command: String?, says: String, runs: std.types.List<product.part_rest.Run>) -> gunbc.fleet.part_rest_converge.ObservedRest { gunbc.fleet.part_rest_converge.ObservedRest { command: command, configured: answered(code: 0, out: ""), says: says, lost: [] as std.types.List<String>, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, runs: runs } }
 
 fn said(command: String?, runs: std.types.List<product.part_rest.Run>) -> String { said_while(says: "", command: command, runs: runs) }
 
@@ -198,21 +205,23 @@ fn second(idle: Bool, level: String) -> product.part_rest.Run { run(by: "", last
 fn seconds(n: std.nat.Nat, idle: Bool, level: String) -> std.types.List<product.part_rest.Run> { map(std.nat.nat_range_inclusive(lo: 1, hi: n), _i => second(idle: idle, level: level)) }
 
 test fn a_running_controller_is_not_enough_and_a_resting_card_is_not_enough() -> Bool {
-  let resting = seconds(n: 10, idle: true, level: "low")
+  let resting = seconds(n: 10, idle: true, level: "P8")
   said(command: wanted(), runs: resting) == "as desired"
-    && said(command: wanted(), runs: seconds(n: 10, idle: true, level: "high")) == "DIFFERS: card stayed awake without work for longer than its wait"
-    && said(command: wanted(), runs: seconds(n: 10, idle: false, level: "high")) == "NOT SETTLED: card was not idle for longer than its wait"
-    && said(command: wanted(), runs: concat([second(idle: true, level: "low"), second(idle: false, level: "high")], seconds(n: 8, idle: true, level: "high"))) == "DIFFERS: card stayed awake without work for longer than its wait"
-    && said(command: wanted(), runs: concat(resting, seconds(n: 2, idle: false, level: "low"))) == "DIFFERS: card was kept in its resting state at work"
-    && said(command: wanted(), runs: concat(resting, seconds(n: 1, idle: false, level: "low"))) == "as desired"
+    && said(command: wanted(), runs: seconds(n: 10, idle: true, level: "P0")) == "DIFFERS: card stayed awake without work for longer than its wait"
+    && said(command: wanted(), runs: seconds(n: 10, idle: false, level: "P0")) == "NOT SETTLED: card was not idle for longer than its wait"
+    && said(command: wanted(), runs: concat([second(idle: true, level: "P8"), second(idle: false, level: "P0")], seconds(n: 8, idle: true, level: "P0"))) == "DIFFERS: card stayed awake without work for longer than its wait"
+    && said(command: wanted(), runs: concat(resting, seconds(n: 2, idle: false, level: "P8"))) == "DIFFERS: card was kept in its resting state at work"
+    && said(command: wanted(), runs: concat(resting, seconds(n: 1, idle: false, level: "P8"))) == "as desired"
     && said(command: none, runs: resting) == "DIFFERS: no controller is running"
 }
 
 test fn a_part_of_the_watch_settles_nothing_and_an_older_script_still_running_differs() -> Bool {
-  said(command: wanted(), runs: seconds(n: 6, idle: true, level: "low")) == "NOT SETTLED: card was watched only in part"
-    && said(command: std.optional.Present { value: older_command }, runs: seconds(n: 10, idle: true, level: "low")) == concat("DIFFERS: the controller runs as: ", older_command)
-    && said_while(says: "user not read: card", command: wanted(), runs: seconds(n: 10, idle: true, level: "high")) == "NOT SETTLED: card is kept awake for a program whose sign of work was not read"
-    && watched_text(lines: concat(every_second(level: "low", used: "0", n: 9), ["card, low, 40, [N/A]", "card, low, 40, 12.50"])) == "rest: NOT SETTLED: a reading was not understood: card, low, 40, [N/A]"
+  said(command: wanted(), runs: seconds(n: 6, idle: true, level: "P8")) == "NOT SETTLED: card was watched only in part"
+    && said(command: std.optional.Present { value: older_command }, runs: seconds(n: 10, idle: true, level: "P8")) == concat("DIFFERS: the controller runs as: ", older_command)
+    && said_while(says: "user not read: card", command: wanted(), runs: seconds(n: 10, idle: true, level: "P0")) == "NOT SETTLED: card is kept awake for a program whose sign of work was not read"
+    && watched_text(lines: concat(every_second(level: "P8", used: "0", n: 9), ["card, P8, 40, [N/A]", "card, P8, 40, 12.50"])) == "rest: NOT SETTLED: a reading was not understood: card, P8, 40, [N/A]"
+    && watched_text(lines: concat(every_second(level: "P8", used: "0", n: 9), ["card, [N/A], 40, 12.50", "card, P8, 40, 12.50"])) == "rest: NOT SETTLED: a reading was not understood: card, [N/A], 40, 12.50"
+    && watched_text(lines: concat(every_second(level: "P8", used: "0", n: 9), ["card, P8, [N/A], 12.50"])) == "rest: NOT SETTLED: a reading was not understood: card, P8, [N/A], 12.50"
     && converged_when(ended: 1, samples: 10).text == "rest: NOT ASSESSED: the watch ended early with 1: "
     && converged_when(ended: 124, samples: 10).holds
     && !converged_when(ended: 124, samples: 1).holds
@@ -227,7 +236,7 @@ fn watched_text(lines: std.types.List<String>) -> String {
 }
 
 fn converged_when(ended: Int, samples: std.nat.Nat) -> gunbc.fleet.host_boot_script_step.HostStepReport {
-  converged_from(standing: gunbc.serving.card_rest_policy.Proposed, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, level: "low", ended: ended, samples: samples)
+  converged_from(standing: gunbc.serving.card_rest_policy.Proposed, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesInPlace, level: "P8", ended: ended, samples: samples)
 }
 
 fn answered(code: Int, out: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: out, stderr: "" } }
@@ -241,10 +250,15 @@ fn converged(standing: gunbc.serving.card_rest_policy.PolicyStanding, command: S
 }
 
 fn converged_from(standing: gunbc.serving.card_rest_policy.PolicyStanding, command: String, files: gunbc.fleet.host_boot_script_step.BootFilesStanding, level: String, ended: Int, samples: std.nat.Nat) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  converged_over(standing: standing, command: command, unit_text: "", files: files, level: level, ended: ended, samples: samples)
+}
+
+fn converged_over(standing: gunbc.serving.card_rest_policy.PolicyStanding, command: String, unit_text: String, files: gunbc.fleet.host_boot_script_step.BootFilesStanding, level: String, ended: Int, samples: std.nat.Nat) -> gunbc.fleet.host_boot_script_step.HostStepReport {
   gunbc.fleet.part_rest_converge.converge_rest(
     desired: desired, standing: standing,
     inspect: fn() { gunbc.fleet.part_rest_converge.inspect_rest(desired: desired, files: fn() { files }, run: fn(argv) {
       if any(argv, a => a == "nvidia-smi") { answered(code: ended, out: join(map(std.nat.nat_range_inclusive(lo: 1, hi: samples), _i => join(["card, ", level, ", 0, 12.50\n"], "")), "")) }
+      else if any(argv, a => a == "cat") { answered(code: 0, out: unit_text) }
       else if any(argv, a => a == "systemctl") { answered(code: 0, out: "\n") }
       else if command == "" { answered(code: 1, out: "") } else { answered(code: 0, out: concat(command, "\n")) }
     }) },
@@ -255,12 +269,12 @@ fn converged_from(standing: gunbc.serving.card_rest_policy.PolicyStanding, comma
 test fn a_proposed_policy_never_reaches_a_machine() -> Bool {
   let in_place = gunbc.fleet.host_boot_script_step.BootFilesInPlace
   let approved = gunbc.serving.card_rest_policy.Approved { ruling: std.decl_ref.DeclarationRef { module_path: "a.ruling", decl_name: "a_ruling", field: std.decl_ref.WholeDeclaration } }
-  converged(standing: gunbc.serving.card_rest_policy.Proposed, command: "", files: in_place, level: "low").text == "rest: NOT APPLIED, its policy is only proposed; DIFFERS: no controller is running"
-    && converged(standing: approved, command: "", files: in_place, level: "low").text == "rest: REFUSED at apply: reached"
-    && converged(standing: gunbc.serving.card_rest_policy.Proposed, command: wanted_command, files: in_place, level: "low").holds
-    && converged(standing: approved, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "the script differs" }, level: "low").text == "rest: REFUSED at apply: reached"
-    && !converged(standing: approved, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: "no answer" }, level: "low").holds
-    && !converged(standing: approved, command: wanted_command, files: in_place, level: "high").holds
+  converged(standing: gunbc.serving.card_rest_policy.Proposed, command: "", files: in_place, level: "P8").text == "rest: NOT APPLIED, its policy is only proposed; DIFFERS: no controller is running"
+    && converged(standing: approved, command: "", files: in_place, level: "P8").text == "rest: REFUSED at apply: reached"
+    && converged(standing: gunbc.serving.card_rest_policy.Proposed, command: wanted_command, files: in_place, level: "P8").holds
+    && converged(standing: approved, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "the script differs" }, level: "P8").text == "rest: REFUSED at apply: reached"
+    && !converged(standing: approved, command: wanted_command, files: gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: "no answer" }, level: "P8").holds
+    && !converged(standing: approved, command: wanted_command, files: in_place, level: "P0").holds
 }
 
 test fn an_approval_covers_only_the_figures_it_was_given_for() -> Bool {
@@ -275,7 +289,7 @@ fn two_runs(card: String, kind: String, alone_level: String) -> std.types.List<S
 }
 
 fn desired_from(recordings: std.types.List<String>, leaves: String, signed: std.types.List<String>) -> gunbc.fleet.part_rest_converge.DesiredRest {
-  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join(["one model", "gpu-rest.service", "somewhere", "15", leaves, "5", "1"], ",")], "\n"))
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: join(["a heading", join(["one model", "gpu-rest.service", "somewhere", "15", leaves, "5", "1", "262"], ",")], "\n"))
   gunbc.fleet.part_rest_converge.desired_rest(machine: "here", planned: gunbc.fleet.part_rest_converge.planned_rests(parts: gunbc.fleet.part_rest_readings.parts_of(text: join(concat(["a heading"], recordings), "\n")), costs: costs, signals: signs(machine: "here", cards: signed), policy: allowed))
 }
 
@@ -326,4 +340,25 @@ test fn a_stopped_helper_for_three_refused_cards_is_withdrawn_although_the_proce
   ken.refused.length() == 3 && ken.open == ["ken-processor-package"]
     && converged_with_unit(d: ken, command: "", at_boot: true, unit: unit).text == "rest: REFUSED at apply: reached"
     && converged_with_unit(d: ken, command: "", at_boot: true, unit: "ExecStart=gpu-rest.py 86 GPU-another,P8,5000\n").text != "rest: REFUSED at apply: reached"
+}
+
+fn with_unit_for(card: String, command: String) -> String {
+  converged_over(
+    standing: gunbc.serving.card_rest_policy.card_rest_policy_standing, command: command, unit_text: join(["ExecStart=gpu-rest.py 86 ", card, ",P8,5000\n"], ""),
+    files: gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: "the unit differs" }, level: "P8", ended: 124, samples: 10,
+  ).text
+}
+
+test fn a_unit_for_a_card_nothing_decides_about_is_not_replaced() -> Bool {
+  let applied = "rest: REFUSED at apply: reached"
+  with_unit_for(card: "card", command: "") == applied
+    && with_unit_for(card: "another", command: "") != applied
+    && with_unit_for(card: "another", command: wanted_command) != applied
+}
+
+test fn a_card_refused_alone_stays_refused_beside_one_that_is_asked() -> Bool {
+  let costs = gunbc.fleet.part_rest_readings.costs_of(text: "a heading\nquick,gpu-rest.service,somewhere,15,42,25,1,262\nslow,gpu-rest.service,somewhere,15,60,25,1,262")
+  let parts = gunbc.fleet.part_rest_readings.parts_of(text: join(concat(concat(["a heading"], two_runs(card: "a", kind: "quick", alone_level: "P0")), two_runs(card: "b", kind: "slow", alone_level: "P0")), "\n"))
+  let d = gunbc.fleet.part_rest_converge.desired_rest(machine: "here", planned: gunbc.fleet.part_rest_converge.planned_rests(parts: parts, costs: costs, signals: signs(machine: "here", cards: ["a", "b"]), policy: allowed))
+  emitted(d: d) == "52 a,P8,5000,a-server,34" && d.refused == ["b"]
 }

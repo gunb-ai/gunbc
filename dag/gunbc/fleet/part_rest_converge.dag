@@ -13,7 +13,7 @@ type CardRest { card: String, level: String, quiet: std.measure.Millisecond, sig
 
 type DesiredRest { looks_every: std.measure.Millisecond, cards: std.types.List<CardRest>, refused: std.types.List<String>, open: std.types.List<String> }
 
-type ObservedRest { command: String?, configured: String, says: String, lost: std.types.List<String>, files: gunbc.fleet.host_boot_script_step.BootFilesStanding, runs: std.types.List<product.part_rest.Run> }
+type ObservedRest { command: String?, configured: gunbc.host_command_binding.HostLeg, says: String, lost: std.types.List<String>, files: gunbc.fleet.host_boot_script_step.BootFilesStanding, runs: std.types.List<product.part_rest.Run> }
 
 type RestDeviation
   = ControllerNotRunning
@@ -46,7 +46,10 @@ fn woken_with(available: std.types.List<product.part_rest.Transition>, signal: p
 
 fn planned_rests(parts: std.types.List<gunbc.fleet.part_rest_readings.PartRuns>, costs: std.types.List<gunbc.fleet.part_rest_readings.ReadCost>, signals: std.types.List<gunbc.fleet.part_rest_readings.ReadSignal>, policy: product.part_rest.RestPolicy) -> std.types.List<PlannedRest> {
   let alone = map(parts, p => planned_rest(p: p, costs: costs, signals: signals, woken: [] as std.types.List<product.part_rest.Woken>, policy: policy))
-  map(parts, p => planned_rest(p: p, costs: costs, signals: signals, woken: flat_map(filter(alone, a => a.machine == p.machine && would_wake(plan: a.plan)), a => woken_with(available: a.available, signal: a.signal)), policy: policy))
+  map(parts, p => match filter(alone, a => a.machine == p.machine && a.part == p.part && !would_wake(plan: a.plan)).first() {
+    std.optional.Present { value: settled_alone } => settled_alone
+    std.optional.Absent => planned_rest(p: p, costs: costs, signals: signals, woken: flat_map(filter(alone, a => a.machine == p.machine && would_wake(plan: a.plan)), a => woken_with(available: a.available, signal: a.signal)), policy: policy)
+  })
 }
 
 fn would_wake(plan: product.part_rest.RestPlan) -> Bool {
@@ -154,13 +157,14 @@ data rest_script: std.types.List<String> = [
   "        now=time.monotonic(); since=now-looked; looked=now",
   "        for u in cards:",
   "            seen=\{p:spent(p) for p in used[u]\}",
-  "            if any(s is None or used[u][p] is None or s-used[u][p]>ASKED[u][3]*since for p,s in seen.items()): worked[u]=now",
+  "            if any(s is None or used[u][p] is None or s-used[u][p]>ASKED[u][3]*since or not known(u,p) for p,s in seen.items()): worked[u]=now",
   "            used[u]=\{p:None if used[u][p] is None else s for p,s in seen.items()\}",
   "        for u in cards: put(u,resting[u] and worked[u]!=now)",
   "        for u,(d,h) in cards.items():",
   "            has=users(d)",
-  "            if has is None or has-set(used[u]) or busy(d): worked[u]=now",
+  "            if has is None or busy(d): worked[u]=now",
   "            used[u]=\{p:(used[u].get(p) or spent(p)) if known(u,p) else None for p in has or ()\}",
+  "            if None in used[u].values(): worked[u]=now",
   "            put(u,now-worked[u]>=ASKED[u][1])",
   "        strange=\" \".join(u for u in cards if None in used[u].values())",
   "        if strange!=said: said=strange; tell(\"STATUS=user not read: \"+said)",
@@ -218,12 +222,24 @@ fn controller_deviations(desired: DesiredRest, command: String?) -> std.types.Li
   }
 }
 
-fn controller_unknowns(desired: DesiredRest, observed: ObservedRest) -> std.types.List<RestUnknown> {
-  let undecided = match observed.command {
-    std.optional.Present { value: c } => undecided_in(desired: desired, command: c)
-    std.optional.Absent => if desired.cards.length() == 0 && file_deviations(desired: desired, files: observed.files).length() > 0 { undecided_in(desired: desired, command: observed.configured) } else { [] as std.types.List<String> }
+type Configured = ConfiguredAs { unit: String } | ConfigurationUnread { cause: String }
+
+fn configured_by(leg: gunbc.host_command_binding.HostLeg) -> Configured {
+  match leg {
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } =>
+      if x == 0 { ConfiguredAs { unit: o } } else if string_contains(s: e, pattern: "No such file") { ConfiguredAs { unit: "" } } else { ConfigurationUnread { cause: e } }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => ConfigurationUnread { cause: c }
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => ConfigurationUnread { cause: r }
   }
-  concat(concat(map(undecided, c => CardUndecided { card: c }), map(observed.lost, l => ReadingLost { line: l })), match observed.files { gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: w } => [FilesNotRead { cause: w }]  _ => [] as std.types.List<RestUnknown> })
+}
+
+fn controller_unknowns(desired: DesiredRest, observed: ObservedRest) -> std.types.List<RestUnknown> {
+  let running = match observed.command { std.optional.Present { value: c } => undecided_in(desired: desired, command: c)  std.optional.Absent => [] as std.types.List<String> }
+  let configured = match configured_by(leg: observed.configured) {
+    ConfiguredAs { unit: u } => if u == "" { [] as std.types.List<String> } else { undecided_in(desired: desired, command: u) }
+    ConfigurationUnread { cause: c } => [concat("the cards its unit names, which could not be read: ", c)]
+  }
+  concat(concat(map(concat(running, configured), c => CardUndecided { card: c }), map(observed.lost, l => ReadingLost { line: l })), match observed.files { gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: w } => [FilesNotRead { cause: w }]  _ => [] as std.types.List<RestUnknown> })
 }
 
 fn file_deviations(desired: DesiredRest, files: gunbc.fleet.host_boot_script_step.BootFilesStanding) -> std.types.List<RestDeviation> {
@@ -341,15 +357,20 @@ fn settled(a: std.goal_assessment.GoalAssessment<String, RestDeviation, RestUnkn
 
 fn sampled_run(line: String) -> std.types.List<product.part_rest.Run> {
   let f = map(split(line, separator: ","), x => std.algebra.trim(s: x))
-  if f.length() != 4 { [] as std.types.List<product.part_rest.Run> } else {
-    match extdeps.nvidia.system_management_interface.parse_watts_as_milliwatt(raw: gunbc.fleet.part_heat_recordings.field(fields: f, at: 3)) {
+  if f.length() != 4 || !is_level(word: gunbc.fleet.part_heat_recordings.field(fields: f, at: 1)) { [] as std.types.List<product.part_rest.Run> } else {
+    flat_map(gunbc.fleet.part_rest_readings.numbers_at(f: f, n: 2), used => match extdeps.nvidia.system_management_interface.parse_watts_as_milliwatt(raw: gunbc.fleet.part_heat_recordings.field(fields: f, at: 3)) {
       std.optional.Absent => [] as std.types.List<product.part_rest.Run>
       std.optional.Present { value: w } => [product.part_rest.Run {
         recording: "now", part: gunbc.fleet.part_heat_recordings.field(fields: f, at: 0), controller: "", lasted: std.measure.millisecond(count: 1000),
-        idle: gunbc.fleet.part_heat_recordings.field(fields: f, at: 2) == "0", level: gunbc.fleet.part_heat_recordings.field(fields: f, at: 1), draws: w,
+        idle: used == 0, level: gunbc.fleet.part_heat_recordings.field(fields: f, at: 1), draws: w,
       }]
-    }
+    })
   }
+}
+
+fn is_level(word: String) -> Bool {
+  let f = split(word, separator: "P")
+  f.length() == 2 && gunbc.fleet.part_heat_recordings.field(fields: f, at: 0) == "" && gunbc.fleet.part_rest_readings.numbers_at(f: f, n: 1).length() == 1
 }
 
 data watch_ran_out: Int = 124
@@ -388,7 +409,7 @@ fn inspect_rest(desired: DesiredRest, files: fn() -> gunbc.fleet.host_boot_scrip
         gunbc.host_command_binding.LegAnswered { exit_code: ended, stdout: lines, stderr: _ } => if ended != watch_ran_out { std.goal_assessment.GoalAssessmentRefused { cause: unanswered(leg: samples) } } else {
           assess_rest(desired: desired, observed: ObservedRest {
             command: if x == 0 { std.optional.Present { value: std.algebra.trim(s: command) } } else { std.optional.Absent },
-            configured: if x == 0 { "" } else { said_by(leg: run(["cat", rest_unit_path])) },
+            configured: run(["cat", rest_unit_path]),
             says: said_by(leg: run(["systemctl", "show", "-p", "StatusText", "--value", rest_unit_name as String])),
             lost: lost_lines(samples: lines), files: files(), runs: flat_map(split(lines, separator: "\n"), l => sampled_run(line: l)),
           })

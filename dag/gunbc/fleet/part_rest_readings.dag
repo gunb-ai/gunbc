@@ -37,10 +37,11 @@ fn parts_of(text: String) -> std.types.List<PartRuns> {
 }
 
 fn read_cost(f: std.types.List<String>) -> std.types.List<ReadCost> {
-  flat_map(numbers_at(f: f, n: 3), enters => flat_map(numbers_at(f: f, n: 4), leaves => flat_map(numbers_at(f: f, n: 5), reads => map(numbers_at(f: f, n: 6), late =>
+  flat_map(numbers_at(f: f, n: 3), enters => flat_map(numbers_at(f: f, n: 4), leaves => flat_map(numbers_at(f: f, n: 5), reads => flat_map(numbers_at(f: f, n: 6), late => map(numbers_at(f: f, n: 7), listed =>
     ReadCost { kind: at(fields: f, n: 0), controller: at(fields: f, n: 1), cost: product.part_rest.SwitchCost {
       enters_in: std.measure.millisecond(count: enters), leaves_in: std.measure.millisecond(count: leaves), reads_in: std.measure.millisecond(count: reads), late_by: std.measure.millisecond(count: late),
-    } }))))
+      listed_before: std.measure.millisecond(count: listed),
+    } })))))
 }
 
 fn numbers_at(f: std.types.List<String>, n: std.nat.Nat) -> std.types.List<std.nat.Nat> {
