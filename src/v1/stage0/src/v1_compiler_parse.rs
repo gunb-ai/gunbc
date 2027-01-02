@@ -1103,6 +1103,44 @@ pub fn parsed_item(
     })
 }
 
+pub fn missing_item_name(
+    result: Rc<NameResult>,
+    start_span: Rc<SourceSpan>,
+    ctx: Rc<ParseContext>,
+) -> Rc<NodeResult> {
+    {
+        let placeholder = crate::v1_std_core::make_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            Rc::new(ExprData::NoExprData),
+            Rc::new(vec![]),
+            std::option::Option::None,
+            start_span,
+        );
+        item_failure(placeholder, result.tokens.clone(), ctx, result.err.clone())
+    }
+}
+
+pub fn named_item_failure(
+    declared: Rc<NameResult>,
+    start_span: Rc<SourceSpan>,
+    tokens: Rc<TokenStream>,
+    ctx: Rc<ParseContext>,
+    err: Option<Rc<ErrorNode>>,
+) -> Rc<NodeResult> {
+    {
+        let placeholder = crate::v1_std_core::make_syntax_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            declared.name.clone(),
+            Some(declared.span.clone()),
+            Rc::new(ExprData::NoExprData),
+            Rc::new(vec![]),
+            std::option::Option::None,
+            start_span,
+        );
+        item_failure(placeholder, tokens, ctx, err)
+    }
+}
+
 pub fn item_failure(
     placeholder: Rc<Node>,
     tokens: Rc<TokenStream>,
@@ -4635,6 +4673,81 @@ pub fn make_capability_node(
     })
 }
 
+pub fn make_item_with_signature(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    name: String,
+    name_span: Rc<SourceSpan>,
+    span: Rc<SourceSpan>,
+    params: Rc<Vec<Rc<Node>>>,
+    uses: Rc<Vec<Rc<Node>>>,
+    inferred: Option<Rc<InferredNode>>,
+    body: Option<Rc<Node>>,
+    properties: Rc<Vec<Rc<Node>>>,
+    module_item_kind: ParsedModuleItemKind,
+) -> Rc<Node> {
+    Rc::new(crate::v1_std_core::Node {
+        ident: std::option::Option::None,
+        occurrence_identity: occurrence_identity.clone(),
+        name: name.clone(),
+        span: span.clone(),
+        ident_span: Some(name_span.clone()),
+        children: Rc::new(vec![]),
+        params: params.clone(),
+        connective: Connective::NoConnective,
+        inferred: inferred.clone(),
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
+        uses: uses.clone(),
+        body: body.clone(),
+        transport: std::option::Option::None,
+        properties: properties.clone(),
+        type_annotation: std::option::Option::None,
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+        match_pattern: std::option::Option::None,
+        module_item_kind: module_item_kind.clone(),
+        declaration_marker: DeclarationMarker::Unmarked,
+        declaration: std::option::Option::None,
+        expr_data: Rc::new(ExprData::NoExprData),
+    })
+}
+
+pub fn make_type_item(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    name: String,
+    name_span: Rc<SourceSpan>,
+    span: Rc<SourceSpan>,
+    params: Rc<Vec<Rc<Node>>>,
+    children: Rc<Vec<Rc<Node>>>,
+    connective: Connective,
+    inferred: Option<Rc<InferredNode>>,
+    properties: Rc<Vec<Rc<Node>>>,
+) -> Rc<Node> {
+    Rc::new(crate::v1_std_core::Node {
+        ident: std::option::Option::None,
+        occurrence_identity: occurrence_identity.clone(),
+        name: name.clone(),
+        span: span.clone(),
+        ident_span: Some(name_span.clone()),
+        children: children.clone(),
+        params: params.clone(),
+        connective: connective.clone(),
+        inferred: inferred.clone(),
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
+        uses: Rc::new(vec![]),
+        body: std::option::Option::None,
+        transport: std::option::Option::None,
+        properties: properties.clone(),
+        type_annotation: std::option::Option::None,
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+        match_pattern: std::option::Option::None,
+        module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
+        declaration_marker: DeclarationMarker::Unmarked,
+        declaration: std::option::Option::None,
+        expr_data: Rc::new(ExprData::NoExprData),
+    })
+}
+
 pub fn parse_type_body_from_prefix(
     prefix: Rc<ItemPrefixResult>,
     start_span: Rc<SourceSpan>,
@@ -4644,30 +4757,18 @@ pub fn parse_type_body_from_prefix(
         let name_span = prefix.name_span.clone();
         let type_params = prefix.type_params.clone();
         let ctx = prefix.ctx.clone();
-        let named_dummy = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: Rc::new(vec![]),
-            params: type_params.clone(),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            connective: Connective::NoConnective,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        let named_dummy = make_item_with_signature(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            type_params.clone(),
+            Rc::new(vec![]),
+            std::option::Option::None,
+            std::option::Option::None,
+            Rc::new(vec![]),
+            ParsedModuleItemKind::NotAModuleItem,
+        );
         let raw_tokens = skip_newlines(prefix.tokens.clone());
         let is_sole_constructor = tok_is_ident_text(
             token_stream_first(raw_tokens.clone()),
@@ -4720,30 +4821,17 @@ pub fn parse_type_body_from_prefix(
                     sole.ctx.clone(),
                     token_extent_from(start_span.clone(), r2.tokens.clone()),
                 );
-                let item = Rc::new(crate::v1_std_core::Node {
-                    ident: std::option::Option::None,
-                    occurrence_identity: minted.identity.clone(),
-                    name: name.clone(),
-                    span: start_span.clone(),
-                    ident_span: Some(name_span.clone()),
-                    children: type_children.clone(),
-                    connective: Connective::Conj,
-                    params: type_params.clone(),
-                    inferred: std::option::Option::None,
-                    return_cardinality: crate::v1_std_core::Cardinality::Required,
-                    uses: Rc::new(vec![]),
-                    body: std::option::Option::None,
-                    transport: std::option::Option::None,
-                    properties: sole.properties.clone(),
-                    type_annotation: std::option::Option::None,
-                    is_self_recursive: false,
-                    has_non_tail_self_call: false,
-                    match_pattern: std::option::Option::None,
-                    module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
-                    declaration_marker: DeclarationMarker::Unmarked,
-                    declaration: std::option::Option::None,
-                    expr_data: Rc::new(ExprData::NoExprData),
-                });
+                let item = make_type_item(
+                    minted.identity.clone(),
+                    name.clone(),
+                    name_span.clone(),
+                    start_span.clone(),
+                    type_params.clone(),
+                    type_children,
+                    Connective::Conj,
+                    std::option::Option::None,
+                    sole.properties.clone(),
+                );
                 parsed_item(
                     item.clone(),
                     skip_newlines(r2.tokens.clone()),
@@ -4774,36 +4862,23 @@ pub fn parse_type_body_from_prefix(
                             type_mint.ctx.clone(),
                             token_extent_from(start_span.clone(), __eu.clone()),
                         );
-                        let item = Rc::new(crate::v1_std_core::Node {
-                            ident: std::option::Option::None,
-                            occurrence_identity: item_mint.identity.clone(),
-                            name: name.clone(),
-                            span: start_span.clone(),
-                            ident_span: Some(name_span.clone()),
-                            children: Rc::new(vec![]),
-                            connective: Connective::NoConnective,
-                            params: type_params.clone(),
-                            inferred: Some(Rc::new(InferredNode::Resolved {
+                        let item = make_type_item(
+                            item_mint.identity.clone(),
+                            name.clone(),
+                            name_span.clone(),
+                            start_span.clone(),
+                            type_params.clone(),
+                            Rc::new(vec![]),
+                            Connective::NoConnective,
+                            Some(Rc::new(InferredNode::Resolved {
                                 node: leaf_type_node(
                                     type_mint.identity.clone(),
                                     name.clone(),
                                     name_span.clone(),
                                 ),
                             })),
-                            return_cardinality: crate::v1_std_core::Cardinality::Required,
-                            uses: Rc::new(vec![]),
-                            body: std::option::Option::None,
-                            transport: std::option::Option::None,
-                            properties: Rc::new(vec![]),
-                            type_annotation: std::option::Option::None,
-                            is_self_recursive: false,
-                            has_non_tail_self_call: false,
-                            match_pattern: std::option::Option::None,
-                            module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
-                            declaration_marker: DeclarationMarker::Unmarked,
-                            declaration: std::option::Option::None,
-                            expr_data: Rc::new(ExprData::NoExprData),
-                        });
+                            Rc::new(vec![]),
+                        );
                         parsed_item(item.clone(), __eu.clone(), item_mint.ctx.clone())
                     }
                 }
@@ -4828,55 +4903,29 @@ pub fn type_item_from_alias_rhs(
     sole_constructor_properties: Rc<Vec<Rc<Node>>>,
 ) -> Rc<Node> {
     if alias_rhs_is_anonymous_record(te.clone()) {
-        Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: occurrence_identity.clone(),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: te.children.clone(),
-            connective: Connective::Conj,
-            params: type_params.clone(),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: sole_constructor_properties.clone(),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        })
+        make_type_item(
+            occurrence_identity.clone(),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            type_params.clone(),
+            te.children.clone(),
+            Connective::Conj,
+            std::option::Option::None,
+            sole_constructor_properties.clone(),
+        )
     } else {
-        Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: occurrence_identity.clone(),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: type_params.clone(),
-            inferred: Some(Rc::new(InferredNode::Resolved { node: te.clone() })),
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: sole_constructor_properties.clone(),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        })
+        make_type_item(
+            occurrence_identity.clone(),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            type_params.clone(),
+            Rc::new(vec![]),
+            Connective::NoConnective,
+            Some(Rc::new(InferredNode::Resolved { node: te.clone() })),
+            sole_constructor_properties.clone(),
+        )
     }
 }
 
@@ -4894,276 +4943,49 @@ pub fn parse_type_body_after_eq(
 ) -> Rc<NodeResult> {
     {
         let rhs_from = tokens.clone();
-        let dummy = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: Rc::new(vec![]),
-            params: type_params.clone(),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            connective: Connective::NoConnective,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
-        match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectPipe))).clone() {
-            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __lead, .. } => {
-                let tokens = skip_newlines(__lead.clone());
-                let rid = expect_ident(tokens.clone());
-                if has_err(rid.err.clone()) {
-                    return item_failure(
-                        dummy.clone(),
-                        rid.tokens.clone(),
-                        ctx.clone(),
-                        rid.err.clone(),
-                    );
-                }
-                let first_name = rid.name.clone();
-                let first_name_span = rid.span.clone();
-                let tokens = skip_newlines(rid.tokens.clone());
-                let rv = parse_variant_fields(
-                    tokens.clone(),
-                    ctx.clone(),
-                    first_name.clone(),
-                    first_name_span.clone(),
-                );
-                if has_err(rv.err.clone()) {
-                    return item_failure(
-                        dummy.clone(),
-                        rv.tokens.clone(),
-                        rv.ctx.clone(),
-                        rv.err.clone(),
-                    );
-                }
-                let rest = parse_variant_list(rv.clone());
-                if has_err(rest.err.clone()) {
-                    return item_failure(
-                        dummy.clone(),
-                        rest.tokens.clone(),
-                        rest.ctx.clone(),
-                        rest.err.clone(),
-                    );
-                }
-                let type_children = Rc::new(
-                    rest.nodes
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .map(|v| variant_to_child_node(v.clone(), ctx.source_indices.clone()))
-                        .collect::<Vec<_>>(),
-                );
-                let sole = parsed_sole_constructor_properties(
-                    rest.ctx.clone(),
-                    is_sole_constructor.clone(),
-                    start_span.clone(),
-                    sole_at.clone(),
-                );
-                let minted = mint_parsed_node_identity(
-                    sole.ctx.clone(),
-                    token_extent_from(start_span.clone(), rest.tokens.clone()),
-                );
-                let item = Rc::new(crate::v1_std_core::Node {
-                    ident: std::option::Option::None,
-                    occurrence_identity: minted.identity.clone(),
-                    name: name.clone(),
-                    span: start_span.clone(),
-                    ident_span: Some(name_span.clone()),
-                    children: type_children.clone(),
-                    connective: Connective::Disj,
-                    params: type_params.clone(),
-                    inferred: std::option::Option::None,
-                    return_cardinality: crate::v1_std_core::Cardinality::Required,
-                    uses: Rc::new(vec![]),
-                    body: std::option::Option::None,
-                    transport: std::option::Option::None,
-                    properties: sole.properties.clone(),
-                    type_annotation: std::option::Option::None,
-                    is_self_recursive: false,
-                    has_non_tail_self_call: false,
-                    match_pattern: std::option::Option::None,
-                    module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
-                    declaration_marker: DeclarationMarker::Unmarked,
-                    declaration: std::option::Option::None,
-                    expr_data: Rc::new(ExprData::NoExprData),
-                });
-                parsed_item(
-                    item.clone(),
-                    skip_newlines(rest.tokens.clone()),
-                    minted.ctx.clone(),
-                )
-            }
-            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
-                if tok_is_ident(token_stream_first(tokens.clone())) {
-                    {
-                        let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
-                        if has_err(r.err.clone()) {
-                            return item_failure(
-                                dummy.clone(),
-                                r.tokens.clone(),
-                                ctx.clone(),
-                                r.err.clone(),
-                            );
-                        }
-                        let first_name = r.name.clone();
-                        let first_name_span = r.span.clone();
-                        let tokens = skip_newlines(r.tokens.clone());
-                        if ((tok_is_lbrace(token_stream_first(tokens.clone()))
-                            || tok_is_lparen(token_stream_first(tokens.clone())))
-                            || tok_is_pipe(token_stream_first(tokens.clone())))
-                        {
-                            {
-                                let r = parse_variant_fields(
-                                    tokens.clone(),
-                                    ctx.clone(),
-                                    first_name.clone(),
-                                    first_name_span.clone(),
-                                );
-                                if has_err(r.err.clone()) {
-                                    return item_failure(
-                                        dummy.clone(),
-                                        r.tokens.clone(),
-                                        r.ctx.clone(),
-                                        r.err.clone(),
-                                    );
-                                }
-                                let rest = parse_variant_list(r.clone());
-                                if has_err(rest.err.clone()) {
-                                    return item_failure(
-                                        dummy.clone(),
-                                        rest.tokens.clone(),
-                                        rest.ctx.clone(),
-                                        rest.err.clone(),
-                                    );
-                                }
-                                let variants = rest.nodes.clone();
-                                let type_children = Rc::new(
-                                    variants
-                                        .iter()
-                                        .cloned()
-                                        .map(|v| {
-                                            variant_to_child_node(
-                                                v.clone(),
-                                                ctx.source_indices.clone(),
-                                            )
-                                        })
-                                        .collect::<Vec<_>>(),
-                                );
-                                let sole = parsed_sole_constructor_properties(
-                                    rest.ctx.clone(),
-                                    is_sole_constructor.clone(),
-                                    start_span.clone(),
-                                    sole_at.clone(),
-                                );
-                                let minted = mint_parsed_node_identity(
-                                    sole.ctx.clone(),
-                                    token_extent_from(start_span.clone(), rest.tokens.clone()),
-                                );
-                                let item = Rc::new(crate::v1_std_core::Node {
-                                    ident: std::option::Option::None,
-                                    occurrence_identity: minted.identity.clone(),
-                                    name: name.clone(),
-                                    span: start_span.clone(),
-                                    ident_span: Some(name_span.clone()),
-                                    children: type_children.clone(),
-                                    connective: Connective::Disj,
-                                    params: type_params.clone(),
-                                    inferred: std::option::Option::None,
-                                    return_cardinality: crate::v1_std_core::Cardinality::Required,
-                                    uses: Rc::new(vec![]),
-                                    body: std::option::Option::None,
-                                    transport: std::option::Option::None,
-                                    properties: sole.properties.clone(),
-                                    type_annotation: std::option::Option::None,
-                                    is_self_recursive: false,
-                                    has_non_tail_self_call: false,
-                                    match_pattern: std::option::Option::None,
-                                    module_item_kind:
-                                        ParsedModuleItemKind::ModuleItemTypeDeclaration,
-                                    declaration_marker: DeclarationMarker::Unmarked,
-                                    declaration: std::option::Option::None,
-                                    expr_data: Rc::new(ExprData::NoExprData),
-                                });
-                                parsed_item(
-                                    item.clone(),
-                                    skip_newlines(rest.tokens.clone()),
-                                    minted.ctx.clone(),
-                                )
-                            }
-                        } else {
-                            {
-                                let r = finish_type_expr_from_name(
-                                    tokens.clone(),
-                                    ctx.clone(),
-                                    first_name.clone(),
-                                    first_name_span.clone(),
-                                );
-                                if has_err(r.err.clone()) {
-                                    return item_failure(
-                                        dummy.clone(),
-                                        r.tokens.clone(),
-                                        r.ctx.clone(),
-                                        r.err.clone(),
-                                    );
-                                }
-                                let wr = try_where_clause(
-                                    r.tokens.clone(),
-                                    r.ctx.clone(),
-                                    r.node.clone(),
-                                    rhs_from.clone(),
-                                    start_span.clone(),
-                                );
-                                if has_err(wr.err.clone()) {
-                                    return item_failure(
-                                        dummy.clone(),
-                                        wr.tokens.clone(),
-                                        wr.ctx.clone(),
-                                        wr.err.clone(),
-                                    );
-                                }
-                                let sole = parsed_type_alias_modifier_properties(
-                                    wr.ctx.clone(),
-                                    is_sole_constructor.clone(),
-                                    sole_at.clone(),
-                                    is_nominal_opaque.clone(),
-                                    nominal_at.clone(),
-                                    start_span.clone(),
-                                );
-                                let minted = mint_parsed_node_identity(
-                                    sole.ctx.clone(),
-                                    token_extent_from(start_span.clone(), wr.tokens.clone()),
-                                );
-                                let item = type_item_from_alias_rhs(
-                                    minted.identity.clone(),
-                                    name.clone(),
-                                    name_span.clone(),
-                                    start_span.clone(),
-                                    type_params.clone(),
-                                    wr.node.clone(),
-                                    sole.properties.clone(),
-                                );
-                                parsed_item(
-                                    item.clone(),
-                                    skip_newlines(wr.tokens.clone()),
-                                    minted.ctx.clone(),
-                                )
-                            }
-                        }
-                    }
+        let dummy = make_item_with_signature(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            type_params.clone(),
+            Rc::new(vec![]),
+            std::option::Option::None,
+            std::option::Option::None,
+            Rc::new(vec![]),
+            ParsedModuleItemKind::NotAModuleItem,
+        );
+        let leading_pipe = tok_is_pipe(token_stream_first(tokens.clone()));
+        let r = if (leading_pipe.clone() || tok_is_ident(token_stream_first(tokens.clone()))) {
+            {
+                let head = if leading_pipe.clone() {
+                    expect_ident(skip_newlines(token_stream_advance(tokens.clone(), 1)))
                 } else {
+                    parse_dotted_ident(tokens.clone(), ctx.env.clone())
+                };
+                if has_err(head.err.clone()) {
+                    return item_failure(
+                        dummy.clone(),
+                        head.tokens.clone(),
+                        ctx.clone(),
+                        head.err.clone(),
+                    );
+                }
+                let first_name = head.name.clone();
+                let first_name_span = head.span.clone();
+                let tokens = skip_newlines(head.tokens.clone());
+                let next = token_stream_first(tokens.clone());
+                if (((leading_pipe.clone() || tok_is_lbrace(next.clone()))
+                    || tok_is_lparen(next.clone()))
+                    || tok_is_pipe(next.clone()))
+                {
                     {
-                        let r = parse_type_expr(tokens.clone(), ctx.clone());
+                        let r = parse_variant_fields(
+                            tokens.clone(),
+                            ctx.clone(),
+                            first_name.clone(),
+                            first_name_span.clone(),
+                        );
                         if has_err(r.err.clone()) {
                             return item_failure(
                                 dummy.clone(),
@@ -5172,51 +4994,112 @@ pub fn parse_type_body_after_eq(
                                 r.err.clone(),
                             );
                         }
-                        let wr = try_where_clause(
-                            r.tokens.clone(),
-                            r.ctx.clone(),
-                            r.node.clone(),
-                            rhs_from.clone(),
-                            start_span.clone(),
-                        );
-                        if has_err(wr.err.clone()) {
+                        let rest = parse_variant_list(r.clone());
+                        if has_err(rest.err.clone()) {
                             return item_failure(
                                 dummy.clone(),
-                                wr.tokens.clone(),
-                                wr.ctx.clone(),
-                                wr.err.clone(),
+                                rest.tokens.clone(),
+                                rest.ctx.clone(),
+                                rest.err.clone(),
                             );
                         }
-                        let sole = parsed_type_alias_modifier_properties(
-                            wr.ctx.clone(),
+                        let type_children = Rc::new(
+                            rest.nodes
+                                .clone()
+                                .iter()
+                                .cloned()
+                                .map(|v| {
+                                    variant_to_child_node(v.clone(), ctx.source_indices.clone())
+                                })
+                                .collect::<Vec<_>>(),
+                        );
+                        let sole = parsed_sole_constructor_properties(
+                            rest.ctx.clone(),
                             is_sole_constructor.clone(),
-                            sole_at.clone(),
-                            is_nominal_opaque.clone(),
-                            nominal_at.clone(),
                             start_span.clone(),
+                            sole_at.clone(),
                         );
                         let minted = mint_parsed_node_identity(
                             sole.ctx.clone(),
-                            token_extent_from(start_span.clone(), wr.tokens.clone()),
+                            token_extent_from(start_span.clone(), rest.tokens.clone()),
                         );
-                        let item = type_item_from_alias_rhs(
+                        let item = make_type_item(
                             minted.identity.clone(),
                             name.clone(),
                             name_span.clone(),
                             start_span.clone(),
                             type_params.clone(),
-                            wr.node.clone(),
+                            type_children,
+                            Connective::Disj,
+                            std::option::Option::None,
                             sole.properties.clone(),
                         );
-                        parsed_item(
+                        return parsed_item(
                             item.clone(),
-                            skip_newlines(wr.tokens.clone()),
+                            skip_newlines(rest.tokens.clone()),
                             minted.ctx.clone(),
-                        )
+                        );
                     }
                 }
+                finish_type_expr_from_name(
+                    tokens.clone(),
+                    ctx.clone(),
+                    first_name.clone(),
+                    first_name_span.clone(),
+                )
             }
+        } else {
+            parse_type_expr(tokens.clone(), ctx.clone())
+        };
+        if has_err(r.err.clone()) {
+            return item_failure(
+                dummy.clone(),
+                r.tokens.clone(),
+                r.ctx.clone(),
+                r.err.clone(),
+            );
         }
+        let wr = try_where_clause(
+            r.tokens.clone(),
+            r.ctx.clone(),
+            r.node.clone(),
+            rhs_from,
+            start_span.clone(),
+        );
+        if has_err(wr.err.clone()) {
+            return item_failure(
+                dummy.clone(),
+                wr.tokens.clone(),
+                wr.ctx.clone(),
+                wr.err.clone(),
+            );
+        }
+        let sole = parsed_type_alias_modifier_properties(
+            wr.ctx.clone(),
+            is_sole_constructor.clone(),
+            sole_at.clone(),
+            is_nominal_opaque,
+            nominal_at,
+            start_span.clone(),
+        );
+        let minted = mint_parsed_node_identity(
+            sole.ctx.clone(),
+            token_extent_from(start_span.clone(), wr.tokens.clone()),
+        );
+        let item = type_item_from_alias_rhs(
+            minted.identity.clone(),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            type_params.clone(),
+            wr.node.clone(),
+            sole.properties.clone(),
+        );
+        parsed_item(
+            item.clone(),
+            skip_newlines(wr.tokens.clone()),
+            minted.ctx.clone(),
+        )
     }
 }
 
@@ -6982,30 +6865,18 @@ pub fn parse_fn_body_from_prefix(
         let inferred = prefix.inferred.clone();
         let ctx = prefix.ctx.clone();
         let all_params = v1_rt::concat(type_params.clone(), params.clone());
-        let named_dummy = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: Rc::new(vec![]),
-            params: all_params.clone(),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: prefix.uses.clone(),
-            body: std::option::Option::None,
-            connective: Connective::NoConnective,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        let named_dummy = make_item_with_signature(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            all_params.clone(),
+            prefix.uses.clone(),
+            std::option::Option::None,
+            std::option::Option::None,
+            Rc::new(vec![]),
+            ParsedModuleItemKind::NotAModuleItem,
+        );
         if (((type_params.clone().len() as i64) > 0) && ((prefix.uses.clone().len() as i64) > 0)) {
             return item_failure(named_dummy.clone(), prefix.tokens.clone(), prefix.ctx.clone(), Some(parse_error(["generic effectful declaration is not realized: `", ([(name).as_str(), "` carries both type parameters and a `uses` row. No emitter plumbs type parameters through the effectful path -- the Rust, Python and Go effectful emitters each construct the resource-aware body directly and none routes through the generic-fn split. Declare it with type parameters and no `uses`, or with a `uses` row and no type parameters."].concat()).as_str()].concat(), name_span.clone())));
         }
@@ -7066,30 +6937,18 @@ pub fn parse_fn_body_from_prefix(
             parent_ctx,
             token_extent_from(start_span.clone(), body_result.tokens.clone()),
         );
-        let item = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: minted.identity.clone(),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: Rc::new(vec![]),
-            params: all_params.clone(),
-            inferred: inferred.clone(),
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: prefix.uses.clone(),
-            body: Some(body.clone()),
-            connective: Connective::NoConnective,
-            transport: std::option::Option::None,
-            properties: admit_props.clone(),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::ModuleItemFunction,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        let item = make_item_with_signature(
+            minted.identity.clone(),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            all_params.clone(),
+            prefix.uses.clone(),
+            inferred,
+            Some(body.clone()),
+            admit_props,
+            ParsedModuleItemKind::ModuleItemFunction,
+        );
         parsed_item(
             item,
             skip_newlines(body_result.tokens.clone()),
@@ -7127,30 +6986,18 @@ pub fn parse_block_body_from_prefix(
             r.ctx.clone(),
             token_extent_from(start_span.clone(), r.tokens.clone()),
         );
-        let item = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: minted.identity.clone(),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: Rc::new(vec![]),
-            params: params.clone(),
-            inferred: inferred.clone(),
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: uses.clone(),
-            body: Some(body.clone()),
-            connective: Connective::NoConnective,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::ModuleItemFunction,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        let item = make_item_with_signature(
+            minted.identity.clone(),
+            name.clone(),
+            name_span.clone(),
+            start_span.clone(),
+            params,
+            uses,
+            inferred,
+            Some(body.clone()),
+            Rc::new(vec![]),
+            ParsedModuleItemKind::ModuleItemFunction,
+        );
         parsed_item(item, skip_newlines(r.tokens.clone()), minted.ctx.clone())
     }
 }
@@ -7164,30 +7011,18 @@ pub fn parse_no_body_from_prefix(
             prefix.ctx.clone(),
             token_extent_from(start_span.clone(), prefix.tokens.clone()),
         );
-        let item = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: minted.identity.clone(),
-            name: prefix.name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(prefix.name_span.clone()),
-            children: Rc::new(vec![]),
-            params: prefix.params.clone(),
-            inferred: prefix.inferred.clone(),
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: prefix.uses.clone(),
-            body: std::option::Option::None,
-            connective: Connective::NoConnective,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::ModuleItemUnrecognized,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        let item = make_item_with_signature(
+            minted.identity.clone(),
+            prefix.name.clone(),
+            prefix.name_span.clone(),
+            start_span.clone(),
+            prefix.params.clone(),
+            prefix.uses.clone(),
+            prefix.inferred.clone(),
+            std::option::Option::None,
+            Rc::new(vec![]),
+            ParsedModuleItemKind::ModuleItemUnrecognized,
+        );
         parsed_item(item, prefix.tokens.clone(), minted.ctx.clone())
     }
 }
@@ -7506,16 +7341,9 @@ pub fn parse_service_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<NodeResult> {
     {
-        let dummy = crate::v1_std_core::make_expr_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r_ns = expect_name(tokens.clone(), ctx.env.clone());
         if has_err(r_ns.err.clone()) {
-            return item_failure(dummy, r_ns.tokens.clone(), ctx.clone(), r_ns.err.clone());
+            return missing_item_name(r_ns.clone(), start_span.clone(), ctx.clone());
         }
         let namespace_root = r_ns.name.clone();
         let r = parse_dotted_ident_rest(
@@ -7524,21 +7352,14 @@ pub fn parse_service_after_kw(
             r_ns.span.clone(),
             ctx.env.clone(),
         );
-        let name = r.name.clone();
+        let declared = r.clone();
+        let name = declared.name.clone();
         let svc_name_span = r.span.clone();
-        let named_dummy = crate::v1_std_core::make_syntax_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name.clone(),
-            Some(svc_name_span.clone()),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 ctx.clone(),
                 r.err.clone(),
@@ -7547,8 +7368,9 @@ pub fn parse_service_after_kw(
         let tokens = skip_newlines(r.tokens.clone());
         let r = parse_service_body(tokens.clone(), ctx.clone());
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 r.ctx.clone(),
                 r.err.clone(),
@@ -7557,8 +7379,9 @@ pub fn parse_service_after_kw(
         let tokens = skip_newlines(r.tokens.clone());
         let r2 = expect(tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
         if has_err(r2.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r2.tokens.clone(),
                 r.ctx.clone(),
                 r2.err.clone(),
@@ -9306,38 +9129,22 @@ pub fn parse_op_body_entries(
                 match sh.clone() {
                     Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                         let kw_text = tok.clone().unwrap().text.clone();
-                        if (kw_text.clone() == "input".to_string()) {
-                            let r = expect(
-                                token_stream_advance(tokens.clone(), 1),
-                                Rc::new(ExpectedToken::ExpectLBrace),
+                        if ((kw_text.clone() == "input".to_string())
+                            || (kw_text.clone() == "output".to_string()))
+                        {
+                            let r = parse_io_block(
+                                tokens.clone(),
+                                ctx.clone(),
+                                inputs.clone(),
+                                outputs.clone(),
+                                (kw_text.clone() == "input".to_string()),
                             );
                             if has_err(r.err.clone()) {
                                 return operation_body_failure(
                                     assembled.clone(),
                                     r.tokens.clone(),
-                                    ctx.clone(),
+                                    r.ctx.clone(),
                                     r.err.clone(),
-                                );
-                            };
-                            let r2 = parse_field_list(skip_newlines(r.tokens.clone()), ctx.clone());
-                            if has_err(r2.err.clone()) {
-                                return operation_body_failure(
-                                    assembled.clone(),
-                                    r2.tokens.clone(),
-                                    r2.ctx.clone(),
-                                    r2.err.clone(),
-                                );
-                            };
-                            let r3 = expect(
-                                skip_newlines(r2.tokens.clone()),
-                                Rc::new(ExpectedToken::ExpectRBrace),
-                            );
-                            if has_err(r3.err.clone()) {
-                                return operation_body_failure(
-                                    assembled.clone(),
-                                    r3.tokens.clone(),
-                                    r2.ctx.clone(),
-                                    r3.err.clone(),
                                 );
                             };
                             {
@@ -9352,10 +9159,10 @@ pub fn parse_op_body_entries(
                                     __tco_loop_response_props,
                                     __tco_loop_mock_props,
                                 ) = (
-                                    r3.tokens.clone(),
-                                    r2.ctx.clone(),
-                                    r2.nodes.clone(),
-                                    outputs,
+                                    r.tokens.clone(),
+                                    r.ctx.clone(),
+                                    r.inputs.clone(),
+                                    r.outputs.clone(),
                                     modifier_props,
                                     transport,
                                     exit_props,
@@ -9365,41 +9172,19 @@ pub fn parse_op_body_entries(
                                 continue;
                             }
                         } else {
-                            if (kw_text.clone() == "output".to_string()) {
-                                let r = expect(
-                                    token_stream_advance(tokens.clone(), 1),
-                                    Rc::new(ExpectedToken::ExpectLBrace),
+                            if (((kw_text.clone() == "idempotent".to_string())
+                                || (kw_text.clone() == "readonly".to_string()))
+                                || (kw_text.clone() == "hermetic".to_string()))
+                            {
+                                let minted = mint_parsed_bool_property(
+                                    ctx.clone(),
+                                    kw_text.clone(),
+                                    span.clone(),
+                                    token_window_extent(
+                                        tokens.clone(),
+                                        token_stream_advance(tokens.clone(), 1),
+                                    ),
                                 );
-                                if has_err(r.err.clone()) {
-                                    return operation_body_failure(
-                                        assembled.clone(),
-                                        r.tokens.clone(),
-                                        ctx.clone(),
-                                        r.err.clone(),
-                                    );
-                                };
-                                let r2 =
-                                    parse_field_list(skip_newlines(r.tokens.clone()), ctx.clone());
-                                if has_err(r2.err.clone()) {
-                                    return operation_body_failure(
-                                        assembled.clone(),
-                                        r2.tokens.clone(),
-                                        r2.ctx.clone(),
-                                        r2.err.clone(),
-                                    );
-                                };
-                                let r3 = expect(
-                                    skip_newlines(r2.tokens.clone()),
-                                    Rc::new(ExpectedToken::ExpectRBrace),
-                                );
-                                if has_err(r3.err.clone()) {
-                                    return operation_body_failure(
-                                        assembled.clone(),
-                                        r3.tokens.clone(),
-                                        r2.ctx.clone(),
-                                        r3.err.clone(),
-                                    );
-                                };
                                 {
                                     (
                                         __tco_loop_tokens,
@@ -9412,11 +9197,14 @@ pub fn parse_op_body_entries(
                                         __tco_loop_response_props,
                                         __tco_loop_mock_props,
                                     ) = (
-                                        r3.tokens.clone(),
-                                        r2.ctx.clone(),
+                                        token_stream_advance(tokens, 1),
+                                        minted.ctx.clone(),
                                         inputs,
-                                        r2.nodes.clone(),
-                                        modifier_props,
+                                        outputs,
+                                        v1_rt::rc_list_push(
+                                            modifier_props,
+                                            minted.property.clone(),
+                                        ),
                                         transport,
                                         exit_props,
                                         response_props,
@@ -9425,124 +9213,7 @@ pub fn parse_op_body_entries(
                                     continue;
                                 }
                             } else {
-                                if (kw_text.clone() == "idempotent".to_string()) {
-                                    let minted = mint_parsed_bool_property(
-                                        ctx.clone(),
-                                        "idempotent".to_string(),
-                                        span.clone(),
-                                        token_window_extent(
-                                            tokens.clone(),
-                                            token_stream_advance(tokens.clone(), 1),
-                                        ),
-                                    );
-                                    {
-                                        (
-                                            __tco_loop_tokens,
-                                            __tco_loop_ctx,
-                                            __tco_loop_inputs,
-                                            __tco_loop_outputs,
-                                            __tco_loop_modifier_props,
-                                            __tco_loop_transport,
-                                            __tco_loop_exit_props,
-                                            __tco_loop_response_props,
-                                            __tco_loop_mock_props,
-                                        ) = (
-                                            token_stream_advance(tokens, 1),
-                                            minted.ctx.clone(),
-                                            inputs,
-                                            outputs,
-                                            v1_rt::rc_list_push(
-                                                modifier_props,
-                                                minted.property.clone(),
-                                            ),
-                                            transport,
-                                            exit_props,
-                                            response_props,
-                                            mock_props,
-                                        );
-                                        continue;
-                                    }
-                                } else {
-                                    if (kw_text.clone() == "readonly".to_string()) {
-                                        let minted = mint_parsed_bool_property(
-                                            ctx.clone(),
-                                            "readonly".to_string(),
-                                            span.clone(),
-                                            token_window_extent(
-                                                tokens.clone(),
-                                                token_stream_advance(tokens.clone(), 1),
-                                            ),
-                                        );
-                                        {
-                                            (
-                                                __tco_loop_tokens,
-                                                __tco_loop_ctx,
-                                                __tco_loop_inputs,
-                                                __tco_loop_outputs,
-                                                __tco_loop_modifier_props,
-                                                __tco_loop_transport,
-                                                __tco_loop_exit_props,
-                                                __tco_loop_response_props,
-                                                __tco_loop_mock_props,
-                                            ) = (
-                                                token_stream_advance(tokens, 1),
-                                                minted.ctx.clone(),
-                                                inputs,
-                                                outputs,
-                                                v1_rt::rc_list_push(
-                                                    modifier_props,
-                                                    minted.property.clone(),
-                                                ),
-                                                transport,
-                                                exit_props,
-                                                response_props,
-                                                mock_props,
-                                            );
-                                            continue;
-                                        }
-                                    } else {
-                                        if (kw_text.clone() == "hermetic".to_string()) {
-                                            let minted = mint_parsed_bool_property(
-                                                ctx.clone(),
-                                                "hermetic".to_string(),
-                                                span.clone(),
-                                                token_window_extent(
-                                                    tokens.clone(),
-                                                    token_stream_advance(tokens.clone(), 1),
-                                                ),
-                                            );
-                                            {
-                                                (
-                                                    __tco_loop_tokens,
-                                                    __tco_loop_ctx,
-                                                    __tco_loop_inputs,
-                                                    __tco_loop_outputs,
-                                                    __tco_loop_modifier_props,
-                                                    __tco_loop_transport,
-                                                    __tco_loop_exit_props,
-                                                    __tco_loop_response_props,
-                                                    __tco_loop_mock_props,
-                                                ) = (
-                                                    token_stream_advance(tokens, 1),
-                                                    minted.ctx.clone(),
-                                                    inputs,
-                                                    outputs,
-                                                    v1_rt::rc_list_push(
-                                                        modifier_props,
-                                                        minted.property.clone(),
-                                                    ),
-                                                    transport,
-                                                    exit_props,
-                                                    response_props,
-                                                    mock_props,
-                                                );
-                                                continue;
-                                            }
-                                        } else {
-                                            break assembled.clone();
-                                        }
-                                    }
-                                }
+                                break assembled.clone();
                             }
                         }
                     }
@@ -10582,32 +10253,18 @@ pub fn parse_resource_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<NodeResult> {
     {
-        let dummy = crate::v1_std_core::make_expr_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r = expect_ident(tokens);
         if has_err(r.err.clone()) {
-            return item_failure(dummy, r.tokens.clone(), ctx.clone(), r.err.clone());
+            return missing_item_name(r.clone(), start_span.clone(), ctx.clone());
         }
-        let name = r.name.clone();
+        let declared = r.clone();
+        let name = declared.name.clone();
         let name_span = r.span.clone();
-        let named_dummy = crate::v1_std_core::make_syntax_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name.clone(),
-            Some(name_span.clone()),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace));
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 ctx.clone(),
                 r.err.clone(),
@@ -10620,8 +10277,9 @@ pub fn parse_resource_after_kw(
             Rc::new(vec![]),
         );
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 r.ctx.clone(),
                 r.err.clone(),
@@ -10632,8 +10290,9 @@ pub fn parse_resource_after_kw(
             Rc::new(ExpectedToken::ExpectRBrace),
         );
         if has_err(r2.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r2.tokens.clone(),
                 r.ctx.clone(),
                 r2.err.clone(),
@@ -11136,6 +10795,68 @@ pub fn parse_input_output_blocks(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>)
     parse_io_blocks_acc(tokens, ctx, Rc::new(vec![]), Rc::new(vec![]))
 }
 
+pub fn parse_io_block(
+    tokens: Rc<TokenStream>,
+    ctx: Rc<ParseContext>,
+    inputs: Rc<Vec<Rc<Node>>>,
+    outputs: Rc<Vec<Rc<Node>>>,
+    is_input: bool,
+) -> Rc<IOResult> {
+    {
+        let open = expect(
+            token_stream_advance(tokens, 1),
+            Rc::new(ExpectedToken::ExpectLBrace),
+        );
+        if has_err(open.err.clone()) {
+            return Rc::new(IOResult {
+                inputs: inputs.clone(),
+                outputs: outputs.clone(),
+                tokens: open.tokens.clone(),
+                ctx: ctx.clone(),
+                err: open.err.clone(),
+            });
+        }
+        let fields = parse_field_list(skip_newlines(open.tokens.clone()), ctx.clone());
+        if has_err(fields.err.clone()) {
+            return Rc::new(IOResult {
+                inputs: inputs.clone(),
+                outputs: outputs.clone(),
+                tokens: fields.tokens.clone(),
+                ctx: fields.ctx.clone(),
+                err: fields.err.clone(),
+            });
+        }
+        let close = expect(
+            skip_newlines(fields.tokens.clone()),
+            Rc::new(ExpectedToken::ExpectRBrace),
+        );
+        if has_err(close.err.clone()) {
+            return Rc::new(IOResult {
+                inputs: inputs.clone(),
+                outputs: outputs.clone(),
+                tokens: close.tokens.clone(),
+                ctx: fields.ctx.clone(),
+                err: close.err.clone(),
+            });
+        }
+        Rc::new(IOResult {
+            inputs: if is_input.clone() {
+                fields.nodes.clone()
+            } else {
+                inputs.clone()
+            },
+            outputs: if is_input.clone() {
+                outputs.clone()
+            } else {
+                fields.nodes.clone()
+            },
+            tokens: close.tokens.clone(),
+            ctx: fields.ctx.clone(),
+            err: std::option::Option::None,
+        })
+    }
+}
+
 pub fn parse_io_blocks_acc(
     mut __tco_loop_tokens: Rc<TokenStream>,
     mut __tco_loop_ctx: Rc<ParseContext>,
@@ -11149,9 +10870,33 @@ pub fn parse_io_blocks_acc(
             let inputs = __tco_loop_inputs;
             let outputs = __tco_loop_outputs;
             let tokens = skip_newlines(tokens.clone());
-            if (tok_is_rbrace(token_stream_first(tokens.clone()))
-                || tok_is_eof(token_stream_first(tokens.clone())))
-            {
+            let kw = tok_keyword_text(token_stream_first(tokens.clone()));
+            if ((kw.clone() == "input".to_string()) || (kw.clone() == "output".to_string())) {
+                let r = parse_io_block(
+                    tokens.clone(),
+                    ctx.clone(),
+                    inputs.clone(),
+                    outputs.clone(),
+                    (kw.clone() == "input".to_string()),
+                );
+                if has_err(r.err.clone()) {
+                    return r;
+                };
+                {
+                    (
+                        __tco_loop_tokens,
+                        __tco_loop_ctx,
+                        __tco_loop_inputs,
+                        __tco_loop_outputs,
+                    ) = (
+                        r.tokens.clone(),
+                        r.ctx.clone(),
+                        r.inputs.clone(),
+                        r.outputs.clone(),
+                    );
+                    continue;
+                }
+            } else {
                 break Rc::new(IOResult {
                     inputs: inputs.clone(),
                     outputs: outputs.clone(),
@@ -11159,111 +10904,6 @@ pub fn parse_io_blocks_acc(
                     ctx: ctx.clone(),
                     err: std::option::Option::None,
                 });
-            } else {
-                let kw = tok_keyword_text(token_stream_first(tokens.clone()));
-                if (kw.clone() == "input".to_string()) {
-                    let r = expect(
-                        token_stream_advance(tokens.clone(), 1),
-                        Rc::new(ExpectedToken::ExpectLBrace),
-                    );
-                    if has_err(r.err.clone()) {
-                        return Rc::new(IOResult {
-                            inputs: inputs.clone(),
-                            outputs: outputs.clone(),
-                            tokens: r.tokens.clone(),
-                            ctx: ctx.clone(),
-                            err: r.err.clone(),
-                        });
-                    };
-                    let r2 = parse_field_list(skip_newlines(r.tokens.clone()), ctx.clone());
-                    if has_err(r2.err.clone()) {
-                        return Rc::new(IOResult {
-                            inputs: inputs.clone(),
-                            outputs: outputs.clone(),
-                            tokens: r2.tokens.clone(),
-                            ctx: r2.ctx.clone(),
-                            err: r2.err.clone(),
-                        });
-                    };
-                    let r3 = expect(
-                        skip_newlines(r2.tokens.clone()),
-                        Rc::new(ExpectedToken::ExpectRBrace),
-                    );
-                    if has_err(r3.err.clone()) {
-                        return Rc::new(IOResult {
-                            inputs: inputs.clone(),
-                            outputs: outputs.clone(),
-                            tokens: r3.tokens.clone(),
-                            ctx: r2.ctx.clone(),
-                            err: r3.err.clone(),
-                        });
-                    };
-                    {
-                        (
-                            __tco_loop_tokens,
-                            __tco_loop_ctx,
-                            __tco_loop_inputs,
-                            __tco_loop_outputs,
-                        ) = (r3.tokens.clone(), r2.ctx.clone(), r2.nodes.clone(), outputs);
-                        continue;
-                    }
-                } else {
-                    if (kw.clone() == "output".to_string()) {
-                        let r = expect(
-                            token_stream_advance(tokens.clone(), 1),
-                            Rc::new(ExpectedToken::ExpectLBrace),
-                        );
-                        if has_err(r.err.clone()) {
-                            return Rc::new(IOResult {
-                                inputs: inputs.clone(),
-                                outputs: outputs.clone(),
-                                tokens: r.tokens.clone(),
-                                ctx: ctx.clone(),
-                                err: r.err.clone(),
-                            });
-                        };
-                        let r2 = parse_field_list(skip_newlines(r.tokens.clone()), ctx.clone());
-                        if has_err(r2.err.clone()) {
-                            return Rc::new(IOResult {
-                                inputs: inputs.clone(),
-                                outputs: outputs.clone(),
-                                tokens: r2.tokens.clone(),
-                                ctx: r2.ctx.clone(),
-                                err: r2.err.clone(),
-                            });
-                        };
-                        let r3 = expect(
-                            skip_newlines(r2.tokens.clone()),
-                            Rc::new(ExpectedToken::ExpectRBrace),
-                        );
-                        if has_err(r3.err.clone()) {
-                            return Rc::new(IOResult {
-                                inputs: inputs.clone(),
-                                outputs: outputs.clone(),
-                                tokens: r3.tokens.clone(),
-                                ctx: r2.ctx.clone(),
-                                err: r3.err.clone(),
-                            });
-                        };
-                        {
-                            (
-                                __tco_loop_tokens,
-                                __tco_loop_ctx,
-                                __tco_loop_inputs,
-                                __tco_loop_outputs,
-                            ) = (r3.tokens.clone(), r2.ctx.clone(), inputs, r2.nodes.clone());
-                            continue;
-                        }
-                    } else {
-                        break Rc::new(IOResult {
-                            inputs: inputs.clone(),
-                            outputs: outputs.clone(),
-                            tokens: tokens.clone(),
-                            ctx: ctx.clone(),
-                            err: std::option::Option::None,
-                        });
-                    }
-                }
             }
         }
     }
@@ -11275,32 +10915,18 @@ pub fn parse_alias_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<NodeResult> {
     {
-        let dummy = crate::v1_std_core::make_expr_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r = expect_ident(tokens);
         if has_err(r.err.clone()) {
-            return item_failure(dummy, r.tokens.clone(), ctx.clone(), r.err.clone());
+            return missing_item_name(r.clone(), start_span.clone(), ctx.clone());
         }
-        let name = r.name.clone();
+        let declared = r.clone();
+        let name = declared.name.clone();
         let name_span = r.span.clone();
-        let named_dummy = crate::v1_std_core::make_syntax_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name.clone(),
-            Some(name_span.clone()),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 ctx.clone(),
                 r.err.clone(),
@@ -11309,8 +10935,9 @@ pub fn parse_alias_after_kw(
         let target_from = r.tokens.clone();
         let r = parse_dotted_ident(r.tokens.clone(), ctx.env.clone());
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 ctx.clone(),
                 r.err.clone(),
@@ -11346,30 +10973,17 @@ pub fn parse_alias_after_kw(
             start_span.clone(),
             crate::v1_std_core::no_span(),
         );
-        let item = Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: item_mint.identity.clone(),
-            name: name.clone(),
-            span: start_span.clone(),
-            ident_span: Some(name_span.clone()),
-            children: Rc::new(vec![]),
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: crate::v1_std_core::Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            connective: Connective::NoConnective,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![target_prop.clone()]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        let item = make_type_item(
+            item_mint.identity.clone(),
+            name,
+            name_span,
+            start_span.clone(),
+            Rc::new(vec![]),
+            Rc::new(vec![]),
+            Connective::NoConnective,
+            std::option::Option::None,
+            Rc::new(vec![target_prop.clone()]),
+        );
         parsed_item(item, skip_newlines(r.tokens.clone()), item_mint.ctx.clone())
     }
 }
@@ -11380,32 +10994,18 @@ pub fn parse_data_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<NodeResult> {
     {
-        let dummy = crate::v1_std_core::make_expr_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r = expect_ident(tokens);
         if has_err(r.err.clone()) {
-            return item_failure(dummy, r.tokens.clone(), ctx.clone(), r.err.clone());
+            return missing_item_name(r.clone(), start_span.clone(), ctx.clone());
         }
-        let name = r.name.clone();
+        let declared = r.clone();
+        let name = declared.name.clone();
         let name_span = r.span.clone();
-        let named_dummy = crate::v1_std_core::make_syntax_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name.clone(),
-            Some(name_span.clone()),
-            Rc::new(ExprData::NoExprData),
-            Rc::new(vec![]),
-            std::option::Option::None,
-            start_span.clone(),
-        );
         let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 ctx.clone(),
                 r.err.clone(),
@@ -11413,8 +11013,9 @@ pub fn parse_data_after_kw(
         }
         let r = parse_type_expr(r.tokens.clone(), ctx.clone());
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 r.ctx.clone(),
                 r.err.clone(),
@@ -11424,8 +11025,9 @@ pub fn parse_data_after_kw(
         let ctx = r.ctx.clone();
         let r = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 ctx.clone(),
                 r.err.clone(),
@@ -11437,8 +11039,9 @@ pub fn parse_data_after_kw(
             parse_expr(skip_newlines(r.tokens.clone()), ctx.clone())
         };
         if has_err(r.err.clone()) {
-            return item_failure(
-                named_dummy.clone(),
+            return named_item_failure(
+                declared.clone(),
+                start_span.clone(),
                 r.tokens.clone(),
                 r.ctx.clone(),
                 r.err.clone(),
@@ -12098,7 +11701,11 @@ pub fn parse_stmt(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<NodeResu
                         parse_return(tokens.clone(), ctx.clone())
                     } else {
                         if peek_is_eq_after_ident(tokens.clone()) {
-                            parse_bare_assignment(tokens.clone(), ctx.clone())
+                            parse_assignment(
+                                tokens.clone(),
+                                ctx.clone(),
+                                AssignmentForm::BareAssignment,
+                            )
                         } else {
                             parse_expr(tokens.clone(), ctx.clone())
                         }
@@ -12109,13 +11716,21 @@ pub fn parse_stmt(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<NodeResu
                 if (peek_text_is(tokens.clone(), "node".to_string())
                     && peek_is_node_decl(tokens.clone(), ctx.env.clone()))
                 {
-                    parse_node_decl(tokens.clone(), ctx.clone())
+                    parse_assignment(tokens.clone(), ctx.clone(), AssignmentForm::NodeDeclaration)
                 } else {
                     if peek_is_eq_after_ident(tokens.clone()) {
-                        parse_bare_assignment(tokens.clone(), ctx.clone())
+                        parse_assignment(
+                            tokens.clone(),
+                            ctx.clone(),
+                            AssignmentForm::BareAssignment,
+                        )
                     } else {
                         if is_constraint_bracket_after_ident(tokens.clone()) {
-                            parse_constrained_assignment(tokens.clone(), ctx.clone())
+                            parse_assignment(
+                                tokens.clone(),
+                                ctx.clone(),
+                                AssignmentForm::ConstrainedAssignment,
+                            )
                         } else {
                             parse_expr(tokens.clone(), ctx.clone())
                         }
@@ -12163,56 +11778,148 @@ pub fn is_constraint_bracket_after_ident(tokens: Rc<TokenStream>) -> bool {
     }
 }
 
-pub fn parse_constrained_assignment(
+pub fn make_assignment_node(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    name: String,
+    name_span: Rc<SourceSpan>,
+    span: Rc<SourceSpan>,
+    value: Rc<Node>,
+    properties: Rc<Vec<Rc<Node>>>,
+    inferred: Option<Rc<InferredNode>>,
+    type_annotation: Option<Rc<Node>>,
+) -> Rc<Node> {
+    Rc::new(crate::v1_std_core::Node {
+        ident: std::option::Option::None,
+        occurrence_identity: occurrence_identity.clone(),
+        name: name.clone(),
+        span: span.clone(),
+        ident_span: Some(name_span.clone()),
+        children: Rc::new(vec![value.clone()]),
+        params: Rc::new(vec![]),
+        connective: Connective::NoConnective,
+        inferred: inferred.clone(),
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
+        uses: Rc::new(vec![]),
+        body: std::option::Option::None,
+        transport: std::option::Option::None,
+        properties: properties.clone(),
+        type_annotation: type_annotation.clone(),
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+        match_pattern: std::option::Option::None,
+        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
+        declaration_marker: DeclarationMarker::Unmarked,
+        declaration: std::option::Option::None,
+        expr_data: Rc::new(ExprData::ExprLet),
+    })
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum AssignmentForm {
+    BareAssignment,
+    ConstrainedAssignment,
+    NodeDeclaration,
+}
+
+pub fn parse_assignment(
     tokens: Rc<TokenStream>,
     ctx: Rc<ParseContext>,
+    form: AssignmentForm,
 ) -> Rc<NodeResult> {
     {
         let entry = tokens.clone();
         let span = token_span(token_stream_first(tokens.clone()));
+        let tokens = if (form.clone() == AssignmentForm::NodeDeclaration) {
+            token_stream_advance(tokens.clone(), 1)
+        } else {
+            tokens.clone()
+        };
         let r = expect_name(tokens.clone(), ctx.env.clone());
         if has_err(r.err.clone()) {
             return expression_failure(r.tokens.clone(), ctx.clone(), r.err.clone());
         }
-        let name = r.name.clone();
-        let name_span = r.span.clone();
-        let cr = try_constraint_annotations(r.tokens.clone(), ctx.clone());
-        if has_err(cr.err.clone()) {
-            return expression_failure(cr.tokens.clone(), cr.ctx.clone(), cr.err.clone());
-        }
-        let r2 = expect(cr.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
-        if has_err(r2.err.clone()) {
-            return expression_failure(r2.tokens.clone(), cr.ctx.clone(), r2.err.clone());
-        }
-        let r3 = parse_expr(r2.tokens.clone(), cr.ctx.clone());
-        if has_err(r3.err.clone()) {
-            return r3.clone();
-        }
-        parsed_expr_result(entry, r3.tokens.clone(), r3.ctx.clone(), |identity| {
-            Rc::new(crate::v1_std_core::Node {
-                ident: std::option::Option::None,
-                occurrence_identity: identity.clone(),
-                name: name.clone(),
-                span: span.clone(),
-                ident_span: Some(name_span.clone()),
-                children: Rc::new(vec![r3.node.clone()]),
-                params: Rc::new(vec![]),
-                inferred: std::option::Option::None,
-                return_cardinality: crate::v1_std_core::Cardinality::Required,
-                uses: Rc::new(vec![]),
-                body: std::option::Option::None,
-                connective: Connective::NoConnective,
-                transport: std::option::Option::None,
-                properties: cr.nodes.clone(),
-                type_annotation: std::option::Option::None,
-                is_self_recursive: false,
-                has_non_tail_self_call: false,
-                match_pattern: std::option::Option::None,
-                module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                declaration_marker: DeclarationMarker::Unmarked,
-                declaration: std::option::Option::None,
-                expr_data: Rc::new(ExprData::ExprLet),
+        let before = if (form.clone() == AssignmentForm::BareAssignment) {
+            Rc::new(NodeListResult {
+                nodes: Rc::new(vec![]),
+                tokens: r.tokens.clone(),
+                ctx: ctx.clone(),
+                err: std::option::Option::None,
             })
+        } else {
+            try_constraint_annotations(r.tokens.clone(), ctx.clone())
+        };
+        if has_err(before.err.clone()) {
+            return expression_failure(
+                before.tokens.clone(),
+                before.ctx.clone(),
+                before.err.clone(),
+            );
+        }
+        let rhs = if ((form.clone() == AssignmentForm::NodeDeclaration)
+            && tok_is_colon(token_stream_first(before.tokens.clone())))
+        {
+            token_stream_advance(before.tokens.clone(), 1)
+        } else {
+            {
+                let eq = expect(before.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
+                if has_err(eq.err.clone()) {
+                    return expression_failure(
+                        eq.tokens.clone(),
+                        before.ctx.clone(),
+                        eq.err.clone(),
+                    );
+                }
+                eq.tokens.clone()
+            }
+        };
+        let value = parse_expr(rhs, before.ctx.clone());
+        if has_err(value.err.clone()) {
+            return value.clone();
+        }
+        let constraints = if (form.clone() == AssignmentForm::BareAssignment) {
+            try_constraint_annotations(value.tokens.clone(), value.ctx.clone())
+        } else {
+            Rc::new(NodeListResult {
+                nodes: before.nodes.clone(),
+                tokens: value.tokens.clone(),
+                ctx: value.ctx.clone(),
+                err: std::option::Option::None,
+            })
+        };
+        if has_err(constraints.err.clone()) {
+            return expression_failure(
+                constraints.tokens.clone(),
+                constraints.ctx.clone(),
+                constraints.err.clone(),
+            );
+        }
+        let ret = if (form.clone() == AssignmentForm::NodeDeclaration) {
+            parse_optional_inferred(constraints.tokens.clone(), constraints.ctx.clone())
+        } else {
+            Rc::new(OptRetResult {
+                inferred: std::option::Option::None,
+                tokens: constraints.tokens.clone(),
+                ctx: constraints.ctx.clone(),
+                err: std::option::Option::None,
+            })
+        };
+        if has_err(ret.err.clone()) {
+            return expression_failure(ret.tokens.clone(), ret.ctx.clone(), ret.err.clone());
+        }
+        parsed_expr_result(entry, ret.tokens.clone(), ret.ctx.clone(), |identity| {
+            make_assignment_node(
+                identity,
+                r.name.clone(),
+                r.span.clone(),
+                span.clone(),
+                value.node.clone(),
+                constraints.nodes.clone(),
+                ret.inferred.clone(),
+                std::option::Option::None,
+            )
         })
     }
 }
@@ -12221,120 +11928,6 @@ pub fn peek_text_is(tokens: Rc<TokenStream>, expected: String) -> bool {
     match token_stream_first(tokens) {
         Some(t) => (is_ident_shape(t.shape.clone()) && (t.text.clone() == expected.clone())),
         std::option::Option::None => false,
-    }
-}
-
-pub fn parse_node_decl(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<NodeResult> {
-    {
-        let entry = tokens.clone();
-        let span = token_span(token_stream_first(tokens.clone()));
-        let tokens = token_stream_advance(tokens.clone(), 1);
-        let r = expect_name(tokens.clone(), ctx.env.clone());
-        if has_err(r.err.clone()) {
-            return expression_failure(r.tokens.clone(), ctx.clone(), r.err.clone());
-        }
-        let name = r.name.clone();
-        let name_span = r.span.clone();
-        let cr = try_constraint_annotations(r.tokens.clone(), ctx.clone());
-        if has_err(cr.err.clone()) {
-            return expression_failure(cr.tokens.clone(), cr.ctx.clone(), cr.err.clone());
-        }
-        let e_colon = eat(cr.tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
-        let tokens = match (*e_colon.clone()).clone() {
-            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
-                let r2 = expect(cr.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
-                if has_err(r2.err.clone()) {
-                    return expression_failure(r2.tokens.clone(), cr.ctx.clone(), r2.err.clone());
-                }
-                r2.tokens.clone()
-            }
-        };
-        let r3 = parse_expr(tokens.clone(), cr.ctx.clone());
-        if has_err(r3.err.clone()) {
-            return r3.clone();
-        }
-        let ret = parse_optional_inferred(r3.tokens.clone(), r3.ctx.clone());
-        if has_err(ret.err.clone()) {
-            return expression_failure(ret.tokens.clone(), ret.ctx.clone(), ret.err.clone());
-        }
-        parsed_expr_result(entry, ret.tokens.clone(), ret.ctx.clone(), |identity| {
-            Rc::new(crate::v1_std_core::Node {
-                ident: std::option::Option::None,
-                occurrence_identity: identity.clone(),
-                name: name.clone(),
-                span: span.clone(),
-                ident_span: Some(name_span.clone()),
-                children: Rc::new(vec![r3.node.clone()]),
-                connective: Connective::NoConnective,
-                params: Rc::new(vec![]),
-                inferred: ret.inferred.clone(),
-                return_cardinality: crate::v1_std_core::Cardinality::Required,
-                uses: Rc::new(vec![]),
-                body: std::option::Option::None,
-                transport: std::option::Option::None,
-                properties: cr.nodes.clone(),
-                type_annotation: std::option::Option::None,
-                is_self_recursive: false,
-                has_non_tail_self_call: false,
-                match_pattern: std::option::Option::None,
-                module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                declaration_marker: DeclarationMarker::Unmarked,
-                declaration: std::option::Option::None,
-                expr_data: Rc::new(ExprData::ExprLet),
-            })
-        })
-    }
-}
-
-pub fn parse_bare_assignment(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<NodeResult> {
-    {
-        let entry = tokens.clone();
-        let span = token_span(token_stream_first(tokens.clone()));
-        let r = expect_name(tokens.clone(), ctx.env.clone());
-        if has_err(r.err.clone()) {
-            return expression_failure(r.tokens.clone(), ctx.clone(), r.err.clone());
-        }
-        let name = r.name.clone();
-        let name_span = r.span.clone();
-        let r2 = expect(r.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
-        if has_err(r2.err.clone()) {
-            return expression_failure(r2.tokens.clone(), ctx.clone(), r2.err.clone());
-        }
-        let r3 = parse_expr(r2.tokens.clone(), ctx.clone());
-        if has_err(r3.err.clone()) {
-            return r3.clone();
-        }
-        let cr = try_constraint_annotations(r3.tokens.clone(), r3.ctx.clone());
-        if has_err(cr.err.clone()) {
-            return expression_failure(cr.tokens.clone(), cr.ctx.clone(), cr.err.clone());
-        }
-        parsed_expr_result(entry, cr.tokens.clone(), cr.ctx.clone(), |identity| {
-            Rc::new(crate::v1_std_core::Node {
-                ident: std::option::Option::None,
-                occurrence_identity: identity.clone(),
-                name: name.clone(),
-                span: span.clone(),
-                ident_span: Some(name_span.clone()),
-                children: Rc::new(vec![r3.node.clone()]),
-                params: Rc::new(vec![]),
-                inferred: std::option::Option::None,
-                return_cardinality: crate::v1_std_core::Cardinality::Required,
-                uses: Rc::new(vec![]),
-                body: std::option::Option::None,
-                connective: Connective::NoConnective,
-                transport: std::option::Option::None,
-                properties: cr.nodes.clone(),
-                type_annotation: std::option::Option::None,
-                is_self_recursive: false,
-                has_non_tail_self_call: false,
-                match_pattern: std::option::Option::None,
-                module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                declaration_marker: DeclarationMarker::Unmarked,
-                declaration: std::option::Option::None,
-                expr_data: Rc::new(ExprData::ExprLet),
-            })
-        })
     }
 }
 
@@ -15327,30 +14920,16 @@ pub fn parse_let(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<NodeResul
                     r3.ctx.clone(),
                     token_window_extent(tokens.clone(), r3.tokens.clone()),
                 );
-                let node = Rc::new(crate::v1_std_core::Node {
-                    ident: std::option::Option::None,
-                    occurrence_identity: minted.identity.clone(),
-                    name: name.clone(),
-                    span: span.clone(),
-                    ident_span: Some(name_span.clone()),
-                    children: Rc::new(vec![r3.node.clone()]),
-                    connective: Connective::NoConnective,
-                    params: Rc::new(vec![]),
-                    inferred: std::option::Option::None,
-                    return_cardinality: crate::v1_std_core::Cardinality::Required,
-                    uses: Rc::new(vec![]),
-                    body: std::option::Option::None,
-                    transport: std::option::Option::None,
-                    properties: Rc::new(vec![]),
-                    type_annotation: Some(tr.node.clone()),
-                    is_self_recursive: false,
-                    has_non_tail_self_call: false,
-                    match_pattern: std::option::Option::None,
-                    module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                    declaration_marker: DeclarationMarker::Unmarked,
-                    declaration: std::option::Option::None,
-                    expr_data: Rc::new(ExprData::ExprLet),
-                });
+                let node = make_assignment_node(
+                    minted.identity.clone(),
+                    name.clone(),
+                    name_span.clone(),
+                    span.clone(),
+                    r3.node.clone(),
+                    Rc::new(vec![]),
+                    std::option::Option::None,
+                    Some(tr.node.clone()),
+                );
                 Rc::new(NodeResult {
                     node: node.clone(),
                     tokens: r3.tokens.clone(),
@@ -16665,6 +16244,12 @@ pub struct ExitBlock;
 pub struct ResponseBlock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MockResponseBlock;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BareAssignment;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ConstrainedAssignment;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NodeDeclaration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FieldDeclarationName;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

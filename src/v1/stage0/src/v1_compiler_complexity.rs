@@ -518,58 +518,6 @@ pub fn parser_state_expr_progress(
                     std::option::Option::None => DescentEvidence::DescentUnknown,
                 }
             }
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond = crate::v1_std_core::if_condition(expr.clone());
-                let then_consumed =
-                    match crate::v1_compiler_parse::parser_progress_flag_var(cond, si.clone()) {
-                        Some(name) => {
-                            v1_rt::rc_map_insert(consumed_true_set.clone(), name.clone(), true)
-                        }
-                        std::option::Option::None => consumed_true_set.clone(),
-                    };
-                let then_progress = parser_state_expr_progress(
-                    crate::v1_std_core::if_then_branch(expr.clone()),
-                    state_param.clone(),
-                    env.clone(),
-                    parser_always_advancing.clone(),
-                    then_consumed,
-                    si.clone(),
-                );
-                let else_progress = match crate::v1_std_core::if_else_branch(expr.clone()) {
-                    Some(eb) => parser_state_expr_progress(
-                        eb.clone(),
-                        state_param.clone(),
-                        env.clone(),
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                };
-                crate::std_termination::descent_evidence_lattice_meet(then_progress, else_progress)
-            }
-            crate::v1_std_core::ExprData::ExprLet => {
-                let next_env = parser_env_with_binding(
-                    crate::v1_std_core::let_binding_name_at(expr.clone(), si.clone()),
-                    crate::v1_std_core::let_value(expr.clone()),
-                    env.clone(),
-                    state_param.clone(),
-                    parser_always_advancing.clone(),
-                    consumed_true_set.clone(),
-                    si.clone(),
-                );
-                match crate::v1_std_core::let_body(expr.clone()) {
-                    Some(body) => parser_state_expr_progress(
-                        body.clone(),
-                        state_param.clone(),
-                        next_env,
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                }
-            }
             crate::v1_std_core::ExprData::ExprMatch => {
                 let arm_progresses = Rc::new(
                     crate::v1_std_core::match_arm_nodes(expr.clone())
@@ -597,65 +545,112 @@ pub fn parser_state_expr_progress(
                     std::option::Option::None => DescentEvidence::DescentUnknown,
                 }
             }
-            crate::v1_std_core::ExprData::ExprBlock => parser_block_state_progress(
-                expr.children.clone(),
+            _ => parser_branch_progress(
+                expr.clone(),
                 state_param.clone(),
                 env.clone(),
                 parser_always_advancing.clone(),
                 consumed_true_set.clone(),
                 si.clone(),
+                |child, local_env, consumed| {
+                    parser_state_expr_progress(
+                        child,
+                        state_param.clone(),
+                        local_env,
+                        parser_always_advancing.clone(),
+                        consumed,
+                        si.clone(),
+                    )
+                },
             ),
-            _ => DescentEvidence::DescentUnknown,
         }
     })
 }
 
-pub fn parser_block_state_progress(
-    stmts: Rc<Vec<Rc<Node>>>,
+pub fn parser_branch_progress(
+    expr: Rc<Node>,
     state_param: Rc<ParserStateParam>,
     env: Rc<ParserProgressEnv>,
     parser_always_advancing: Rc<HashMap<String, bool>>,
     consumed_true_set: Rc<HashMap<String, bool>>,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    step: impl Fn(Rc<Node>, Rc<ParserProgressEnv>, Rc<HashMap<String, bool>>) -> DescentEvidence + Clone,
 ) -> DescentEvidence {
-    match stmts.clone().last().cloned() {
-        std::option::Option::None => DescentEvidence::DescentUnknown,
-        Some(last_stmt) => {
-            let leading = Rc::new(v1_rt::list_take(
-                &stmts.clone(),
-                v1_rt::int_sub((stmts.clone().len() as i64), 1),
-            ));
-            let final_env = leading.iter().cloned().fold(
-                env.clone(),
-                |acc_env: Rc<ParserProgressEnv>, stmt: Rc<Node>| match (*stmt.expr_data.clone())
-                    .clone()
-                {
-                    crate::v1_std_core::ExprData::ExprLet => {
-                        match crate::v1_std_core::let_body(stmt.clone()) {
-                            std::option::Option::None => parser_env_with_binding(
-                                crate::v1_std_core::let_binding_name_at(stmt.clone(), si.clone()),
-                                crate::v1_std_core::let_value(stmt.clone()),
-                                acc_env.clone(),
-                                state_param.clone(),
-                                parser_always_advancing.clone(),
-                                consumed_true_set.clone(),
-                                si.clone(),
-                            ),
-                            Some(_) => acc_env.clone(),
-                        }
+    match (*expr.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprIf => {
+            let cond = crate::v1_std_core::if_condition(expr.clone());
+            let then_consumed =
+                match crate::v1_compiler_parse::parser_progress_flag_var(cond, si.clone()) {
+                    Some(name) => {
+                        v1_rt::rc_map_insert(consumed_true_set.clone(), name.clone(), true)
                     }
-                    _ => acc_env.clone(),
-                },
+                    std::option::Option::None => consumed_true_set.clone(),
+                };
+            let then_progress = step(
+                crate::v1_std_core::if_then_branch(expr.clone()),
+                env.clone(),
+                then_consumed,
             );
-            parser_state_expr_progress(
-                last_stmt.clone(),
+            let else_progress = match crate::v1_std_core::if_else_branch(expr.clone()) {
+                Some(eb) => step(eb.clone(), env.clone(), consumed_true_set.clone()),
+                std::option::Option::None => DescentEvidence::DescentUnknown,
+            };
+            crate::std_termination::descent_evidence_lattice_meet(then_progress, else_progress)
+        }
+        crate::v1_std_core::ExprData::ExprLet => {
+            let next_env = parser_env_with_binding(
+                crate::v1_std_core::let_binding_name_at(expr.clone(), si.clone()),
+                crate::v1_std_core::let_value(expr.clone()),
+                env.clone(),
                 state_param.clone(),
-                final_env,
                 parser_always_advancing.clone(),
                 consumed_true_set.clone(),
                 si.clone(),
-            )
+            );
+            match crate::v1_std_core::let_body(expr.clone()) {
+                Some(body) => step(body.clone(), next_env, consumed_true_set.clone()),
+                std::option::Option::None => DescentEvidence::DescentUnknown,
+            }
         }
+        crate::v1_std_core::ExprData::ExprBlock => {
+            let stmts = expr.children.clone();
+            match stmts.clone().last().cloned() {
+                std::option::Option::None => DescentEvidence::DescentUnknown,
+                Some(last_stmt) => {
+                    let leading = Rc::new(v1_rt::list_take(
+                        &stmts.clone(),
+                        v1_rt::int_sub((stmts.clone().len() as i64), 1),
+                    ));
+                    let final_env = leading.iter().cloned().fold(
+                        env.clone(),
+                        |acc_env: Rc<ParserProgressEnv>, stmt: Rc<crate::v1_std_core::Node>| {
+                            match (*stmt.expr_data.clone()).clone() {
+                                crate::v1_std_core::ExprData::ExprLet => {
+                                    match crate::v1_std_core::let_body(stmt.clone()) {
+                                        std::option::Option::None => parser_env_with_binding(
+                                            crate::v1_std_core::let_binding_name_at(
+                                                stmt.clone(),
+                                                si.clone(),
+                                            ),
+                                            crate::v1_std_core::let_value(stmt.clone()),
+                                            acc_env.clone(),
+                                            state_param.clone(),
+                                            parser_always_advancing.clone(),
+                                            consumed_true_set.clone(),
+                                            si.clone(),
+                                        ),
+                                        Some(_) => acc_env.clone(),
+                                    }
+                                }
+                                _ => acc_env.clone(),
+                            }
+                        },
+                    );
+                    step(last_stmt.clone(), final_env, consumed_true_set.clone())
+                }
+            }
+        }
+        _ => DescentEvidence::DescentUnknown,
     }
 }
 
@@ -1217,111 +1212,24 @@ pub fn parser_success_progress(
                     std::option::Option::None => DescentEvidence::DescentUnknown,
                 }
             }
-            crate::v1_std_core::ExprData::ExprIf => {
-                let cond = crate::v1_std_core::if_condition(expr.clone());
-                let then_consumed =
-                    match crate::v1_compiler_parse::parser_progress_flag_var(cond, si.clone()) {
-                        Some(name) => {
-                            v1_rt::rc_map_insert(consumed_true_set.clone(), name.clone(), true)
-                        }
-                        std::option::Option::None => consumed_true_set.clone(),
-                    };
-                let then_progress = parser_success_progress(
-                    crate::v1_std_core::if_then_branch(expr.clone()),
-                    state_param.clone(),
-                    env.clone(),
-                    parser_always_advancing.clone(),
-                    then_consumed,
-                    si.clone(),
-                );
-                let else_progress = match crate::v1_std_core::if_else_branch(expr.clone()) {
-                    Some(eb) => parser_success_progress(
-                        eb.clone(),
+            _ => parser_branch_progress(
+                expr.clone(),
+                state_param.clone(),
+                env.clone(),
+                parser_always_advancing.clone(),
+                consumed_true_set.clone(),
+                si.clone(),
+                |child, local_env, consumed| {
+                    parser_success_progress(
+                        child,
                         state_param.clone(),
-                        env.clone(),
+                        local_env,
                         parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
+                        consumed,
                         si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                };
-                crate::std_termination::descent_evidence_lattice_meet(then_progress, else_progress)
-            }
-            crate::v1_std_core::ExprData::ExprLet => {
-                let next_env = parser_env_with_binding(
-                    crate::v1_std_core::let_binding_name_at(expr.clone(), si.clone()),
-                    crate::v1_std_core::let_value(expr.clone()),
-                    env.clone(),
-                    state_param.clone(),
-                    parser_always_advancing.clone(),
-                    consumed_true_set.clone(),
-                    si.clone(),
-                );
-                match crate::v1_std_core::let_body(expr.clone()) {
-                    Some(body) => parser_success_progress(
-                        body.clone(),
-                        state_param.clone(),
-                        next_env.clone(),
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                }
-            }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                let prefix = v1_rt::reverse(Rc::new(v1_rt::list_skip(
-                    &v1_rt::reverse(expr.children.clone()),
-                    1,
-                )));
-                let acc =
-                    prefix.iter().cloned().fold(
-                        Rc::new(ParserProgressAcc {
-                            edges: Rc::new(vec![]),
-                            env: env.clone(),
-                        }),
-                        |acc: Rc<ParserProgressAcc>, stmt: Rc<crate::v1_std_core::Node>| {
-                            match (*stmt.expr_data.clone()).clone() {
-                                crate::v1_std_core::ExprData::ExprLet => {
-                                    match crate::v1_std_core::let_body(stmt.clone()) {
-                                        std::option::Option::None => {
-                                            let next_env = parser_env_with_binding(
-                                                crate::v1_std_core::let_binding_name_at(
-                                                    stmt.clone(),
-                                                    si.clone(),
-                                                ),
-                                                crate::v1_std_core::let_value(stmt.clone()),
-                                                acc.env.clone(),
-                                                state_param.clone(),
-                                                parser_always_advancing.clone(),
-                                                consumed_true_set.clone(),
-                                                si.clone(),
-                                            );
-                                            Rc::new(ParserProgressAcc {
-                                                edges: acc.edges.clone(),
-                                                env: next_env.clone(),
-                                            })
-                                        }
-                                        Some(_) => acc.clone(),
-                                    }
-                                }
-                                _ => acc.clone(),
-                            }
-                        },
-                    );
-                match expr.children.clone().last().cloned() {
-                    Some(last_stmt) => parser_success_progress(
-                        last_stmt.clone(),
-                        state_param.clone(),
-                        acc.env.clone(),
-                        parser_always_advancing.clone(),
-                        consumed_true_set.clone(),
-                        si.clone(),
-                    ),
-                    std::option::Option::None => DescentEvidence::DescentUnknown,
-                }
-            }
-            _ => DescentEvidence::DescentUnknown,
+                    )
+                },
+            ),
         }
     })
 }
@@ -5107,148 +5015,6 @@ pub fn build_call_graph(
     }
 }
 
-pub fn classify_scc_call_progress(
-    arg_expr: Rc<Node>,
-    param_name: String,
-    descent_vars: Rc<HashMap<String, bool>>,
-    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> DescentEvidence {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        if is_child_descent_expr(
-            arg_expr.clone(),
-            param_name.clone(),
-            descent_vars.clone(),
-            si.clone(),
-        ) {
-            DescentEvidence::Strict
-        } else {
-            if is_list_shrink_expr(arg_expr.clone(), param_name.clone(), si.clone()) {
-                DescentEvidence::Strict
-            } else {
-                match (*arg_expr.expr_data.clone()).clone() {
-                    crate::v1_std_core::ExprData::ExprVar {
-                        binding_kind: _, ..
-                    } => {
-                        let vname =
-                            crate::v1_std_core::expr_var_name_at(arg_expr.clone(), si.clone());
-                        if set_has(descent_vars.clone(), vname.clone()) {
-                            DescentEvidence::Strict
-                        } else {
-                            if (vname.clone() == param_name.clone()) {
-                                DescentEvidence::NonIncreasing
-                            } else {
-                                DescentEvidence::DescentUnknown
-                            }
-                        }
-                    }
-                    crate::v1_std_core::ExprData::ExprCall { .. } => {
-                        if is_tree_size_preserving_wrapper(arg_expr.clone(), si.clone()) {
-                            classify_scc_call_progress(
-                                wrapper_inner_arg(arg_expr.clone()),
-                                param_name.clone(),
-                                descent_vars.clone(),
-                                si.clone(),
-                            )
-                        } else {
-                            if is_sub_value_extractor(arg_expr.clone(), si.clone()) {
-                                {
-                                    let inner_progress = classify_scc_call_progress(
-                                        extractor_inner_arg(arg_expr.clone()),
-                                        param_name.clone(),
-                                        descent_vars.clone(),
-                                        si.clone(),
-                                    );
-                                    match inner_progress.clone() {
-                                        crate::std_termination::DescentEvidence::NonIncreasing => {
-                                            DescentEvidence::Strict
-                                        }
-                                        _ => inner_progress.clone(),
-                                    }
-                                }
-                            } else {
-                                if is_list_passthrough_call(arg_expr.clone(), si.clone()) {
-                                    match list_passthrough_inner_arg(arg_expr.clone(), si.clone()) {
-                                        Some(inner) => classify_scc_call_progress(
-                                            inner.clone(),
-                                            param_name.clone(),
-                                            descent_vars.clone(),
-                                            si.clone(),
-                                        ),
-                                        std::option::Option::None => {
-                                            DescentEvidence::DescentUnknown
-                                        }
-                                    }
-                                } else {
-                                    DescentEvidence::DescentUnknown
-                                }
-                            }
-                        }
-                    }
-                    crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
-                        let base = crate::v1_std_core::field_access_base(arg_expr.clone());
-                        match (*base.expr_data.clone()).clone() {
-                            crate::v1_std_core::ExprData::ExprVar {
-                                binding_kind: _, ..
-                            } => {
-                                let bname =
-                                    crate::v1_std_core::expr_var_name_at(base.clone(), si.clone());
-                                if (set_has(descent_vars.clone(), bname.clone())
-                                    || (bname.clone() == param_name.clone()))
-                                {
-                                    DescentEvidence::Strict
-                                } else {
-                                    {
-                                        let field = crate::v1_std_core::field_access_field_at(
-                                            arg_expr.clone(),
-                                            si.clone(),
-                                        );
-                                        if (field.clone() == param_name.clone()) {
-                                            DescentEvidence::NonIncreasing
-                                        } else {
-                                            DescentEvidence::DescentUnknown
-                                        }
-                                    }
-                                }
-                            }
-                            _ => DescentEvidence::DescentUnknown,
-                        }
-                    }
-                    crate::v1_std_core::ExprData::ExprMethodCall {
-                        method_semantics: ms,
-                        ..
-                    } => {
-                        if is_generalized_shrink(arg_expr.clone(), si.clone()) {
-                            {
-                                let recv = crate::v1_std_core::method_receiver(arg_expr.clone());
-                                let recv_progress = classify_scc_call_progress(
-                                    recv,
-                                    param_name.clone(),
-                                    descent_vars.clone(),
-                                    si.clone(),
-                                );
-                                match recv_progress.clone() {
-                                    crate::std_termination::DescentEvidence::Strict => {
-                                        DescentEvidence::Strict
-                                    }
-                                    crate::std_termination::DescentEvidence::NonIncreasing => {
-                                        DescentEvidence::Strict
-                                    }
-                                    crate::std_termination::DescentEvidence::DescentUnknown => {
-                                        DescentEvidence::DescentUnknown
-                                    }
-                                }
-                            }
-                        } else {
-                            DescentEvidence::DescentUnknown
-                        }
-                    }
-                    _ => DescentEvidence::DescentUnknown,
-                }
-            }
-        }
-    })
-}
-
 pub fn collect_scc_child_edges(
     body: Rc<Node>,
     caller: String,
@@ -5289,10 +5055,12 @@ pub fn collect_scc_child_edges(
                                 };
                                 if targets_measure.clone() {
                                     {
-                                        let arg_progress = classify_scc_call_progress(
+                                        let arg_progress = classify_self_call_evidence(
                                             crate::v1_std_core::arg_value(arg_node.clone()),
                                             param_name.clone(),
                                             descent_vars.clone(),
+                                            true,
+                                            true,
                                             si.clone(),
                                         );
                                         match arg_progress.clone() {
