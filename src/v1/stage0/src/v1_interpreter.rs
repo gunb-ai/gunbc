@@ -16090,6 +16090,7 @@ fn module_heads_value(heads: &crate::std_module_heads::ModuleHeads, ctx: &Interp
         H::ModuleHeadsRead {
             module_path,
             declarations,
+            body_refusal,
         } => {
             let rows = declarations
                 .iter()
@@ -16107,6 +16108,13 @@ fn module_heads_value(heads: &crate::std_module_heads::ModuleHeads, ctx: &Interp
                 vec![
                     ("module_path", str_value(module_path)),
                     ("declarations", list_value(rows)),
+                    (
+                        "body_refusal",
+                        match body_refusal {
+                            Some(cause) => optional_present(str_value(cause), ctx),
+                            None => optional_absent(ctx),
+                        },
+                    ),
                 ],
             )
         }

@@ -42,6 +42,10 @@ fn tests_in(content: String) -> std.types.List<String>? {
   gunbc.compute.test_selection.claim_file_tests(file: claim_file(path: "dag/test/claim/m.dag", content: content))
 }
 
+fn reads_no_test(content: String) -> Bool {
+  match tests_in(content: content) { std.optional.Present { value } => count(value) == 0  std.optional.Absent => false }
+}
+
 fn selection_of(operand: String) -> gunbc.compute.test_selection.TestSelection? {
   match gunbc.compute.test_selection.admit_claim_pattern(operand: operand) {
     gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: _ } => none
@@ -143,13 +147,14 @@ test fn every_claim_declined_by_the_home_policy_is_its_own_refusal() -> Bool {
   }
 }
 
-test fn a_module_off_its_storage_path_refuses() -> Bool {
+test fn a_module_off_its_storage_path_refuses_and_a_moduleless_file_is_no_module() -> Bool {
   (match selection_of(operand: "//test/claim/...") {
     std.optional.Present { value: gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionModuleOffStoragePath { path, module_path, storage_path } } } =>
       path == "dag/test/claim/moved/stray_witness.dag" && module_path == "test.claim.elsewhere.stray_witness" && storage_path == "dag/test/claim/elsewhere/stray_witness.dag"
     _ => false
   })
     && std.algebra.string_contains(s: test.claim.compute.test_selection_witness.refusal_text(operand: "//test/claim/..."), pattern: "off-storage-path: dag/test/claim/moved/stray_witness.dag declares module test.claim.elsewhere.stray_witness, which the layout stores at dag/test/claim/elsewhere/stray_witness.dag")
+    && tests_in(content: "data no_module_line: Bool = true\n") == std.optional.Absent
 }
 
 test fn the_remote_test_verb_refuses_the_storage_spelling_before_any_effect() -> Bool {
@@ -253,17 +258,32 @@ test fn joined_selections_keep_what_was_found_and_name_what_was_not() -> Bool {
 test fn every_marked_declaration_is_found_whatever_its_spacing() -> Bool {
   tests_in(content: "module m\ntest  fn second() -> Bool \{ true \}\n\ttest\tfn tabbed () -> Bool \{ true \}\nfn a() -> Bool \{ true \} test fn after_brace() -> Bool \{ true \}\ntest  data row : Bool = true\ntest fn apart<T>(x: T) -> Bool \{ true \}\nfn test_fn() -> Bool \{ true \}\ndata n: Int = 1test fn third() -> Bool \{ false \}\n")
     == std.optional.Present { value: ["second", "tabbed", "after_brace", "row", "apart", "third"] }
+    && tests_in(content: "module m\nfn banner() -> String \{ \"\{(\"a\\\"b\")\}\" \}\ntest fn second() -> Bool \{ false \}\ntest  data all : Bool = true\n") == std.optional.Present { value: ["second", "all"] }
+    && tests_in(content: "module m\ndata n: Int = 1test fn third() -> Bool \{ false \}\n") == std.optional.Present { value: ["third"] }
+    && reads_no_test(content: "module test.claim.a_test\n\nfn helper() -> Bool \{ true \}\n")
 }
 
-test fn text_that_only_looks_like_a_test_names_none() -> Bool {
-  tests_in(content: "module test.claim.a_test\ndata a: String = \" test fn quoted() \"\ndata b: String = \"open\ntest fn inside()\nclosed\"\nfn missing() -> List<String> \{ [\"a test\"] \}\nfn state() -> Bool \{ true \}\nfn banner() -> String \{ \"\{(\"a\\\"b\")\}\" \}\ntest fn real() -> Bool \{ true \}\n")
-    == std.optional.Present { value: ["real"] }
+test fn quoted_or_commented_markers_are_not_declarations() -> Bool {
+  tests_in(content: "module m\ndata a: String = \" test fn quoted() \"\n// test fn noted()\ndata b: String = \"open\ntest fn inside()\nclosed\"\ntest fn real() -> Bool \{ true \}\n") == std.optional.Present { value: ["real"] }
+}
+
+test fn a_string_that_ends_in_the_word_test_names_no_test() -> Bool {
+  tests_in(content: "module m\nfn missing() -> List<String> \{ [\"a test\"] \}\n\nfn state() -> Bool \{ true \}\ntest fn real(x: Int) -> Bool \{ true \}\n\ttest\tfn typed<T>() -> Bool \{ true \}\n") == std.optional.Present { value: ["real", "typed"] }
+}
+
+test fn a_test_the_broken_file_hides_is_never_read_as_no_test() -> Bool {
+  let file = claim_file(path: "dag/test/claim/solo.dag", content: "module test.claim.solo\ndata n: Int = 1 test fn hidden() -> Bool \{ false \}\nfn broken() -> Bool \{ let = true \}\n")
+  gunbc.compute.test_selection.claim_file_tests(file: file) == std.optional.Absent
+    && match gunbc.compute.test_selection.classify_claim_candidate(file: file) {
+      gunbc.compute.test_selection.CandidateUnparsed { path, cause } => path == "dag/test/claim/solo.dag" && text_starts_with(text: cause, prefix: "dag/test/claim/solo.dag:3:")
+      _ => false
+    }
+    && reads_no_test(content: "module m\ndata n: Int = 1\nfn broken() -> Bool \{ true \}\n")
 }
 
 test fn a_file_that_does_not_parse_refuses_its_own_label_and_says_where() -> Bool {
   let refused = refusal_text(operand: "//test/claim/torn/torn_witness:all")
-  tests_in(content: "data no_module_line: Bool = true\n") == std.optional.Absent
-    && text_starts_with(text: refused, prefix: "unreadable-file: //test/claim/torn/torn_witness:all reaches a file whose tests cannot be read: dag/test/claim/torn/torn_witness.dag:2:")
+  text_starts_with(text: refused, prefix: "unreadable-file: //test/claim/torn/torn_witness:all reaches a file whose tests cannot be read: dag/test/claim/torn/torn_witness.dag:2:")
     && tests_in(content: "module m\ntest fn whole() -> Bool \{ true \}\ntest fn bad_body() -> Bool \{ true + \}\n") == std.optional.Present { value: ["whole", "bad_body"] }
     && selected(operand: "//test/claim/solo:all") == ["test.claim.solo:solo"]
     && joined(selections: flat_map(["//test/claim/torn/torn_witness:all", "//test/claim/solo:all"], operand => match selection_of(operand: operand) { std.optional.Present { value } => [value]  std.optional.Absent => [] })) == ["dag/test/claim/solo.dag", "//test/claim/torn/torn_witness:all"]

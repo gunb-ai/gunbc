@@ -3,19 +3,47 @@
 
 pub use crate::std_module_heads::ModuleHeads;
 use crate::std_module_heads::ModuleHeads::*;
+pub use crate::std_syntax::ItemFormKind;
+use crate::std_syntax::ItemFormKind::*;
 pub use crate::v1_compiler_parse::ParseResult;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::DeclarationMarker::*;
-use crate::v1_std_core::ParsedModuleItemKind::*;
-pub use crate::v1_std_core::{DeclarationMarker, NewlineIndex, ParsedModuleItemKind};
+pub use crate::v1_std_core::{DeclarationMarker, ErrorNode, NewlineIndex, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
+pub fn located_refusal(
+    error: Rc<ErrorNode>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    Rc::new(vec![
+        crate::v1_std_core::render_span_location(
+            crate::v1_std_core::diagnostic_to_span(error.diagnostic.clone()),
+            source_indices,
+        ),
+        ": ".to_string(),
+        crate::v1_std_core::diagnostic_to_message(error.diagnostic.clone()),
+        "; the source does not parse".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn item_is_function(item: Rc<Node>, newline_index: Rc<NewlineIndex>) -> bool {
+    match crate::v1_compiler_parse::find_item_form(
+        crate::extdeps_languages_dag_syntax::dag_item_forms(),
+        crate::v1_std_core::source_text_at(newline_index, item.span.clone()),
+    ) {
+        Some(form) => (form.kind.clone() == ItemFormKind::FuncForm),
+        std::option::Option::None => false,
+    }
+}
+
 pub fn parsed_module_heads(
     parsed: Rc<ParseResult>,
+    full_parse_error: Option<Rc<ErrorNode>>,
     newline_index: Rc<NewlineIndex>,
 ) -> Rc<ModuleHeads> {
     {
@@ -26,16 +54,7 @@ pub fn parsed_module_heads(
         );
         match parsed.error.clone() {
             Some(error) => Rc::new(ModuleHeads::ModuleHeadsRefused {
-                cause: Rc::new(vec![
-                    crate::v1_std_core::render_span_location(
-                        crate::v1_std_core::diagnostic_to_span(error.diagnostic.clone()),
-                        source_indices.clone(),
-                    ),
-                    ": ".to_string(),
-                    crate::v1_std_core::diagnostic_to_message(error.diagnostic.clone()),
-                    "; the source does not parse, so its declarations cannot be read".to_string(),
-                ])
-                .join(&"".to_string()),
+                cause: located_refusal(error.clone(), source_indices.clone()),
             }),
             std::option::Option::None => match parsed.module.clone() {
                 Some(module) => Rc::new(ModuleHeads::ModuleHeadsRead {
@@ -52,8 +71,10 @@ pub fn parsed_module_heads(
                                         source_indices.clone(),
                                         item.clone(),
                                     ),
-                                    is_function: (item.module_item_kind.clone()
-                                        == ParsedModuleItemKind::ModuleItemFunction),
+                                    is_function: item_is_function(
+                                        item.clone(),
+                                        newline_index.clone(),
+                                    ),
                                     is_test: (item.declaration_marker.clone()
                                         == DeclarationMarker::TestMarked),
                                 },
@@ -61,11 +82,15 @@ pub fn parsed_module_heads(
                         }
                         __result
                     }),
+                    body_refusal: match full_parse_error.clone() {
+                        Some(error) => Some(located_refusal(error.clone(), source_indices.clone())),
+                        std::option::Option::None => std::option::Option::None,
+                    },
                 }),
                 std::option::Option::None => Rc::new(ModuleHeads::ModuleHeadsRefused {
                     cause: [
                         (newline_index.file.clone()).as_str(),
-                        ": the parse produced no module, so its declarations cannot be read",
+                        ": the parse produced no module",
                     ]
                     .concat(),
                 }),

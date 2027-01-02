@@ -133,6 +133,11 @@ test fn a_named_test_data_check_pins_only_the_declared_name() -> Bool {
   }
 }
 
+test fn only_a_function_or_a_marked_test_answers_to_a_name() -> Bool {
+  let heads = v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: "x.dag", source: "module x\npattern shape() -> Bool { true }\nfn plain() -> Bool { true }\ntest fn marked() -> Bool { true }\ntest data row: Bool = true\ndata value: Bool = true\n")
+  map(["shape", "plain", "marked", "row", "value"], n => gunbc.roadmap.roadmap_validation_oracle.validation_oracle_declaration_count(heads: heads, function: n as std.types.NonEmptyStr)) == [0, 1, 1, 1, 0]
+}
+
 test fn a_source_that_does_not_parse_is_missing_and_says_where() -> Bool {
   match observe_owed_module(source: "module test.claim.example\ntest fn one( -> Bool { true }\n") {
     gunbc.roadmap.roadmap_validation_oracle.OracleMissing { oracle: _, detail } => std.algebra.string_contains(s: detail, pattern: "dag/test/claim/example.dag:2:")

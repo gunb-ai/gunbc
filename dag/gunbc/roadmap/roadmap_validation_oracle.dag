@@ -50,16 +50,16 @@ fn validation_oracle_declaration_count(
   function: std.types.NonEmptyStr,
 ) -> Int {
   match heads {
-    std.module_heads.ModuleHeadsRead { module_path: _, declarations } =>
+    std.module_heads.ModuleHeadsRead { module_path: _, declarations, body_refusal: _ } =>
       count(filter(declarations, d => d.name == (function as String) && (d.is_function || d.is_test)))
     std.module_heads.ModuleHeadsRefused { cause: _ } => 0
   }
 }
 
 fn validation_oracle_marked_names(heads: std.module_heads.ModuleHeads) -> std.types.List<String> {
-  match heads {
-    std.module_heads.ModuleHeadsRead { module_path: _, declarations } => std.module_heads.marked_test_names(declarations: declarations)
-    std.module_heads.ModuleHeadsRefused { cause: _ } => []
+  match std.module_heads.marked_tests(heads: heads) {
+    std.module_heads.MarkedTestNames { names } => names
+    std.module_heads.MarkedTestsUnreadable { cause: _ } => []
   }
 }
 
@@ -85,7 +85,7 @@ fn pin_oracle_helper(
       extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => oracle_input_missing(inputs: inputs, name: name)
       extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => match v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: path, source: content) {
         std.module_heads.ModuleHeadsRefused { cause: _ } => oracle_input_missing(inputs: inputs, name: name)
-        std.module_heads.ModuleHeadsRead { module_path: declared, declarations: _ } =>
+        std.module_heads.ModuleHeadsRead { module_path: declared, declarations: _, body_refusal: _ } =>
           if declared != name { oracle_input_missing(inputs: inputs, name: name) }
           else {
             let next = OracleInputs {
@@ -172,7 +172,7 @@ fn validation_oracle_observe_in_tree(
             oracle.entry as String,
             " declares no ",
             if whole { "marked tests" } else { oracle.function as String },
-            match heads { std.module_heads.ModuleHeadsRefused { cause } => concat("; ", cause)  _ => "" },
+            match std.module_heads.parse_refusal(heads: heads) { Present { value: cause } => concat("; ", cause)  Absent => "" },
           ], ""),
         }
       } else if ambiguous {

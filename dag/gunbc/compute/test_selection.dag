@@ -119,14 +119,14 @@ fn claim_candidate_paths(pattern: extdeps.bazel.target_pattern.TargetPattern, pa
 type ClaimFile { path: String, heads: std.module_heads.ModuleHeads }
 
 fn claim_file_tests(file: ClaimFile) -> std.types.List<String>? {
-  match file.heads {
-    std.module_heads.ModuleHeadsRead { module_path: _, declarations } => std.optional.Present { value: std.module_heads.marked_test_names(declarations: declarations) }
-    std.module_heads.ModuleHeadsRefused { cause: _ } => none
+  match std.module_heads.marked_tests(heads: file.heads) {
+    std.module_heads.MarkedTestNames { names } => std.optional.Present { value: names }
+    std.module_heads.MarkedTestsUnreadable { cause: _ } => none
   }
 }
 
 fn unparsed_causes(files: std.types.List<ClaimFile>) -> std.types.List<String> {
-  flat_map(files, f => match f.heads { std.module_heads.ModuleHeadsRefused { cause } => [cause]  _ => [] })
+  flat_map(files, f => match std.module_heads.parse_refusal(heads: f.heads) { std.optional.Present { value: cause } => [cause]  std.optional.Absent => [] })
 }
 
 type ClaimCandidate
@@ -137,12 +137,14 @@ type ClaimCandidate
 fn classify_claim_candidate(file: ClaimFile) -> ClaimCandidate {
   match file.heads {
     std.module_heads.ModuleHeadsRefused { cause } => CandidateUnparsed { path: file.path, cause: cause }
-    std.module_heads.ModuleHeadsRead { module_path, declarations } =>
-      match gunbc.source_layout.layout_module_storage_path(module: module_path) {
-        std.optional.Present { value: stored } =>
-          if stored == file.path { CandidateModule { path: file.path, module_path: module_path, functions: std.module_heads.marked_test_names(declarations: declarations) } } else { CandidateOffStoragePath { path: file.path, module_path: module_path, storage_path: stored } }
-        std.optional.Absent => CandidateOffStoragePath { path: file.path, module_path: module_path, storage_path: "" }
-      }
+    std.module_heads.ModuleHeadsRead { module_path, declarations: _, body_refusal: _ } => {
+      let stored = match gunbc.source_layout.layout_module_storage_path(module: module_path) { std.optional.Present { value } => value  std.optional.Absent => "" }
+      if stored != file.path { CandidateOffStoragePath { path: file.path, module_path: module_path, storage_path: stored } }
+      else { match std.module_heads.marked_tests(heads: file.heads) {
+        std.module_heads.MarkedTestNames { names } => CandidateModule { path: file.path, module_path: module_path, functions: names }
+        std.module_heads.MarkedTestsUnreadable { cause } => CandidateUnparsed { path: file.path, cause: cause }
+      } }
+    }
   }
 }
 

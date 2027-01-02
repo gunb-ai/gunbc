@@ -9,18 +9,16 @@
 //! supplies it the parse, and a caller that wants "which declarations of this source are tests"
 //! asks here and never re-derives it from text.
 //!
-//! BASIS. The full parse, then the pooled heads reading (`pool_acquire::heads_reading_for`) for a
-//! source whose body does not parse, so a bad body still has a readable test head. The heads
-//! reading alone is not enough: it skips a data value to the end of its line, and an item that
-//! begins on that line is skipped with it. Neither the tokens nor the tree is retained, because a
-//! selection may read every claim file.
+//! BASIS. The full parse. When a body does not parse, the pooled heads reading
+//! (`pool_acquire::heads_reading_for`) still finds the tests it can, and the answer carries the full
+//! parse's refusal, because that reading may step over an item. Neither the tokens nor the tree is
+//! retained: a selection may read every claim file.
 //!
-//! A PARSE FAILURE REFUSES. There is no fallback to a text scan and no partial answer: a source
-//! that does not parse has no determinable set of test declarations, and a caller that proceeded
-//! on an empty or approximate set would be deciding about tests it could not read.
+//! A PARSE FAILURE IS NEVER READ AS "NO TESTS". There is no fallback to a text scan, and
+//! `std.module_heads.marked_tests` refuses a source that does not parse and shows no test.
 
 use crate::cli_run::pool_acquire;
-use crate::std_module_heads::{marked_test_names, ModuleHeads};
+use crate::std_module_heads::{marked_tests, MarkedTests, ModuleHeads};
 use crate::v1_compiler_parse::ParseResult;
 use crate::v1_gunbc_parsed_module_heads::parsed_module_heads;
 use crate::v1_std_core::{NewlineIndex, Node};
@@ -41,34 +39,25 @@ pub(crate) fn module_heads(file: &str, source: &str) -> Rc<ModuleHeads> {
         crate::v1_compiler_tokenize::module_tokens(artifact),
         Rc::new(im::hashmap! { file.to_owned() => lines.clone() }),
     );
-    match parsed.error {
-        None => parsed_module_heads(parsed, lines),
-        Some(_) => heads_of_unparsed(file, source),
-    }
-}
-
-/// The heads of a source whose full parse refused, or the refusal of the heads themselves.
-pub(super) fn heads_of_unparsed(file: &str, source: &str) -> Rc<ModuleHeads> {
+    let Some(refused) = parsed.error.clone() else {
+        return parsed_module_heads(parsed, None, lines);
+    };
     let reading = pool_acquire::heads_reading_for(file, source);
     parsed_module_heads(
         Rc::new(ParseResult {
             module: reading.module.clone(),
             error: reading.error.clone(),
         }),
+        Some(refused),
         reading.lines.clone(),
     )
 }
 
 /// The names of the declarations carrying the authored `test` marker, in source order.
-pub(crate) fn marked_names(heads: &ModuleHeads) -> Result<Vec<String>, String> {
-    match heads {
-        ModuleHeads::ModuleHeadsRead { declarations, .. } => {
-            Ok(marked_test_names(declarations.clone())
-                .iter()
-                .cloned()
-                .collect())
-        }
-        ModuleHeads::ModuleHeadsRefused { cause } => Err(cause.clone()),
+pub(crate) fn marked_names(heads: Rc<ModuleHeads>) -> Result<Vec<String>, String> {
+    match &*marked_tests(heads) {
+        MarkedTests::MarkedTestNames { names } => Ok(names.iter().cloned().collect()),
+        MarkedTests::MarkedTestsUnreadable { cause } => Err(cause.clone()),
     }
 }
 
@@ -78,6 +67,7 @@ pub(super) fn heads_in_tree(module: &Rc<Node>, lines: Rc<NewlineIndex>) -> Rc<Mo
             module: Some(module.clone()),
             error: None,
         }),
+        None,
         lines,
     )
 }
@@ -106,7 +96,7 @@ test data marked_data_fixture: Bool = true\n";
     }
 
     fn names(source: &str, file: &str) -> Result<Vec<String>, String> {
-        marked_names(&module_heads(file, source))
+        marked_names(module_heads(file, source))
     }
 
     #[test]
@@ -146,9 +136,6 @@ test data marked_data_fixture: Bool = true\n";
             err.contains("fixtures/broken.dag"),
             "must name the file: {err}"
         );
-        assert!(
-            err.contains("cannot be read"),
-            "must say what could not be read: {err}"
-        );
+        assert!(err.contains("does not parse"), "must say why: {err}");
     }
 }

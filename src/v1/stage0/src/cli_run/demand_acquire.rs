@@ -1868,9 +1868,9 @@ impl DemandAcquisition {
             Ok(tree) => super::test_marker::heads_in_tree(&tree, parsed.lines.clone()),
             // A malformed body can still have a readable test head. Discover that identity
             // so its cached full-parse diagnostic reaches the member's outcome.
-            Err(_) => super::test_marker::heads_of_unparsed(repo_path, &source.content),
+            Err(_) => super::test_marker::module_heads(repo_path, &source.content),
         };
-        super::test_marker::marked_names(&heads)
+        super::test_marker::marked_names(heads)
     }
 
     pub(super) fn select(

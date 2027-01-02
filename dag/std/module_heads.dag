@@ -8,9 +8,29 @@ type ModuleHeadDeclaration {
 }
 
 type ModuleHeads
-  = ModuleHeadsRead { module_path: String, declarations: std.types.List<ModuleHeadDeclaration> }
+  = ModuleHeadsRead { module_path: String, declarations: std.types.List<ModuleHeadDeclaration>, body_refusal: String? }
   | ModuleHeadsRefused { cause: String }
 
-fn marked_test_names(declarations: std.types.List<ModuleHeadDeclaration>) -> std.types.List<String> {
-  map(filter(declarations, d => d.is_test), d => d.name)
+type MarkedTests
+  = MarkedTestNames { names: std.types.List<String> }
+  | MarkedTestsUnreadable { cause: String }
+
+fn marked_tests(heads: ModuleHeads) -> MarkedTests {
+  match heads {
+    ModuleHeadsRefused { cause } => MarkedTestsUnreadable { cause: cause }
+    ModuleHeadsRead { module_path: _, declarations, body_refusal } => {
+      let names = map(filter(declarations, d => d.is_test), d => d.name)
+      match body_refusal {
+        std.optional.Present { value: cause } => if count(names) == 0 { MarkedTestsUnreadable { cause: cause } } else { MarkedTestNames { names: names } }
+        std.optional.Absent => MarkedTestNames { names: names }
+      }
+    }
+  }
+}
+
+fn parse_refusal(heads: ModuleHeads) -> String? {
+  match heads {
+    ModuleHeadsRefused { cause } => std.optional.Present { value: cause }
+    ModuleHeadsRead { module_path: _, declarations: _, body_refusal } => body_refusal
+  }
 }
