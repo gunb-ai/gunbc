@@ -1,5 +1,7 @@
 module test.claim.qualified_optional_call_witness
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
 fn optional_call_fixture(argument: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -57,6 +59,81 @@ test fn qualified_present_requires_the_declared_payload() -> gunbc.instruments.m
     fixture: optional_call_fixture(argument: "std.optional.Present { value: 3 }"),
     expected_class: "TypeMismatch" as std.types.NonEmptyStr
   )
+}
+
+fn probe_program(module_name: String, argument: String) -> String {
+  concat(
+    "module test.qo_probe_",
+    module_name,
+    "\n\nfn takes(previous: String?) -> Bool { true }\nfn probe() -> Bool { ",
+    "test.qo_probe_",
+    module_name,
+    ".takes(previous: ",
+    argument,
+    ") }\n"
+  )
+}
+
+fn refused_probe(module_name: String, argument: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.qualified_optional_call_witness.probe_program(module_name: module_name, argument: argument))),
+    rendered_path: concat("src/test_qo_probe_", concat(module_name, ".rs")),
+    rows: rows
+  )
+}
+
+fn accepted_probe(module_name: String, argument: String, needles: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.qualified_optional_call_witness.probe_program(module_name: module_name, argument: argument))),
+    emitted_file: concat("src/test_qo_probe_", concat(module_name, ".rs")),
+    includes: needles,
+    excludes: ["compile_error!("]
+  )
+}
+
+test fn a_present_of_another_coproduct_at_an_optional_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.qualified_optional_call_witness.refused_probe(
+      module_name: "another_owner",
+      argument: "test.fixture.qualified_optional_other_owner.Present { value: \"ok\" }",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Coproduct(Other)")]
+    ),
+    test.claim.qualified_optional_call_witness.accepted_probe(
+      module_name: "another_owner",
+      argument: "std.optional.Present { value: \"ok\" }",
+      needles: ["pub fn takes(previous: Option<String>) -> bool {\n    true\n}", "pub fn probe() -> bool {\n    takes(Some(\"ok\".to_string()))\n}"]
+    ),
+  ])
+}
+
+test fn the_optional_type_name_at_an_optional_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.qualified_optional_call_witness.refused_probe(
+      module_name: "type_not_variant",
+      argument: "std.optional.Optional { value: \"ok\" }",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Coproduct(Optional)")]
+    ),
+    test.claim.qualified_optional_call_witness.accepted_probe(
+      module_name: "type_not_variant",
+      argument: "std.optional.Present { value: \"ok\" }",
+      needles: ["pub fn takes(previous: Option<String>) -> bool {\n    true\n}", "pub fn probe() -> bool {\n    takes(Some(\"ok\".to_string()))\n}"]
+    ),
+  ])
+}
+
+test fn a_present_with_another_payload_type_at_an_optional_parameter_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.qualified_optional_call_witness.refused_probe(
+      module_name: "declared_payload",
+      argument: "std.optional.Present { value: 3 }",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
+    ),
+    test.claim.qualified_optional_call_witness.accepted_probe(
+      module_name: "declared_payload",
+      argument: "std.optional.Present { value: \"ok\" }",
+      needles: ["pub fn takes(previous: Option<String>) -> bool {\n    true\n}", "pub fn probe() -> bool {\n    takes(Some(\"ok\".to_string()))\n}"]
+    ),
+  ])
 }
 
 test fn none_seeded_fold_accepts_its_first_present_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
