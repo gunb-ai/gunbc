@@ -4,6 +4,7 @@ module gunbc.machine_intake.mount_establishment
 type RemoteMediaListing
   = MediaImageListed
   | MediaImageAbsentFromListing
+  | MediaListingUnread
 
 type RemoteMediaListingObservation {
   observed_at: std.types.EpochMs
@@ -101,6 +102,7 @@ fn advance_mount_standing(
               contradicting_evidence: observation.raw_response,
             },
           }
+        gunbc.machine_intake.mount_establishment.MediaListingUnread => gunbc.machine_intake.mount_establishment.MountEstablished { established_at: at, establishing_evidence: ev }
       }
     MountTimedOut { window: w, basis: b } =>
       match observation.listing {
@@ -113,6 +115,7 @@ fn advance_mount_standing(
               listing_evidence: observation.raw_response,
             },
           }
+        gunbc.machine_intake.mount_establishment.MediaListingUnread => gunbc.machine_intake.mount_establishment.MountTimedOut { window: w, basis: b }
       }
     MountRequested { window: _ } => pending_or_terminal(window: window, observation: observation, observations: 0)
     MountPending { window: _, last_observed_at: _, observations: n } =>
@@ -140,6 +143,11 @@ fn pending_or_terminal(
             listing_evidence: observation.raw_response,
           },
         }
+      gunbc.machine_intake.mount_establishment.MediaListingUnread =>
+        gunbc.machine_intake.mount_establishment.MountTimedOut {
+          window: window,
+          basis: gunbc.machine_intake.mount_establishment.TimeoutAtEvaluationBoundary { boundary: observation.observed_at, last_observed_at: std.optional.Present { value: observation.observed_at } },
+        }
     }
   } else {
     match observation.listing {
@@ -150,6 +158,12 @@ fn pending_or_terminal(
         }
       MediaImageAbsentFromListing =>
         MountPending {
+          window: window,
+          last_observed_at: observation.observed_at,
+          observations: observations + 1,
+        }
+      gunbc.machine_intake.mount_establishment.MediaListingUnread =>
+        gunbc.machine_intake.mount_establishment.MountPending {
           window: window,
           last_observed_at: observation.observed_at,
           observations: observations + 1,

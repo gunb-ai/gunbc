@@ -470,6 +470,7 @@ type RunnerHostUpRefusal
   | RunnerHostMachineUnexpectedArchitecture { observed: extdeps.toolchain.types.Architecture }
   | RunnerHostLabelAbsent { expected: std.types.NonEmptyStr, observed: std.types.List<String> }
   | RunnerHostTarballDigestDiffers { expected: std.types.NonEmptyStr, observed: String }
+  | RunnerHostTarballDigestUnreadable {}
   | RunnerHostRunnerUnpublished { binary_release: extdeps.github.actions_runner.ActionsRunnerRelease }
   | RunnerHostMediumTerminalNotRunnerHostUp { image: std.types.NonEmptyStr }
   | RunnerHostConsoleNameUnallocated { host: std.types.NonEmptyStr }
@@ -485,14 +486,15 @@ fn runner_host_up_refusal_text(refusal: RunnerHostUpRefusal) -> String {
     RunnerHostCaptureUnbound { reason: r } => concat("capture does not bind: ", r)
     RunnerHostSectionAbsent { name: n } => concat("closed envelope carries no ", n as String, " section")
     RunnerHostSectionMalformed { name: _, reason: r } => r
-    RunnerHostSectionFailed { name: n, exit_code: c } => concat(n as String, " exited ", c)
+    RunnerHostSectionFailed { name: n, exit_code: c } => if c != "" && std.decimal.decimal_digits_only(s: c) { concat(n as String, " exited ", c) } else { concat(n as String, " exited with an unreadable code") }
     RunnerHostMeminfoFieldAbsent { field: f } => concat("meminfo carries no ", f as String)
-    RunnerHostNprocUnreadable { observed: o } => concat("nproc printed ", o, ", not a positive count")
-    RunnerHostMachineUnrecognized { observed: o } => concat("uname -m printed ", concat(o, ", which is no Linux machine spelling this projection cites"))
+    RunnerHostNprocUnreadable { observed: _ } => "nproc printed no positive count"
+    RunnerHostMachineUnrecognized { observed: _ } => "uname -m printed a machine spelling this projection does not cite"
     RunnerHostMachineUnexpectedArchitecture { observed: a } => concat("uname -m read back ", concat(extdeps.toolchain.types.architecture_diagnostic_name(arch: a) as String, ", which is not the architecture the admitted medium for this boot names"))
     RunnerHostTarballDigestDiffers { expected: e, observed: o } => concat("the runner tarball on the medium read back sha256 ", concat(o, concat(", the release cites ", e as String)))
+    RunnerHostTarballDigestUnreadable => "the runner tarball's digest could not be read"
     RunnerHostRunnerUnpublished { binary_release: r } => concat("no runner tarball is published for the boot's architecture in release ", r.version as String)
-    RunnerHostLabelAbsent { expected: e, observed: o } => concat("no block device carries the admitted medium's label ", concat(e as String, concat("; labels read: ", join(o, ", "))))
+    RunnerHostLabelAbsent { expected: e, observed: _ } => concat("no block device carries the admitted medium's label ", e as String)
     RunnerHostMediumTerminalNotRunnerHostUp { image: i } => concat("the admitted medium ", concat(i as String, " does not name the runner-host-up terminal"))
     RunnerHostConsoleNameUnallocated { host: h } => concat("the boot subject's host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound"))
     RunnerHostHostKeyUnchecked { reason: r } => concat("the boot's host key does not check: ", r)
@@ -542,7 +544,7 @@ fn runner_host_tarball_digest_refusals(read: RunnerHostSectionRead, host_archite
           let line = runner_host_last_line(out: out)
           match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
             std.optional.Present { value: d } => if (d.hex as String) == (expected as String) { [] } else { [RunnerHostTarballDigestDiffers { expected: expected, observed: d.hex as String }] }
-            std.optional.Absent => [RunnerHostTarballDigestDiffers { expected: expected, observed: line }]
+            std.optional.Absent => [RunnerHostTarballDigestUnreadable {}]
           }
         }
       }

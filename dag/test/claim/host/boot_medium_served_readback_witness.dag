@@ -49,7 +49,7 @@ test fn a_served_file_of_other_bytes_diverges_and_the_refusal_names_both_digests
 
 test fn an_unreadable_file_is_unreadable_not_diverged() -> Bool {
   match join(measure: (gunbc.host_command_binding.LegAnswered { exit_code: 1, stdout: "", stderr: "sha256sum: No such file" })) {
-    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => string_contains(s: why, pattern: "No such file")
+    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command exited with code 1"
     _ => false
   }
 }
@@ -57,7 +57,7 @@ test fn an_unreadable_file_is_unreadable_not_diverged() -> Bool {
 test fn a_refused_transport_is_unreadable_not_held() -> Bool {
   match join(measure: gunbc.host_command_binding.host_leg_of_typed_argv(outcome: (gunbc.typed_argv_exec.TypedArgvExecRefused { reason: "witness: transport refused" }))) {
     gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } =>
-      string_contains(s: why, pattern: "witness: transport refused") && !string_contains(s: why, pattern: "exit=")
+      why == "the command was not sent; its cause is not one of the fixed sentences this report carries"
     _ => false
   }
 }
@@ -164,7 +164,7 @@ test fn a_record_and_a_file_that_both_repeat_the_selected_digest_hold_and_retain
 
 test fn an_unreadable_record_refuses_before_the_file_is_consulted() -> Bool {
   (match gunbc.host.boot_medium_served_readback.boot_medium_served_record_refusal(medium: census, host: srv2, record_path: census_record(), record: failed(code: 1, stderr: "cat: No such file or directory")) {
-    std.optional.Present { value: gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: _, reason: why } } => string_contains(s: why, pattern: "exit=1")
+    std.optional.Present { value: gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: _, reason: why } } => why == "the command exited with code 1"
     _ => false
   })
     && (match gunbc.host.boot_medium_served_readback.boot_medium_served_record_refusal(medium: census, host: srv2, record_path: census_record(), record: record_ok()) {
@@ -172,7 +172,7 @@ test fn an_unreadable_record_refuses_before_the_file_is_consulted() -> Bool {
       std.optional.Present { value: _ } => false
     })
     && (match census_from(record: failed(code: 1, stderr: "cat: No such file or directory"), measure: measure_ok()) {
-      gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: rp, reason: why } => string_contains(s: why, pattern: "exit=1") && rp == census_record()
+      gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: rp, reason: why } => why == "the command exited with code 1" && rp == test.claim.host.boot_medium_served_readback_witness.census_record()
       _ => false
     })
 }
@@ -216,7 +216,7 @@ test fn a_record_naming_other_bytes_than_the_medium_row_disagrees_even_when_the_
 
 test fn a_missing_census_image_is_unreadable_not_diverged() -> Bool {
   match census_from(record: record_ok(), measure: failed(code: 1, stderr: "sha256sum: No such file")) {
-    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => string_contains(s: why, pattern: "No such file")
+    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command exited with code 1"
     _ => false
   }
 }
@@ -246,7 +246,7 @@ test fn only_a_held_census_readback_lets_the_boot_proceed() -> Bool {
     && (match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal_before_attach(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: diverged) { std.optional.Present { value: w } => string_contains(s: w, pattern: "after grant, before attach") && string_contains(s: w, pattern: "media attach, boot selection and power untouched") && string_contains(s: w, pattern: "SOL session had been acquired") && !string_contains(s: w, pattern: "controller untouched")  std.optional.Absent => false })
     && (match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal_before_attach(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: held) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
     && (match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: disagrees) { std.optional.Present { value: w } => string_contains(s: w, pattern: "does not describe the current derivation")  std.optional.Absent => false })
-    && (match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: unreadable) { std.optional.Present { value: w } => string_contains(s: w, pattern: "connect refused") && string_contains(s: w, pattern: "derivation record")  std.optional.Absent => false })
+    && (match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: unreadable) { std.optional.Present { value: w } => string_contains(s: w, pattern: "the command was not sent") && !string_contains(s: w, pattern: "connect refused") && string_contains(s: w, pattern: "derivation record")  std.optional.Absent => false })
     && (match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal(subject: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, readback: (gunbc.host.boot_medium_served_readback.BootMediumServedNotAdmitted { cause: "the medium is not the census image" })) { std.optional.Present { value: w } => string_contains(s: w, pattern: "not the census image")  std.optional.Absent => false })
 }
 
@@ -266,19 +266,19 @@ test fn control_c_refusal_names_the_subject_and_the_host_its_receipt_recorded() 
     && !string_contains(s: mtcollins1_record_refusal, pattern: "census2-exporter")
 }
 
-test fn a_never_dispatched_leg_is_unreadable_by_its_cause_and_a_real_answered_255_is_preserved() -> Bool {
+test fn a_never_dispatched_leg_says_only_that_it_was_not_sent_and_a_real_answered_255_keeps_its_code() -> Bool {
   let not_dispatched = gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.TypedArgvExecRefused { reason: "ssh: connect refused" })
   let real_255 = gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.TypedArgvExecConverged {
     result: extdeps.ssh.session.SshSessionExecResult { exit_code: 255, success: false, stdout: "", stderr: "ssh: remote hung up", wall_deadline_seconds: std.optional.Absent },
   })
   (match census_from(record: record_ok(), measure: not_dispatched) {
     gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } =>
-      string_contains(s: why, pattern: "ssh: connect refused") && !string_contains(s: why, pattern: "exit=")
+      why == "the command was not sent; its cause is not one of the fixed sentences this report carries"
     _ => false
   })
     && (match census_from(record: record_ok(), measure: real_255) {
       gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } =>
-        string_contains(s: why, pattern: "exit=255") && string_contains(s: why, pattern: "ssh: remote hung up")
+        why == "the command exited with code 255" && !string_contains(s: why, pattern: "ssh: remote hung up")
       _ => false
     })
 }
@@ -416,6 +416,66 @@ test fn control_b_medium_whose_stem_does_not_match_its_image_refuses_before_any_
   }
   match gunbc.host.boot_medium_served_readback.boot_medium_served_readback(medium: wrong_stem_medium, check: gunbc.machine_intake.mtcollins1_census_image.census_served_check(medium: wrong_stem_medium, image: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image), attempt: "census2-readback") {
     gunbc.host.boot_medium_served_readback.BootMediumServedNotAdmitted { cause: c } => string_contains(s: c, pattern: "is not the census image")
+    _ => false
+  }
+}
+
+test fn w_the_served_medium_refusal_names_only_the_exit_code() -> Bool {
+  match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal_before_filing(subject: test.claim.host.boot_medium_served_readback_witness.subject, readback: test.claim.host.boot_medium_served_readback_witness.join(measure: test.claim.host.boot_medium_served_readback_witness.failed(code: 1, stderr: "sha256sum: /dev/null: permission denied"))) {
+    std.optional.Present { value: t } => t == concat(test.claim.host.boot_medium_served_readback_witness.subject as String, " boot: the served medium ", gunbc.host.boot_medium_served_readback.boot_medium_served_path(medium: test.claim.host.boot_medium_served_readback_witness.medium()) as String, " could not be re-measured on ", test.claim.host.boot_medium_served_readback_witness.srv2 as String, " (the command exited with code 1); refusing rather than trusting the publication receipt -- controller untouched")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_malformed_measurement_refusal_carries_no_answer_words() -> Bool {
+  match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal_before_filing(subject: test.claim.host.boot_medium_served_readback_witness.subject, readback: test.claim.host.boot_medium_served_readback_witness.join(measure: test.claim.host.boot_medium_served_readback_witness.ok(stdout: "junk that is not a digest at all\n"))) {
+    std.optional.Present { value: t } => t == concat(test.claim.host.boot_medium_served_readback_witness.subject as String, " boot: sha256sum over ", gunbc.host.boot_medium_served_readback.boot_medium_served_path(medium: test.claim.host.boot_medium_served_readback_witness.medium()) as String, " answered no sha256 digest; refusing -- controller untouched")
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_malformed_record_refusal_carries_no_answer_words() -> Bool {
+  match gunbc.host.boot_medium_served_readback.boot_medium_served_refusal(subject: test.claim.host.boot_medium_served_readback_witness.subject, readback: gunbc.host.boot_medium_served_readback.BootMediumServedRecordMalformed { record_path: test.claim.host.boot_medium_served_readback_witness.census_record(), content: "raw answer words that are not a digest" }) {
+    std.optional.Present { value: t } => t == concat(test.claim.host.boot_medium_served_readback_witness.subject as String, " boot: the derivation record ", test.claim.host.boot_medium_served_readback_witness.census_record() as String, " is not exactly one sha256 digest; refusing")
+    std.optional.Absent => false
+  }
+}
+
+fn witness_record_reason(record: gunbc.host_command_binding.HostLeg) -> String {
+  match gunbc.host.boot_medium_served_readback.boot_medium_served_record_refusal(medium: test.claim.host.boot_medium_served_readback_witness.census, host: test.claim.host.boot_medium_served_readback_witness.srv2, record_path: test.claim.host.boot_medium_served_readback_witness.census_record(), record: record) {
+    std.optional.Present { value: r } => match r {
+      gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: _, record_path: _, reason: why } => why
+      _ => ""
+    }
+    std.optional.Absent => ""
+  }
+}
+
+test fn w_the_record_leg_words_are_fixed_per_shape() -> Bool {
+  test.claim.host.boot_medium_served_readback_witness.witness_record_reason(test.claim.host.boot_medium_served_readback_witness.failed(code: 7, stderr: "cat: /srv: Input/output error")) == "the command exited with code 7"
+    && test.claim.host.boot_medium_served_readback_witness.witness_record_reason(test.claim.host.boot_medium_served_readback_witness.refused(reason: "ssh: connect refused")) == "the command was not sent; its cause is not one of the fixed sentences this report carries"
+    && test.claim.host.boot_medium_served_readback_witness.witness_record_reason(gunbc.host_command_binding.LegUnanswered { cause: "the deadline passed with no answer" }) == "the command got no answer"
+}
+
+test fn w_the_reader_link_leg_words_are_fixed() -> Bool {
+  (match gunbc.host.boot_medium_served_readback.boot_medium_served_reader_join(medium: test.claim.host.boot_medium_served_readback_witness.census, host: test.claim.host.boot_medium_served_readback_witness.srv2, link_path: "/srv/bmc/served.iso" as std.types.NonEmptyStr, measure: test.claim.host.boot_medium_served_readback_witness.failed(code: 1, stderr: "sha256sum: boom")) {
+    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command exited with code 1"
+    _ => false
+  })
+    && (match gunbc.host.boot_medium_served_readback.boot_medium_served_reader_join(medium: test.claim.host.boot_medium_served_readback_witness.census, host: test.claim.host.boot_medium_served_readback_witness.srv2, link_path: "/srv/bmc/served.iso" as std.types.NonEmptyStr, measure: gunbc.host_command_binding.LegUnanswered { cause: "killed after the wall" }) {
+      gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command got no answer"
+      _ => false
+    })
+    && (match gunbc.host.boot_medium_served_readback.boot_medium_served_reader_join(medium: test.claim.host.boot_medium_served_readback_witness.census, host: test.claim.host.boot_medium_served_readback_witness.srv2, link_path: "/srv/bmc/served.iso" as std.types.NonEmptyStr, measure: gunbc.host_command_binding.LegNotDispatched { reason: "the boot medium reader key is not bound" }) {
+      gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command was not sent; its cause is not one of the fixed sentences this report carries"
+      _ => false
+    })
+}
+
+test fn the_unanswered_served_medium_read_says_only_that_it_got_no_answer() -> Bool {
+  match gunbc.host.boot_medium_served_readback.boot_medium_served_join(medium: test.claim.host.boot_medium_served_readback_witness.census, host: test.claim.host.boot_medium_served_readback_witness.srv2, measure: gunbc.host_command_binding.LegUnanswered { cause: "killed after the wall" }) {
+    gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: _, served_path: _, reason: why } => why == "the command got no answer"
+      && !string_contains(s: why, pattern: "killed")
     _ => false
   }
 }

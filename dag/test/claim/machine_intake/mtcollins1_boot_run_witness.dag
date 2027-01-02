@@ -528,7 +528,7 @@ test fn a_pre_os_refusal_on_the_console_is_a_typed_refusal_not_a_timeout() -> Bo
     })
     _ => false })
     && is_pending(v: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: grub_trying))
-    && pending_because(v: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: grub_trying), fragment: "media read failed on cd0")
+    && test.claim.machine_intake.mtcollins1_boot_run_witness.pending_because(v: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: grub_trying), fragment: "boot loader reported 1 error line(s) and is still trying; no begin marker yet") && !string_contains(s: match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: grub_trying) { gunbc.machine_intake.mtcollins1_boot_run.TerminalPending { reason: r } => r  _ => "" }, pattern: "media read failed")
     && is_pending(v: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: banner_only))
     && is_pending(v: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: ""))
     && is_pending(v: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: unterminated_failure))
@@ -791,7 +791,7 @@ test fn a_gone_collector_is_classified_by_its_own_diagnostics_and_nothing_strong
     && (match timed.exit { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: st, at: t } => st == "143" && t == "2026-09-27T20:00:05Z"  _ => false })
     && gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: timed) == "the collector exited with status 143 at 2026-09-27T20:00:05Z; the client printed no session diagnostic"
     && (match closed.report { gunbc.machine_intake.mtcollins1_boot_run.SolClientReportedSessionClosed => true  _ => false })
-    && gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: closed) == "the collector exited with status 1 (instant not recorded); the client printed \"SOL session closed by BMC\", which ipmitool prints after a failed receive or send as well as a BMC close, so it does not say which side ended the session"
+    && gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: closed) == "the collector exited with status 1 (no readable instant); the client printed \"SOL session closed by BMC\", which ipmitool prints after a failed receive or send as well as a BMC close, so it does not say which side ended the session"
     && !string_contains(s: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: closed), pattern: "MARKER-client-line")
     && !string_contains(s: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: closed), pattern: "the BMC closed")
     && string_contains(s: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: closed), pattern: "does not say which side ended the session")
@@ -817,10 +817,60 @@ test fn a_decided_capture_is_not_unmade_by_a_later_channel_loss() -> Bool {
   })
 }
 
+test fn the_channel_lost_prints_the_whole_sentence_with_the_last_capture_verdict() -> Bool {
+  let loss = gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss {
+    stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch,
+    last_live_at: "1000",
+    observed_gone_at: "2000",
+    collector: gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone },
+    client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics { report: gunbc.machine_intake.mtcollins1_boot_run.SolClientReportedNothing, exit: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: "0", at: "1500" } },
+    last_verdict: "capture unreadable",
+  }
+  gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: loss) == "mtcollins1 boot: ObservationChannelLost while the boot was being watched, so the observation and qualification are incomplete; this says nothing about whether the host OS kept running. Observed at 2000; last observed held at 1000. the collector has exited (its /proc entry is gone) -- so the capture read after this is final; the collector exited with status 0 at 1500; the client printed no session diagnostic. Last capture verdict: capture unreadable"
+}
+
+test fn the_channel_lost_without_a_boot_says_no_verdict_applies() -> Bool {
+  let loss = gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss {
+    stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostBeforeHandoff,
+    last_live_at: "1000",
+    observed_gone_at: "2000",
+    collector: gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone },
+    client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics { report: gunbc.machine_intake.mtcollins1_boot_run.SolClientReportedNothing, exit: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: "0", at: "1500" } },
+    last_verdict: "no boot was issued, so no capture verdict applies",
+  }
+  gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: loss) == "mtcollins1 boot: ObservationChannelLost after the media attach and before the boot handoff, so the boot handoff was not attempted. Observed at 2000; last observed held at 1000. the collector has exited (its /proc entry is gone) -- so the capture read after this is final; the collector exited with status 0 at 1500; the client printed no session diagnostic. Last capture verdict: no boot was issued, so no capture verdict applies"
+}
+
+
+test fn the_channel_lost_before_the_attach_names_the_stage_and_the_unattempted_handoff() -> Bool {
+  let loss = gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss {
+    stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostBeforeAttach,
+    last_live_at: "1000",
+    observed_gone_at: "2000",
+    collector: gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone },
+    client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics { report: gunbc.machine_intake.mtcollins1_boot_run.SolClientReportedNothing, exit: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: "0", at: "1500" } },
+    last_verdict: "no boot was issued, so no capture verdict applies",
+  }
+  gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: loss) == "mtcollins1 boot: ObservationChannelLost before the media attach, so nothing further was written to the controller and the boot handoff was not attempted. Observed at 2000; last observed held at 1000. the collector has exited (its /proc entry is gone) -- so the capture read after this is final; the collector exited with status 0 at 1500; the client printed no session diagnostic. Last capture verdict: no boot was issued, so no capture verdict applies"
+}
+
+test fn the_watch_channel_lost_carries_only_our_pending_sentence() -> Bool {
+  let foreign = "PCI: BAR 10 cannot be mapped by the blob 0xDEAD"
+  let verdict = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: concat("some earlier noise\n", foreign))
+  let ticked = gunbc.machine_intake.mtcollins1_boot_run.watch_tick(verdict: verdict, channel: gunbc.machine_intake.mtcollins1_boot_run.SolChannelNotLive { collector: gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone }, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics { report: gunbc.machine_intake.mtcollins1_boot_run.SolClientReportedNothing, exit: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: "0", at: "1500" } } })
+  match ticked {
+    gunbc.machine_intake.mtcollins1_boot_run.WatchChannelLost { collector: _, client: _, last: why } =>
+      why == "no begin marker for this machine yet"
+        && !std.algebra.string_contains(s: why, pattern: "cannot be mapped")
+        && !std.algebra.string_contains(s: why, pattern: "0xDEAD")
+    _ => false
+  }
+}
+
 test fn an_unobservable_collector_is_never_reported_as_an_exit() -> Bool {
   let client = gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics(text: "")
-  let exited = gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as std.types.NonEmptyStr, collector: gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone }, client: client, last_capture_observation: "pending" })
-  let unobservable_text = gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as std.types.NonEmptyStr, collector: gunbc.machine_intake.sol_capture.SolCollectorUnobservable { cause: "the recorded pid's /proc stat could not be read (permission_denied)" }, client: client, last_capture_observation: "pending" })
+  let exited = gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as std.types.NonEmptyStr, collector: gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: gunbc.machine_intake.sol_capture.SolExitPidGone }, client: client, last_verdict: "no begin marker for this machine yet" })
+  let unobservable_text = gunbc.machine_intake.mtcollins1_boot_run.sol_observation_loss_text(loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: "t0", observed_gone_at: "t1" as std.types.NonEmptyStr, collector: gunbc.machine_intake.sol_capture.SolCollectorUnobservable { cause: "the recorded pid's /proc stat could not be read (permission_denied)" }, client: client, last_verdict: "no begin marker for this machine yet" })
   string_contains(s: exited, pattern: "ObservationChannelLost")
     && string_contains(s: exited, pattern: "the capture read after this is final")
     && string_contains(s: unobservable_text, pattern: "ObservationChannelUnobservable")
@@ -1179,7 +1229,7 @@ test fn an_exit_record_without_a_readable_status_or_instant_says_so() -> Bool {
     && (match weirdat.exit { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: st, at: t } => st == "7" && t == ""  _ => false })
     && !string_contains(s: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: weirdat), pattern: "yesterday")
     && (match emptyat.exit { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: st, at: t } => st == "7" && t == ""  _ => false })
-    && gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: emptyat) == "the collector exited with status 7 (instant not recorded); the client printed no session diagnostic"
+    && gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_text(client: emptyat) == "the collector exited with status 7 (no readable instant); the client printed no session diagnostic"
 }
 
 test fn the_exit_instant_is_printed_from_the_parsed_value_in_utc() -> Bool {
@@ -1225,4 +1275,18 @@ test fn unread_client_diagnostics_say_they_could_not_be_read() -> Bool {
 test fn an_unconfirmed_activation_names_the_allowance_and_says_no_more_than_it_saw() -> Bool {
   gunbc.machine_intake.sol_capture.sol_establishment_failure_text(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: gunbc.machine_intake.sol_capture.SolCollectorUnrecorded, allowance: std.measure.second(count: 5) })
     == "mtcollins1 boot: SOL collector not established: no collector pid and start time are recorded, but its operational banner was not observed within 5 s, so activation is unconfirmed"
+}
+
+test fn w_an_unrecognised_firmware_statement_keeps_its_words_out() -> Bool {
+  match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_pre_os_verdict(capture: "ERROR: raw firmware noise 0x7f\n") {
+    gunbc.machine_intake.mtcollins1_boot_run.TerminalPending { reason: r } => r == "firmware printed an unrecognised statement; no begin marker for this machine yet"
+    _ => false
+  }
+}
+
+test fn w_the_loader_error_lines_are_reported_by_kind_not_by_word() -> Bool {
+  match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_loader_verdict(lines: ["GNU GRUB  version 2.12", "error: failure reading sector 0xc5130 from `cd0'.", "error: unknown filesystem"]) {
+    gunbc.machine_intake.mtcollins1_boot_run.TerminalPending { reason: r } => r == "boot loader reported 2 error line(s) and is still trying; no begin marker yet"
+    _ => false
+  }
 }

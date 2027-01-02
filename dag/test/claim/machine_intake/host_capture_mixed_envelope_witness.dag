@@ -182,8 +182,8 @@ test fn an_end_marker_for_another_run_of_the_same_machine_inside_the_open_envelo
 test fn a_malformed_end_of_the_same_machine_inside_an_open_envelope_refuses_the_capture() -> Bool {
   match bind(malformed_same_machine_end_inside_open_lines()) {
     gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "unreadable envelope marker")
-        && std.algebra.string_contains(s: reason, pattern: "notarun")
+      reason == "an unreadable envelope marker appeared inside the open envelope for mtcollins1 attempt=1; the sections around it may belong to another report, so the capture is refused"
+        && !std.algebra.string_contains(s: reason, pattern: "notarun")
     _ => false
   }
 }
@@ -191,8 +191,8 @@ test fn a_malformed_end_of_the_same_machine_inside_an_open_envelope_refuses_the_
 test fn a_marker_without_a_run_field_from_another_machine_inside_an_open_envelope_refuses_the_capture() -> Bool {
   match bind(no_run_field_other_machine_inside_open_lines()) {
     gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
-      std.algebra.string_contains(s: reason, pattern: "unreadable envelope marker")
-        && std.algebra.string_contains(s: reason, pattern: "otherhost")
+      reason == "an unreadable envelope marker appeared inside the open envelope for mtcollins1 attempt=1; the sections around it may belong to another report, so the capture is refused"
+        && !std.algebra.string_contains(s: reason, pattern: "otherhost")
     _ => false
   }
 }
@@ -314,7 +314,8 @@ test fn a_bare_tag_alone_inside_an_open_envelope_refuses_the_capture() -> Bool {
   match bind(bare_tag_alone_inside_open_lines()) {
     gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: reason } =>
       std.algebra.string_contains(s: reason, pattern: "unreadable envelope marker")
-        && std.algebra.string_contains(s: reason, pattern: "=====GUNBC-HOST-CAPTURE")
+        && std.algebra.string_contains(s: reason, pattern: "may belong to another report")
+        && !std.algebra.string_contains(s: reason, pattern: "=====GUNBC-HOST-CAPTURE")
     _ => false
   }
 }

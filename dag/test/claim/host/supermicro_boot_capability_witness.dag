@@ -115,3 +115,11 @@ test fn w_host_capability_row_resolves_an_observed_supermicro_access() -> Bool {
     _ => false
   }
 }
+
+test fn w_the_version_refusal_arms_carry_no_foreign_words() -> Bool {
+  (gunbc.host.bmc_release_capability_catalog.megarac_version_refusal_text(cause: gunbc.host.bmc_release_capability_catalog.StandingTableUnreadable { detail: "the component table header does not name Active: raw |ID|Name|" as std.types.NonEmptyStr })) == "the hpm check table is unreadable"
+    && (gunbc.host.bmc_release_capability_catalog.megarac_version_refusal_text(cause: gunbc.host.bmc_release_capability_catalog.StandingIsAnUpgradeListing { header: "Id Name Active Backup Deferred raw header row" as std.types.NonEmptyStr })) == "the output is an upgrade listing, not installed versions"
+    && (gunbc.host.bmc_release_capability_catalog.megarac_version_refusal_text(cause: gunbc.host.bmc_release_capability_catalog.StandingNamesNoComponentInTable { component: "Microcontroller" as std.types.NonEmptyStr, listed: ["BMC Firmware" as std.types.NonEmptyStr, "Board" as std.types.NonEmptyStr] })) == "component Microcontroller is not in the table"
+    && (gunbc.host.bmc_release_capability_catalog.megarac_version_refusal_text(cause: gunbc.host.bmc_release_capability_catalog.StandingNamesAComponentListedTwice { component: "BMC" as std.types.NonEmptyStr, ids: [1, 2] })) == "component BMC is listed more than once"
+    && (gunbc.host.bmc_release_capability_catalog.megarac_version_refusal_text(cause: gunbc.host.bmc_release_capability_catalog.StandingComponentCarriesNoVersion { component: "BIOS" as std.types.NonEmptyStr })) == "component BIOS carries no active version"
+}

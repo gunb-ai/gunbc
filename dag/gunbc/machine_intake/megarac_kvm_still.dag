@@ -778,13 +778,17 @@ fn kvm_hash_stills(dir: String, events: std.types.List<KvmJournalEvent>) -> std.
 
 fn kvm_refusal_text(r: KvmObserverRefusal) -> String {
   match r {
-    KvmSeatBusy { viewer_count: n } => concat("KVM viewer seat already held (viewer_count=", n, "); not evicted")
-    KvmLoginRefused { detail: d } => concat("web login refused: ", d)
+    gunbc.machine_intake.megarac_kvm_still.KvmSeatBusy { viewer_count: n } => if n != "" && std.decimal.decimal_digits_only(s: n) {
+      concat("KVM viewer seat already held (viewer_count=", n, "); not evicted")
+    } else {
+      "KVM viewer seat already held; not evicted"
+    }
+    gunbc.machine_intake.megarac_kvm_still.KvmLoginRefused { detail: _ } => "web login refused"
     KvmNoKvmService => "the services list names no kvm service"
-    KvmNoFrame { detail: d } => concat("the viewer received no /kvm frame: ", d)
-    KvmToolchainUnavailable { detail: d } => concat("capture toolchain unavailable on the runner: ", d)
-    KvmCredentialUnreadable { detail: d } => concat("credential unreadable: ", d)
-    KvmRefusedOther { cause: c, detail: d } => concat(c, ": ", d)
+    gunbc.machine_intake.megarac_kvm_still.KvmNoFrame { detail: _ } => "the viewer received no /kvm frame"
+    gunbc.machine_intake.megarac_kvm_still.KvmToolchainUnavailable { detail: _ } => "capture toolchain unavailable on the runner"
+    gunbc.machine_intake.megarac_kvm_still.KvmCredentialUnreadable { detail: _ } => "the credential could not be read"
+    gunbc.machine_intake.megarac_kvm_still.KvmRefusedOther { cause: _, detail: _ } => "refused for another cause"
   }
 }
 
@@ -821,20 +825,20 @@ fn kvm_standing_text(s: KvmObserverStanding) -> String {
   match s {
     KvmObserverEstablished { at: a, host: h, session: se, attempt: t } => concat("established at ", a.iso, " (host ", h, ", session ", se, ", attempt ", t, ")")
     KvmObserverLost { at: a, established_at: e } => concat("LOST at ", a.iso, " after establishment at ", e.iso)
-    KvmObserverMismatch { at: a, detail: d } => concat("MISMATCHED at ", a.iso, ": ", d)
+    KvmObserverMismatch { at: a, detail: _ } => concat("MISMATCHED at ", a.iso, ": the observer report was inconsistent")
     KvmObserverStopped { at: a } => concat("STOPPED at ", a.iso)
     KvmObserverProcessNotRunning { process: p } => concat("the observer process is NOT RUNNING: ", gunbc.owned_process.owned_process_standing_text(s: p))
-    KvmObserverJournalUnread { cause: c } => concat("the observer journal is UNREAD: ", c)
+    KvmObserverJournalUnread { cause: _ } => "the observer journal is UNREAD"
     KvmObserverRefused { at: a, refusal: r } => concat("REFUSED at ", a.iso, ": ", kvm_refusal_text(r: r))
-    KvmObserverFailed { at: a, detail: d } => concat("FAILED at ", a.iso, ": ", d)
+    KvmObserverFailed { at: a, detail: _ } => concat("FAILED at ", a.iso, ": the observer failed")
     KvmObserverPending => "NOT ESTABLISHED within the establishment wait (no established or refused line)"
   }
 }
 
 fn kvm_retained_still_text(s: KvmRetainedStill) -> String {
   match s {
-    KvmStillHashed { at: a, seq: q, reason: r, path: p, digest: d } => concat("#", q, " ", a.iso, " (", r, ") ", p as String, " sha256=", d.hex as String)
-    KvmStillUnhashed { at: a, seq: q, reason: r, path: p, why: w } => concat("#", q, " ", a.iso, " (", r, ") ", p, " NOT HASHED, not retained as evidence: ", w)
+    KvmStillHashed { at: a, seq: q, reason: _, path: p, digest: d } => concat("#", q, " ", a.iso, " ", p as String, " sha256=", d.hex as String)
+    KvmStillUnhashed { at: a, seq: q, reason: _, path: p, why: w } => concat("#", q, " ", a.iso, " ", p, " NOT HASHED, not retained as evidence: ", w)
   }
 }
 
