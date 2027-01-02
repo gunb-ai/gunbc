@@ -23,8 +23,10 @@ fn shown(read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> String {
   }
 }
 
-fn observed(instance_root: String) -> String {
-  let path = gunbc.roadmap.piece_start_note.note_path(state: gunbc.roadmap.piece_start_note.judge_state(instance_root: instance_root))
-  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-  gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+fn observed(instance_root: String, mode: gunbc.roadmap.piece_switch.Mode) -> String {
+  if !gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) { "" } else {
+    let path = gunbc.roadmap.piece_start_note.note_path(state: gunbc.roadmap.piece_start_note.judge_state(instance_root: instance_root))
+    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+  }
 }
