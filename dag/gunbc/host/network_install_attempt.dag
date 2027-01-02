@@ -490,6 +490,17 @@ fn network_install_attempt_slot_standing(root: std.types.NonEmptyStr, key: std.t
   }
 }
 
+fn network_install_attempt_standing_sentence(standing: NetworkInstallAttemptStanding) -> std.types.NonEmptyStr {
+  match standing {
+    SlotAbsent => "the slot reads absent" as std.types.NonEmptyStr
+    SlotOpen { record: record } => join(["an open attempt record stands: attempt ", record.attempt_id as String, " is unresolved"], "") as std.types.NonEmptyStr
+    SlotClosed { record: record } => join(["a closed record stands: attempt ", record.attempt_id as String], "") as std.types.NonEmptyStr
+    SlotUnreadable { cause: cause } => join(["the slot could not be read: ", cause, "; whether the close landed is not known"], "") as std.types.NonEmptyStr
+    SlotMalformed { payload: payload, asked_unit: _, found_unit: _ } => join(["the slot holds an unreadable payload: ", payload, "; whether the close landed is not known"], "") as std.types.NonEmptyStr
+    SlotNotRead => "the slot was not read" as std.types.NonEmptyStr
+  }
+}
+
 fn network_install_attempt_close(root: std.types.NonEmptyStr, unit: gunbc.machine_intake.subject.UnitKey, attempt_id: std.types.NonEmptyStr, generation: std.durable_compare_and_set.CasGeneration) -> NetworkInstallAttemptCloseAnswer
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_store", decl_name: "network_install_store_attempt_close"),
@@ -573,10 +584,22 @@ fn network_install_attempt_close(root: std.types.NonEmptyStr, unit: gunbc.machin
                       standing: standing,
                     }
                   }
-                std.durable_compare_and_set.CasStoreRefused { cause: cause } => AttemptCloseRefused {
-                  reason: std.durable_compare_and_set.cas_store_failure_detail(cause: cause),
-                  standing: network_install_attempt_slot_standing(root: root, key: key, unit: unit),
-                }
+                std.durable_compare_and_set.CasStoreRefused { cause: cause } =>
+                  match network_install_attempt_slot_standing(root: root, key: key, unit: unit) {
+                    standing => AttemptCloseRefused {
+                      reason: join(
+                        [
+                          std.durable_compare_and_set.cas_store_failure_detail(cause: cause) as String,
+                          "; ",
+                          network_install_attempt_standing_sentence(standing: standing) as String,
+                          "; this run's attempt is ",
+                          attempt_id as String,
+                        ],
+                        "",
+                      ) as std.types.NonEmptyStr,
+                      standing: standing,
+                    }
+                  }
               }
           }
       }
