@@ -563,6 +563,24 @@ test fn a_label_that_selects_nothing_beside_held_labels_reads_as_exit_2_and_is_n
     && std.algebra.string_contains(s: receipt, pattern: "\"unfound\": [\"//test/claim/gone_witness:all\"]")
     && std.algebra.string_contains(s: receipt, pattern: "\"exit\": \"2\"")
     && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "r", unfound: chosen.unfound), pattern: "labels that selected no claim: //test/claim/gone_witness:all")
+    && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "r", unfound: chosen.unfound, files: [gunbc.compute.test_selection.ClaimFile { path: "dag/test/claim/gone_witness.dag", heads: std.module_heads.ModuleHeadsRefused { cause: "dag/test/claim/gone_witness.dag:2:1: expected" } }]), pattern: "unreadable-file: dag/test/claim/gone_witness.dag:2:1: expected")
+}
+
+fn w_torn(path: String, heads: fn(String) -> std.module_heads.ModuleHeads) -> gunbc.compute.test_selection.ClaimFile {
+  gunbc.compute.test_selection.ClaimFile { path: path, heads: heads(concat(path, ":2:1: expected")) }
+}
+
+test fn every_file_that_does_not_parse_is_in_the_receipt_and_is_never_exit_0() -> Bool {
+  let whole = w_torn(path: "dag/test/claim/x_witness.dag", heads: cause => std.module_heads.ModuleHeadsRefused { cause: cause })
+  let body = w_torn(path: "dag/test/claim/a_witness.dag", heads: cause => std.module_heads.ModuleHeadsRead { module_path: "test.claim.a_witness", declarations: [std.module_heads.ModuleHeadDeclaration { name: "f", is_function: true, is_test: true }], body_refusal: std.optional.Present { value: cause } })
+  let unsent = gunbc.compute.remote_build_client.remote_test_not_sent_rounds(step: "selection", detail: "no-module: gone")
+  let clean = gunbc.compute.remote_build_client.remote_test_rounds(modules: w_one_invocation_modules(selections: w_label_selections(stems: ["a"])), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [])))))
+  all([[whole, body], [body, whole]], files => {
+    let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: unsent, unfound: ["//test/claim/gone_witness:all"], files: files))
+    std.algebra.string_contains(s: receipt, pattern: "dag/test/claim/x_witness.dag:2:1: expected") && std.algebra.string_contains(s: receipt, pattern: "dag/test/claim/a_witness.dag:2:1: expected")
+  })
+    && gunbc.compute.remote_build_client.remote_test_invocation_status(run: clean, unfound: []) == 0
+    && gunbc.compute.remote_build_client.remote_test_invocation_status(run: clean, unfound: [], files: [body]) == 2
 }
 
 test fn a_label_that_selects_nothing_beside_a_claim_that_did_not_hold_still_reads_as_exit_2() -> Bool {
