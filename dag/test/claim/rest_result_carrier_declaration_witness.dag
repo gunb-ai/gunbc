@@ -14,6 +14,8 @@ data single_carrier_source: String = "module extdeps.transports.rest\ntype RestR
 
 data bare_caller_source: String = "module rcdw.bare\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  let response = Fetcher.Get()\n  true\n\}\n"
 
+data accepted_caller_source: String = "module rcdw.bare\nservice Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/livez\" \}\n    response \{\n      200 => Bool\n    \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  let response = Fetcher.Get()\n  true\n\}\n"
+
 fn carrier_fixture(entry_path: String, entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
@@ -54,7 +56,7 @@ fn alias_foreign_carrier_accepted_fixture() -> gunbc.instruments.multi_module_co
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: "module std.types\n\ntype HttpStatus = Int\n\ntype NonEmptyStr = String")      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/access.dag", content: "module std.access\n\ntype AccessRefusal = AccessNotAdmitted {\n  detail: String\n}")      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a.dag", content: test.claim.rest_result_carrier_declaration_witness.foreign_restresult_source)      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: test.claim.rest_result_carrier_declaration_witness.single_carrier_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: test.claim.rest_result_carrier_declaration_witness.bare_caller_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: test.claim.rest_result_carrier_declaration_witness.accepted_caller_source)
     ],
     entry: "rcdw/bare.dag"
   )
@@ -74,7 +76,7 @@ fn variant_only_bare_accepted_fixture() -> gunbc.instruments.multi_module_compil
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
       gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/transports/rest.dag", content: test.claim.rest_result_carrier_declaration_witness.single_carrier_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: test.claim.rest_result_carrier_declaration_witness.bare_caller_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "rcdw/bare.dag", content: test.claim.rest_result_carrier_declaration_witness.accepted_caller_source)
     ],
     entry: "rcdw/bare.dag"
   )
@@ -107,7 +109,7 @@ test data a_malformed_carrier_declaration_is_refused: gunbc.instruments.multi_mo
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
       fixture: test.claim.rest_result_carrier_declaration_witness.variant_only_bare_fixture(),
       rendered_path: "src/rcdw_bare.rs",
-      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the rest result carrier is not declared in this program's closure)")]
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")]
     ),
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.rest_result_carrier_declaration_witness.variant_only_bare_accepted_fixture()),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -131,7 +133,7 @@ test data a_namespace_aliased_carrier_is_refused_with_an_unresolved_type_naming_
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
       fixture: test.claim.rest_result_carrier_declaration_witness.alias_foreign_carrier_fixture(),
       rendered_path: "src/rcdw_bare.rs",
-      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")]
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "T"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")]
     ),
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.rest_result_carrier_declaration_witness.alias_foreign_carrier_accepted_fixture()),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
@@ -216,3 +218,4 @@ test data a_rest_carrier_with_two_type_parameters_is_refused: gunbc.instruments.
       needles: ["pub enum RestRefusal {\n    RestStatusRefused {\n        status: crate::std_types::HttpStatus,\n        body: String,\n    },\n    RestTransportRefused {\n        cause: crate::std_types::NonEmptyStr,\n    },\n    RestBodyUndecodable {\n        status: crate::std_types::HttpStatus,\n        cause: crate::std_types::NonEmptyStr,\n    },\n    RestCredentialRefused {\n        refusal: Rc<crate::std_access::AccessRefusal>,\n    },\n}", "pub enum RestResult<Body> {\n    RestAnswered {\n        answer: Body,\n    },\n    RestRefused {\n        refusal: Rc<RestRefusal>,\n    },\n}", "pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"]
     ),
   ])
+
