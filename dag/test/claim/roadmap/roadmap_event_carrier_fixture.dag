@@ -37,11 +37,6 @@ fn roadmap_carrier_path_is_scratch_shaped(path: String) -> Bool {
     && gunbc.host_command_binding.scratch_path_is_safe(path: path)
 }
 
-fn roadmap_carrier_template_is_admissible(template: String) -> Bool {
-  test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: template)
-    && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_random_run_is_exactly_six(template: template)
-}
-
 fn roadmap_carrier_root_is_minted_scratch(root: String) -> Bool {
   test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: root) && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_present(path: root)
 }
@@ -49,7 +44,7 @@ fn roadmap_carrier_root_is_minted_scratch(root: String) -> Bool {
 test fn a_finished_folder_answers_the_shape_question_but_not_the_template_question() -> Bool {
   let folder = "/tmp/gunbc_carrier_answer.abc123"
   let template = "/tmp/gunbc_carrier_answer.XXXXXX"
-  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a finished folder is scratch-shaped yet no admissible template, while the template answers both questions", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: folder) && !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: folder) && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: template) && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: template))
+  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a finished folder is scratch-shaped yet refused as a template with the X sentence, while the template is admitted", test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: folder) && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: folder), expected: "the template /tmp/gunbc_carrier_answer.abc123 does not end in exactly six X; nothing was created") && std.optional.optional_is_absent(opt: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: template)))
 }
 
 type RoadmapEventCarrierScratch { path: String, template: String }
@@ -96,16 +91,26 @@ fn roadmap_carrier_last_slot_is_empty(slots: std.types.List<String>) -> Bool {
   }
 }
 
-fn roadmap_carrier_last_slot_bears_a_character(slots: std.types.List<String>) -> Bool {
-  match slots {
-    std.algebra.Empty => false,
-    std.algebra.Cons { head, tail } => if count(tail) == 0 { head != "" } else { test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_last_slot_bears_a_character(slots: tail) }
+fn roadmap_carrier_random_run_is_exactly_six(template: String) -> Bool {
+  test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_has_random_slot(template: template)
+    && !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_last_slot_is_empty(slots: split(s: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_prefix_before_random_slot(template: template), delimiter: "X"))
+}
+
+fn roadmap_carrier_template_refusal(template: String) -> std.optional.Optional<String> {
+  if !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_random_run_is_exactly_six(template: template) {
+    std.optional.Present { value: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_wrong_random_run_refusal_detail(template: template) }
+  } else if !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: template) {
+    std.optional.Present { value: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_outside_shape_refusal_detail(template: template) }
+  } else {
+    std.optional.Absent
   }
 }
 
-fn roadmap_carrier_random_run_is_exactly_six(template: String) -> Bool {
-  test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_has_random_slot(template: template)
-    && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_last_slot_bears_a_character(slots: split(s: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_prefix_before_random_slot(template: template), delimiter: "X"))
+fn roadmap_carrier_answers_refusal(answer: std.optional.Optional<String>, expected: String) -> Bool {
+  match answer {
+    std.optional.Present { value: sentence } => sentence == expected,
+    std.optional.Absent => false,
+  }
 }
 
 fn roadmap_carrier_wrong_random_run_refusal_detail(template: String) -> String {
@@ -120,15 +125,6 @@ fn roadmap_carrier_foreign_path_refusal_detail(template: String) -> String {
   concat("mktemp answered a path that is not a folder of the template ", template, "; it was left alone")
 }
 
-test fn the_refusal_sentences_name_their_cause_and_their_template() -> Bool {
-  let template = "/tmp/gunbc_carrier_sentences.XXXXXX"
-  test.claim.roadmap.roadmap_event_carrier_fixture.claim(
-    "the two pre-create refusals and the foreign-path refusal each say their cause and their own template, and no foreign path",
-    test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_wrong_random_run_refusal_detail(template: template) == "the template /tmp/gunbc_carrier_sentences.XXXXXX does not end in exactly six X; nothing was created"
-      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_outside_shape_refusal_detail(template: template) == "the template /tmp/gunbc_carrier_sentences.XXXXXX is outside the admitted scratch shape; nothing was created"
-      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_foreign_path_refusal_detail(template: template) == "mktemp answered a path that is not a folder of the template /tmp/gunbc_carrier_sentences.XXXXXX; it was left alone",
-  )
-}
 
 fn roadmap_carrier_template_has_random_slot(template: String) -> Bool {
   test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_last_slot_is_empty(slots: split(s: template, delimiter: "XXXXXX"))
@@ -191,15 +187,14 @@ test fn the_template_question_answers_the_three_cases_with_their_arms_without_ef
     test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderNotTheRequested { arm: _a } => false
     test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderTheFolder { path: p } => p == fitting
   }
-  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a failed request, an empty answer, a folder of another template and the requested folder each answer their own case, the refusals bearing their arms, with nothing created", failed_is_right && empty_is_right && foreign_is_right && fitting_is_right)
+  let foreign_sentence_is_right = test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_foreign_path_refusal_detail(template: template) == "mktemp answered a path that is not a folder of the template /tmp/gunbc_carrier_answer.XXXXXX; it was left alone"
+  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a failed request, an empty answer, a folder of another template and the requested folder each answer their own case, the refusals bearing their arms and the foreign refusal its whole sentence, with nothing created", failed_is_right && empty_is_right && foreign_is_right && fitting_is_right && foreign_sentence_is_right)
 }
 
 fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> RoadmapEventCarrierMint {
-  if !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_random_run_is_exactly_six(template: template as String) {
-    RoadmapEventCarrierMintRefused { detail: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_wrong_random_run_refusal_detail(template: template as String), arm: MintArm_before_create }
-  } else if !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_path_is_scratch_shaped(path: template as String) {
-    RoadmapEventCarrierMintRefused { detail: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_outside_shape_refusal_detail(template: template as String), arm: MintArm_before_create }
-  } else {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: template as String) {
+    std.optional.Present { value: sentence } => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: sentence, arm: test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_before_create },
+    std.optional.Absent => {
     let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template as std.types.FilePath)
     match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_mint_folder_answer(template: template as String, success: made.success, path: made.path as String) {
       test.claim.roadmap.roadmap_event_carrier_fixture.MintFolderRequestFailed { arm: arm } => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: concat("mktemp could not mint a scratch from template ", template as String), arm: arm }
@@ -214,6 +209,7 @@ fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> Roadma
       } else {
         test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMinted { scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch { path: path, template: template as String } }
       }
+    }
     }
   }
 }
@@ -473,21 +469,21 @@ test fn the_wet_carrier_reclaims_its_own_root_when_the_sweep_refuses() -> Bool {
 }
 
 test fn the_shape_admission_accepts_an_admitted_scratch_template() -> Bool {
-  claim("a template under /tmp/ with a real suffix is admitted", roadmap_carrier_template_is_admissible(template: "/tmp/x.XXXXXX"))
+  test.claim.roadmap.roadmap_event_carrier_fixture.claim("a template under /tmp/ with a real suffix is admitted", std.optional.optional_is_absent(opt: test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "/tmp/x.XXXXXX")))
 }
 
 test fn the_shape_admission_refuses_a_foreign_root_a_parent_escape_the_bare_prefix_and_a_relative_path() -> Bool {
-  let refused_foreign = !(roadmap_carrier_template_is_admissible(template: "/var/tmp/x.XXXXXX"))
-  let refused_escape = !(roadmap_carrier_template_is_admissible(template: "/tmp/../etc/x.XXXXXX"))
-  let refused_bare = !(roadmap_carrier_template_is_admissible(template: "/tmp/"))
-  let refused_relative = !(roadmap_carrier_template_is_admissible(template: "tmp/x.XXXXXX"))
-  let refused_no_random = !(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: "/tmp/x"))
-  let refused_blank = !(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: "/tmp/gun bc.XXXXXX"))
-  let refused_eight_x = !(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: "/tmp/x.XXXXXXXX"))
-  let refused_twelve_x = !(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_is_admissible(template: "/tmp/x.XXXXXXXXXXXX"))
-  claim(
-    "a foreign root, a parent escape, the bare prefix alone, a relative path, a template without its random slot, a template with a blank and templates whose X run is longer than six are all refused",
-    refused_foreign && refused_escape && refused_bare && refused_relative && refused_no_random && refused_blank && refused_eight_x && refused_twelve_x,
+  let x_sentence = "/tmp/x"
+  test.claim.roadmap.roadmap_event_carrier_fixture.claim(
+    "a foreign root, a parent escape, a relative path and a template with a blank are refused with the shape sentence; the bare prefix alone, a template without its random slot and templates whose X run is longer than six with the X sentence; each refusal compared whole",
+    test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "/var/tmp/x.XXXXXX"), expected: "the template /var/tmp/x.XXXXXX is outside the admitted scratch shape; nothing was created")
+      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "/tmp/../etc/x.XXXXXX"), expected: "the template /tmp/../etc/x.XXXXXX is outside the admitted scratch shape; nothing was created")
+      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "tmp/x.XXXXXX"), expected: "the template tmp/x.XXXXXX is outside the admitted scratch shape; nothing was created")
+      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "/tmp/gun bc.XXXXXX"), expected: "the template /tmp/gun bc.XXXXXX is outside the admitted scratch shape; nothing was created")
+      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "/tmp/"), expected: "the template /tmp/ does not end in exactly six X; nothing was created")
+      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: x_sentence), expected: "the template /tmp/x does not end in exactly six X; nothing was created")
+      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "/tmp/x.XXXXXXXX"), expected: "the template /tmp/x.XXXXXXXX does not end in exactly six X; nothing was created")
+      && test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_answers_refusal(test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_template_refusal(template: "/tmp/x.XXXXXXXXXXXX"), expected: "the template /tmp/x.XXXXXXXXXXXX does not end in exactly six X; nothing was created"),
   )
 }
 
