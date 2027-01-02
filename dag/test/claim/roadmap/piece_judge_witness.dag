@@ -153,6 +153,17 @@ test fn only_a_pass_on_main_and_a_failure_without_the_work_is_proof() -> Bool {
     && finding(f: gunbc.roadmap.piece_judge.assess(pairs: [])) == "unclear The piece names no test"
 }
 
+fn unproven(pairs: std.types.List<gunbc.roadmap.piece_judge.TestRead>, control: gunbc.roadmap.piece_judge.TestRead) -> Bool {
+  gunbc.roadmap.piece_judge.unproven(pairs: map(pairs, r => gunbc.roadmap.piece_judge.Pair { name: "t", main: r, control: control, moved: [] }))
+}
+
+test fn only_the_same_tests_passing_on_both_sides_prove_nothing() -> Bool {
+  let passes = pass(ran: ["b"])
+  unproven(pairs: [passes, passes], control: passes) && !unproven(pairs: [], control: passes) && !unproven(pairs: [passes], control: fail(ran: ["b"]))
+    && !unproven(pairs: [pass(ran: ["b", "c"])], control: passes) && !unproven(pairs: [pass(ran: [])], control: pass(ran: []))
+    && !any([gunbc.roadmap.piece_judge.NotAnswered { why: "busy" }, gunbc.roadmap.piece_judge.Unread { why: "x" }, gunbc.roadmap.piece_judge.FellBeside { ran: ["b"], why: "x" }, fail(ran: ["b"])], r => unproven(pairs: [passes, r], control: passes) || unproven(pairs: [passes], control: r))
+}
+
 test fn both_sides_must_run_the_same_tests() -> Bool {
   judged(main: pass(ran: ["b", "c"]), control: fail(ran: ["b"])) == "unclear No result without the work: t (it ran different tests than on main)"
 }

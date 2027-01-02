@@ -1,0 +1,38 @@
+module gunbc.integration_concern.ipmitool_labelled_value_rows_the_first_line_when_a_label_stands_twice
+
+
+data ipmitool_labelled_value_rows_the_first_line_when_a_label_stands_twice: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
+  identity: "ipmitool_labelled_value_rows_the_first_line_when_a_label_stands_twice",
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmitool_labelled_value"),
+    requirement: "a reader of an ipmitool print takes a labelled field only when the print answers that label exactly once, so a print that stands a field twice is refused rather than decided by line order",
+    standing: gunbc.integration_concern.RequirementEstablished {
+      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmitool_labelled_field") },
+    },
+  },
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_yes_no"),
+    tail: [
+      std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_int"),
+      std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_firmware_revision"),
+      std.decl_ref.decl_ref(module_path: "gunbc.bmc.supermicro_lan_mode_control", decl_name: "lan_mode_reading"),
+    ],
+  },
+  question: "ipmitool_labelled_value returns the FIRST line whose label matches, so a print that answers one label twice is read by line order. this run's lan print standing moved to ipmitool_labelled_field, which refuses a field standing twice by name; the readers of the mc info print and of supermicro_lan_mode_control.lan_mode_reading still take the first line. Should they move to ipmitool_labelled_field too, so no ipmitool print is decided by which duplicate line comes first?",
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "433d72468b2f9ba8665b83e7f4118f03d45a0205",
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmitool_labelled_value") },
+        tail: [
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmitool_labelled_field") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_yes_no") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.bmc.supermicro_lan_mode_control", decl_name: "lan_mode_reading") },
+        ],
+      },
+      account: "Reading ipmitool_print_read for the lan print standing: ipmitool_labelled_value keeps the first matching line, while the new ipmitool_labelled_field counts them and refuses a field standing twice. The remaining readers of the first-match fn are ipmitool_mc_info (yes/no, int and firmware revision lines of mc info) and supermicro_lan_mode_control.lan_mode_reading, which reads lan print labels through it. Nothing in committed data duplicates a label, so the gap is latent; the concern is that those readers decide by line order if a controller ever prints a label twice.",
+    },
+    tail: [],
+  },
+  disposition: gunbc.integration_concern.Open,
+}

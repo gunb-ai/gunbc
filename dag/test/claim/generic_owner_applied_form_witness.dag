@@ -1,5 +1,7 @@
 module test.claim.generic_owner_applied_form_witness
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
 data annotated_free_monoid_source: String = "module test.cshape_annot\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty, FreeMonoid }\n\nfn annot_paths(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => {\n      let digits: FreeMonoid<String> = Cons { head: h, tail: rest }\n      map(digits, p => p as NonEmptyStr)\n    }\n  }\n}"
 
 data bare_free_monoid_source: String = "module test.cbare\n\nimport std.types { Int, String, List, NonEmptyStr }\nimport std.algebra { Cons, Empty }\n\nfn retire_bare(xs: List<String>) -> List<NonEmptyStr> {\n  match xs {\n    Empty => []\n    Cons { head: h, tail: rest } => map(Cons { head: h, tail: [] }, p => p as NonEmptyStr)\n  }\n}"
@@ -18,16 +20,6 @@ data int_interval_bare_source: String = "module qc_probe_int_interval_bare\nimpo
 
 data grammar_shaped_source: String = "module qc_probe_grammar_shaped\nimport std.types { List }\nimport std.algebra { Cons, Empty, list_snoc_item }\nimport v2.std.witness { Holds, Violates, Witness }\nfn grow_witness(edges: List<String>) -> Witness<List<String>> {\n  fold(edges, init: Holds { value: Empty }, f: fn(acc, e) {\n    match acc {\n      Violates { diagnostic: d } => Violates { diagnostic: d }\n      Holds { value: syms } => Holds { value: list_snoc_item(xs: syms, item: e) }\n    }\n  })\n}"
 
-fn zero_blocking_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
-
 fn one_blocking_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
@@ -38,8 +30,17 @@ fn one_blocking_row(source: String) -> gunbc.instruments.multi_module_compile_fi
   )
 }
 
+fn accepted_row(source: String, rendered_path: String, needles: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    rendered_path,
+    needles,
+    ["compile_error!("]
+  )
+}
+
 test data the_annotated_free_monoid_cons_cast_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  zero_blocking_row(source: annotated_free_monoid_source)
+  test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.annotated_free_monoid_source, rendered_path: "src/test_cshape_annot.rs", needles: ["pub fn annot_paths(xs: Rc<Vec<String>>) -> Rc<Vec<String>> {\n    { let __fm = xs.clone(); if __fm.is_empty() { Rc::new(vec![]) } else { let h = (*__fm)[0].clone(); let rest: Rc<Vec<_>> = Rc::new(__fm.skip(1)); {\n        let digits = Rc::new({ let mut __cons_v = (*rest.clone()).clone(); __cons_v.insert(0, h.clone()); __cons_v });\nRc::new(digits.iter().cloned().map(|p| p.clone()).collect::<Vec<_>>())\n} } }\n}"])
 
 test data the_bare_empty_tail_free_monoid_cons_is_a_prefill_baseline_of_one_blocking: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   one_blocking_row(source: bare_free_monoid_source)
@@ -49,21 +50,21 @@ test data the_head_tail_element_disagreement_is_a_prefill_baseline_of_one_blocki
 
 test data the_filled_and_annotated_holds_values_both_accept: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    zero_blocking_row(source: filled_holds_source),
-    zero_blocking_row(source: annotated_holds_source),
+    test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.filled_holds_source, rendered_path: "src/qc_probe_holds_filled.rs", needles: ["pub fn holds_unannotated_then_project(symbols: Rc<Vec<String>>, sym: String) -> Rc<Vec<String>> {\n    {\n        let w = Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: crate::std_algebra::list_snoc_item(symbols, sym),\n});\nmatch (*w.clone()).clone() {\n    Witness::Holds { value: v, .. } => v.clone(),\n    Witness::Violates { diagnostic: d, .. } => Rc::new(vec![]),\n}\n}\n}"]),
+    test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.annotated_holds_source, rendered_path: "src/qc_probe_holds_annotated.rs", needles: ["pub fn holds_container(symbols: Rc<Vec<String>>, sym: String) -> Rc<Witness<Rc<Vec<String>>>> {\n    Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: crate::std_algebra::list_snoc_item(symbols, sym),\n})\n}", "pub fn holds_fold(edges: Rc<Vec<String>>) -> Rc<Witness<Rc<Vec<String>>>> {\n    edges.iter().cloned().fold(Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: Rc::new(vec![]),\n}), |acc: Rc<Witness<Rc<Vec<String>>>>, e: String| match (*acc).clone() {\n    Witness::Violates { diagnostic: d, .. } => Rc::new(Witness::<Rc<Vec<_>>>::Violates {\n    diagnostic: d.clone(),\n}),\n    Witness::Holds { value: symbols, .. } => Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: crate::std_algebra::list_snoc_item(symbols.clone(), e.clone()),\n}),\n})\n}"]),
   ])
 
 test data the_annotated_holds_value_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  zero_blocking_row(source: annotated_holds_source)
+  test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.annotated_holds_source, rendered_path: "src/qc_probe_holds_annotated.rs", needles: ["pub fn holds_container(symbols: Rc<Vec<String>>, sym: String) -> Rc<Witness<Rc<Vec<String>>>> {\n    Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: crate::std_algebra::list_snoc_item(symbols, sym),\n})\n}", "pub fn holds_fold(edges: Rc<Vec<String>>) -> Rc<Witness<Rc<Vec<String>>>> {\n    edges.iter().cloned().fold(Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: Rc::new(vec![]),\n}), |acc: Rc<Witness<Rc<Vec<String>>>>, e: String| match (*acc).clone() {\n    Witness::Violates { diagnostic: d, .. } => Rc::new(Witness::<Rc<Vec<_>>>::Violates {\n    diagnostic: d.clone(),\n}),\n    Witness::Holds { value: symbols, .. } => Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: crate::std_algebra::list_snoc_item(symbols.clone(), e.clone()),\n}),\n})\n}"])
 
 test data the_let_bound_cons_with_typed_free_monoid_tail_and_element_typed_consumer_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  zero_blocking_row(source: int_interval_bare_source)
+  test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.int_interval_bare_source, rendered_path: "src/qc_probe_int_interval_bare.rs", needles: ["pub fn grow_from_typed_tail(rest: Rc<Vec<String>>, e: String) -> Rc<Vec<bool>> {\n    {\n        let built = Rc::new({ let mut __cons_v = (*rest.clone()).clone(); __cons_v.insert(0, e.clone()); __cons_v });\nRc::new(built.iter().cloned().map(|p| v1_rt::string_contains(&p, \"x\".to_string())).collect::<Vec<_>>())\n}\n}"])
 
 test data the_written_and_annotated_free_monoid_typed_tail_both_accept: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    zero_blocking_row(source: free_monoid_written_typed_tail_source),
-    zero_blocking_row(source: free_monoid_annotated_typed_tail_source),
+    test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.free_monoid_written_typed_tail_source, rendered_path: "src/qc_probe_fm_written_typed_tail.rs", needles: ["pub fn grow_from_typed_tail(rest: Rc<Vec<String>>, e: String) -> Rc<Vec<bool>> {\n    {\n        let built = Rc::new({ let mut __cons_v = (*rest.clone()).clone(); __cons_v.insert(0, e.clone()); __cons_v });\nRc::new(built.iter().cloned().map(|p| v1_rt::string_contains(&p, \"x\".to_string())).collect::<Vec<_>>())\n}\n}"]),
+    test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.free_monoid_annotated_typed_tail_source, rendered_path: "src/qc_probe_fm_annotated_typed_tail.rs", needles: ["pub fn grow_from_typed_tail(rest: Rc<Vec<String>>, e: String) -> Rc<Vec<bool>> {\n    {\n        let built = Rc::new({ let mut __cons_v = (*rest.clone()).clone(); __cons_v.insert(0, e.clone()); __cons_v });\nRc::new(built.iter().cloned().map(|p| v1_rt::string_contains(&p, \"x\".to_string())).collect::<Vec<_>>())\n}\n}"]),
   ])
 
 test data the_holds_value_fold_declared_witness_inhabits_the_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  zero_blocking_row(source: grammar_shaped_source)
+  test.claim.generic_owner_applied_form_witness.accepted_row(source: test.claim.generic_owner_applied_form_witness.grammar_shaped_source, rendered_path: "src/qc_probe_grammar_shaped.rs", needles: ["pub fn grow_witness(edges: Rc<Vec<String>>) -> Rc<Witness<Rc<Vec<String>>>> {\n    edges.iter().cloned().fold(Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: Rc::new(vec![]),\n}), |acc: Rc<Witness<Rc<Vec<String>>>>, e: String| match (*acc).clone() {\n    Witness::Violates { diagnostic: d, .. } => Rc::new(Witness::<Rc<Vec<_>>>::Violates {\n    diagnostic: d.clone(),\n}),\n    Witness::Holds { value: syms, .. } => Rc::new(Witness::<Rc<Vec<String>>>::Holds {\n    value: crate::std_algebra::list_snoc_item(syms.clone(), e.clone()),\n}),\n})\n}"])

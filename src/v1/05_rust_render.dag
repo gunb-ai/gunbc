@@ -15,10 +15,6 @@ fn rust_overlayless_alias_leaf_requires_peel(env: v1.compiler.infer_env.TypeEnv,
     && closed_alias_peels_zero_param(env: env, n: n)
 }
 
-fn empty_string_bool_map() -> Map<String, Bool> {
-  empty_map()
-}
-
 fn rust_type_is_rc_wrapped(type_name: String) -> Bool {
   v1.compiler.languages.sharing_type_is_wrapped_for_target(target: v1.compiler.artifact.Rust, type_name: type_name)
 }
@@ -348,14 +344,6 @@ fn alias_decl_arity_refusal_expr(type_name: String) -> String {
   emit_rust_compile_error_expr(message: concat("alias decl arity absent for ", type_name))
 }
 
-fn type_param_is_collection_element_in_values(param_name: String, value_params: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  value_params |> any(vp =>
-    let te = v1.std.core.param_node_type_expr(n: vp)
-    std.types.is_container_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: te))
-      && (te.children |> any(c => v1.std.core.authored_name_at(source_indices: source_indices, node: c) == param_name))
-  )
-}
-
 type TypeNodeUnitVariantOwnership
   = TypeNodeHasUnitVariantArgument
   | TypeNodeHasNoUnitVariantArgument
@@ -681,7 +669,11 @@ fn rust_qualified_type_reference_spelling(n: v1.std.core.Node, rendered: String,
 }
 
 fn type_variable_node(id: String) -> v1.std.core.Node {
-  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.TypeVariable { id: id } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  v1.std.core.make_expr_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: v1.std.core.NoExprData,
+    children: [], inferred: Present { value: v1.std.core.TypeVariable { id: id } },
+    span: v1.std.core.no_span(),
+  )
 }
 
 fn type_var_in_fn_generic_scope(id: String, generic_param_names: List<String>) -> Bool {
@@ -822,39 +814,11 @@ fn field_value_by_name(record: v1.std.core.Node, field_name: String, source_indi
   }
 }
 
-fn literal_string_value(n: v1.std.core.Node) -> String? {
-  match n.expr_data {
-    v1.std.core.ExprLiteral { value: lv } => match lv {
-      LitStr { value: s } => Present { value: s }
-      _ => none
-    }
-    _ => none
-  }
-}
-
-fn record_string_field(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
-  match field_value_by_name(record: record, field_name: field_name, source_indices: source_indices) {
-    Present { value: value_node } => literal_string_value(n: value_node)
-    Absent => none
-  }
-}
-
-fn required_literal_string_policy_field(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
-  match field_value_by_name(record: record, field_name: field_name, source_indices: source_indices) {
-    Present { value: n } => literal_string_value(n: n)
-    Absent => none
-  }
-}
-
 fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: v1.compiler.rust_wire.EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.rust_wire.RustEnumWireSerde {
   match v1.compiler.rust_wire.declared_coproduct_wire_policy(coproduct_name: coproduct_name, item: item, wire: wire, source_indices: source_indices) {
     Present { value: declared_policy } => declared_policy
     Absent => v1.compiler.rust_wire.rust_tagged_object_policy()
   }
-}
-
-fn item_binding_is_named(env: v1.compiler.infer_env.TypeEnv, node: v1.std.core.Node, name: String) -> Bool {
-  v1.compiler.infer_env.authored_name(env: env, node: node) == name || node.name == name
 }
 
 fn emit_rust_compile_error_expr(message: String) -> String {
@@ -1048,14 +1012,15 @@ fn ambiguous_leaf_value_ref_refusal_for_node(node: v1.std.core.Node, module_name
   match node.expr_data {
     v1.std.core.ExprVar { binding_kind: binding_kind } =>
       match classify_value_ref(
-        texpr: node,
+        name: v1.std.core.expr_var_name_at(texpr: node, source_indices: source_indices),
+        resolved_type: node.inferred,
         module_name: module_name,
         binding_kind: binding_kind,
         registry: registry,
         refs: refs,
         source_indices: source_indices
       ) {
-        ValueRefRoutingItem { resolved_name: resolved_name, name: name, lookup: lookup } =>
+        ValueRefRoutingItem { resolved_name: _, lookup: lookup } =>
           match lookup {
             v1.compiler.infer_items.ItemLeafAmbiguous { leaf: ambiguous_leaf } => [v1.std.core.make_error_node(
               diagnostic: v1.std.core.AmbiguousReference {
@@ -1269,18 +1234,6 @@ fn emitted_carrier_bindings(typed: v1.compiler.infer_items.ResolvedGraph, emit_i
   })
 }
 
-fn has_complex_variants(item: v1.std.core.Node) -> Bool {
-  if item.children |> count == 0 { false }
-  else {
-    item.children |> any(c => c.connective != v1.std.core.NoConnective)
-  }
-}
-
-fn is_simple_disj(item: v1.std.core.Node) -> Bool {
-  let complex = item.children |> filter(v => v.children |> count > 0)
-  complex |> count == 0
-}
-
 fn is_dag_value_type_name(name: String) -> Bool {
   match v1.compiler.coercion.is_copy(decision: v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: name, provenance: std.coercion.DeclarationIdentityAbsent)) {
     Present { value: v } => v
@@ -1404,75 +1357,17 @@ fn rust_emitted_module_basename(path: String) -> String {
   replace(replace(path, rust_source_root(), ""), rust_source_ext(), "")
 }
 
-fn rust_line_is_use_declaration(line: String) -> Bool {
-  starts_with(s: line, prefix: "use ") || starts_with(s: line, prefix: "pub use ") || starts_with(s: line, prefix: "pub(crate) use ")
-}
-
-fn emitted_fragment_crate_targets(content: String) -> List<String> {
-  let code = rust_code_outside_string_literals(s: content
-    |> split(delimiter: "\n")
-    |> filter(line => {
-      let t = std.algebra.trim(line)
-      !starts_with(s: t, prefix: "//") && !rust_line_is_use_declaration(line: t)
-    })
-    |> join(separator: "\n"))
-  let spellings = rust_identifier_tokens(s: replace(code, "crate::", " @crate@"))
-    |> filter(t => starts_with(s: t, prefix: "@crate@"))
-    |> map(t => replace(t, "@crate@", ""))
-  v1.compiler.emit_core_support.unique_strings(items: spellings)
-}
-
-fn fragment_crate_targets_for(fragments: List<String>) -> List<String> {
-  v1.compiler.emit_core_support.unique_strings(items: fragments |> flat_map(f => emitted_fragment_crate_targets(content: f)))
-}
-
-fn inline_path_edges_from_targets(from: String, targets: List<String>, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  targets |> filter(t => t != from && v1.compiler.infer_types.emit_map_has(m: module_basenames, key: t))
-    |> map(t => gunbc.rust_emitted_edge.inline_path_reference_edge(from: from, to_module: t))
-}
-
-fn emitted_inline_path_edges(file: v1.std.core.TextFile, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  let from = rust_emitted_module_basename(path: file.path)
-  inline_path_edges_from_targets(targets: emitted_fragment_crate_targets(content: file.content), from: from, module_basenames: module_basenames)
-}
-
-type GeneratedFileFacts {
-  file: v1.std.core.TextFile,
-  crate_targets: List<String>
-}
-
-type DispatchArmFacts {
-  text: String,
-  crate_targets: List<String>
-}
-
-type GeneratedFragmentSource
-  = ScannedGeneratedBlob { file: v1.std.core.TextFile }
-  | CarriedGeneratedFile { file: v1.std.core.TextFile, crate_targets: List<String> }
-
-type GeneratedFragmentCarriage
-  = ScanFragmentSource { file: v1.std.core.TextFile }
-  | CarryFragmentSource { facts: GeneratedFileFacts }
-
-fn generated_fragment_sources(sources: List<GeneratedFragmentCarriage>) -> List<GeneratedFragmentSource> {
-  sources |> map(s => match s {
-    ScanFragmentSource { file } => ScannedGeneratedBlob { file: file }
-    CarryFragmentSource { facts } => CarriedGeneratedFile { file: facts.file, crate_targets: facts.crate_targets }
-  })
-}
-
-fn generated_fragment_edges(source: GeneratedFragmentSource, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  match source {
-    ScannedGeneratedBlob { file } => emitted_inline_path_edges(file: file, module_basenames: module_basenames)
-    CarriedGeneratedFile { file, crate_targets } =>
-      inline_path_edges_from_targets(targets: crate_targets, from: rust_emitted_module_basename(path: file.path), module_basenames: module_basenames)
+fn generated_rust_module(name: String, fragment: gunbc.rust_emitted_edge.RustFragment) -> ModuleEmission {
+  ModuleEmission {
+    file: v1.std.core.TextFile { path: rust_module_emit_path(module_name: name), content: fragment.text },
+    references: gunbc.rust_emitted_edge.carried_references(from: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: name), fragment: fragment),
+    emitted_edges: [],
+    module_refusals: []
   }
 }
 
-fn emitted_fragment_edges(emissions: List<ModuleEmission>, generated_files: List<GeneratedFragmentSource>, module_basenames: Map<String, Bool>) -> List<gunbc.rust_emitted_edge.EmittedEdge> {
-  let from_published = emissions |> flat_map(e => inline_path_edges_from_targets(targets: e.fragment_crate_targets, from: rust_emitted_module_basename(path: e.file.path), module_basenames: module_basenames))
-  let from_generated = generated_files |> flat_map(s => generated_fragment_edges(source: s, module_basenames: module_basenames))
-  concat(from_published, from_generated)
+fn scanned_module_references(file: v1.std.core.TextFile) -> gunbc.rust_emitted_edge.ModuleReferences {
+  gunbc.rust_emitted_edge.scanned_references(from: rust_emitted_module_basename(path: file.path), content: file.content)
 }
 
 fn rust_module_emit_path(module_name: String) -> String {
@@ -1582,8 +1477,8 @@ fn stage0_package_name_to_crate_ident(package_name: String) -> String {
   replace(package_name, "-", "_")
 }
 
-fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
-  gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
+fn stage0_host_shell_partition_reexport_block(item_attr: String, host_dependencies: List<String>) -> String {
+  host_dependencies
     |> map(pkg => concat(item_attr, "pub use ", stage0_package_name_to_crate_ident(package_name: pkg), "::*;"))
     |> join(separator: "\n")
 }
@@ -1766,20 +1661,13 @@ fn collect_value_ref_names(n: v1.std.core.Node, source_indices: Map<String, v1.s
   collect_value_ref_occurrences(n: n, source_indices: source_indices, type_summaries: type_summaries, variant_to_enum: variant_to_enum) |> map(e => e.name)
 }
 
-type ItemTypeSurface {
-  names: List<String>
-  occurrences: List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence>
-  signature_occurrences: List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence>
-}
-
 type ItemTypeSurfaceRow {
   item: v1.std.core.Node
   names: List<String>
   occurrences: List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence>
-  signature_occurrences: List<v1.compiler.infer_emit_info.TypeSurfaceOccurrence>
 }
 
-fn collect_item_type_surface(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ItemTypeSurface {
+fn collect_item_type_surface(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ItemTypeSurfaceRow {
   let from_ann = match item.type_annotation {
     Present { value: t } => v1.compiler.infer_emit_info.collect_type_node_import_surface_occurrences(n: t, applied_argument: false, source_indices: source_indices)
     Absent => []
@@ -1803,7 +1691,7 @@ fn collect_item_type_surface(item: v1.std.core.Node, source_indices: Map<String,
     )
   )
   let shared_occurrences = concat(from_ann, concat(param_walks |> flat_map(w => w), concat(from_inferred, use_walks |> flat_map(w => w))))
-  { names: names, occurrences: shared_occurrences, signature_occurrences: concat(from_ann, param_walks |> flat_map(w => w)) }
+  ItemTypeSurfaceRow { item: item, names: names, occurrences: shared_occurrences }
 }
 
 fn collect_item_type_surface_names(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
@@ -1929,29 +1817,6 @@ fn reference_is_host_realized_builtin(name: String) -> Bool {
   v1.compiler.infer_method.infer_builtin_call_type(name: name) != none || std.types.is_container_type(name: name)
 }
 
-fn rust_code_outside_string_literals(s: String) -> String {
-  replace(replace(s, "\\\\", " "), "\\\"", " ")
-    |> split(delimiter: "\"")
-    |> enumerate
-    |> filter(pair => pair.first % 2 == 0)
-    |> map(pair => pair.second)
-    |> join(separator: " ")
-}
-
-fn rust_qualified_segments_marked(s: String) -> String {
-  replace(s, "::", " @")
-}
-
-fn rust_identifier_tokens(s: String) -> List<String> {
-  let spaced = replace(replace(replace(replace(replace(replace(replace(replace(replace(s,
-    "<", " "), ">", " "), ",", " "), "(", " "), ")", " "), "[", " "), "]", " "), "&", " "), ":", " ")
-  let unpunctuated = replace(replace(replace(replace(replace(replace(replace(replace(replace(spaced,
-    ";", " "), "\{", " "), "\}", " "), ".", " "), "=", " "), "\n", " "), "\t", " "), "\r", " "), "*", " ")
-  let untokened = replace(replace(replace(replace(replace(unpunctuated,
-    "!", " "), "?", " "), "|", " "), "+", " "), "#", " ")
-  untokened |> split(delimiter: " ") |> map(t => std.algebra.trim(t)) |> filter(t => t != "")
-}
-
 fn local_coproduct_variant_names(items: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   items
     |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
@@ -2029,82 +1894,19 @@ fn reference_derived_census(rows: List<gunbc.namespace_cut.reference_derived_can
     f: (acc, r) =>
       match r.disposition {
         gunbc.namespace_cut.reference_derived_candidate.CandidateSurvived { provider_module: _ } =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived + 1,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
+          with(acc, { candidates: acc.candidates + 1, survived: acc.survived + 1 })
         gunbc.namespace_cut.reference_derived_candidate.CandidateOwnModule =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module + 1,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
+          with(acc, { candidates: acc.candidates + 1, own_module: acc.own_module + 1 })
         gunbc.namespace_cut.reference_derived_candidate.CandidateVariantDelegatedToParent { parent_enum: _ } =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent + 1,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
+          with(acc, { candidates: acc.candidates + 1, variant_delegated_to_parent: acc.variant_delegated_to_parent + 1 })
         gunbc.namespace_cut.reference_derived_candidate.CandidateVariantParentUnresolved =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved + 1,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
+          with(acc, { candidates: acc.candidates + 1, variant_parent_unresolved: acc.variant_parent_unresolved + 1 })
         gunbc.namespace_cut.reference_derived_candidate.CandidateRegistryAbsent =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent + 1,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed
-          }
+          with(acc, { candidates: acc.candidates + 1, registry_absent: acc.registry_absent + 1 })
         gunbc.namespace_cut.reference_derived_candidate.CandidateLeafAmbiguous =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous + 1,
-            export_proof_failed: acc.export_proof_failed
-          }
+          with(acc, { candidates: acc.candidates + 1, leaf_ambiguous: acc.leaf_ambiguous + 1 })
         gunbc.namespace_cut.reference_derived_candidate.CandidateExportProofFailed { provider_module: _ } =>
-          ReferenceDerivedCensus {
-            candidates: acc.candidates + 1,
-            survived: acc.survived,
-            own_module: acc.own_module,
-            variant_delegated_to_parent: acc.variant_delegated_to_parent,
-            variant_parent_unresolved: acc.variant_parent_unresolved,
-            registry_absent: acc.registry_absent,
-            leaf_ambiguous: acc.leaf_ambiguous,
-            export_proof_failed: acc.export_proof_failed + 1
-          }
+          with(acc, { candidates: acc.candidates + 1, export_proof_failed: acc.export_proof_failed + 1 })
       }
   )
 }
@@ -2132,16 +1934,31 @@ fn signature_type_reference_nodes(n: v1.std.core.Node, source_indices: Map<Strin
   concat([n], n.children |> flat_map(ch => signature_type_reference_nodes(n: if applied { ch } else { v1.compiler.infer_types.child_type_node(ch: ch) }, source_indices: source_indices)))
 }
 
-fn signature_surface_occurrences(rows: List<ItemTypeSurfaceRow>) -> List<ReferenceDerivedNameOccurrence> {
-  rows |> flat_map(row =>
-    row.signature_occurrences |> flat_map(o =>
-      match o.span {
-        Present { value: sp } =>
-          if o.name == "" || string_contains(s: o.name, pattern: ".") || sp.file != row.item.span.file || sp.end <= sp.start { [] } else { [reference_derived_name_occurrence(name: o.name, span: sp)] }
-        Absent => []
-      }
-    )
-  )
+fn authored_type_occurrences(tm: v1.compiler.infer_items.TypedModule, type_names: Map<String, Bool>) -> List<ReferenceDerivedNameOccurrence> {
+  match tm.occurrence_transport {
+    Absent => []
+    Present { value: transport } =>
+      let imported = v1.std.core.module_imports(n: tm.module) |> flat_map(imp => imp.children) |> flat_map(n =>
+        match std.occurrence_identity.authored_occurrence_of(identity: n.occurrence_identity) {
+          Present { value: id } => [id]
+          Absent => []
+        }
+      )
+      let empty: Map<Int, Bool> = empty_map()
+      let roots = transport.references |> fold(init: empty, f: (acc, r) =>
+        if r.category == std.occurrence_identity.TypeOccurrence && !(imported |> any(id => id == r.occurrence)) {
+          map_insert(acc, r.occurrence.value, true)
+        } else { acc }
+      )
+      transport.index.entries |> flat_map(entry =>
+        let site = entry.projection
+        if !v1.compiler.infer_types.emit_map_has(m: type_names, key: site.authored_name) || site.diagnostic_span.file != tm.module.span.file {
+          []
+        } else if map_get(roots, site.occurrence.value) != none || (entry.containment.ancestors |> any(id => map_get(roots, id.value) != none)) {
+          [reference_derived_name_occurrence(name: site.authored_name, span: site.diagnostic_span)]
+        } else { [] }
+      )
+  }
 }
 
 fn registry_row_is_type_declared_in(info: v1.compiler.infer_items.ItemInfo, module_name: String) -> Bool {
@@ -2150,8 +1967,7 @@ fn registry_row_is_type_declared_in(info: v1.compiler.infer_items.ItemInfo, modu
 
 type ModuleEmission {
   file: v1.std.core.TextFile
-  fragment_crate_targets: List<String>,
-  reference_rows: List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow>
+  references: gunbc.rust_emitted_edge.ModuleReferences
   emitted_edges: List<gunbc.rust_emitted_edge.EmittedEdge>
   module_refusals: List<v1.std.core.ErrorNode>
 }
@@ -2177,7 +1993,7 @@ fn rust_use_line_edges_surviving(edges: List<gunbc.rust_emitted_edge.EmittedEdge
     |> filter(rest => rest != "")
     |> map(rest => match rest |> split(delimiter: "::") |> first { Present { value: m } => m  Absent => "" })
     |> fold(init: empty_map(), f: (acc, m) => map_insert(acc, m, true))
-  edges |> filter(e => gunbc.rust_emitted_edge.emitted_edge_target_module(edge: e) |> all(m => v1.compiler.infer_types.emit_map_has(m: named, key: m)))
+  edges |> filter(e => v1.compiler.infer_types.emit_map_has(m: named, key: e.to))
 }
 
 fn rust_use_crate_marker(line: String) -> String {
@@ -2429,23 +2245,14 @@ fn typed_closure_includes_module_filename(typed_modules: List<v1.compiler.infer_
 
 fn emit_prelude(module_name: String) -> String {
   let edges = gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: gunbc.rust_emitted_edge.module_to_filename(name: module_name))
-  let runtime_modules = edges |> flat_map(edge => match edge.provenance {
-    gunbc.rust_emitted_edge.RuntimePrelude => gunbc.rust_emitted_edge.emitted_edge_target_module(edge: edge)
-    _ => []
-  })
-  let has_facade = edges |> any(edge => match edge.provenance {
-    gunbc.rust_emitted_edge.ReexportFacade => true
-    _ => false
-  })
+  let runtime_modules = edges |> map(edge => edge.to)
   let runtime_trait_uses = runtime_modules |> map(rt => concat("use crate::", rt, "::\{VecCompat, VecJoin\};\n")) |> join(separator: "")
   let runtime_module_uses = runtime_modules |> map(rt => concat("use crate::", rt, ";")) |> join(separator: "\n")
-  let base = concat(
+  concat(
     "use im::\{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec\};\n",
     runtime_trait_uses,
     "use std::rc::Rc;\n",
     runtime_module_uses)
-  let wrapper_use = if has_facade { "\nuse crate::NonEmptyVec;\nuse crate::NonEmptyBTreeSet;" } else { "" }
-  concat(base, wrapper_use)
 }
 
 fn emit_non_empty_wrappers() -> String {
@@ -2673,17 +2480,16 @@ fn emit_rust_field_definition(authored: String, final_ty: String, rename_attr: S
 }
 
 fn find_shared_enum_fields(children: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv) -> List<String> {
-  let fielded = children |> filter(child =>
-    child.children |> count > 0
-      && !variant_is_synthetic_positional_payload(fields: child.children, source_indices: env.source_indices)
-  )
-  if fielded |> count == 0 { return [] }
-  let first_fields = match fielded |> first {
+  if children |> any(child =>
+    child.children |> count == 0
+      || variant_is_synthetic_positional_payload(fields: child.children, source_indices: env.source_indices)
+  ) { return [] }
+  let first_fields = match children |> first {
     Present { value: v } => v.children |> map(f => v1.compiler.infer_env.authored_name(env: env, node: f))
     Absent => []
   }
   first_fields |> filter(fname =>
-    fielded |> all(variant =>
+    children |> all(variant =>
       variant.children |> any(f => v1.compiler.infer_env.authored_name(env: env, node: f) == fname)
     )
   )
@@ -3298,14 +3104,7 @@ fn v1_fn_bound_sweep_round(
   match state.current |> first {
     Absent => state
     Present { value: head } =>
-      let stepped = BoundFixpointSweep {
-        table: state.table,
-        current: state.current |> skip(1),
-        next: state.next,
-        recomputations: state.recomputations,
-        traversals: state.traversals + 1,
-        visits: state.visits
-      }
+      let stepped = with(state, { current: state.current |> skip(1), traversals: state.traversals + 1 })
       match map_get(callers, head) {
         Absent => v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: stepped)
         Present { value: caller } =>
@@ -3313,14 +3112,10 @@ fn v1_fn_bound_sweep_round(
             Present { value: v } => v
             Absent => 0
           }
-          let visited = BoundFixpointSweep {
-            table: stepped.table,
-            current: stepped.current,
-            next: stepped.next,
+          let visited = with(stepped, {
             recomputations: stepped.recomputations + 1,
-            traversals: stepped.traversals,
             visits: map_insert(stepped.visits, head, prior_visits + 1)
-          }
+          })
           let forwarded = v1_fn_bound_forwarded_for_caller(caller: caller, callee_bounds: visited.table)
           let existing = match map_get(visited.table, head) {
             Present { value: e } => e
@@ -3330,14 +3125,7 @@ fn v1_fn_bound_sweep_round(
           if (merged |> count) == (existing |> count) {
             v1_fn_bound_sweep_round(callers: callers, consumers: consumers, ranks: ranks, state: visited)
           } else {
-            let grew = BoundFixpointSweep {
-              table: map_insert(visited.table, head, merged),
-              current: visited.current,
-              next: visited.next,
-              recomputations: visited.recomputations,
-              traversals: visited.traversals,
-              visits: visited.visits
-            }
+            let grew = with(visited, { table: map_insert(visited.table, head, merged) })
             let added = merged |> filter(m => !(existing |> any(e => e == m)))
             let scheduled = added |> fold(init: grew, f: (a2, param) =>
               let key = bound_param_reverse_key(callee_name: head, callee_param: param)
@@ -3368,14 +3156,7 @@ fn v1_fn_bound_sweep_loop(
       callers: callers,
       consumers: consumers,
       ranks: ranks,
-      state: BoundFixpointSweep {
-        table: state.table,
-        current: state.next,
-        next: [],
-        recomputations: state.recomputations,
-        traversals: state.traversals,
-        visits: state.visits
-      },
+      state: with(state, { current: state.next, next: [] }),
       fuel: fuel
     )
   }
@@ -3655,16 +3436,6 @@ fn rust_resource_use_type_spelling(n: v1.std.core.Node, rendered: String, source
         }
       }
     Absent => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
-  }
-}
-
-fn needs_reference_node(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  if n.connective != v1.std.core.NoConnective || n.children |> count > 0 {
-    true
-  } else {
-    let is_copy = is_rust_value_type(n: n, source_indices: source_indices)
-      || (v1.compiler.infer_types.is_product_type(n: n) && n.children |> count == 0)
-    is_copy == false
   }
 }
 
@@ -4018,16 +3789,7 @@ fn match_pattern_binds_erased(pattern: v1.std.core.MatchPattern) -> v1.std.core.
 }
 
 fn field_binding_with_pattern(field_binding: v1.std.core.Node, pattern: v1.std.core.MatchPattern) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: field_binding.occurrence_identity, name: field_binding.name, ident: field_binding.ident,
-    span: field_binding.span, ident_span: field_binding.ident_span, children: field_binding.children,
-    connective: field_binding.connective, params: field_binding.params, inferred: field_binding.inferred,
-    return_cardinality: field_binding.return_cardinality, uses: field_binding.uses, body: field_binding.body,
-    transport: field_binding.transport, properties: field_binding.properties, type_annotation: field_binding.type_annotation,
-    is_self_recursive: field_binding.is_self_recursive, has_non_tail_self_call: field_binding.has_non_tail_self_call,
-    match_pattern: Present { value: pattern }, module_item_kind: field_binding.module_item_kind,
-    declaration_marker: field_binding.declaration_marker, declaration: field_binding.declaration, expr_data: field_binding.expr_data
-  }
+  with(field_binding, { match_pattern: Present { value: pattern } })
 }
 
 fn rust_as_ref_let_is_irrefutable(pattern: v1.std.core.MatchPattern, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> Bool {
@@ -4128,18 +3890,6 @@ fn variant_parent_from_binding_kind(binding_kind: v1.std.core.VarBindingKind?) -
   }
 }
 
-fn apply_clone(expr: String) -> String {
-  v1.compiler.emit_core_support.apply_type_template1(template: v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).clone_value, arg0: expr)
-}
-
-fn apply_deref_clone(expr: String) -> String {
-  v1.compiler.emit_core_support.apply_type_template1(template: v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).deref_clone, arg0: expr)
-}
-
-fn apply_field_clone(expr: String, field: String) -> String {
-  v1.compiler.emit_core_support.apply_type_template2(template: v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).field_clone, arg0: expr, arg1: field)
-}
-
 fn clone_iterator_suffix() -> String {
   v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).clone_suffix
 }
@@ -4227,12 +3977,11 @@ type ValueRefRouting
   | ValueRefKeywordBool { leaf_name: String }
   | ValueRefNative { spelling: String }
   | ValueRefVariant { leaf_name: String, enum_name: String }
-  | ValueRefRoutingItem { resolved_name: String, name: String, lookup: v1.compiler.infer_items.ItemLookup }
+  | ValueRefRoutingItem { resolved_name: String, lookup: v1.compiler.infer_items.ItemLookup }
 
-fn classify_value_ref(texpr: v1.std.core.Node, module_name: String, binding_kind: v1.std.core.VarBindingKind?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, refs: v1.compiler.infer_emit_info.ValueRefIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ValueRefRouting {
-  let n = v1.std.core.expr_var_name_at(texpr: texpr, source_indices: source_indices)
-  let leaf_name = value_ref_qualified_leaf(name: n)
-  let variant_parent = effective_variant_parent(name: n, binding_kind: binding_kind, resolved_type: texpr.inferred, refs: refs, source_indices: source_indices)
+fn classify_value_ref(name: String, resolved_type: v1.std.core.InferredNode?, module_name: String, binding_kind: v1.std.core.VarBindingKind?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, refs: v1.compiler.infer_emit_info.ValueRefIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ValueRefRouting {
+  let leaf_name = value_ref_qualified_leaf(name: name)
+  let variant_parent = effective_variant_parent(name: name, binding_kind: binding_kind, resolved_type: resolved_type, refs: refs, source_indices: source_indices)
   if (leaf_name == "none" || leaf_name == "None") && variant_parent == none {
     ValueRefKeywordNone
   } else if leaf_name == "true" || leaf_name == "false" {
@@ -4243,8 +3992,8 @@ fn classify_value_ref(texpr: v1.std.core.Node, module_name: String, binding_kind
       Absent => match variant_parent {
         Present { value: enum_name } => ValueRefVariant { leaf_name: leaf_name, enum_name: enum_name }
         Absent =>
-          let resolved_name = value_ref_normalize_self_module(name: n, module_name: module_name)
-          ValueRefRoutingItem { resolved_name: resolved_name, name: n, lookup: lookup_item_for_value_ref(resolved_name: resolved_name, self_module: module_name, binding_kind: binding_kind, registry: registry, refs: refs) }
+          let resolved_name = value_ref_normalize_self_module(name: name, module_name: module_name)
+          ValueRefRoutingItem { resolved_name: resolved_name, lookup: lookup_item_for_value_ref(resolved_name: resolved_name, self_module: module_name, binding_kind: binding_kind, registry: registry, refs: refs) }
       }
     }
   }
@@ -4334,37 +4083,6 @@ fn item_forbids_deserialize(item: v1.std.core.Node, emit_info: v1.compiler.infer
   }
 }
 
-fn type_needs_rc(type_node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  type_needs_rc_seen(type_node: type_node, seen: empty_map(), source_indices: source_indices)
-}
-
-fn type_needs_rc_seen(type_node: v1.std.core.Node, seen: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  let normed = v1.compiler.infer_types.normalize_access_type_node(n: type_node)
-  let is_product = v1.compiler.infer_types.is_product_type(n: normed)
-  let is_coproduct = v1.compiler.infer_types.is_coproduct_type(n: normed)
-  if is_product {
-    true
-  } else if is_coproduct {
-    normed.children |> any(child => child.children |> count > 0)
-  } else {
-    let canonical = v1.std.core.authored_name_at(source_indices: source_indices, node: normed)
-    if normed.inferred != none {
-      let next_seen = if canonical == "" { seen } else { map_insert(seen, canonical, true) }
-      type_needs_rc_seen(type_node: v1.compiler.infer_types.resolved_type(n: normed), seen: next_seen, source_indices: source_indices)
-    } else if canonical != "" && v1.compiler.infer_types.emit_map_has(m: seen, key: canonical) {
-      false
-    } else {
-      let next_seen = if canonical == "" { seen } else { map_insert(seen, canonical, true) }
-      let has_structure = normed.connective != v1.std.core.NoConnective
-      if !has_structure && normed.children |> count == 0 {
-        false
-      } else {
-        type_needs_rc_seen(type_node: normed, seen: next_seen, source_indices: source_indices)
-      }
-    }
-  }
-}
-
 fn rust_runtime_bridge_passes_receiver_by_ref(function_name: String) -> Bool {
   match extdeps.languages.rust.emit.rust_host_bridge_by_runtime_name(runtime_name: function_name) {
     Present { value: shape } => shape.passes_by_ref
@@ -4401,10 +4119,6 @@ fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> Bool {
     Present { value: shape } => shape.wraps_result
     Absent => false
   }
-}
-
-fn rust_plain_call_emits_as_runtime_bridge(func: String, callee_is_function_value: Bool) -> Bool {
-  callee_is_function_value == false && extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: func)
 }
 
 fn call_semantics_is_function_value(cs: v1.std.core.CallSemantics?) -> Bool {
@@ -4741,25 +4455,37 @@ fn callee_typed_params(callee: v1.compiler.infer_items.ItemInfo, emit_info: v1.c
   }
 }
 
-fn fill_default_args(ordered: List<v1.std.core.Node>, callee: v1.compiler.infer_items.ItemInfo?, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<v1.std.core.Node> {
-  match callee {
-    Present { value: info } =>
-      let provided_names = ordered |> map(a => match v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices) { Present { value: n } => n  Absent => "" })
-      let missing_with_defaults = callee_typed_params(callee: info, emit_info: emit_info) |> filter(p =>
-        let is_provided = provided_names |> any(n => n == v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices))
-        if is_provided { false }
-        else { v1.std.core.param_node_default_value(n: p) != none }
-      )
-      let default_args = missing_with_defaults |> map(p =>
-        v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: v1.std.core.param_node_name_at(n: p, source_indices: scope.type_env.source_indices) }, value: v1.std.core.param_node_default_value(n: p).value, span: p.span, name_span: p.span)
-      )
-      concat(ordered, default_args)
-    Absent => ordered
+fn service_typed_params(op_params: List<v1.std.core.Node>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<v1.std.core.Node> {
+  op_params |> map(p =>
+    match std.occurrence_identity.authored_occurrence_of(identity: p.occurrence_identity) {
+      Present { value: id } =>
+        match map_get(emit_info.service_default_params, id.value) {
+          Present { value: typed } => typed
+          Absent => p
+        }
+      Absent => p
+    }
+  )
+}
+
+fn default_arg(p: v1.std.core.Node, name: String) -> List<v1.std.core.Node> {
+  match v1.std.core.param_node_default_value(n: p) {
+    Present { value: value } => [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: name }, value: value, span: p.span, name_span: p.span)]
+    Absent => []
   }
 }
 
-fn fill_op_default_args(ordered: List<v1.std.core.Node>, op_params: List<v1.std.core.Node>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<v1.std.core.Node> {
-  let si = scope.type_env.source_indices
+fn fill_default_args(ordered: List<v1.std.core.Node>, params: List<v1.std.core.Node>, si: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
+  if (params |> count) == 0 { return ordered }
+  let provided_names = ordered |> map(a => match v1.std.core.arg_name_at(n: a, source_indices: si) { Present { value: n } => n  Absent => "" })
+  let defaults = params |> flat_map(p =>
+    let pname = v1.std.core.param_node_name_at(n: p, source_indices: si)
+    if provided_names |> any(n => n == pname) { [] } else { default_arg(p: p, name: pname) }
+  )
+  concat(ordered, defaults)
+}
+
+fn fill_op_default_args(ordered: List<v1.std.core.Node>, op_params: List<v1.std.core.Node>, si: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
   let arg_map = ordered |> fold(init: empty_map(), f: (acc, a) =>
     match v1.std.core.arg_name_at(n: a, source_indices: si) {
       Present { value: n } => map_insert(acc, n, a)
@@ -4772,9 +4498,7 @@ fn fill_op_default_args(ordered: List<v1.std.core.Node>, op_params: List<v1.std.
     match map_get(arg_map, pname) {
       Present { value: arg } => [arg]
       Absent =>
-        if v1.std.core.param_node_default_value(n: p) != none {
-          [v1.std.core.make_arg_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: Present { value: pname }, value: v1.std.core.param_node_default_value(n: p).value, span: p.span, name_span: p.span)]
-        } else { [] }
+        default_arg(p: p, name: pname)
     }
   )
   concat(named_ordered, unnamed_args)
@@ -4872,8 +4596,9 @@ fn rust_fold_safe_acc_type(acc_type_str: String) -> String {
   if acc_type_str == "Rc<Vec<()>>" || acc_type_str == "Vec<()>" || acc_type_str == "Option<()>" { "_" } else { acc_type_str }
 }
 
-fn rust_expr_reaches_awaited_call(n: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+fn rust_callback_needs_loop(keep_returns: Bool, n: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   let here = match n.expr_data {
+    v1.std.core.ExprReturn => keep_returns
     v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
       match v1.std.core.call_semantics_target(cs: cs) {
         v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
@@ -4891,7 +4616,7 @@ fn rust_expr_reaches_awaited_call(n: v1.std.core.Node, registry: Map<String, v1.
       }
     _ => false
   }
-  here || n.children |> any(c => rust_expr_reaches_awaited_call(n: c, registry: registry, source_indices: source_indices))
+  here || n.children |> any(c => rust_callback_needs_loop(keep_returns: keep_returns, n: c, registry: registry, source_indices: source_indices))
 }
 
 fn fold_lambda_element_unused(lambda_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
@@ -5819,45 +5544,53 @@ fn plain_shared_struct_literal_name(lit: v1.std.core.Node, scope: v1.compiler.in
   }
 }
 
-fn dying_rb_temp(field_index: Int, inner_index: Int) -> String {
-  concat("__rb_", v1.compiler.emit_core_support.to_string(value: field_index), "_", v1.compiler.emit_core_support.to_string(value: inner_index))
+fn dying_field_value(shape: DyingLitShape) -> String {
+  match shape {
+    DyingPlain { stored } => stored
+    DyingNested { struct_name, inits } =>
+      let fields = inits |> map(field => concat(v1.compiler.emit_core_support.emit_ident(name: field.name, target: v1.compiler.artifact.Rust), ": ", field.stored))
+      concat(struct_name, " \{ ", fields |> join(separator: ", "), " \}")
+  }
 }
 
-fn dying_inner_literal(struct_name: String, inits: List<DyingLitInit>, field_index: Int) -> String {
-  let rendered = inits |> enumerate |> map(np => concat(v1.compiler.emit_core_support.emit_ident(name: np.second.name, target: v1.compiler.artifact.Rust), ": ", dying_rb_temp(field_index: field_index, inner_index: np.first)))
-  rust_shared_wrap_ctor(inner_expr: concat(struct_name, " \{ ", rendered |> join(separator: ", "), " \}"))
+fn dying_field_temp(index: Int) -> String {
+  concat("__rb_", v1.compiler.emit_core_support.to_string(value: index))
+}
+
+fn dying_replace(slot: String, value: String) -> String {
+  concat("match Rc::get_mut(&mut ", slot, ") \{ Some(__rb_p) => *__rb_p = ", value, ", None => ", slot, " = ", rust_shared_wrap_ctor(inner_expr: value), ", \}")
 }
 
 fn emit_dying_base_literal(plan: DyingLitPlan, base_param: String) -> String {
+  let base = v1.compiler.emit_core_support.emit_ident(name: base_param, target: v1.compiler.artifact.Rust)
+  let nested = plan.fields |> any(f => match f.shape { DyingPlain { stored: _ } => false  DyingNested { struct_name: _, inits: _ } => true })
   let indexed = plan.fields |> enumerate
-  let temp_lets = indexed |> flat_map(pair =>
-    match pair.second.shape {
-      DyingPlain { stored: stored } =>
-        [concat("let ", dying_rb_temp(field_index: pair.first, inner_index: 0), " = ", stored, ";")]
-      DyingNested { struct_name: _, inits: inits } =>
-        inits |> enumerate |> map(ip => concat("let ", dying_rb_temp(field_index: pair.first, inner_index: ip.first), " = ", ip.second.stored, ";"))
-    }
-  )
   let fresh_fields = indexed |> map(pair =>
-    let fld = pair.second
-    let value = match fld.shape {
-      DyingPlain { stored: _ } => dying_rb_temp(field_index: pair.first, inner_index: 0)
-      DyingNested { struct_name: sn, inits: inits } => dying_inner_literal(struct_name: sn, inits: inits, field_index: pair.first)
-    }
-    concat(v1.compiler.emit_core_support.emit_ident(name: fld.name, target: v1.compiler.artifact.Rust), ": ", value)
+    let name = v1.compiler.emit_core_support.emit_ident(name: pair.second.name, target: v1.compiler.artifact.Rust)
+    let value = if nested {
+      let temp = dying_field_temp(index: pair.first)
+      match pair.second.shape {
+        DyingPlain { stored: _ } => temp
+        DyingNested { struct_name: _, inits: _ } => rust_shared_wrap_ctor(inner_expr: temp)
+      }
+    } else { dying_field_value(shape: pair.second.shape) }
+    concat(name, ": ", value)
   )
-  let fresh = rust_shared_wrap_ctor(inner_expr: concat(plan.struct_name, " \{ ", fresh_fields |> join(separator: ", "), " \}"))
+  let fresh = concat(plan.struct_name, " \{ ", fresh_fields |> join(separator: ", "), " \}")
+  if !nested {
+    return concat("\{ let (__rb_next, mut __rb_h) = (", fresh, ", ", base, "); ", dying_replace(slot: "__rb_h", value: "__rb_next"), " __rb_h \}")
+  }
+  let temps = indexed |> map(pair => dying_field_temp(index: pair.first))
+  let values = plan.fields |> map(field => dying_field_value(shape: field.shape))
   let in_place = indexed |> map(pair =>
-    let fld = pair.second
-    let slot = concat("__rb_r.", v1.compiler.emit_core_support.emit_ident(name: fld.name, target: v1.compiler.artifact.Rust))
-    match fld.shape {
-      DyingPlain { stored: _ } => concat(slot, " = ", dying_rb_temp(field_index: pair.first, inner_index: 0), ";")
-      DyingNested { struct_name: sn, inits: inits } =>
-        let inner_assign = inits |> enumerate |> map(np => concat("__rb_c.", v1.compiler.emit_core_support.emit_ident(name: np.second.name, target: v1.compiler.artifact.Rust), " = ", dying_rb_temp(field_index: pair.first, inner_index: np.first), ";"))
-        concat("match Rc::get_mut(&mut ", slot, ") \{ Some(__rb_c) => \{ ", inner_assign |> join(separator: " "), " \} None => \{ ", slot, " = ", dying_inner_literal(struct_name: sn, inits: inits, field_index: pair.first), "; \} \}")
+    let slot = concat("__rb_r.", v1.compiler.emit_core_support.emit_ident(name: pair.second.name, target: v1.compiler.artifact.Rust))
+    let temp = dying_field_temp(index: pair.first)
+    match pair.second.shape {
+      DyingPlain { stored: _ } => concat(slot, " = ", temp, ";")
+      DyingNested { struct_name: _, inits: _ } => dying_replace(slot: slot, value: temp)
     }
   )
-  concat("\{ ", temp_lets |> join(separator: " "), " let mut __rb_h = ", v1.compiler.emit_core_support.emit_ident(name: base_param, target: v1.compiler.artifact.Rust), "; match Rc::get_mut(&mut __rb_h) \{ Some(__rb_r) => \{ ", in_place |> join(separator: " "), " \} None => \{ __rb_h = ", fresh, "; \} \} __rb_h \}")
+  concat("\{ let (", temps |> join(separator: ", "), ", mut __rb_h) = (", values |> join(separator: ", "), ", ", base, "); match Rc::get_mut(&mut __rb_h) \{ Some(__rb_r) => \{ ", in_place |> join(separator: " "), " \} None => __rb_h = ", rust_shared_wrap_ctor(inner_expr: fresh), ", \} __rb_h \}")
 }
 
 fn rust_zero_value(type_name: String) -> String? {
@@ -6623,28 +6356,9 @@ fn emit_cargo_features_section(features: List<extdeps.rust.cargo.CargoFeature>) 
   }
 }
 
-fn cli_dispatch_field_type(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, field: String) -> String {
-  match gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_operands(sub: sub) |> filter(o => o.field == field) |> first {
-    Present { value: operand } => match operand.arity {
-      CliExactlyOneOperand => "String"
-      CliOneOrMoreOperands => "Vec<String>"
-    }
-    Absent => match gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_options(sub: sub) |> filter(o => o.field == field) |> first {
-      Present { value: opt } => cli_option_rust_type(opt: opt)
-      Absent => "compile_error!(\"REFUSED: generated CLI dispatch field has no modeled type\")"
-    }
-  }
-}
-
-fn emit_cli_dispatch_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
-  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
-  concat("    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> !;\n")
-}
-
 fn emit_candidate_cli_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
+  let params = fields |> map(field => concat(field, ": ", gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
   match cli_dispatch_host_boundary_template(method: method) {
     Present { value: _ } => emit_candidate_host_boundary_delegation(sub: sub, method: method)
     Absent => match method {
@@ -6656,7 +6370,7 @@ fn emit_candidate_cli_host_method(sub: gunbc.cli_dispatch_surface.CliSubcommandR
 
 fn emit_candidate_host_boundary_delegation(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   concat(
     "    fn ", method, "(\n",
     "        &self,\n",
@@ -6671,7 +6385,7 @@ fn emit_candidate_host_boundary_delegation(sub: gunbc.cli_dispatch_surface.CliSu
 
 fn emit_stage0_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let request_fields = fields |> map(field => concat("            ", concat(field, ",\n"))) |> join(separator: "")
   concat(
     "pub fn ", method, "_host_body(\n",
@@ -6745,7 +6459,7 @@ fn run_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomman
   if slot == "@host.dry_run" {
     "        host.dry_run,\n"
   } else {
-    let ty = cli_dispatch_field_type(sub: sub, field: slot)
+    let ty = gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: slot)
     let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
     if bound {
       host_body_argument_text(ty: ty, field: slot, passing: if ty == "bool" { "by_value" } else { "by_reference" })
@@ -6757,7 +6471,7 @@ fn run_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcomman
 
 fn emit_run_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let call_args = run_verb_host_body_argument_slots() |> map(slot => run_verb_host_body_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
   concat(
     "pub fn ", method, "_host_body(\n",
@@ -6813,7 +6527,7 @@ fn identity_verb_host_body_argument_slots(method: String) -> List<String> {
 }
 
 fn identity_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String, slot: String) -> String {
-  let ty = cli_dispatch_field_type(sub: sub, field: slot)
+  let ty = gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: slot)
   let bound = (gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub) |> filter(name => name == slot) |> count) > 0
   if !bound {
     concat("        compile_error!(\"REFUSED: identity verb host body slot names a field the row does not bind: ", concat(slot, "\"),\n"))
@@ -6829,7 +6543,7 @@ fn identity_verb_host_body_slot_argument(sub: gunbc.cli_dispatch_surface.CliSubc
 
 fn emit_identity_verb_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let call_args = identity_verb_host_body_argument_slots(method: method) |> map(slot => identity_verb_host_body_slot_argument(sub: sub, method: method, slot: slot)) |> join(separator: "")
   match identity_verb_derivation_path(method: method) {
     Present { value: derivation } => match identity_verb_print_form(method: method) {
@@ -6908,7 +6622,7 @@ fn test_producer_kernel_option_text(sub: gunbc.cli_dispatch_surface.CliSubcomman
 
 fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, method: String) -> String {
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let param_fields = fields |> map(field => concat("    ", concat(field, concat(": ", concat(gunbc.cli_dispatch_surface.cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
   let route_args = ["local", "host"] |> map(slot => test_producer_route_slot_argument(sub: sub, slot: slot)) |> join(separator: "")
   let kernel_options = test_producer_kernel_option_slots(method: method) |> map(slot => test_producer_kernel_option_text(sub: sub, slot: slot)) |> join(separator: "")
   match test_producer_kernel_path(method: method) {
@@ -6930,7 +6644,7 @@ fn emit_test_producer_host_boundary_function(sub: gunbc.cli_dispatch_surface.Cli
 }
 
 fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
-  gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
+  gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match gunbc.cli_dispatch_surface.cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => match cli_dispatch_host_boundary_template(method: method) {
       Present { value: template } => [emit_host_boundary_function(sub: sub, method: method, template: template)]
       Absent => []
@@ -7051,7 +6765,7 @@ fn emit_local_compile_host_body() -> String {
 }
 
 fn emit_candidate_cli_host(crate_name: String) -> String {
-  let methods = gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
+  let methods = gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands() |> flat_map(sub => match gunbc.cli_dispatch_surface.cli_dispatch_host_method_name(sub: sub) {
     Present { value: method } => [emit_candidate_cli_host_method(sub: sub, method: method)]
     Absent => []
   }) |> join(separator: "")
@@ -7060,90 +6774,6 @@ fn emit_candidate_cli_host(crate_name: String) -> String {
     "impl ", crate_name, "::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliHost {\n",
     methods,
     "}\n\n")
-}
-
-fn cli_dispatch_host_method_name(sub: gunbc.cli_dispatch_surface.CliSubcommandRow) -> String? {
-  match sub.realization {
-    gunbc.cli_dispatch_surface.CliRetainedHostKernel => Present { value: "retained_host_kernel" }
-    gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol } => Present { value: symbol }
-    gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer => Present { value: "invoke_bound_target_producer" }
-    gunbc.cli_dispatch_surface.CliRefusesUnwired { successor: _ } => none
-    gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation: _ } => none
-    gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding: _ } => none
-  }
-}
-
-fn emit_generated_dispatch_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, crate_name: String, executor_name: String) -> DispatchArmFacts {
-  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let binds = fields |> join(separator: ", ")
-  let call_args = fields |> join(separator: ", ")
-  match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => DispatchArmFacts {
-      text: concat(
-        "        (Commands::", sub.variant, if binds == "" { "" } else { concat(" { ", binds, " }") }, ", _)" ,
-        " => ", executor_name, ".", method, "(", call_args, "),"),
-      crate_targets: [] }
-    Absent => match sub.realization {
-      gunbc.cli_dispatch_surface.CliRefusesUnwired { successor } => DispatchArmFacts {
-        text: concat(
-          "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: ", successor, " is not wired\"); std::process::exit(2); },"),
-        crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliKnownOperationNoRealization { operation } => DispatchArmFacts {
-        text: concat(
-          "        (Commands::", sub.variant, " { .. }, _) => { eprintln!(\"REFUSED: known operation, no realization: ", operation.module_path, ".", operation.decl_name, "\"); std::process::exit(2); },"),
-        crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliInvokesBootstrapDagOperation { binding } => emit_bootstrap_dag_operation_match_arm(sub: sub, binding: binding, crate_name: crate_name)
-      gunbc.cli_dispatch_surface.CliRetainedHostKernel => DispatchArmFacts { text: "", crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliDelegatesToHostFn { symbol: _ } => DispatchArmFacts { text: "", crate_targets: [] }
-      gunbc.cli_dispatch_surface.CliInvokesBoundTargetProducer => DispatchArmFacts { text: "", crate_targets: [] }
-    }
-  }
-}
-
-fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows: List<gunbc.cli_dispatch_surface.CliSubcommandRow>, executor_name: String) -> GeneratedFileFacts {
-  let variants = rows |> map(sub => emit_modeled_subcommand_variant(sub: sub, depth: 0)) |> join(separator: "\n")
-  let host_methods = rows |> flat_map(sub => match cli_dispatch_host_method_name(sub: sub) {
-    Present { value: method } => [emit_cli_dispatch_host_method(sub: sub, method: method)]
-    Absent => []
-  }) |> join(separator: "")
-  let arm_facts = rows |> map(sub => emit_generated_dispatch_match_arm(sub: sub, crate_name: crate_name, executor_name: executor_name))
-  let arms = arm_facts |> map(a => a.text) |> join(separator: "\n")
-  let crate_targets = v1.compiler.emit_core_support.unique_strings(items: arm_facts |> flat_map(a => a.crate_targets))
-  GeneratedFileFacts {
-    file: v1.std.core.TextFile {
-      path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-      content: concat(
-        "// Generated by v1 compiler -- do not edit.\n",
-        "// Authority: gunbc.cli_dispatch_surface.\n\n",
-        "use clap::\{Parser, Subcommand};\n\n",
-        emit_cli_root_struct(binary_name: gunbc.cli_dispatch_surface.gunbc_cli_binary_name(), about: gunbc.cli_dispatch_surface.gunbc_cli_about(), public: true), "\n\n",
-        "#[derive(Subcommand)]\npub enum Commands {\n", variants, "\n}\n\n",
-        "pub trait CliDispatchHost {\n", host_methods, "}\n\n",
-        "pub fn dispatch<H: CliDispatchHost>(command: Commands, dry_run: bool, ", executor_name, ": &H) -> ! {\n    match (command, dry_run) {\n",
-        arms, "\n    }\n}\n")
-    },
-    crate_targets: crate_targets
-  }
-}
-
-fn emit_gunbc_cli_dispatch_generated_for_rows(crate_name: String, rows: List<gunbc.cli_dispatch_surface.CliSubcommandRow>) -> GeneratedFileFacts {
-  match extdeps.languages.rust.emit.fresh_rust_value_binding_name(
-    blocked: gunbc.cli_dispatch_surface.dispatch_local_binding_names(rows: rows),
-    prefix: gunbc.cli_dispatch_surface.gunbc_cli_dispatch_executor_binding_prefix()
-  ) {
-    Present { value: executor_name } => emit_gunbc_cli_dispatch_generated_with_executor_name(
-      crate_name: crate_name,
-      rows: rows,
-      executor_name: executor_name
-    )
-    Absent => GeneratedFileFacts {
-      file: v1.std.core.TextFile {
-        path: concat(rust_source_root(), "gunbc_cli_dispatch_generated", rust_source_ext()),
-        content: "compile_error!(\"REFUSED: generated CLI dispatch has no collision-free executor value binding\");\n",
-      },
-      crate_targets: []
-    }
-  }
 }
 
 data compiler_entry_driver_type_name: String = "CompilerEntryDriver"
@@ -7290,10 +6920,6 @@ fn select_pipeline_main(modules: List<v1.compiler.infer_items.TypedModule>, ingr
           else { unrecognised_pipeline_driver(d: d, reading: d.driver) }
       }
   }
-}
-
-fn emit_gunbc_cli_dispatch_generated(crate_name: String) -> GeneratedFileFacts {
-  emit_gunbc_cli_dispatch_generated_for_rows(crate_name: crate_name, rows: gunbc.cli_dispatch_surface.gunbc_cli_generated_dispatch_subcommands())
 }
 
 type NativeIngressRef {
@@ -7664,13 +7290,6 @@ fn native_ingress_startup_reading(descriptor: v1.std.core.Node, env: v1.compiler
         }
       }
     }
-  }
-}
-
-fn native_ingress_ref_reasons(reading: NativeIngressRefReading) -> List<String> {
-  match reading {
-    NativeIngressRefUnread { reason: why } => [why]
-    NativeIngressRefRead { reference: _, node: _ } => []
   }
 }
 
@@ -10255,139 +9874,6 @@ fn entry_point_absent_refusal_text(crate_name: String) -> String {
     " was emitted from a corpus that declares no compiler_pipeline_entry, so it is a library and there is nothing to run")
 }
 
-fn emit_cli_root_struct(binary_name: String, about: String, public: Bool) -> String {
-  let about_attr = if about != "" { concat(", about = \"", about, "\"") } else { "" }
-  let visibility = if public { "pub " } else { "" }
-  concat(
-    "#[derive(Parser)]\n",
-    "#[command(name = \"", binary_name, "\"", about_attr, ")]\n",
-    visibility, "struct Cli {\n",
-    "    #[command(subcommand)]\n",
-    "    ", visibility, "command: Commands,\n",
-    "    /// Run in dry-run mode (mock all service calls)\n",
-    "    #[arg(long, global = true)]\n",
-    "    ", visibility, "dry_run: bool,\n",
-    "}"
-  )
-}
-
-fn emit_modeled_subcommand_variant(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, depth: Int) -> String {
-  let doc_lines = sub.doc |> map(d => concat("/// ", d))
-  let doc_str = if doc_lines |> count == 0 {
-    ""
-  } else {
-    concat(doc_lines |> join(separator: concat("\n", v1.compiler.emit_core_support.make_indent(level: depth + 1))), "\n")
-  }
-  let emitted_operands = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_operands(sub: sub)
-  let emitted_options = gunbc.cli_dispatch_surface.cli_subcommand_generated_dispatch_options(sub: sub)
-  if (emitted_operands |> count == 0) && (emitted_options |> count == 0) {
-    concat(doc_str, v1.compiler.emit_core_support.make_indent(level: depth + 1), sub.variant, ",")
-  } else {
-    let operand_fields = emitted_operands |> map(operand => emit_modeled_operand_field(operand: operand, depth: depth + 2))
-    let option_fields = emitted_options |> map(opt => emit_modeled_option_field(opt: opt, depth: depth + 2))
-    let field_str = concat(operand_fields, option_fields) |> join(separator: "")
-    concat(
-      doc_str,
-      v1.compiler.emit_core_support.make_indent(level: depth + 1), sub.variant, " {\n",
-      field_str,
-      v1.compiler.emit_core_support.make_indent(level: depth + 1), "},")
-  }
-}
-
-fn emit_modeled_operand_field(operand: gunbc.cli_dispatch_surface.CliOperandRow, depth: Int) -> String {
-  let indent = v1.compiler.emit_core_support.make_indent(level: depth)
-  let doc_str = operand.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
-  match operand.arity {
-    CliExactlyOneOperand => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\")]\n", indent, operand.field, ": String,\n")
-    CliOneOrMoreOperands => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\", num_args = 1..)]\n", indent, operand.field, ": Vec<String>,\n")
-  }
-}
-
-fn emit_modeled_option_field(opt: gunbc.cli_dispatch_surface.CliOptionRow, depth: Int) -> String {
-  let indent = v1.compiler.emit_core_support.make_indent(level: depth)
-  let doc_str = opt.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
-  concat(
-    doc_str,
-    indent, "#[arg(", cli_option_arg_attribute_body(opt: opt), ")]\n",
-    indent, opt.field, ": ", cli_option_rust_type(opt: opt), ",\n")
-}
-
-fn cli_option_arg_attribute_body(opt: gunbc.cli_dispatch_surface.CliOptionRow) -> String {
-  let derived_long = replace(opt.field, "_", "-")
-  let long_part = if derived_long == opt.long {
-    "long"
-  } else {
-    concat("long = \"", opt.long, "\"")
-  }
-  match cli_option_default_literal(value: opt.value) {
-    Present { value: v } => concat(long_part, ", default_value = \"", v, "\"")
-    Absent => long_part
-  }
-}
-
-fn cli_option_default_literal(value: gunbc.cli_dispatch_surface.CliOptionValue) -> String? {
-  match value {
-    gunbc.cli_dispatch_surface.CliTextValue { text_default: d } => d
-    gunbc.cli_dispatch_surface.CliToggleValue => none
-    gunbc.cli_dispatch_surface.CliPortValue { port_default: d } => match d {
-      Present { value: p } => Present { value: v1.compiler.emit_core_support.to_string(value: p) }
-      Absent => none
-    }
-    gunbc.cli_dispatch_surface.CliMillisecondValue { millisecond_default: d } => match d {
-      Present { value: ms } => Present { value: v1.compiler.emit_core_support.to_string(value: std.measure.millisecond_count(m: ms)) }
-      Absent => none
-    }
-  }
-}
-
-fn cli_option_rust_type(opt: gunbc.cli_dispatch_surface.CliOptionRow) -> String {
-  let base = match opt.value {
-    gunbc.cli_dispatch_surface.CliTextValue => "String"
-    gunbc.cli_dispatch_surface.CliToggleValue => "bool"
-    gunbc.cli_dispatch_surface.CliPortValue => "u16"
-    gunbc.cli_dispatch_surface.CliMillisecondValue => "u64"
-  }
-  match opt.arity {
-    gunbc.cli_dispatch_surface.CliRequired => base
-    gunbc.cli_dispatch_surface.CliAtMostOne => v1.compiler.emit_core_support.apply_type_template1(template: extdeps.languages.rust.types.rust_optional_template, arg0: base)
-    gunbc.cli_dispatch_surface.CliRepeated => concat("Vec<", base, ">")
-  }
-}
-
-fn cli_dispatch_runtime_module() -> String {
-  "cli_run"
-}
-
-fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSubcommandRow, binding: gunbc.cli_dispatch_surface.CliBootstrapDagOperationBinding, crate_name: String) -> DispatchArmFacts {
-  let operation = gunbc.cli_dispatch_surface.admitted_bootstrap_operation_declaration(identity: binding.operation)
-  let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
-  let binds = fields |> join(separator: ", ")
-  let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
-  let public_args = concat(
-      binding.public_operands |> map(arg => concat("(\"", arg.parameter, "\".to_string(), ", arg.operand_field, ")")),
-      binding.public_options |> map(opt => concat("(\"", opt.parameter, "\".to_string(), ", opt.option_field, ")")),
-    )
-    |> join(separator: ", ")
-  let runtime_module = gunbc.rust_emitted_edge.module_to_filename(name: cli_dispatch_runtime_module())
-  match binding.execution_class {
-    gunbc.cli_dispatch_surface.BootstrapSuccessorOperation {} => if operation.field != std.decl_ref.WholeDeclaration {
-      DispatchArmFacts { text: "compile_error!(\"REFUSED: bootstrap CLI operation binding must name a whole declaration\");", crate_targets: [] }
-    } else { DispatchArmFacts {
-      text: concat(
-        "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
-        "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::run_bootstrap_dag_operation(\n",
-        "            &[", roots, "],\n",
-        "            &crate::", runtime_module, "::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
-        "            \"", operation.module_path, "\",\n",
-        "            \"", operation.decl_name, "\",\n",
-        "            vec![", public_args, "],\n",
-        "            \"", binding.receipt.parameter, "\",\n",
-        "            \"", binding.receipt.path, "\",\n",
-        "        ),"),
-      crate_targets: [runtime_module] } }
-  }
-}
-
 fn emit_main_pipeline_fns(crate_name: String) -> String {
   let artifact_mod = gunbc.rust_emitted_edge.module_to_filename(name: "v1.compiler.artifact")
   concat(
@@ -10565,37 +10051,14 @@ fn emit_main_diagnostic_fns(crate_name: String) -> String {
     "}\n\n")
 }
 
-fn emit_dry_run_module() -> GeneratedFileFacts {
-  let content = concat(
-    "// Generated by v1 compiler -- do not edit.\n",
-    "//\n",
-    "// Dry-run support: when DryRunMode(true), service methods return\n",
-    "// mock data instead of performing real I/O.\n\n",
-    "#[derive(Debug, Clone)]\n",
-    "pub struct DryRunMode(pub bool);\n\n",
-    "impl DryRunMode {\n",
-    "    pub fn is_dry_run(&self) -> bool {\n",
-    "        self.0\n",
-    "    }\n",
-    "}\n\n",
-    "impl Default for DryRunMode {\n",
-    "    fn default() -> Self {\n",
-    "        DryRunMode(false)\n",
-    "    }\n",
-    "}\n"
-  )
-  GeneratedFileFacts { file: v1.std.core.TextFile { path: concat(rust_source_root(), "dry_run", rust_source_ext()), content: content }, crate_targets: [] }
-}
-
 type EmitLibRsAdmission
   = EmitLibRsAdmissionAdmitted { shell_names: List<String> }
   | EmitLibRsAdmissionRefused { module_basename: String, packages: List<String> }
 
-fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, standalone: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> EmitLibRsAdmission {
+fn admit_lib_rs_module_owners(all_module_paths: List<String>, written_module_paths: List<String>, has_compiler_tests: Bool, standalone: Bool, partition_rows: List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> EmitLibRsAdmission {
   let file_derived_names = all_module_paths |> map(lib_rs_mod_name_from_path)
   let written_names = written_module_paths |> map(lib_rs_mod_name_from_path)
-  let owner_inputs = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(rows: partition_rows)
-  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owner_inputs: owner_inputs) {
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_lib_rs_declaration_owners(declared_names: file_derived_names, written_names: written_names, has_compiler_tests: has_compiler_tests, standalone: standalone, owner_inputs: partition_rows) {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersRefused { module_basename: module_basename, packages: packages } =>
       EmitLibRsAdmissionRefused { module_basename: module_basename, packages: packages }
     gunbc.stage0.stage0_emitted_edge_admission.Stage0LibRsDeclarationOwnersChecked { host_shell_modules: host_shell_modules } => EmitLibRsAdmissionAdmitted {

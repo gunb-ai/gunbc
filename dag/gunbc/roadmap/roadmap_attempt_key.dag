@@ -50,6 +50,14 @@ fn attempt_subject_minted_of_member(raw: String?) -> gunbc.planning.piece.Minted
   }
 }
 
+fn attempt_subject_from_argument(entry: String, text: std.types.NonEmptyStr, continuation: fn(gunbc.planning.piece.MintedIdentity) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: text as String) {
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity } => continuation(identity)
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => std.process.exit_failure(reason: concat(entry, ": the identity given is not a minted item identity"))
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => std.process.exit_failure(reason: concat(entry, ": the identity given cannot stand as one path segment"))
+  }
+}
+
 fn attempt_subject_refusal_detail(read: AttemptSubjectRead, located: String) -> String {
   match read {
     AttemptSubjectMinted { identity: _ } => ""

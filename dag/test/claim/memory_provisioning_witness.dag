@@ -206,11 +206,11 @@ test fn circleci_contrasts_with_the_x64_sku_rather_than_supporting_it() -> Bool 
 test fn a_sku_standing_only_on_contradictions_is_unsupported() -> Bool {
   match gunbc.memory_provisioning.evidence_verdict(
     declared: gunbc.memory_provisioning.arm_value_profile.guaranteed_memory_per_entitlement,
-    benchmarks: [gunbc.memory_provisioning.depot_arm_benchmark, gunbc.memory_provisioning.github_arm_benchmark],
+    benchmarks: [gunbc.memory_provisioning.depot_arm_benchmark, gunbc.memory_provisioning.depot_x64_benchmark],
   ) {
-    gunbc.memory_provisioning.EvidenceUnsupported { consulted_count, contrasting_count } =>
-      consulted_count == 2 && contrasting_count == 2
-    gunbc.memory_provisioning.EvidenceSupported { supporting_count, contrasting_count } => false
+    gunbc.memory_provisioning.EvidenceUnsupported { standings } =>
+      std.algebra.length(xs: standings) == 2 && all(standings, standing => gunbc.memory_provisioning.standing_contradicts(standing: standing))
+    gunbc.memory_provisioning.EvidenceSupported { standings } => false
   }
 }
 
@@ -238,16 +238,36 @@ test fn arm_benchmarks_record_the_providers_own_entitlement_silence() -> Bool {
 }
 
 test fn the_sku_entitlement_is_declared_not_inherited() -> Bool {
-  match gunbc.memory_provisioning.arm_memory_profile.advertised_entitlement {
+  let declared = gunbc.memory_provisioning.arm_memory_profile
+  let same_profile_from_one_silent_catalogue = gunbc.memory_provisioning.RunnerProductProfile {
+    label: declared.label,
+    architecture: declared.architecture,
+    advertised_entitlement: declared.advertised_entitlement,
+    guaranteed_memory_per_entitlement: declared.guaranteed_memory_per_entitlement,
+    consulted_benchmarks: [gunbc.memory_provisioning.depot_arm_benchmark],
+  }
+  match declared.advertised_entitlement {
     extdeps.ci_runner.types.DedicatedPhysicalCore =>
-      !any(
-        gunbc.memory_provisioning.arm_memory_profile.consulted_benchmarks,
-        b => match b.advertised_entitlement {
-          extdeps.ci_runner.types.EntitlementUnstated => false
-          extdeps.ci_runner.types.DedicatedPhysicalCore => true
-          extdeps.ci_runner.types.SmtSharedVcpu { threads_per_core } => true
-        },
-      )
+      match gunbc.memory_provisioning.profile_readiness(
+        cpu: extdeps.cpu.ampere.altra_q8030_catalog,
+        profile: same_profile_from_one_silent_catalogue,
+      ) {
+        gunbc.memory_provisioning.ProfileReady { per_entitlement, cpu_entitlements } =>
+          match gunbc.memory_provisioning.profile_readiness(
+            cpu: extdeps.cpu.ampere.altra_q8030_catalog,
+            profile: declared,
+          ) {
+            gunbc.memory_provisioning.ProfileReady {
+              per_entitlement: same_per_entitlement,
+              cpu_entitlements: same_cpu_entitlements,
+            } =>
+              std.measure.byte_size_count(b: per_entitlement) == std.measure.byte_size_count(b: same_per_entitlement)
+                && cpu_entitlements == same_cpu_entitlements
+                && cpu_entitlements == extdeps.cpu.ampere.altra_q8030_catalog.cores
+            gunbc.memory_provisioning.ProfileNotReady { cause } => false
+          }
+        gunbc.memory_provisioning.ProfileNotReady { cause } => false
+      }
     extdeps.ci_runner.types.EntitlementUnstated => false
     extdeps.ci_runner.types.SmtSharedVcpu { threads_per_core } => false
   }
@@ -619,15 +639,51 @@ test fn github_x64_is_unreadable_rather_than_contradicting() -> Bool {
   }
 }
 
+fn standing_unread(standing: gunbc.memory_provisioning.EvidenceStanding) -> Bool {
+  match standing {
+    gunbc.memory_provisioning.SupportsDeclaredRatio { advertised_per_entitlement, sizes_agreeing } => false
+    gunbc.memory_provisioning.ContrastsOnRatio { advertised_per_entitlement } => false
+    gunbc.memory_provisioning.ContrastsOnUnitWord { advertised_unit_label, declared_unit_label } => false
+    gunbc.memory_provisioning.ContrastsOnRatioUniformity { reading } => false
+    gunbc.memory_provisioning.BenchmarkUnreadable { reading } => true
+  }
+}
+
+fn sku_survey_supports_declaration(profile: gunbc.memory_provisioning.RunnerProductProfile) -> Bool {
+  match gunbc.memory_provisioning.profile_evidence_verdict(profile: profile) {
+    gunbc.memory_provisioning.EvidenceSupported { standings } =>
+      any(standings, standing => gunbc.memory_provisioning.standing_supports(standing: standing))
+    gunbc.memory_provisioning.EvidenceUnsupported { standings } => false
+  }
+}
+
+fn sku_survey_contradicts_declaration(profile: gunbc.memory_provisioning.RunnerProductProfile) -> Bool {
+  match gunbc.memory_provisioning.profile_evidence_verdict(profile: profile) {
+    gunbc.memory_provisioning.EvidenceSupported { standings } =>
+      any(standings, standing => gunbc.memory_provisioning.standing_contradicts(standing: standing))
+    gunbc.memory_provisioning.EvidenceUnsupported { standings } =>
+      any(standings, standing => gunbc.memory_provisioning.standing_contradicts(standing: standing))
+  }
+}
+
 test fn every_declared_sku_is_supported_and_still_carries_its_contradictions() -> Bool {
-  !any(
-    gunbc.memory_provisioning.declared_product_profiles(),
-    p => match gunbc.memory_provisioning.profile_evidence_verdict(profile: p) {
-      gunbc.memory_provisioning.EvidenceSupported { supporting_count, contrasting_count } =>
-        !(supporting_count == 2 && contrasting_count >= 1)
-      gunbc.memory_provisioning.EvidenceUnsupported { consulted_count, contrasting_count } => true
-    },
-  )
+  all(gunbc.memory_provisioning.declared_product_profiles(), profile => test.claim.memory_provisioning_witness.sku_survey_supports_declaration(profile: profile))
+    && test.claim.memory_provisioning_witness.sku_survey_contradicts_declaration(profile: gunbc.memory_provisioning.arm_memory_profile)
+    && test.claim.memory_provisioning_witness.sku_survey_contradicts_declaration(profile: gunbc.memory_provisioning.x64_standard_profile)
+    && !test.claim.memory_provisioning_witness.sku_survey_contradicts_declaration(profile: gunbc.memory_provisioning.arm_value_profile)
+}
+
+test fn an_unreadable_benchmark_is_neither_a_support_nor_a_contradiction() -> Bool {
+  match gunbc.memory_provisioning.evidence_verdict(
+    declared: gunbc.memory_provisioning.arm_memory_profile.guaranteed_memory_per_entitlement,
+    benchmarks: [gunbc.memory_provisioning.github_arm_benchmark, gunbc.memory_provisioning.warpbuild_arm_benchmark],
+  ) {
+    gunbc.memory_provisioning.EvidenceUnsupported { standings } =>
+      any(standings, standing => test.claim.memory_provisioning_witness.standing_unread(standing: standing))
+        && !any(standings, standing => gunbc.memory_provisioning.standing_supports(standing: standing))
+        && !any(standings, standing => gunbc.memory_provisioning.standing_contradicts(standing: standing))
+    gunbc.memory_provisioning.EvidenceSupported { standings } => false
+  }
 }
 
 test fn a_declared_decimal_basis_converts_to_bytes() -> Bool {

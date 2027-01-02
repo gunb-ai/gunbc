@@ -659,7 +659,7 @@ test fn a_capture_for_a_commit_the_envelope_lacks_passes_through_to_the_integrat
 }
 
 test fn a_v4_capture_record_decodes_with_the_handin_dropped() -> Bool {
-  let v4_json = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"d1aa78e748288846efcc6cf75c32f16454038e49\",\"scm_repository\":\"/home/briansrls/.gunbc-lab/workspaces/v1-rust-source-observation\",\"scm_commit_ordinal\":5,\"scm_root_locator\":\"f2c00215a29e0c8f50449992b05d616e05365161\",\"digest\":\"b5f5780008095734\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"The observation is modeled, the emitter records it, and every witness claim is green.\",\"limitations\":\"none\"},\"handin\":\"THE HAND-IN (v1-interpreter)\"}"
+  let v4_json = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"d1aa78e748288846efcc6cf75c32f16454038e49\",\"scm_repository\":\"/home/briansrls/.gunbc-lab/workspaces/v1-rust-source-observation\",\"scm_commit_ordinal\":5,\"scm_root_locator\":\"f2c00215a29e0c8f50449992b05d616e05365161\",\"digest\":\"b5f5780008095734\",\"submission\":{\"schema\":\"roadmap-submission/v1\",\"readiness\":\"ready\",\"explanation\":\"The observation is modeled, the emitter records it, and every witness claim is green.\",\"limitations\":\"none\"},\"handin\":\"THE HAND-IN (v1-interpreter)\"}"
   match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_json) {
     gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } =>
       capture.head_sha == "d1aa78e748288846efcc6cf75c32f16454038e49"
@@ -671,7 +671,7 @@ test fn a_v4_capture_record_decodes_with_the_handin_dropped() -> Bool {
 }
 
 test fn a_v4_capture_record_without_handin_decodes_as_v3() -> Bool {
-  let v4_no_handin = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"}}"
+  let v4_no_handin = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"schema\":\"roadmap-submission/v1\",\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"}}"
   match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_no_handin) {
     gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } => capture.head_sha == "aabbccdd"
     _ => false
@@ -679,15 +679,15 @@ test fn a_v4_capture_record_without_handin_decodes_as_v3() -> Bool {
 }
 
 test fn a_v4_capture_without_scm_root_locator_is_not_decodable() -> Bool {
-  let v4_no_root = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"}}"
+  let v4_no_root = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"digest\":\"d\",\"submission\":{\"schema\":\"roadmap-submission/v1\",\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"}}"
   match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_no_root) {
-    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason } => reason == "capture record scm_root_locator member is absent, duplicated or not a string"
     _ => false
   }
 }
 
 test fn a_v4_capture_keeps_the_submission_the_continuation_reads() -> Bool {
-  let v4_json = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"deadbeef\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":1,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"the candidate is here\",\"limitations\":\"none\"},\"handin\":\"prose nobody reads\"}"
+  let v4_json = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"deadbeef\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":1,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"schema\":\"roadmap-submission/v1\",\"readiness\":\"ready\",\"explanation\":\"the candidate is here\",\"limitations\":\"none\"},\"handin\":\"prose nobody reads\"}"
   match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_json) {
     gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } =>
       capture.submission.explanation == "the candidate is here"
@@ -696,9 +696,9 @@ test fn a_v4_capture_keeps_the_submission_the_continuation_reads() -> Bool {
 }
 
 test fn a_v4_capture_with_a_non_string_handin_is_not_decodable() -> Bool {
-  let v4_bad_handin = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"},\"handin\":7}"
+  let v4_bad_handin = "{\"schema\":\"roadmap-submission-capture/v4\",\"head_sha\":\"aabbccdd\",\"scm_repository\":\"/r.json\",\"scm_commit_ordinal\":2,\"scm_root_locator\":\"loc\",\"digest\":\"d\",\"submission\":{\"schema\":\"roadmap-submission/v1\",\"readiness\":\"ready\",\"explanation\":\"e\",\"limitations\":\"l\"},\"handin\":7}"
   match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: v4_bad_handin) {
-    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason } => reason == "capture record handin member is not a string"
     _ => false
   }
 }

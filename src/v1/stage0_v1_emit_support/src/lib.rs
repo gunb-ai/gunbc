@@ -55,20 +55,17 @@ pub mod gunbc_namespace_cut_reference_derived_candidate;
 #[path = "../../stage0/src/gunbc_rust_decl_type_overlay.rs"]
 pub mod gunbc_rust_decl_type_overlay;
 #[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_stage0_stage0_crate_layout_generated.rs"]
-pub mod gunbc_stage0_stage0_crate_layout_generated;
+#[path = "../../stage0/src/gunbc_stage0_stage0_crate_layout.rs"]
+pub mod gunbc_stage0_stage0_crate_layout;
 #[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_stage0_stage0_crate_partition_generated.rs"]
-pub mod gunbc_stage0_stage0_crate_partition_generated;
+#[path = "../../stage0/src/gunbc_stage0_stage0_crate_partition.rs"]
+pub mod gunbc_stage0_stage0_crate_partition;
 #[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_stage0_stage0_emitted_edge_admission.rs"]
 pub mod gunbc_stage0_stage0_emitted_edge_admission;
 #[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_stage0_stage0_emitted_population_manifest.rs"]
 pub mod gunbc_stage0_stage0_emitted_population_manifest;
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_stage0_stage0_executable_assembly_generated.rs"]
-pub mod gunbc_stage0_stage0_executable_assembly_generated;
 #[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_stage0_stage0_partition_package_graph.rs"]
 pub mod gunbc_stage0_stage0_partition_package_graph;

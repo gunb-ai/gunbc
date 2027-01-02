@@ -216,6 +216,16 @@ fn without_work(with_work: TestRead, without: TestRead, kept: TestRead) -> TestR
   }
 }
 
+fn unproven(pairs: std.types.List<Pair>) -> Bool {
+  count(pairs) > 0 && all(pairs, p => match p.main {
+    gunbc.roadmap.piece_judge.Passed { ran: on_main } => match p.control {
+      gunbc.roadmap.piece_judge.Passed { ran: without } => count(on_main) > 0 && on_main == without
+      _ => false
+    }
+    _ => false
+  })
+}
+
 fn assess(pairs: std.types.List<Pair>) -> Finding {
   let read = map(pairs, p => gunbc.roadmap.piece_judge.Pair { name: p.name, main: p.main, control: gunbc.roadmap.piece_judge.control_read(main: p.main, control: p.control), moved: p.moved })
   let tests = map(read, p => gunbc.roadmap.piece_judge.TestResult { name: p.name, passed_on_main: gunbc.roadmap.piece_judge.passed(r: p.main), failed_without_change: gunbc.roadmap.piece_judge.failed(r: p.control) })

@@ -1,7 +1,7 @@
 module test.claim.juxtaposed_bare_value_seed_refusal_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data juxtaposed_literals_source: String = "module juxtap.lit\n\nfn bad_literals() -> Int {\n  1\n  2\n}\n"
 data juxtaposed_lists_source: String = "module juxtap.lists\n\nfn bad_lists() -> List<Int> {\n  [1, 2, 3]\n  [4, 5]\n}\n"
@@ -9,56 +9,90 @@ data juxtaposed_names_source: String = "module juxtap.names\n\nfn bad_names(a: I
 data juxtaposed_binop_source: String = "module juxtap.binop\n\nfn bad_binop(a: Int) -> Int {\n  a + 1\n  a\n}\n"
 data juxtaposed_unary_source: String = "module juxtap.unary\n\nfn bad_unary() -> Int {\n  -1\n  1\n}\n"
 
-fn juxtaposed_refusal_measure(path: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: path, content: source)], entry: path)
+data juxtaposed_literals_ok_source: String = "module juxtap.lit\n\nfn bad_literals() -> Int {\n  1\n}\n"
+data juxtaposed_lists_ok_source: String = "module juxtap.lists\n\nfn bad_lists() -> List<Int> {\n  [1, 2, 3]\n}\n"
+data juxtaposed_names_ok_source: String = "module juxtap.names\n\nfn bad_names(a: Int) -> Int {\n  a\n}\n"
+data juxtaposed_binop_ok_source: String = "module juxtap.binop\n\nfn bad_binop(a: Int) -> Int {\n  a + 1\n}\n"
+data juxtaposed_unary_ok_source: String = "module juxtap.unary\n\nfn bad_unary() -> Int {\n  -1\n}\n"
+
+fn juxtaposed_statement_dropped() -> gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic {
+  gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+    class: "InternalError",
+    subject: "a bare value statement precedes another statement in the same block, so its v…"
+  )
 }
 
 test fn juxtaposed_bare_value_statements_refuse_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: juxtaposed_refusal_measure(path: "juxtap/lit.dag", source: juxtaposed_literals_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_literals_source)),
+    rendered_path: "src/juxtap_lit.rs",
+    rows: [test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_statement_dropped()]
+  )
+}
+
+test fn juxtaposed_bare_value_statements_single_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_literals_ok_source)),
+    paths: ["src/juxtap_lit.rs"]
   )
 }
 
 test fn juxtaposed_bracketed_list_literals_refuse_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: juxtaposed_refusal_measure(path: "juxtap/lists.dag", source: juxtaposed_lists_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_lists_source)),
+    rendered_path: "src/juxtap_lists.rs",
+    rows: [test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_statement_dropped()]
+  )
+}
+
+test fn juxtaposed_bracketed_list_literals_single_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_lists_ok_source)),
+    paths: ["src/juxtap_lists.rs"]
   )
 }
 
 test fn juxtaposed_bare_name_statements_refuse_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: juxtaposed_refusal_measure(path: "juxtap/names.dag", source: juxtaposed_names_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_names_source)),
+    rendered_path: "src/juxtap_names.rs",
+    rows: [test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_statement_dropped()]
+  )
+}
+
+test fn juxtaposed_bare_name_statement_single_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_names_ok_source)),
+    paths: ["src/juxtap_names.rs"]
   )
 }
 
 test fn juxtaposed_binop_statement_refuses_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: juxtaposed_refusal_measure(path: "juxtap/binop.dag", source: juxtaposed_binop_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_binop_source)),
+    rendered_path: "src/juxtap_binop.rs",
+    rows: [test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_statement_dropped()]
+  )
+}
+
+test fn juxtaposed_binop_statement_single_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_binop_ok_source)),
+    paths: ["src/juxtap_binop.rs"]
   )
 }
 
 test fn juxtaposed_unary_statement_refuses_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: juxtaposed_refusal_measure(path: "juxtap/unary.dag", source: juxtaposed_unary_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_unary_source)),
+    rendered_path: "src/juxtap_unary.rs",
+    rows: [test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_statement_dropped()]
+  )
+}
+
+test fn juxtaposed_unary_statement_single_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.juxtaposed_bare_value_seed_refusal_witness.juxtaposed_unary_ok_source)),
+    paths: ["src/juxtap_unary.rs"]
   )
 }

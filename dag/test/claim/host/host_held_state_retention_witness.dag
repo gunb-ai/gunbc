@@ -255,13 +255,14 @@ test fn the_per_run_bound_holds_back_the_rest_and_reports_each() -> Bool {
 }
 
 test fn the_per_run_bound_is_counted_once_for_the_whole_run_not_once_per_class() -> Bool {
+  let indices = std.nat.nat_range_inclusive(lo: 0, hi: 149)
   let bound = gunbc.persistent_instance_roots.host_held_state_collection_max_entries_per_run
   let class_size = 150
   let done_policy = gunbc.persistent_instance_roots.host_held_state_retention(class: gunbc.persistent_instance_roots.ExitSpoolDoneStage)
   let snapshot_policy = gunbc.persistent_instance_roots.host_held_state_retention(class: gunbc.persistent_instance_roots.RoadmapEventSnapshotWorktree)
-  let first_class = map(std.nat.nat_range_inclusive(lo: 0, hi: 149), n =>
+  let first_class = map(indices, n =>
     readable(name: join(["done-", to_string(value: std.integer.nat_to_int(n: n))], ""), age_seconds: 30 * a_day() + 3600))
-  let second_class = map(std.nat.nat_range_inclusive(lo: 0, hi: 149), n =>
+  let second_class = map(indices, n =>
     readable(name: join(["snapshot-", to_string(value: std.integer.nat_to_int(n: n))], ""), age_seconds: 3 * a_day()))
   let first_plan = gunbc.host.host_held_state_collector.host_held_state_release_plan_within(readings: first_class, now: run_instant(), policy: done_policy, allowance: bound)
   let first_released = count(filter(first_plan, a => match a { gunbc.host.host_held_state_collector.HostStateReleaseAction { entry: _ } => true _ => false }))

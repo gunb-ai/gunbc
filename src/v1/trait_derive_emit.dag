@@ -2474,14 +2474,6 @@ fn v1_shared_codec_family_in_graph(
   )
 }
 
-fn v1_shared_codec_bounded_generics(generic_param_names: List<String>) -> String {
-  if (generic_param_names |> count) == 0 {
-    ""
-  } else {
-    concat("<", generic_param_names |> map(p => concat(p, ": crate::shared_codec::SharedCodec")) |> join(separator: ", "), ">")
-  }
-}
-
 fn v1_shared_codec_bare_generics(generic_param_names: List<String>) -> String {
   if (generic_param_names |> count) == 0 {
     ""
@@ -2711,14 +2703,6 @@ fn v1_shared_codec_derive(
   }
 }
 
-fn v1_shared_codec_derived_type_names(
-  roots: List<std.decl_ref.DeclarationRef>,
-  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Set<String> {
-  v1_shared_codec_derive(roots: roots, type_decl_items: type_decl_items, source_indices: source_indices).members
-}
-
 fn v1_shared_codec_refusal_text(derivation: SharedCodecDerivation) -> String {
   concat(
     "SHARED-CODEC DERIVE REFUSED: the stored resolved program cannot be built for this program. Uncovered type head(s) [",
@@ -2729,92 +2713,95 @@ fn v1_shared_codec_refusal_text(derivation: SharedCodecDerivation) -> String {
   )
 }
 
-fn v1_shared_codec_struct_impl(
-  name: String,
-  children: List<v1.std.core.Node>,
-  generic_param_names: List<String>,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> String {
-  let tp = v1_shared_codec_bounded_generics(generic_param_names: generic_param_names)
-  let args = v1_shared_codec_bare_generics(generic_param_names: generic_param_names)
-  let field_names = children |> map(f => v1.compiler.emit_core_support.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
-  let data_fields = children |> filter(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat(v1.compiler.emit_core_support.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust), ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
-  let marker_fields = children |> filter(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) == "PhantomData") |> map(f => concat(v1.compiler.emit_core_support.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust), ": std::default::Default::default()")) |> join(separator: ", ")
-  let has_data = children |> any(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) != "PhantomData")
-  let encode_fields = children |> filter(f => v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: v1.std.core.field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat("        self.", v1.compiler.emit_core_support.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust), ".encode(enc);\n")) |> join(separator: "")
-  let enc_stmts = if !has_data {
-    concat("        enc.byte(0);\n", encode_fields)
-  } else {
-    encode_fields
-  }
-  let brace_fields = if data_fields == "" {
-    marker_fields
-  } else if marker_fields == "" {
-    data_fields
-  } else {
-    concat(data_fields, ", ", marker_fields)
-  }
-  let root_expr = if (children |> count) == 0 {
-    name
-  } else {
-    concat(name, args, " { ", brace_fields, " }")
-  }
-  concat(
-    "\n\nimpl", tp, " crate::shared_codec::SharedCodec for ", name, args, " {\n",
-    "    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n", enc_stmts, "    }\n",
-    "    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n",
-    "        Ok(", root_expr, ")\n",
-    "    }\n",
-    "}"
-  )
+fn v1_shared_codec_field_name(field: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
+  v1.compiler.emit_core_support.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: field), target: v1.compiler.artifact.Rust)
 }
 
-fn v1_shared_codec_enum_impl(
+fn v1_shared_codec_marker(field: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let ty = v1.std.core.field_node_type_expr(n: field)
+  v1.std.core.qualified_last_segment(name: v1.std.core.authored_name_at(source_indices: source_indices, node: ty)) == "PhantomData"
+}
+
+fn v1_shared_codec_rules() -> String {
+  [
+    "\n",
+    "// Keep each field and tag in one list, in its on-disk order.\n",
+    "macro_rules! shared_codec \{\n",
+    "    (struct crate::$owner:ident::$name:ident $(<$($param:ident),+>)? \{\n",
+    "        $($field:ident,)*\n",
+    "    } $(markers \{ $($marker:ident,)* })?) => \{\n",
+    "        impl $(<$($param: crate::shared_codec::SharedCodec),+>)? crate::shared_codec::SharedCodec\n",
+    "            for crate::$owner::$name $(<$($param),+>)?\n",
+    "        \{\n",
+    "            fn encode(&self, enc: &mut crate::shared_codec::Encoder) \{\n",
+    "                shared_codec!(@fields self, enc; $($field),*);\n",
+    "            }\n",
+    "\n",
+    "            fn decode(_dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> \{\n",
+    "                Ok(Self \{\n",
+    "                    $($field: crate::shared_codec::SharedCodec::decode(_dec)?,)*\n",
+    "                    $($($marker: std::default::Default::default(),)*)?\n",
+    "                })\n",
+    "            }\n",
+    "        }\n",
+    "    };\n",
+    "    (@fields $value:ident, $enc:ident;) => \{ $enc.byte(0) };\n",
+    "    (@fields $value:ident, $enc:ident; $($field:ident),+) => \{\n",
+    "        $($value.$field.encode($enc);)+\n",
+    "    };\n",
+    "    (enum crate::$owner:ident::$name:ident $(<$($param:ident),+>)? [$count:literal] \{\n",
+    "        $($tag:literal => $arm:ident $(\{ $($field:ident),+ })?,)*\n",
+    "    }) => \{\n",
+    "        impl $(<$($param: crate::shared_codec::SharedCodec),+>)? crate::shared_codec::SharedCodec\n",
+    "            for crate::$owner::$name $(<$($param),+>)?\n",
+    "        \{\n",
+    "            fn encode(&self, enc: &mut crate::shared_codec::Encoder) \{\n",
+    "                match self \{\n",
+    "                    $(Self::$arm $(\{ $($field),+ })? => \{\n",
+    "                        enc.byte($tag);\n",
+    "                        $($($field.encode(enc);)+)?\n",
+    "                    },)*\n",
+    "                }\n",
+    "            }\n",
+    "\n",
+    "            fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> \{\n",
+    "                const NAME: &str = concat!(\"crate::\", stringify!($owner), \"::\", stringify!($name));\n",
+    "                match dec.tag($count, NAME)? \{\n",
+    "                    $($tag => Ok(Self::$arm $(\{\n",
+    "                        $($field: crate::shared_codec::SharedCodec::decode(dec)?,)+\n",
+    "                    })?),)*\n",
+    "                    t => Err(crate::shared_codec::DecodeError::UnknownTag \{ at: 0, tag: t, decoding: NAME }),\n",
+    "                }\n",
+    "            }\n",
+    "        }\n",
+    "    };\n",
+    "}",
+  ] |> join(separator: "")
+}
+
+fn v1_shared_codec_impl(
   name: String,
   children: List<v1.std.core.Node>,
+  is_coproduct: Bool,
   generic_param_names: List<String>,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> String {
-  let tp = v1_shared_codec_bounded_generics(generic_param_names: generic_param_names)
-  let args = v1_shared_codec_bare_generics(generic_param_names: generic_param_names)
-  let enc_arms = children |> enumerate |> map(pair =>
-    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: pair.second))
-    let tag = to_string(value: pair.first)
-    if (pair.second.children |> count) == 0 {
-      concat("            Self::", vname, " => { enc.byte(", tag, "); }")
-    } else {
-      let fields = pair.second.children |> map(f => v1.compiler.emit_core_support.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
-      let bindings = fields |> join(separator: ", ")
-      let encodes = fields |> map(fi => concat(" ", fi, ".encode(enc);")) |> join(separator: "")
-      concat("            Self::", vname, " { ", bindings, " } => { enc.byte(", tag, ");", encodes, " }")
-    }
-  )
-  let dec_arms = children |> enumerate |> map(pair =>
-    let vname = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: pair.second))
-    let tag = to_string(value: pair.first)
-    if (pair.second.children |> count) == 0 {
-      concat("            ", tag, " => Ok(Self::", vname, "),")
-    } else {
-      let fields = pair.second.children |> map(f => v1.compiler.emit_core_support.emit_ident(name: v1.std.core.authored_name_at(source_indices: source_indices, node: f), target: v1.compiler.artifact.Rust))
-      let inits = fields |> map(fi => concat(fi, ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
-      concat("            ", tag, " => Ok(Self::", vname, " { ", inits, " }),")
-    }
-  )
-  concat(
-    "\n\nimpl", tp, " crate::shared_codec::SharedCodec for ", name, args, " {\n",
-    "    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n",
-    "        match self {\n",
-    enc_arms |> join(separator: "\n"), "\n",
-    "        }\n",
-    "    }\n",
-    "    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n",
-    "        match dec.tag(", to_string(value: children |> count), ", \"", name, "\")? {\n",
-    dec_arms |> join(separator: "\n"), "\n",
-    "            t => Err(crate::shared_codec::DecodeError::UnknownTag { at: 0, tag: t, decoding: \"", name, "\" }),\n",
-    "        }\n",
-    "    }\n",
-    "}"
-  )
+  let qualified = concat(name, v1_shared_codec_bare_generics(generic_param_names: generic_param_names))
+  let shape = if is_coproduct {
+    let variants = children |> enumerate |> map(pair =>
+      let arm = v1.compiler.emit_core_support.to_pascal(name: v1.std.core.authored_name_at(source_indices: source_indices, node: pair.second))
+      let fields = pair.second.children |> map(f => v1_shared_codec_field_name(field: f, source_indices: source_indices))
+      let payload = if (fields |> count) == 0 { "" } else { concat(" { ", fields |> join(separator: ", "), " }") }
+      concat("        ", to_string(value: pair.first), " => ", arm, payload, ",\n")
+    )
+    concat("enum ", qualified, " [", to_string(value: children |> count), "] {\n", variants |> join(separator: ""), "    }")
+  } else {
+    let fields = children |> filter(f => !v1_shared_codec_marker(field: f, source_indices: source_indices)) |> map(f => concat("        ", v1_shared_codec_field_name(field: f, source_indices: source_indices), ",\n"))
+    let markers = children |> filter(f => v1_shared_codec_marker(field: f, source_indices: source_indices)) |> map(f => concat(v1_shared_codec_field_name(field: f, source_indices: source_indices), ","))
+    let defaults = if (markers |> count) == 0 { "" } else { concat(" markers { ", markers |> join(separator: " "), " }") }
+    concat("struct ", qualified, " {\n", fields |> join(separator: ""), "    }", defaults)
+  }
+  concat("\n\nshared_codec! {\n    ", shape, "\n}")
 }
 
 fn v1_shared_codec_node_mentions(n: v1.std.core.Node, target: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
@@ -2882,10 +2869,8 @@ fn v1_shared_codec_impls_source(
               [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: ", name, " carries an unused generic parameter outside its marker fields (no data names it); it cannot be stored."))]
             } else if positional {
               [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: ", name, " has a positional payload variant (its field names are synthetic); the codec writes named fields only."))]
-            } else if is_coproduct {
-              [v1_shared_codec_enum_impl(name: qualified, children: item.children, generic_param_names: param_names, source_indices: source_indices)]
             } else {
-              [v1_shared_codec_struct_impl(name: qualified, children: item.children, generic_param_names: param_names, source_indices: source_indices)]
+              [v1_shared_codec_impl(name: qualified, children: item.children, is_coproduct: is_coproduct, generic_param_names: param_names, source_indices: source_indices)]
             }
             }
             }
@@ -2897,7 +2882,7 @@ fn v1_shared_codec_impls_source(
   concat(
     "// GENERATED by the shared-codec derive (v1.compiler.trait_derive_emit) -- do not edit.\n",
     "// One file, mounted into the crate the codec family belongs to -- v1-stage0-v1-infer for the\n",
-    "// stage0 seed tree (v2.workflow.rust_crate_partition stage0_resolved_program_codec_modules):\n",
+    "// stage0 seed tree (gunbc.stage0.stage0_crate_partition stage0_resolved_program_codec_modules):\n",
     "// the crate whose re-export surface reaches every module the closure names, and the crate the\n",
     "// trait is local to, which is what coherence asks of implementations whose type arguments are\n",
     "// all foreign. Never the foundation crate (it cannot reference the layered crates the graph\n",
@@ -2908,6 +2893,7 @@ fn v1_shared_codec_impls_source(
     absence_mark,
     uncovered_marks,
     refusal,
+    if (bodies |> count) == 0 { "" } else { v1_shared_codec_rules() },
     bodies |> join(separator: "")
   )
 }

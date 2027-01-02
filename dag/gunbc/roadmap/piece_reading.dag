@@ -96,9 +96,12 @@ fn after_thinking(text: String) -> String {
   fold(split(s: text, delimiter: "</think>"), init: "", f: (_, part) => part)
 }
 
+fn answer_body(text: String) -> String {
+  std.algebra.trim(s: join(filter(split(s: gunbc.roadmap.piece_reading.after_thinking(text: text), delimiter: "\n"), l => !starts_with(s: std.algebra.trim(s: l), prefix: "```")), "\n"))
+}
+
 fn read(text: String) -> Reading {
-  let body = join(filter(split(s: gunbc.roadmap.piece_reading.after_thinking(text: text), delimiter: "\n"), l => !starts_with(s: std.algebra.trim(s: l), prefix: "```")), "\n")
-  match extdeps.languages.json.parse.parse_json_document(s: std.algebra.trim(s: body)) {
+  match extdeps.languages.json.parse.parse_json_document(s: gunbc.roadmap.piece_reading.answer_body(text: text)) {
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => gunbc.roadmap.piece_reading.unusable()
     extdeps.languages.json.parse.JsonDocumentParsed { value } => {
       let verdict = gunbc.roadmap.piece_history.text(doc: value, key: "verdict")

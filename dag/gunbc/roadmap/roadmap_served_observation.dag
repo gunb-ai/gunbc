@@ -9,6 +9,7 @@ type ServedObservationKind
   = DailyPage
   | AttemptsJson
   | WorkflowJson
+  | PiecesJson
   | SessionsJson
   | IssueQueryRows
   | StandingsJson
@@ -80,6 +81,7 @@ fn served_observation_kind_key(kind: ServedObservationKind) -> String {
     DailyPage => "daily_page"
     AttemptsJson => "attempts_json"
     WorkflowJson => "workflow_json"
+    PiecesJson => "pieces_json"
     IssueQueryRows => "issue_query_rows"
     SessionsJson => "sessions_json"
     StandingsJson => "standings_json"
@@ -93,6 +95,7 @@ fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
     DailyPage => "/"
     AttemptsJson => "/attempts.json"
     WorkflowJson => "/workflow.json"
+    PiecesJson => "/pieces.json"
     IssueQueryRows => "/issues/query"
     SessionsJson => "/sessions.json"
     StandingsJson => "/standings.json"
@@ -106,6 +109,7 @@ fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) 
     DailyPage => if status == 200 { extdeps.http.server.text_html_utf8 } else { extdeps.http.server.text_plain_utf8 }
     AttemptsJson => extdeps.http.server.application_json_utf8
     WorkflowJson => extdeps.http.server.application_json_utf8
+    PiecesJson => extdeps.http.server.application_json_utf8
     IssueQueryRows => extdeps.http.server.text_plain_utf8
     SessionsJson => extdeps.http.server.application_json_utf8
     StandingsJson => extdeps.http.server.application_json_utf8
@@ -122,6 +126,7 @@ fn served_observation_kind_of_key(key: String) -> ServedObservationKindDecode {
   if key == "daily_page" { ServedObservationKindDecoded { kind: DailyPage } }
   else if key == "attempts_json" { ServedObservationKindDecoded { kind: AttemptsJson } }
   else if key == "workflow_json" { ServedObservationKindDecoded { kind: WorkflowJson } }
+  else if key == "pieces_json" { ServedObservationKindDecoded { kind: PiecesJson } }
   else if key == "issue_query_rows" { ServedObservationKindDecoded { kind: IssueQueryRows } }
   else if key == "sessions_json" { ServedObservationKindDecoded { kind: SessionsJson } }
   else if key == "standings_json" { ServedObservationKindDecoded { kind: StandingsJson } }
@@ -506,6 +511,19 @@ fn served_projection_previous_body(instance: gunbc.roadmap.roadmap_dashboard_ins
   }
 }
 
+fn served_pieces_surface(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, source: ServedObservationSource, events: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> ServedObservationSurface {
+  let reply = match events {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => gunbc.roadmap.piece_transaction.error(status: 503, reason: concat(step, reason))
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
+      if !std.types.commit_sha_text_holds(head: source.acceptance_log_head) || !std.types.commit_sha_text_holds(head: source.source_head) {
+        gunbc.roadmap.piece_transaction.error(status: 503, reason: "piece observation requires a release and event revision")
+      } else {
+        gunbc.roadmap.piece_transaction.display(instance: instance, revision: source.source_head as std.types.CommitSha, source: gunbc.roadmap.piece_transaction.DisplayObservation { head: source.acceptance_log_head, events: envelopes })
+      }
+  }
+  ServedObservationSurface { kind: PiecesJson, status: reply.status, body: reply.body }
+}
+
 fn served_observation_snapshot_observe_over(
   instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, read: gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead, observed_at: String,
   identity: gunbc.roadmap.roadmap_standings_document.ServedReleaseIdentity, account: ServedObservationAccount, projection_inputs: ServedProjectionInputs?,
@@ -533,6 +551,7 @@ fn served_observation_snapshot_observe_over(
       served_observation_attempts_over_refs(instance: instance, a: refs, sessions: sessions),
       served_observation_workflow_surface_for_instance(instance: instance, plan: plan, views: views),
       served_observation_sessions_surface_for_instance(instance: instance),
+      served_pieces_surface(instance: instance, source: account.source, events: read.events),
       served_observation_standings_surface_over_read(plan: plan, observed_at: observed_at, identity: identity, read: read.at_head),
       match previous_projection {
         Present { value: body } => ServedObservationSurface { kind: ProjectionJson, status: 200, body: body }
@@ -1274,6 +1293,7 @@ fn served_observation_verdict(read: ServedObservationRead, freshness: ServedObse
         ServedObservationPresent { index } =>
           match kind {
             StandingsJson => served_observation_age_verdict_over(observed_at: index.observed_at, now: now)
+            PiecesJson => served_observation_age_verdict_over(observed_at: index.observed_at, now: now)
             ProjectionJson => served_observation_age_verdict_over(observed_at: index.observed_at, now: now)
             _ => freshness
           }
