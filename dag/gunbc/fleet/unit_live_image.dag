@@ -151,55 +151,44 @@ fn unit_live_image_recorded_digest(text: std.types.NonEmptyStr) -> extdeps.crypt
   }
 }
 
-fn unit_live_image_image_plan_gate(unit: UnitLiveImageUnit, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice) -> UnitLiveImageObservation? {
+type UnitLiveImageImagePlan
+  = PlanStoppedBeforeAnyCommand { observation: UnitLiveImageObservation }
+  | PlanReadyToRead { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput }
+
+fn unit_live_image_image_plan(unit: UnitLiveImageUnit, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice) -> UnitLiveImageImagePlan {
   match unit_live_image_row_speed(unit: unit) {
-    std.optional.Absent => std.optional.Present { value: ConsoleSpeedMissing { unit: unit } }
-    std.optional.Present { value: SpeedRefused { why: w } } => std.optional.Present { value: ConsoleSpeedRefusedOnTheRow { unit: unit, answer: SpeedRefused { why: w } } }
+    std.optional.Absent => PlanStoppedBeforeAnyCommand { observation: ConsoleSpeedMissing { unit: unit } }
+    std.optional.Present { value: SpeedRefused { why: w } } => PlanStoppedBeforeAnyCommand { observation: ConsoleSpeedRefusedOnTheRow { unit: unit, answer: SpeedRefused { why: w } } }
     std.optional.Present { value: SpeedKnown { speed: _, read_from: _ } } =>
       match unit_live_image_runner_host_row(unit: unit) {
-        std.optional.Absent => std.optional.Present { value: ImagePlanRefused { unit: unit, why: ConsoleSpeedNotOnTheRow } }
+        std.optional.Absent => PlanStoppedBeforeAnyCommand { observation: ImagePlanRefused { unit: unit, why: ConsoleSpeedNotOnTheRow } }
         std.optional.Present { value: row } =>
           match gunbc.runner.runner_host_medium.runner_host_medium_image(host: row, baked: baked) {
-            gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: _, runner: _ } => std.optional.Absent
+            gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => PlanReadyToRead { input: i }
             gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: r } =>
-              std.optional.Present { value: ImagePlanRefused { unit: unit, why: RunnerBinaryUnpublished { version: r.version } } }
+              PlanStoppedBeforeAnyCommand { observation: ImagePlanRefused { unit: unit, why: RunnerBinaryUnpublished { version: r.version } } }
             gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } =>
-              std.optional.Present { value: ImagePlanRefused { unit: unit, why: BootSeedDidNotRender { account: r } } }
+              PlanStoppedBeforeAnyCommand { observation: ImagePlanRefused { unit: unit, why: BootSeedDidNotRender { account: r } } }
             gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: a } =>
-              std.optional.Present { value: ImagePlanRefused { unit: unit, why: StockMediaAbsent { architecture: a } } }
+              PlanStoppedBeforeAnyCommand { observation: ImagePlanRefused { unit: unit, why: StockMediaAbsent { architecture: a } } }
             gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } =>
-              std.optional.Present { value: ImagePlanRefused { unit: unit, why: BakedReleaseArchitectureDiffers { host_architecture: h, baked_architecture: b } } }
+              PlanStoppedBeforeAnyCommand { observation: ImagePlanRefused { unit: unit, why: BakedReleaseArchitectureDiffers { host_architecture: h, baked_architecture: b } } }
           }
       }
   }
 }
 
 fn unit_live_image_observe_standing(unit: UnitLiveImageUnit, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice, export: gunbc.host_command_binding.CommandHost, edge: gunbc.host_command_binding.CommandHost) -> UnitLiveImageObservation {
-  match unit_live_image_image_plan_gate(unit: unit, baked: baked) {
-    std.optional.Present { value: stopped } => stopped
-    std.optional.Absent =>
-      match unit_live_image_runner_host_row(unit: unit) {
-        std.optional.Absent => ImagePlanRefused { unit: unit, why: ConsoleSpeedNotOnTheRow }
-        std.optional.Present { value: row } =>
-          match gunbc.runner.runner_host_medium.runner_host_medium_image(host: row, baked: baked) {
-            gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
-              unit_live_image_observe(
-                unit: unit,
-                asked_build_key: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: i),
-                resolution: gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: export, input: i, dir: gunbc.host.boot_medium.bmc_boot_image_export.dir),
-                measure: fn(path) { gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of(host: export, path: path) },
-                room: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: edge, dir: unit_live_image_scratch_parent),
-              )
-            gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: r } =>
-              ImagePlanRefused { unit: unit, why: RunnerBinaryUnpublished { version: r.version } }
-            gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: r } =>
-              ImagePlanRefused { unit: unit, why: BootSeedDidNotRender { account: r } }
-            gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: a } =>
-              ImagePlanRefused { unit: unit, why: StockMediaAbsent { architecture: a } }
-            gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } =>
-              ImagePlanRefused { unit: unit, why: BakedReleaseArchitectureDiffers { host_architecture: h, baked_architecture: b } }
-          }
-      }
+  match unit_live_image_image_plan(unit: unit, baked: baked) {
+    PlanStoppedBeforeAnyCommand { observation: stopped } => stopped
+    PlanReadyToRead { input: i } =>
+      unit_live_image_observe(
+        unit: unit,
+        asked_build_key: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: i),
+        resolution: gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: export, input: i, dir: gunbc.host.boot_medium.bmc_boot_image_export.dir),
+        measure: fn(path) { gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of(host: export, path: path) },
+        room: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_free_space_on(host: edge, dir: unit_live_image_scratch_parent),
+      )
   }
 }
 
@@ -807,9 +796,9 @@ fn unit_live_image_stage(
   runner_cleanup: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome,
   edge_cleanup: fn(gunbc.host_command_binding.CommandHost, std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchOutcome,
 ) -> UnitLiveImageStage {
-  match unit_live_image_image_plan_gate(unit: plan.unit, baked: plan.baked) {
-    std.optional.Present { value: stopped } => NothingStaged { observation: stopped }
-    std.optional.Absent => {
+  match unit_live_image_image_plan(unit: plan.unit, baked: plan.baked) {
+    PlanStoppedBeforeAnyCommand { observation: stopped } => NothingStaged { observation: stopped }
+    PlanReadyToRead { input: _ } => {
       let preparation = ssh_context()
       match preparation {
         gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: _ } => SshContextForTheEdgeRefused { preparation: preparation }
