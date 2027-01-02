@@ -24,16 +24,20 @@ test fn small_files_share_a_part_and_nothing_is_lost() -> Bool {
 }
 
 test fn a_large_file_is_cut_between_lines_and_every_piece_names_it() -> Bool {
-  let file = "diff --git a/f b/f\n+one\n-two\n+three\n four"
+  let head = "diff --git a/f b/f"
+  let named = concat(head, " (in pieces)")
+  let file = join([head, "+the first", "-the other", "+the third", " unchanged"], "\n")
   gunbc.roadmap.piece_parts.cut(file: file, limit: weight(text: file)) == [file]
-    && gunbc.roadmap.piece_parts.cut(file: file, limit: weight(text: file) - 1) == ["diff --git a/f b/f (in pieces)\n+one\n-two", "diff --git a/f b/f (in pieces)\n+three\n four"]
+    && gunbc.roadmap.piece_parts.cut(file: file, limit: weight(text: named) + weight(text: "+the first\n-the other"))
+      == [join([named, "+the first", "-the other"], "\n"), join([named, "+the third", " unchanged"], "\n")]
 }
+
+fn bodies(pieces: std.types.List<String>) -> std.types.List<String> { flat_map(pieces, p => split(s: p, delimiter: "\n").skip(n: 1)) }
 
 test fn every_piece_of_a_line_too_long_keeps_its_direction() -> Bool {
   let added = gunbc.roadmap.piece_parts.cut(file: concat("diff --git a/f b/f\n+", repeated(text: "gate", doublings: 6)), limit: 120)
   let removed = gunbc.roadmap.piece_parts.cut(file: concat("diff --git a/f b/f\n-", repeated(text: "gate", doublings: 6)), limit: 120)
-  let bodies = fn(pieces: std.types.List<String>) { flat_map(pieces, p => split(s: p, delimiter: "\n").skip(n: 1)) }
-  count(added) > 2 && all(added, p => weight(text: p) <= 120) && all(bodies(added), l => starts_with(s: l, prefix: "+")) && all(bodies(removed), l => starts_with(s: l, prefix: "-"))
+  count(added) > 2 && all(added, p => weight(text: p) <= 120) && all(bodies(pieces: added), l => starts_with(s: l, prefix: "+")) && all(bodies(pieces: removed), l => starts_with(s: l, prefix: "-"))
 }
 
 fn notes(text: String) -> String {
