@@ -1,0 +1,68 @@
+module test.claim.requested_declaration_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn read(requested: String) -> std.decl_ref.RequestedDeclarationReading {
+  std.decl_ref.requested_declaration(entry_module: "qp.entry", requested: requested)
+}
+
+fn named(reading: std.decl_ref.RequestedDeclarationReading, module_path: String, decl_name: String) -> Bool {
+  match reading {
+    std.decl_ref.RequestedDeclarationNamed { reference: reference } =>
+      std.decl_ref.declaration_ref_eq(a: reference, b: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name))
+    std.decl_ref.RequestedDeclarationRefused { refusal: _ } => false
+  }
+}
+
+fn refused_at(reading: std.decl_ref.RequestedDeclarationReading, component: Int) -> Bool {
+  match reading {
+    std.decl_ref.RequestedDeclarationNamed { reference: _ } => false
+    std.decl_ref.RequestedDeclarationRefused { refusal: refusal } => refusal.empty_component == component
+  }
+}
+
+test fn a_bare_name_is_a_declaration_of_the_entry_module() -> Bool {
+  named(reading: read(requested: "main"), module_path: "qp.entry", decl_name: "main")
+}
+
+test fn a_dotted_name_is_a_module_path_and_its_last_name() -> Bool {
+  named(reading: read(requested: "qp.dotted.main"), module_path: "qp.dotted", decl_name: "main")
+}
+
+test fn a_dotted_name_is_split_at_its_last_dot_and_no_owner_is_searched_for() -> Bool {
+  named(reading: read(requested: "qp.dotted.git.Worktree"), module_path: "qp.dotted.git", decl_name: "Worktree")
+}
+
+test fn an_empty_request_is_refused_at_its_first_component() -> Bool {
+  refused_at(reading: read(requested: ""), component: 0)
+}
+
+test fn a_trailing_dot_is_refused_at_the_empty_last_component() -> Bool {
+  refused_at(reading: read(requested: "qp.dotted.git."), component: 3)
+}
+
+test fn a_leading_dot_is_refused_at_the_empty_first_component() -> Bool {
+  refused_at(reading: read(requested: ".main"), component: 0)
+}
+
+test fn a_doubled_dot_is_refused_at_the_empty_middle_component() -> Bool {
+  refused_at(reading: read(requested: "qp..main"), component: 1)
+}
+
+test fn the_refusal_text_names_the_request_and_its_empty_component() -> Bool {
+  match read(requested: "qp.dotted.git.") {
+    std.decl_ref.RequestedDeclarationNamed { reference: _ } => false
+    std.decl_ref.RequestedDeclarationRefused { refusal: refusal } => {
+      let text = std.decl_ref.requested_declaration_refusal_text(refusal: refusal)
+      std.algebra.string_contains(s: text, pattern: "'qp.dotted.git.'") && std.algebra.string_contains(s: text, pattern: "component 3")
+    }
+  }
+}
+
+test fn a_named_declaration_renders_back_to_its_request() -> Bool {
+  match read(requested: "qp.dotted.main") {
+    std.decl_ref.RequestedDeclarationNamed { reference: reference } => std.decl_ref.declaration_ref_dotted_path(reference: reference) == "qp.dotted.main"
+    std.decl_ref.RequestedDeclarationRefused { refusal: _ } => false
+  }
+}

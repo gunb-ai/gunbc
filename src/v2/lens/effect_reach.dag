@@ -32,15 +32,15 @@ fn data_inits_in_modules(
 }
 
 fn data_init_is_path_literal(decl: v2.std.data_index.DataInitDecl) -> Bool {
-  starts_with(s: decl.literal_fp, prefix: "str:")
-    && !string_contains(s: decl.literal_fp, pattern: " ")
-    && string_contains(s: decl.literal_fp, pattern: ".dag")
-    && (string_contains(s: decl.literal_fp, pattern: "src/")
-      || string_contains(s: decl.literal_fp, pattern: "dag/"))
+  decl.literal_fp.starts_with(prefix: "str:")
+    && !std.algebra.string_contains(s: decl.literal_fp, pattern: " ")
+    && std.algebra.string_contains(s: decl.literal_fp, pattern: ".dag")
+    && (std.algebra.string_contains(s: decl.literal_fp, pattern: "src/")
+      || std.algebra.string_contains(s: decl.literal_fp, pattern: "dag/"))
 }
 
 fn data_init_fp_matches_path(decl: v2.std.data_index.DataInitDecl, path: String) -> Bool {
-  string_contains(s: decl.literal_fp, pattern: path)
+  std.algebra.string_contains(s: decl.literal_fp, pattern: path)
 }
 
 fn sink_kind_for_callee(callee_text: String) -> v2.std.effect_reach.HostEffectSinkKind {
@@ -391,7 +391,7 @@ fn flow_touched_by_path(flow: v2.std.effect_reach.EffectReachFlow, path: String)
       if p != "" {
         v2.lens.module_graph.path_matches_touched(closure_path: p, touched_path: path)
       } else if fp != "" {
-        string_contains(s: fp, pattern: path)
+        std.algebra.string_contains(s: fp, pattern: path)
       } else {
         true
       }

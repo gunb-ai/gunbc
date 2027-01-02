@@ -2,21 +2,22 @@
 // Source module: v1.compiler.seed_host_policy
 
 pub use crate::gunbc_test_operands::TestOperandFoldRefusal;
-use crate::gunbc_test_operands::TestOperandFoldRefusal::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn seed_rust_module_inputs() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {
-            Rc::new(vec!["extdeps.linux.cgroup_v2_memory".to_string(), "gunbc.host.memory_policy".to_string(), "gunbc.host_placement".to_string(), "gunbc.instruments.multi_module_compile_fixture".to_string(), "gunbc.invocation_termination".to_string(), "gunbc.native_claim_program".to_string(), "gunbc.native_hit_evidence".to_string(), "gunbc.test_admission".to_string(), "std.effects".to_string(), "std.roster_frontier".to_string(), "std.serialization".to_string()])
+            Rc::new(vec!["extdeps.linux.cgroup_v2_memory".to_string(), "gunbc.entry_one_path".to_string(), "gunbc.host.memory_policy".to_string(), "gunbc.host_placement".to_string(), "gunbc.instruments.multi_module_compile_fixture".to_string(), "gunbc.invocation_termination".to_string(), "gunbc.native_claim_program".to_string(), "gunbc.native_hit_evidence".to_string(), "gunbc.test_admission".to_string(), "std.effects".to_string(), "std.roster_frontier".to_string(), "std.serialization".to_string()])
         };
     }
     CACHED.with(|c: &Rc<Vec<String>>| c.clone())
+}
+
+pub fn seed_module_starts_closure(module_name: String) -> bool {
+    !v1_rt::starts_with(module_name.clone(), "v1.tests.claim.".to_string())
 }
 
 pub fn seed_test_operand_refusal(operand: String, cause: Rc<TestOperandFoldRefusal>) -> String {
@@ -32,16 +33,12 @@ pub fn seed_test_operand_refusal(operand: String, cause: Rc<TestOperandFoldRefus
 }
 
 pub fn seed_host_inputs_are_nonempty_and_distinct() -> bool {
-    ((((seed_rust_module_inputs().len() as i64) > 0) && {
-        let mut __all = true;
-        for name in seed_rust_module_inputs().iter().cloned() {
-            if !(name.clone() != "".to_string()) {
-                __all = false;
-                break;
-            }
-        }
-        __all
-    }) && crate::std_algebra::unique(seed_rust_module_inputs(), |left, right| {
-        (left.clone() == right.clone())
-    }))
+    ((((seed_rust_module_inputs().len() as i64) > 0)
+        && seed_rust_module_inputs()
+            .iter()
+            .cloned()
+            .all(|name| (name.clone() != "".to_string())))
+        && crate::std_algebra::unique(seed_rust_module_inputs(), |left, right| {
+            (left.clone() == right.clone())
+        }))
 }

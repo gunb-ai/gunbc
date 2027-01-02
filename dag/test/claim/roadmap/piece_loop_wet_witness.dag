@@ -1,0 +1,99 @@
+module test.claim.roadmap.piece_loop_wet_witness
+
+
+fn git(dir: String, args: std.types.List<String>) -> String { test.claim.roadmap.piece_control_wet_witness.git(dir: dir, args: args) }
+
+fn finds_new_main(root: String) -> Bool {
+  let origin = concat(root, "/origin")
+  let source = concat(root, "/source")
+  let begun = git(dir: root, args: ["init", "-q", "-b", "main", origin])
+  let made = test.claim.roadmap.piece_control_wet_witness.folders(paths: [concat(origin, "/src")])
+  let first = test.claim.roadmap.piece_control_wet_witness.put(repo: origin, files: ["src/a"], text: "old")
+  let cloned = git(dir: root, args: ["clone", "-q", origin, source])
+  let next = test.claim.roadmap.piece_control_wet_witness.put(repo: origin, files: ["src/a"], text: "new")
+  begun == "" && made && cloned == "" && first != next && starts_with(s: git(dir: source, args: ["cat-file", "-e", next]), prefix: "stopped")
+    && gunbc.roadmap.piece_loop_cli.has_main(source: source, main: next) && git(dir: source, args: ["cat-file", "-e", next]) == ""
+    && !gunbc.roadmap.piece_loop_cli.has_main(source: source, main: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+}
+
+fn held(refusals: Int) -> gunbc.roadmap.piece_acceptor.Held {
+  gunbc.roadmap.piece_acceptor.Held { id: "p", token: "t", refusals: refusals, verdict: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "verdict", value: "accept")]) }
+}
+
+fn refusals_at(path: String) -> Int {
+  match gunbc.roadmap.piece_loop_cli.held_read(path: path) { gunbc.roadmap.piece_loop_cli.Holding { held: h } => h.refusals  gunbc.roadmap.piece_loop_cli.NothingHeld => 0 - 1  gunbc.roadmap.piece_loop_cli.HeldUnreadable { reason: _ } => 0 - 2 }
+}
+
+fn replaces_whole(root: String) -> Bool {
+  let path = concat(root, "/held.json")
+  let cut = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(path, ".next"), content: "\{\"id\":").success
+  let before = refusals_at(path: path)
+  let first = gunbc.roadmap.piece_loop_cli.hold(path: path, held: held(refusals: 1), then_say: "") == std.process.ExitSuccess
+  let one = refusals_at(path: path)
+  let second = gunbc.roadmap.piece_loop_cli.hold(path: path, held: held(refusals: 2), then_say: "") == std.process.ExitSuccess
+  cut && before == 0 - 1 && first && one == 1 && second && refusals_at(path: path) == 2 && !extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".next")).success
+}
+
+fn control_at(worktree: String, store: String, red: String, base: String) -> String {
+  let c = test.claim.roadmap.piece_acceptor_witness.put_back_context(token: "t1", now: 0)
+  let at = gunbc.roadmap.piece_recorder.Context { snapshot: c.snapshot, principal: c.principal, now: c.now, at: c.at, day: c.day, request: c.request, probe_store: store,
+    layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout { repo_root: worktree as std.types.FilePath, worktree: worktree as std.types.FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install", remote: "origin" } }
+  let verdict = extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "red_at", value: red), gunbc.roadmap.piece_history.string_member(key: "red_base", value: base),
+    gunbc.roadmap.piece_history.string_member(key: "commit", value: base), gunbc.roadmap.piece_history.string_member(key: "probe_ref", value: concat("red-control/", red))])
+  match gunbc.roadmap.piece_recorder.control_reading(ctx: at, verdict: verdict, merges: []) {
+    gunbc.roadmap.piece_recorder.ControlFound => "found"
+    gunbc.roadmap.piece_recorder.ControlInvalid => "invalid"
+    gunbc.roadmap.piece_recorder.ControlUnavailable { reason: _ } => "unavailable"
+  }
+}
+
+fn tells_evidence_apart(root: String) -> Bool {
+  let repo = concat(root, "/repo")
+  let store = concat(root, "/probes.git")
+  let begun = map([["init", "-q", "-b", "main", repo], ["init", "-q", "--bare", store]], a => git(dir: root, args: a))
+  let made = test.claim.roadmap.piece_control_wet_witness.folders(paths: [concat(repo, "/src")])
+  let start = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "start")
+  let base = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "new")
+  let cloned = map(["/one", "/two"], d => git(dir: root, args: ["clone", "-q", repo, concat(root, d)]))
+  let red = test.claim.roadmap.piece_control_wet_witness.put(repo: repo, files: ["src/a"], text: "old")
+  let pushed = git(dir: repo, args: ["push", "-q", store, concat("HEAD:refs/heads/red-control/", red)])
+  let blob = git(dir: repo, args: ["rev-parse", "HEAD:src/a"])
+  let found = control_at(worktree: concat(root, "/one"), store: store, red: red, base: base)
+  let wrong_base = control_at(worktree: concat(root, "/one"), store: store, red: red, base: start)
+  let unread_base = control_at(worktree: concat(root, "/one"), store: store, red: red, base: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+  let missing_ref = control_at(worktree: concat(root, "/two"), store: store, red: base, base: base)
+  let missing_store = control_at(worktree: concat(root, "/two"), store: concat(root, "/none.git"), red: red, base: base)
+  let object = join([store, "/objects/", substring(s: blob, start: 0, end: 2), "/", substring(s: blob, start: 2, end: string_length(s: blob))], "")
+  let damaged = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: object).success
+  begun == ["", ""] && made && cloned == ["", ""] && pushed == "" && damaged
+    && [found, wrong_base, unread_base, missing_ref, missing_store, control_at(worktree: concat(root, "/two"), store: store, red: red, base: base)] == ["found", "invalid", "unavailable", "unavailable", "unavailable", "unavailable"]
+}
+
+fn removes_or_says_so(root: String) -> Bool {
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/report"), content: "x").success
+  let at = name => gunbc.live_deploy.instance_release_move.instance_move_gone(path: concat(root, name))
+  wrote && at("/report") && at("/report") && test.claim.roadmap.piece_control_wet_witness.folders(paths: [concat(root, "/folder/inside")]) && !at("/folder")
+}
+
+fn publishable(kind: String) -> Bool {
+  let c = test.claim.roadmap.piece_acceptor_witness.put_back_context(token: "t1", now: 0)
+  gunbc.roadmap.piece_transaction.lease_current(ctx: gunbc.roadmap.piece_recorder.Context { layout: c.layout, snapshot: c.snapshot, principal: c.principal, now: c.now, at: c.at, day: c.day, probe_store: c.probe_store,
+    request: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "kind", value: kind), gunbc.roadmap.piece_history.string_member(key: "id", value: "early")]) })
+}
+
+fn scoped(body: fn(String) -> Bool) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_piece_loop_witness.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { body(scratch.path as String) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
+  }
+}
+
+test fn the_main_to_be_judged_is_fetched_into_the_source() -> Bool { scoped(body: fn(root) { finds_new_main(root: root) }) }
+
+test fn evidence_that_cannot_be_read_is_told_apart_from_evidence_that_is_wrong() -> Bool { scoped(body: fn(root) { tells_evidence_apart(root: root) }) }
+
+test fn an_old_confirmation_is_gone_only_when_it_was_removed_or_absent() -> Bool { scoped(body: fn(root) { removes_or_says_so(root: root) }) }
+
+test fn a_held_verdict_is_replaced_whole() -> Bool { scoped(body: fn(root) { replaces_whole(root: root) }) }
+
+test fn an_ended_lease_publishes_neither_a_verdict_nor_a_return() -> Bool { !publishable(kind: "verdict") && !publishable(kind: "not_judged") && publishable(kind: "lapsed") }

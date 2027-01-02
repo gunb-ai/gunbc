@@ -1,0 +1,19 @@
+module gunbc.planning.piece.the_fleet_reads_its_own_dns_zone
+
+
+data the_fleet_reads_its_own_dns_zone_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.cloudflare_zone_read_witness")
+
+data the_fleet_reads_its_own_dns_zone: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "the-fleet-reads-its-own-dns-zone"),
+  identity: gunbc.planning.piece.minted(s: "rn_0C2EJ8J2YCK0F0RN1EZCFHQXVF"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "The fleet reads the gunb.ai zone and its records with a token of its own",
+  produces: [
+    gunbc.planning.piece.creates(module_path: the_fleet_reads_its_own_dns_zone_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.auth.fleet_secret_accessor_roster", decl_name: "fleet_accessor_grant_roster"),
+    gunbc.planning.piece.changes(module_path: "gunbc.cloudflare.zone", decl_name: "fleet_gunb_ai_zone_standing"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [gunbc.planning.piece.owed_tests(module_path: the_fleet_reads_its_own_dns_zone_witness_module)],
+}

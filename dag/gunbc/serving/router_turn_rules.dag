@@ -138,6 +138,8 @@ fn move_arbitrage_lines() -> std.types.List<String> {
   [
     "if stays and not move and full(bound) and not uncapped(bound) and bound.cap > 0 and bound.turn and waited >= ROUTER_POLICY.arbitrage_after and state:add('arb:' .. session, 1, ROUTER_POLICY.arbitrage_every) then",
     "  local tokens = state:get('ptok:' .. ngx.md5(session):sub(1, 10))",
+    concat("  ", gunbc.serving.reading_cost.read_seconds_line),
+    concat("  ", gunbc.serving.reading_cost.whole_prompt_line),
     "  local function turn_s(u) return state:get('turn_s:' .. u.name) or u.turn.reply_s end",
     "  if tokens then",
     "    local line = own_waiters(bound.name) + 1",
@@ -147,7 +149,7 @@ fn move_arbitrage_lines() -> std.types.List<String> {
     "      local c = candidates[u.name]",
     "      if open_to_move(c) and c.turn and (uncapped(c) or bound_count(c.name) < c.cap) and own_waiters(c.name) == 0 and retains(c) then",
     "        local go = turn_s(c) * (100 + c.turn.charge_percent) / 100",
-    "        local reread = tokens / c.turn.prefill",
+    "        local reread = whole_prompt_s(c.turn, tokens)",
     "        local gain = ROUTER_POLICY.arbitrage_turns * (stay - go) - reread",
     "        if gain > best_gain and reread <= ROUTER_POLICY.arbitrage_reread_max then best, best_gain, best_go, best_reread = c, gain, go, reread end",
     "      end",
@@ -316,11 +318,14 @@ fn carry_names_lines(route_root: String) -> std.types.List<String> {
 
 fn turn_mean_lines(binding_ttl: std.measure.Second) -> std.types.List<String> {
   [
-    "if u and u.turn and ngx.status == 200 and ngx.ctx.usage and ngx.ctx.route_at and ngx.ctx.session then",
+    "if u and ngx.status == 200 and ngx.ctx.usage and ngx.ctx.session then",
     "  local usage, k = ngx.ctx.usage, 'turn_s:' .. u.name",
     "  state:set('ptok:' .. ngx.md5(ngx.ctx.session):sub(1, 10), usage.prompt + usage.generated, " + std.nat.nat_to_decimal_string(value: std.measure.second_count(s: binding_ttl)) + ")",
-    "  local took = ngx.now() - ngx.ctx.route_at - (usage.prompt - usage.cached) / u.turn.prefill",
-    "  if took > 0 then state:set(k, ((state:get(k) or u.turn.reply_s) * (100 - ROUTER_POLICY.turn_mean_weight) + took * ROUTER_POLICY.turn_mean_weight) / 100) end",
+    "  if u.turn and ngx.ctx.route_at then",
+    concat("    ", gunbc.serving.reading_cost.read_seconds_line),
+    "    local took = ngx.now() - ngx.ctx.route_at - read_s(u.turn, usage.prompt - usage.cached)",
+    "    if took > 0 then state:set(k, ((state:get(k) or u.turn.reply_s) * (100 - ROUTER_POLICY.turn_mean_weight) + took * ROUTER_POLICY.turn_mean_weight) / 100) end",
+    "  end",
     "end",
   ]
 }

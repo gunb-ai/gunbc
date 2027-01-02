@@ -8,7 +8,8 @@ data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAutho
   }
 }
 
-data kernel_boot_id_path: String = "/proc/sys/kernel/random/boot_id"
+data kernel_boot_id_file: std.types.NonEmptyStr = "boot_id"
+data kernel_boot_id_path: String = concat("/proc/sys/kernel/random/", kernel_boot_id_file as String)
 
 fn kernel_boot_id_of(text: String) -> extdeps.uuid.Uuid? {
   extdeps.uuid.uuid_of(text: std.algebra.trim(s: text))

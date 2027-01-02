@@ -1,0 +1,1125 @@
+module v1.compiler.rust_imports
+
+fn is_host_freemonoid_vec_alias(name: String) -> Bool {
+  name == "FreeMonoid"
+}
+
+fn declaration_is_grounded_coproduct_native_alias(module_path: String, decl_name: String) -> Bool {
+  if contains(decl_name, ".") {
+    let segments = decl_name |> split(delimiter: ".")
+    declaration_is_grounded_coproduct_native_alias(module_path: segments |> take((segments |> count) - 1) |> join(separator: "."), decl_name: v1.std.core.qualified_last_segment(name: decl_name))
+  } else {
+  is_host_freemonoid_vec_alias(name: decl_name)
+    || declaration_owns_host_option(module_path: module_path, decl_name: decl_name)
+    || std.decl_ref.declaration_ref_in_list(target: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name), refs: gunbc.rust_source_type_bindings.rust_host_option_carrier_declarations)
+  }
+}
+
+fn every_declarer_is_grounded_coproduct_native_alias(decls: v1.compiler.infer_emit_info.TypeDeclIndex, name: String) -> Bool {
+  let identities = v1.compiler.infer_emit_info.type_decl_identities_of_leaf(index: decls, leaf: v1.std.core.qualified_last_segment(name: name))
+  (identities |> count) > 0 && identities |> all(identity =>
+    declaration_is_grounded_coproduct_native_alias(module_path: "", decl_name: identity)
+  )
+}
+
+fn name_realizes_as_native_alias(import_module: String, decls: v1.compiler.infer_emit_info.TypeDeclIndex, name: String) -> Bool {
+  declaration_is_grounded_coproduct_native_alias(module_path: import_module, decl_name: name) || every_declarer_is_grounded_coproduct_native_alias(decls: decls, name: name) || rust_declaration_realizes_as_native_alias(module_path: import_module, decl_name: name)
+}
+
+fn rust_declaration_realizes_as_native_alias(module_path: String, decl_name: String) -> Bool {
+  match v1.compiler.coercion.rust_lookup_exact_binding(source: Present { value: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) }) {
+    std.target_representation.ResolvedExactBinding { binding: _ } => true
+    std.target_representation.ExactBindingAbsent => false
+    std.target_representation.ExactBindingAmbiguous { candidate_count: _ } => false
+    std.target_representation.ExactSourceIdentityUnavailable { cause: _ } => false
+  }
+}
+
+fn declaration_owns_host_option(module_path: String, decl_name: String) -> Bool {
+  match std.literal_elaboration.kernel_mint_ownership(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: gunbc.structural_realization_bindings.kernel_optional_mint_name, declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)) {
+    std.literal_elaboration.DeclarationOwnsTheMint => true
+    std.literal_elaboration.DeclarationDoesNotOwnTheMint => false
+    std.literal_elaboration.KernelMintOwnershipAmbiguous { row_count: _ } => false
+  }
+}
+
+fn rust_opaque_kernel_alias_type_eligible(name: String) -> Bool {
+  name == "Json" || name == "Bytes" || name == "Symbol"
+}
+
+fn rust_opaque_declaration_has_exact_row(module_path: String, name: String) -> Bool {
+  match v1.compiler.coercion.rust_lookup_exact_binding(source: Present { value: std.decl_ref.decl_ref(module_path: module_path, decl_name: name) }) {
+    std.target_representation.ExactBindingAbsent => false
+    std.target_representation.ExactSourceIdentityUnavailable { cause: _ } => false
+    std.target_representation.ResolvedExactBinding { binding: _ } => true
+    std.target_representation.ExactBindingAmbiguous { candidate_count: _ } => true
+  }
+}
+
+fn reference_is_kernel_identity(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, name: String) -> Bool {
+  if !std.types.is_kernel_type(name: name) {
+    false
+  } else {
+    let resolved = match v1.compiler.infer_env.lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
+    v1.std.core.resolved_reference_is_kernel_name(node: resolved, name: name)
+  }
+}
+
+fn is_type_variable(inferred: v1.std.core.InferredNode) -> Bool {
+  match inferred {
+    v1.std.core.TypeVariable { id: _ } => true
+    _ => false
+  }
+}
+
+fn rust_visibility_prefix() -> String {
+
+  match v1.compiler.languages.visibility_for_target(target: v1.compiler.artifact.Rust) {
+    v1.compiler.languages.KeywordVisibility { prefix: p } => p
+    _ => "__VISIBILITY_SPEC_MISMATCH__"
+  }
+}
+
+fn emit_rust_compile_error_item(message: String) -> String {
+  concat("compile_error!(\"", message, "\");")
+}
+
+fn kernel_name_reexport_chain_holds_home(name: String, module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match reexport_source_module_name(name: name, import_module: module_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+    Absent => std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+    Present { value: src } =>
+      if src == module_name {
+        std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+      } else {
+        kernel_name_reexport_chain_holds_home(name: name, module_name: src, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+      }
+  }
+}
+
+fn module_owns_declared_item(leaf: String, module_name: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> Bool {
+  match v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: module_name, decl_name: leaf })) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn imported_name_denotes_kernel_builtin(name: String, import_module: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if !std.types.is_kernel_type(name: name) {
+    false
+  } else if module_owns_declared_item(leaf: name, module_name: import_module, registry: registry) {
+    std.kernel_spelling.kernel_spelling_holds_home(module_path: import_module, decl_name: name)
+  } else {
+    kernel_name_reexport_chain_holds_home(name: name, module_name: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+  }
+}
+
+fn emit_import_name(owner_module: String, n: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> String {
+  let is_data = match v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: owner_module, decl_name: n })) {
+    Present { value: info } => info.kind == v1.compiler.infer_items.DataItem
+    Absent => false
+  }
+  if is_data { v1.compiler.emit_core_support.to_snake(n) } else { n }
+}
+
+fn item_declaring_module_name(name: String, import_module: String, visited: List<String>, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String? {
+  if visited |> any(v => v == import_module) {
+    Absent
+  } else {
+    match typed_module_by_name(module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+      Absent => Absent
+      Present { value: tm } =>
+        if tm.items |> any(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name) {
+          Present { value: import_module }
+        } else {
+          match explicit_import_source_module_for_name(name: name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+            Present { value: hop } => item_declaring_module_name(name: name, import_module: hop, visited: concat(visited, [import_module]), typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+            Absent => Absent
+          }
+        }
+    }
+  }
+}
+
+fn graph_type_import_module_path(name: String, import_module: String, mod_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String {
+  if has_physical_type_def_in_module_filename(rhs_name: name, mod_filename: mod_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    import_module
+  } else {
+    match reexport_source_module_name(name: name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+      Present { value: src } => src
+      Absent =>
+        match item_declaring_module_name(name: name, import_module: import_module, visited: [], typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+          Present { value: src } => src
+          Absent => import_module
+        }
+    }
+  }
+}
+
+fn is_import_graph_type_name(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>) -> Bool {
+  if has_physical_type_def_in_module_filename(rhs_name: name, mod_filename: gunbc.rust_emitted_edge.module_to_filename(name: import_module), typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    true
+  } else if match reexport_source_module_name(name: name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+    Present { value: src } => type_name_is_rust_importable_in_module(name: name, module_name: src, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+    Absent => false
+  } {
+    true
+  } else if match v1.compiler.infer_emit_info.is_enum_in_summaries(type_summaries: type_summaries, type_name: name) {
+    v1.compiler.infer_emit_info.QuestionDecided { value: v } => v
+    v1.compiler.infer_emit_info.QuestionNameAmbiguous { leaf: _ } => false
+    v1.compiler.infer_emit_info.QuestionNotDeclared => false
+  } {
+    false
+  } else if v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: variant_to_enum, name: name) {
+    false
+  } else {
+    match map_get(export_sets, import_module) {
+      Present { value: exported } =>
+        if map_get(exported, name) == Present { value: true } {
+          type_name_is_rust_importable_in_module(name: name, module_name: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+        } else { false }
+      Absent => false
+    }
+  }
+}
+
+fn ambiguous_leaf_module_refusal(leaf: String) -> String {
+  concat("__ambiguous_leaf__", leaf, "__declared_by_two_modules")
+}
+
+fn item_defining_module_filename(name: String, module_index: ModuleIndex, fallback: String) -> String {
+  match map_get(module_index.leaf_owner_modules, name) {
+    Present { value: owner } =>
+      match owner {
+        v1.std.core.SingleOwner { module: m } => gunbc.rust_emitted_edge.module_to_filename(name: m)
+        v1.std.core.LeafAmbiguous => ambiguous_leaf_module_refusal(leaf: name)
+      }
+    Absent => fallback
+  }
+}
+
+type ModuleIndex {
+  by_name: Map<String, v1.compiler.infer_items.TypedModule>
+  by_filename: Map<String, List<v1.compiler.infer_items.TypedModule>>
+  leaf_owner_modules: Map<String, v1.std.core.LeafOwner>
+  module_nodes: List<v1.std.core.Node>
+  wire_rows: List<v1.compiler.infer_types.DeclaredWireContractRow>
+}
+
+fn typed_module_by_name(module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> v1.compiler.infer_items.TypedModule? {
+  map_get(module_index.by_name, module_name)
+}
+
+fn module_name_from_filename(mod_filename: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String? {
+  match map_get(module_index.by_filename, mod_filename) {
+    Present { value: mods } => mods |> map(tm => v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)) |> first
+    Absent => none
+  }
+}
+
+fn has_physical_type_def_in_module_filename(rhs_name: String, mod_filename: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match map_get(module_index.by_filename, mod_filename) {
+    Present { value: mods } => mods |> any(tm =>
+      tm.items |> any(item =>
+        v1.std.core.authored_name_at(source_indices: source_indices, node: item) == rhs_name
+        && (v1.compiler.emit_core_support.is_type_def_item(item: item)
+          || v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: source_indices)
+          || v1.compiler.emit_core_support.is_type_decl_item(item: item, source_indices: source_indices)
+          || item.module_item_kind == v1.std.core.ModuleItemResource)
+      )
+    )
+    Absent => false
+  }
+}
+
+fn find_variant_parent_in_module(variant_name: String, module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String? {
+  match typed_module_by_name(module_name: module_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Absent => Absent
+    Present { value: tm } =>
+      tm.items
+        |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
+        |> filter(item =>
+          item.children |> any(child =>
+            v1.std.core.authored_name_at(source_indices: source_indices, node: child) == variant_name
+          )
+        )
+        |> map(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item))
+        |> first
+  }
+}
+
+fn type_name_is_export_source_in_module(name: String, module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match typed_module_by_name(module_name: module_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Absent => false
+    Present { value: tm } =>
+      tm.items |> any(item =>
+        v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name
+        && (v1.compiler.emit_core_support.is_type_def_item(item: item)
+          || v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: source_indices)
+          || v1.compiler.emit_core_support.is_type_decl_item(item: item, source_indices: source_indices)
+          || item.module_item_kind == v1.std.core.ModuleItemResource)
+      )
+  }
+}
+
+fn type_name_is_rust_importable_in_module(name: String, module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match typed_module_by_name(module_name: module_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Absent => false
+    Present { value: tm } =>
+      match tm.items
+        |> filter(item =>
+          v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name
+          && (v1.compiler.emit_core_support.is_type_def_item(item: item)
+            || v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: source_indices)
+            || v1.compiler.emit_core_support.is_type_decl_item(item: item, source_indices: source_indices)
+            || item.module_item_kind == v1.std.core.ModuleItemResource)
+        )
+        |> first {
+        Absent => false
+        Present { value: item } =>
+          type_item_has_rust_nominal_shell_authority(
+            item: item,
+            item_text: name,
+            module_name: module_name,
+            imports: v1.std.core.module_imports(n: tm.module),
+            scope: v1.compiler.emit_core_support.module_emit_scope(typed_module: tm),
+            registry: registry,
+            export_sets: export_sets,
+            typed_modules: typed_modules,
+            source_indices: source_indices,
+          module_index: module_index)
+      }
+  }
+}
+
+fn imported_name_is_non_emittable_type(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  let defining_module = match reexport_source_module_name(name: name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+    Present { value: src } => src
+    Absent => import_module
+  }
+  type_name_is_export_source_in_module(name: name, module_name: defining_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+  && type_name_is_rust_importable_in_module(name: name, module_name: defining_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index) == false
+}
+
+fn name_in_transitive_export_surface(name: String, module_name: String, visited: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if visited |> any(v => v == module_name) {
+    false
+  } else {
+    let in_local = match map_get(export_sets, module_name) {
+      Present { value: exported } => map_get(exported, name) == Present { value: true }
+      Absent => false
+    }
+    if in_local {
+      true
+    } else {
+      match typed_module_by_name(module_name: module_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+        Absent => false
+        Present { value: tm } =>
+          v1.std.core.module_imports(n: tm.module)
+            |> filter(imp => v1.std.core.import_is_all(n: imp))
+            |> any(imp =>
+              name_in_transitive_export_surface(
+                name: name,
+                module_name: v1.std.core.authored_name_at(source_indices: source_indices, node: imp),
+                visited: concat(visited, [module_name]),
+                export_sets: export_sets,
+                typed_modules: typed_modules,
+                source_indices: source_indices,
+              module_index: module_index)
+            )
+      }
+    }
+  }
+}
+
+fn reexport_source_module_name(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String? {
+  reexport_source_module_name_with_visited(name: name, import_module: import_module, visited: [], typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+}
+
+fn reexport_source_module_name_with_visited(name: String, import_module: String, visited: List<String>, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String? {
+  if visited |> any(v => v == import_module) {
+    Absent
+  } else {
+    match typed_module_by_name(module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+      Absent => Absent
+      Present { value: tm } =>
+        if type_name_is_export_source_in_module(name: name, module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+          Present { value: import_module }
+        } else {
+          match find_variant_parent_in_module(
+            variant_name: name,
+            module_name: import_module,
+            typed_modules: typed_modules,
+            source_indices: source_indices,
+          module_index: module_index) {
+            Present { value: _parent } => Present { value: import_module }
+            Absent =>
+          match v1.std.core.module_imports(n: tm.module) |> filter(imp =>
+            v1.std.core.import_is_all(n: imp) == false
+            && v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) |> any(n => n == name)
+          ) |> map(imp => v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) |> first {
+            Present { value: src } =>
+              reexport_source_module_name_with_visited(
+                name: name,
+                import_module: src,
+                visited: concat(visited, [import_module]),
+                typed_modules: typed_modules,
+                export_sets: export_sets,
+                source_indices: source_indices,
+              module_index: module_index)
+            Absent =>
+              match v1.std.core.module_imports(n: tm.module) |> filter(imp => v1.std.core.import_is_all(n: imp)) |> filter(imp =>
+                let src_mod = v1.std.core.authored_name_at(source_indices: source_indices, node: imp)
+                name_in_transitive_export_surface(name: name, module_name: src_mod, visited: concat(visited, [import_module]), export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+              ) |> map(imp => v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) |> first {
+                Present { value: src } =>
+                  reexport_source_module_name_with_visited(
+                    name: name,
+                    import_module: src,
+                    visited: concat(visited, [import_module]),
+                    typed_modules: typed_modules,
+                    export_sets: export_sets,
+                    source_indices: source_indices,
+                  module_index: module_index)
+                Absent => Absent
+              }
+          }
+          }
+        }
+    }
+  }
+}
+
+fn import_module_enum_scope(import_module: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>) -> List<String> {
+  let physical = enum_names_in_module(module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+  let reexport_parents = match map_get(export_sets, import_module) {
+    Present { value: exported } =>
+      sorted_map_keys(exported) |> filter(n =>
+        v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: variant_to_enum, name: n)
+        && match v1.compiler.infer_emit_info.is_enum_in_summaries(type_summaries: type_summaries, type_name: n) {
+          v1.compiler.infer_emit_info.QuestionDecided { value: v } => v == false
+          v1.compiler.infer_emit_info.QuestionNotDeclared => true
+          v1.compiler.infer_emit_info.QuestionNameAmbiguous { leaf: _ } => false
+        }
+      ) |> map(n =>
+        match reexport_variant_parent_in_import_module(
+          variant_name: n,
+          import_module: import_module,
+          registry: registry,
+          type_summaries: type_summaries,
+          typed_modules: typed_modules,
+          export_sets: export_sets,
+          source_indices: source_indices,
+        module_index: module_index) {
+          Present { value: parent } => parent
+          Absent => ""
+        }
+      ) |> filter(p => p != "")
+    Absent => []
+  }
+  v1.compiler.emit_core_support.unique_strings(items: concat(physical, reexport_parents))
+}
+
+fn enum_names_in_module(module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> List<String> {
+  match typed_module_by_name(module_name: module_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Absent => []
+    Present { value: tm } =>
+      tm.items
+        |> filter(item => v1.compiler.emit_core_support.is_type_def_item(item: item) && v1.compiler.infer_types.is_coproduct_type(n: item))
+        |> map(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item))
+  }
+}
+
+fn graph_type_import_module_filename(name: String, import_module: String, mod_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String {
+  if has_physical_type_def_in_module_filename(rhs_name: name, mod_filename: mod_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    mod_name
+  } else {
+    match reexport_source_module_name(name: name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+      Present { value: src } => gunbc.rust_emitted_edge.module_to_filename(name: src)
+      Absent =>
+        match item_declaring_module_name(name: name, import_module: import_module, visited: [], typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+          Present { value: src } => gunbc.rust_emitted_edge.module_to_filename(name: src)
+          Absent => mod_name
+        }
+    }
+  }
+}
+
+fn variant_defining_module_filename_for_import(variant_name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, fallback: String, module_index: ModuleIndex) -> String {
+  match find_variant_parent_in_module(
+    variant_name: variant_name,
+    module_name: import_module,
+    typed_modules: typed_modules,
+    source_indices: source_indices,
+  module_index: module_index) {
+    Present { value: _parent } => gunbc.rust_emitted_edge.module_to_filename(name: import_module)
+    Absent =>
+      match explicit_import_source_module_for_name(name: variant_name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+        Present { value: hop } =>
+          if hop != import_module {
+            variant_defining_module_filename_for_import(
+              variant_name: variant_name,
+              import_module: hop,
+              typed_modules: typed_modules,
+              export_sets: export_sets,
+              source_indices: source_indices,
+              fallback: fallback,
+            module_index: module_index)
+          } else { fallback }
+        Absent => fallback
+      }
+  }
+}
+
+fn variant_parent_defining_module_filename(parent_enum: String, variant_name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, fallback: String, module_index: ModuleIndex) -> String {
+  match find_variant_parent_in_module(
+    variant_name: variant_name,
+    module_name: import_module,
+    typed_modules: typed_modules,
+    source_indices: source_indices,
+  module_index: module_index) {
+    Present { value: local_parent } =>
+      if local_parent == parent_enum {
+        gunbc.rust_emitted_edge.module_to_filename(name: import_module)
+      } else {
+        variant_defining_module_filename_for_import(
+          variant_name: variant_name,
+          import_module: import_module,
+          typed_modules: typed_modules,
+          export_sets: export_sets,
+          source_indices: source_indices,
+          fallback: item_defining_module_filename(name: parent_enum, module_index: module_index, fallback: fallback),
+        module_index: module_index)
+      }
+    Absent =>
+      variant_defining_module_filename_for_import(
+        variant_name: variant_name,
+        import_module: import_module,
+        typed_modules: typed_modules,
+        export_sets: export_sets,
+        source_indices: source_indices,
+        fallback: item_defining_module_filename(name: parent_enum, module_index: module_index, fallback: fallback),
+      module_index: module_index)
+  }
+}
+
+fn explicit_import_source_module_for_name(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String? {
+  match typed_module_by_name(module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Absent => Absent
+    Present { value: tm } =>
+      match v1.std.core.module_imports(n: tm.module) |> filter(imp =>
+        v1.std.core.import_is_all(n: imp) == false
+        && v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) |> any(n => n == name)
+      ) |> map(imp => v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) |> first {
+        Present { value: src } => Present { value: src }
+        Absent =>
+          match v1.std.core.module_imports(n: tm.module) |> filter(imp => v1.std.core.import_is_all(n: imp)) |> filter(imp =>
+            let src_mod = v1.std.core.authored_name_at(source_indices: source_indices, node: imp)
+            match map_get(export_sets, src_mod) {
+              Present { value: exported } => map_get(exported, name) == Present { value: true }
+              Absent => false
+            }
+          ) |> map(imp => v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) |> first {
+            Present { value: src } => Present { value: src }
+            Absent => Absent
+          }
+      }
+  }
+}
+
+fn reexport_variant_parent_in_import_module(variant_name: String, import_module: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> String? {
+  match reexport_source_module_name(name: variant_name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+    Absent => Absent
+    Present { value: src_mod } =>
+      match find_variant_parent_in_module(
+        variant_name: variant_name,
+        module_name: src_mod,
+        typed_modules: typed_modules,
+        source_indices: source_indices,
+      module_index: module_index) {
+        Present { value: parent } => Present { value: parent }
+        Absent =>
+          match explicit_import_source_module_for_name(name: variant_name, import_module: src_mod, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+            Present { value: hop } =>
+              if hop != src_mod {
+                reexport_variant_parent_in_import_module(
+                  variant_name: variant_name,
+                  import_module: hop,
+                  registry: registry,
+                  type_summaries: type_summaries,
+                  typed_modules: typed_modules,
+                  export_sets: export_sets,
+                  source_indices: source_indices,
+                module_index: module_index)
+              } else { none }
+            Absent => none
+          }
+      }
+  }
+}
+
+fn alias_rhs_base_module_filename(name: String, alias_module: String, imports: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, scope: v1.compiler.infer_queries.InferScope, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, module_index: ModuleIndex) -> String {
+  let local_mod = gunbc.rust_emitted_edge.module_to_filename(name: alias_module)
+  let owner_info = match map_get(module_index.leaf_owner_modules, name) {
+    Present { value: owner } =>
+      match owner {
+        v1.std.core.SingleOwner { module: m } =>
+          v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: v1.std.core.DeclaredCallableIdentity { owner_module_path: m, decl_name: name })
+        v1.std.core.LeafAmbiguous => Absent
+      }
+    Absent => Absent
+  }
+  match owner_info {
+    Present { value: info } =>
+      if info.module_name == alias_module && (info.kind == v1.compiler.infer_items.TypeItem || info.kind == v1.compiler.infer_items.OtherItem) && has_physical_type_def_in_module_filename(rhs_name: name, mod_filename: local_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+        local_mod
+      } else {
+        alias_rhs_base_module_from_import_or_registry(name: name, imports: imports, source_indices: source_indices, registry: registry, local_mod: local_mod, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index)
+      }
+    Absent =>
+      if has_physical_type_def_in_module_filename(rhs_name: name, mod_filename: local_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+        local_mod
+      } else {
+        alias_rhs_base_module_from_import_or_registry(name: name, imports: imports, source_indices: source_indices, registry: registry, local_mod: local_mod, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index)
+      }
+  }
+}
+
+fn alias_rhs_base_module_from_import_or_registry(name: String, imports: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, local_mod: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, module_index: ModuleIndex) -> String {
+  match imports |> filter(imp =>
+    v1.std.core.import_specific_names_at(n: imp, source_indices: source_indices) |> any(n => n == name)
+  ) |> map(imp => v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) |> first {
+    Present { value: import_module } => gunbc.rust_emitted_edge.module_to_filename(name: import_module)
+    Absent =>
+      match imports |> filter(imp => v1.std.core.import_is_all(n: imp)) |> filter(imp =>
+        let import_module = v1.std.core.authored_name_at(source_indices: source_indices, node: imp)
+        name_in_transitive_export_surface(name: name, module_name: import_module, visited: [], export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+      ) |> map(imp => v1.std.core.authored_name_at(source_indices: source_indices, node: imp)) |> first {
+        Present { value: import_module } => gunbc.rust_emitted_edge.module_to_filename(name: import_module)
+        Absent => item_defining_module_filename(name: name, module_index: module_index, fallback: local_mod)
+      }
+  }
+}
+
+fn type_item_by_name_in_module_filename(rhs_name: String, mod_filename: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> v1.std.core.Node? {
+  match module_name_from_filename(mod_filename: mod_filename, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Present { value: mod_name } =>
+      match typed_module_by_name(module_name: mod_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+        Present { value: tm } =>
+          tm.items |> filter(item =>
+            v1.std.core.authored_name_at(source_indices: source_indices, node: item) == rhs_name
+            && (v1.compiler.emit_core_support.is_type_def_item(item: item)
+              || v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: source_indices)
+              || v1.compiler.emit_core_support.is_type_decl_item(item: item, source_indices: source_indices))
+          ) |> first
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
+fn type_item_has_rust_nominal_shell_authority(item: v1.std.core.Node, item_text: String, module_name: String, imports: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if v1.compiler.emit_core_support.is_type_def_item(item: item) || item.module_item_kind == v1.std.core.ModuleItemResource {
+    true
+  } else if v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: source_indices) {
+    true
+  } else if v1.compiler.emit_core_support.is_type_decl_item(item: item, source_indices: source_indices) {
+    if (item.params |> count) == 0 && (rust_opaque_kernel_alias_type_eligible(name: item_text) || rust_opaque_declaration_has_exact_row(module_path: module_name, name: item_text)) {
+      true
+    } else if (item.params |> count) > 0 {
+      if is_parametric_opaque_type_decl_item(item: item, source_indices: source_indices) {
+        true
+      } else {
+      let rhs = v1.compiler.infer_types.resolved_type(n: item)
+      if v1.compiler.emit_core_support.is_type_alias_return_node(n: rhs, source_indices: source_indices) && (rhs.children |> count) > 0 {
+        alias_rhs_nominal_shell_has_rust_authority(
+          n: rhs,
+          module_name: module_name,
+          imports: imports,
+          scope: scope,
+          registry: registry,
+          export_sets: export_sets,
+          typed_modules: typed_modules,
+          source_indices: source_indices,
+        module_index: module_index)
+      } else if v1.compiler.emit_core_support.is_type_alias_return_node(n: rhs, source_indices: source_indices) {
+        let rhs_name = v1.std.core.authored_name_at(source_indices: source_indices, node: rhs)
+        (rhs_name != item_text)
+          && rhs_name != ""
+          && alias_rhs_nominal_shell_has_rust_authority(
+            n: rhs,
+            module_name: module_name,
+            imports: imports,
+            scope: scope,
+            registry: registry,
+            export_sets: export_sets,
+            typed_modules: typed_modules,
+            source_indices: source_indices,
+            module_index: module_index)
+      } else {
+        false
+      }
+      }
+    } else {
+      false
+    }
+  } else {
+    false
+  }
+}
+
+fn is_phantom_unit_variant_type_arg(env: v1.compiler.infer_env.TypeEnv, variant_name: String) -> Bool {
+  match v1.compiler.infer_env.lookup_unit_variant_phantom_type(env: env, variant_name: variant_name) {
+    v1.compiler.infer_env.UnitVariantPhantomPresent { variant: _ } => true
+    v1.compiler.infer_env.UnitVariantPhantomAbsent => false
+    v1.compiler.infer_env.UnitVariantPhantomEvidenceUnavailable => false
+  }
+}
+
+fn rhs_base_has_rust_type_authority_in_module(rhs_name: String, def_mod_filename: String, module_name: String, imports: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, registry: Map<String, v1.compiler.infer_items.ItemInfo>, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if is_phantom_unit_variant_type_arg(env: scope.type_env, variant_name: rhs_name) {
+    true
+  } else {
+  match type_item_by_name_in_module_filename(rhs_name: rhs_name, mod_filename: def_mod_filename, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Present { value: item } =>
+      match module_name_from_filename(mod_filename: def_mod_filename, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+        Present { value: def_module_name } =>
+          match typed_module_by_name(module_name: def_module_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+            Present { value: tm } =>
+              type_item_has_rust_nominal_shell_authority(
+                item: item,
+                item_text: rhs_name,
+                module_name: def_module_name,
+                imports: v1.std.core.module_imports(n: tm.module),
+                scope: v1.compiler.emit_core_support.module_emit_scope(typed_module: tm),
+                registry: registry,
+                export_sets: export_sets,
+                typed_modules: typed_modules,
+                source_indices: source_indices,
+              module_index: module_index)
+            Absent => false
+          }
+        Absent => false
+      }
+    Absent =>
+      match module_name_from_filename(mod_filename: def_mod_filename, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+        Present { value: mod_name } =>
+          match map_get(export_sets, mod_name) {
+            Present { value: exported } =>
+              if map_get(exported, rhs_name) == Present { value: true } {
+                match reexport_source_module_name(name: rhs_name, import_module: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+                  Present { value: src } =>
+                    rhs_base_has_rust_type_authority_in_module(
+                      rhs_name: rhs_name,
+                      def_mod_filename: gunbc.rust_emitted_edge.module_to_filename(name: src),
+                      module_name: module_name,
+                      imports: imports,
+                      scope: scope,
+                      registry: registry,
+                      typed_modules: typed_modules,
+                      export_sets: export_sets,
+                      source_indices: source_indices,
+                    module_index: module_index)
+                  Absent => false
+                }
+              } else { false }
+            Absent => false
+          }
+        Absent => false
+      }
+  }
+  }
+}
+
+fn alias_rhs_nominal_shell_has_rust_authority(n: v1.std.core.Node, module_name: String, imports: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, registry: Map<String, v1.compiler.infer_items.ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if n.connective == v1.std.core.NoConnective && n.children |> count > 0 {
+    let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+    let def_mod = alias_rhs_base_module_filename(name: name, alias_module: module_name, imports: imports, source_indices: source_indices, scope: scope, registry: registry, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index)
+    rhs_base_has_rust_type_authority_in_module(rhs_name: name, def_mod_filename: def_mod, module_name: module_name, imports: imports, scope: scope, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+      && n.children |> all(child =>
+        alias_rhs_nominal_shell_has_rust_authority(
+          n: child,
+          module_name: module_name,
+          imports: imports,
+          scope: scope,
+          registry: registry,
+          export_sets: export_sets,
+          typed_modules: typed_modules,
+          source_indices: source_indices,
+        module_index: module_index)
+      )
+  } else if n.connective == v1.std.core.NoConnective && n.children |> count == 0 {
+    if n.inferred != none && is_type_variable(inferred: n.inferred.value) {
+      true
+    } else {
+      let name = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+      if name == "" || reference_is_kernel_identity(n: n, env: scope.type_env, name: name) {
+        true
+      } else if is_phantom_unit_variant_type_arg(env: scope.type_env, variant_name: name) {
+        true
+      } else {
+        let def_mod = alias_rhs_base_module_filename(name: name, alias_module: module_name, imports: imports, source_indices: source_indices, scope: scope, registry: registry, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index)
+        rhs_base_has_rust_type_authority_in_module(rhs_name: name, def_mod_filename: def_mod, module_name: module_name, imports: imports, scope: scope, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+      }
+    }
+  } else {
+    true
+  }
+}
+
+fn is_self_referential_opaque_type_resolved(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  let item_text = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+  let rhs = v1.compiler.infer_types.resolved_type(n: item)
+  v1.compiler.emit_core_support.is_type_alias_return_node(n: rhs, source_indices: source_indices)
+    && v1.std.core.authored_name_at(source_indices: source_indices, node: rhs) == item_text
+}
+
+fn is_parametric_opaque_type_decl_item(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  (item.params |> count) > 0
+    && item.body == none
+    && item.transport == none
+    && (item.children |> count) == 0
+    && (
+      !v1.compiler.emit_core_support.is_type_alias_return_node(n: v1.compiler.infer_types.resolved_type(n: item), source_indices: source_indices)
+      || is_self_referential_opaque_type_resolved(item: item, source_indices: source_indices)
+    )
+}
+
+type ImportNameClassification {
+  is_graph_type: Bool
+  local_parent: String?
+  reexport_parent: String?
+  variant_parent: String
+}
+
+fn classify_import_name(n: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, imported_enums: List<String>, import_module_enums: List<String>) -> ImportNameClassification {
+  if is_import_graph_type_name(name: n, import_module: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, type_summaries: type_summaries, source_indices: source_indices, module_index: module_index, variant_to_enum: variant_to_enum) {
+    ImportNameClassification { is_graph_type: true, local_parent: none, reexport_parent: none, variant_parent: "" }
+  } else if import_module_enums |> any(e => e == n) {
+    ImportNameClassification { is_graph_type: false, local_parent: none, reexport_parent: none, variant_parent: "" }
+  } else {
+    let local_parent = find_variant_parent_in_module(variant_name: n, module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+    let reexport_parent = match local_parent {
+      Present { value: _ } => none
+      Absent => reexport_variant_parent_in_import_module(variant_name: n, import_module: import_module, registry: registry, type_summaries: type_summaries, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+    }
+    let variant_parent = match local_parent {
+      Present { value: parent } => parent
+      Absent => match reexport_parent {
+        Present { value: parent } => parent
+        Absent => match v1.compiler.infer_emit_info.find_variant_parent(type_summaries: type_summaries, variant_name: n, scope_enums: imported_enums) {
+          Present { value: parent } => parent
+          Absent => match v1.compiler.infer_emit_info.find_variant_parent(type_summaries: type_summaries, variant_name: n, scope_enums: import_module_enums) {
+            Present { value: parent } => parent
+            Absent => ""
+          }
+        }
+      }
+    }
+    ImportNameClassification { is_graph_type: false, local_parent: local_parent, reexport_parent: reexport_parent, variant_parent: variant_parent }
+  }
+}
+
+fn extend_import_name_walks(row: ImportNameClassification, n: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> ImportNameClassification {
+  let local_parent = find_variant_parent_in_module(variant_name: n, module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
+  let reexport_parent = match local_parent {
+    Present { value: _ } => none
+    Absent => reexport_variant_parent_in_import_module(variant_name: n, import_module: import_module, registry: registry, type_summaries: type_summaries, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+  }
+  ImportNameClassification { is_graph_type: row.is_graph_type, local_parent: local_parent, reexport_parent: reexport_parent, variant_parent: row.variant_parent }
+}
+
+fn import_name_is_graph_type(n: String, classifications: Map<String, ImportNameClassification>, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, imported_enums: List<String>, import_module_enums: List<String>) -> Bool {
+  match map_get(classifications, n) {
+    Present { value: row } => row.is_graph_type
+    Absent => classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums).is_graph_type
+  }
+}
+
+fn import_name_variant_parent(n: String, classifications: Map<String, ImportNameClassification>, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, imported_enums: List<String>, import_module_enums: List<String>) -> String {
+  match map_get(classifications, n) {
+    Present { value: row } => row.variant_parent
+    Absent => classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums).variant_parent
+  }
+}
+
+fn import_name_local_parent(n: String, parent_walks: Map<String, ImportNameClassification>, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, imported_enums: List<String>, import_module_enums: List<String>) -> String? {
+  match map_get(parent_walks, n) {
+    Present { value: row } => row.local_parent
+    Absent => extend_import_name_walks(row: classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums), n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index).local_parent
+  }
+}
+
+fn import_name_reexport_parent(n: String, parent_walks: Map<String, ImportNameClassification>, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, type_summaries: v1.compiler.infer_emit_info.TypeSummaryIndex, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, imported_enums: List<String>, import_module_enums: List<String>) -> String? {
+  match map_get(parent_walks, n) {
+    Present { value: row } => row.reexport_parent
+    Absent => extend_import_name_walks(row: classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums), n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index).reexport_parent
+  }
+}
+
+type ImportNameRendering {
+  defining_filename: String
+  owner_path: String
+}
+
+fn classify_import_name_rendering(n: String, import_module: String, mod_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> ImportNameRendering {
+  ImportNameRendering {
+    defining_filename: graph_type_import_module_filename(name: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index),
+    owner_path: graph_type_import_module_path(name: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+  }
+}
+
+fn import_name_rendering(n: String, renderings: Map<String, ImportNameRendering>, import_module: String, mod_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> ImportNameRendering {
+  match map_get(renderings, n) {
+    Present { value: row } => row
+    Absent => classify_import_name_rendering(n: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+  }
+}
+
+fn imported_name_is_resource_declaration(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match typed_module_by_name(module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Absent => false
+    Present { value: tm } =>
+      tm.items |> any(item => resource_item_declares_name(item: item, name: name, source_indices: source_indices))
+  }
+}
+
+fn resource_item_declares_name(item: v1.std.core.Node, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemResource && v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name
+}
+
+fn import_name_resolves_to_host_realized_kernel_scalar(name: String, module_env: v1.compiler.infer_env.TypeEnv?) -> Bool {
+  match module_env {
+    Absent => false
+    Present { value: env } =>
+      match v1.compiler.infer_env.lookup_type_by_name(env: env, name: name) {
+        Absent => false
+        Present { value: n } =>
+          v1.std.core.resolved_node_is_kernel_identity_for_name(node: n, name: name)
+            && n.connective == v1.std.core.NoConnective
+            && (n.children |> count) == 0
+      }
+  }
+}
+
+type RustUseLine {
+  target_module: String
+  text: String
+}
+
+fn authored_import_binds_provider_declaration(name: String, import_module: String, module_env: v1.compiler.infer_env.TypeEnv?, typed_modules: List<v1.compiler.infer_items.TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match module_env {
+    Absent => false
+    Present { value: env } =>
+      match v1.compiler.infer_env.lookup_binding_by_name(env: env, name: name) {
+        Absent => false
+        Present { value: binding } =>
+          let defining_module = match reexport_source_module_name(name: name, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+            Present { value: src } => src
+            Absent => import_module
+          }
+          match typed_module_by_name(module_name: defining_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+            Absent => false
+            Present { value: tm } =>
+              tm.items |> any(item =>
+                v1.std.core.authored_name_at(source_indices: source_indices, node: item) == name
+                && (v1.compiler.emit_core_support.is_type_def_item(item: item)
+                  || v1.compiler.emit_core_support.is_type_alias_item(item: item, source_indices: source_indices)
+                  || v1.compiler.emit_core_support.is_type_decl_item(item: item, source_indices: source_indices))
+                && match item.ident_span {
+                  Present { value: sp } => v1.compiler.infer_env.binding_declares_span(binding: binding, sp: sp)
+                  Absent => false
+                }
+              )
+          }
+      }
+  }
+}
+
+fn import_name_is_kernel_grounded_constructor(name: String, import_module: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match find_variant_parent_in_module(variant_name: name, module_name: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
+    Present { value: parent } => rust_kernel_grounded_type_decl(module_name: import_module, item_text: parent) != none
+    Absent => false
+  }
+}
+
+fn emit_specific_import_use_lines(import_module: String, mod_name: String, filtered_names: List<String>, type_position_names: List<String>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, local_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: ModuleIndex, module_env: v1.compiler.infer_env.TypeEnv?) -> List<RustUseLine> {
+  let type_summaries = emit_info.value_refs.type_summaries
+  let deduped_names = v1.compiler.emit_core_support.unique_strings(items: filtered_names
+    |> filter(n => local_names |> all(ln => ln != n))
+    |> filter(n => !import_name_resolves_to_host_realized_kernel_scalar(name: n, module_env: module_env)
+      || imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index))
+    |> filter(n => !import_name_is_kernel_grounded_constructor(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)))
+  let direct_type_names = v1.compiler.emit_core_support.unique_strings(items: deduped_names |> filter(n =>
+    (v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: n) &&
+      imported_name_is_resource_declaration(name: n, import_module: import_module, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)) ||
+    ((type_position_names |> any(name => name == n)) &&
+      match module_env {
+        Present { value: env } => is_phantom_unit_variant_type_arg(env: env, variant_name: n)
+        Absent => false
+      })
+  ))
+  let remaining_names = deduped_names |> filter(n => direct_type_names |> all(name => name != n))
+  if deduped_names |> count == 0 {
+    []
+  } else {
+    let import_module_enums = import_module_enum_scope(import_module: import_module, registry: registry, type_summaries: type_summaries, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum)
+    let imported_enums = remaining_names |> filter(n => import_module_enums |> any(e => e == n))
+    let classifications = deduped_names |> fold(init: empty_map(), f: (acc, n) =>
+      map_insert(acc, n, classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums))
+    )
+    let top_level = remaining_names |> filter(n =>
+      if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+        true
+      } else if v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: n) {
+        import_module_enums |> any(e => e == n)
+      } else if imported_name_is_non_emittable_type(name: n, import_module: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+        false
+      } else if imported_name_denotes_kernel_builtin(name: n, import_module: import_module, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+        false
+      } else { true }
+    )
+    let all_parents = remaining_names |> map(n =>
+      import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums)
+    ) |> filter(p => p != "")
+    let parent_list = v1.compiler.emit_core_support.unique_strings(items: all_parents)
+    let parent_walks = if parent_list |> count == 0 {
+      empty_map()
+    } else {
+      deduped_names |> fold(init: empty_map(), f: (acc, n) =>
+        map_insert(acc, n, extend_import_name_walks(row: classify_import_name(n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums), n: n, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index))
+      )
+    }
+    let non_variant_top = top_level |> filter(n =>
+      if import_name_variant_parent(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) != "" {
+        false
+      } else if v1.compiler.infer_emit_info.is_known_variant(variant_to_enum: emit_info.value_refs.variant_to_enum, name: n)
+        && authored_import_binds_provider_declaration(name: n, import_module: import_module, module_env: module_env, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) == false {
+        import_module_enums |> any(e => e == n)
+      } else { true }
+    )
+    let direct_names = v1.compiler.emit_core_support.unique_strings(items: deduped_names |> filter(n =>
+      (direct_type_names |> any(name => name == n)) || (non_variant_top |> any(name => name == n))))
+
+    let local_parent_names = parent_list |> filter(p =>
+      deduped_names |> any(n =>
+        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+          Present { value: found } => found == p
+          Absent => false
+        }
+      )
+    )
+    let remote_parent_list = parent_list |> filter(p =>
+      direct_names |> all(n => n != p)
+    ) |> filter(p =>
+      deduped_names |> any(n =>
+        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+          Present { value: found } => found == p
+          Absent => false
+        }
+      ) == false
+    )
+    let merged_direct_names = v1.compiler.emit_core_support.unique_strings(items: concat(direct_names, local_parent_names))
+    let renderings = merged_direct_names |> fold(init: empty_map(), f: (acc, n) =>
+      map_insert(acc, n, classify_import_name_rendering(n: n, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index))
+    )
+    let direct_mods = v1.compiler.emit_core_support.unique_strings(items: merged_direct_names |> map(n =>
+      import_name_rendering(n: n, renderings: renderings, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index).defining_filename
+    ))
+    let direct_lines = direct_mods |> flat_map(def_mod =>
+      let group = merged_direct_names |> filter(n =>
+        import_name_rendering(n: n, renderings: renderings, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index).defining_filename == def_mod
+      )
+      if group |> count > 0 {
+        let names_str = group |> map(n =>
+          emit_import_name(owner_module: import_name_rendering(n: n, renderings: renderings, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index).owner_path, n: n, registry: registry)
+        ) |> join(separator: ", ")
+        [RustUseLine { target_module: def_mod, text: concat(rust_visibility_prefix(), "use crate::", def_mod, "::{", names_str, "};") }]
+      } else { [] }
+    )
+    let parent_defining_mods = v1.compiler.emit_core_support.unique_strings(items: remote_parent_list |> map(p =>
+      let rep_variant = deduped_names |> filter(n =>
+        match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+          Present { value: found } => found == p
+          Absent =>
+            match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+              Present { value: found } => found == p
+              Absent => false
+            }
+        }
+      ) |> first
+      match rep_variant {
+        Present { value: v } => variant_parent_defining_module_filename(parent_enum: p, variant_name: v, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, registry: registry, fallback: mod_name, module_index: module_index)
+        Absent => item_defining_module_filename(name: p, module_index: module_index, fallback: mod_name)
+      }
+    ))
+    let parent_main_lines = parent_defining_mods |> flat_map(def_mod =>
+      let group = remote_parent_list |> filter(p =>
+        let rep_variant = deduped_names |> filter(n =>
+          match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+            Present { value: found } => found == p
+            Absent =>
+              match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+                Present { value: found } => found == p
+                Absent => false
+              }
+          }
+        ) |> first
+        match rep_variant {
+          Present { value: v } => variant_parent_defining_module_filename(parent_enum: p, variant_name: v, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, registry: registry, fallback: mod_name, module_index: module_index) == def_mod
+          Absent => item_defining_module_filename(name: p, module_index: module_index, fallback: mod_name) == def_mod
+        }
+      )
+      if group |> count > 0 {
+        let names_str = group |> join(separator: ", ")
+        [RustUseLine { target_module: def_mod, text: concat(rust_visibility_prefix(), "use crate::", def_mod, "::{", names_str, "};") }]
+      } else { [] }
+    )
+    let main_lines = concat(direct_lines, parent_main_lines)
+    let variant_lines = parent_list |> flat_map(parent =>
+      if name_realizes_as_native_alias(import_module: import_module, decls: emit_info.type_decl_items, name: parent) { [] } else {
+      let variants = deduped_names |> filter(n =>
+        if n == "None" || n == "Some" {
+          false
+        } else if import_name_is_graph_type(n: n, classifications: classifications, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+          false
+        } else if import_module_enums |> any(e => e == n) {
+          false
+        } else {
+          match import_name_local_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+            Present { value: found } => found == parent
+            Absent =>
+              match import_name_reexport_parent(n: n, parent_walks: parent_walks, import_module: import_module, typed_modules: typed_modules, registry: registry, type_summaries: type_summaries, export_sets: export_sets, source_indices: source_indices, module_index: module_index, variant_to_enum: emit_info.value_refs.variant_to_enum, imported_enums: imported_enums, import_module_enums: import_module_enums) {
+                Present { value: found } => found == parent
+                Absent =>
+                  match v1.compiler.infer_emit_info.find_variant_parent(type_summaries: type_summaries, variant_name: n, scope_enums: [parent]) {
+                    Present { value: _ } => true
+                    Absent => false
+                  }
+              }
+          }
+        }
+      )
+      let parent_mod = match variants |> first {
+        Present { value: v } => variant_parent_defining_module_filename(parent_enum: parent, variant_name: v, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, registry: registry, fallback: mod_name, module_index: module_index)
+        Absent => item_defining_module_filename(name: parent, module_index: module_index, fallback: mod_name)
+      }
+      let vars_str = variants |> join(separator: ", ")
+      [RustUseLine { target_module: parent_mod, text: concat("use crate::", parent_mod, "::", parent, "::{", vars_str, "};") }]
+      }
+    )
+    concat(main_lines, variant_lines)
+  }
+}
+
+fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> String? {
+  match std.literal_elaboration.kernel_grounding_for(rows: gunbc.structural_realization_bindings.kernel_grounding_rows, source_kind: std.literal_elaboration.KernelIntLiteral, carrier: std.decl_ref.decl_ref(module_path: module_name, decl_name: item_text)) {
+    std.literal_elaboration.KernelGroundingAbsent => none
+    std.literal_elaboration.KernelGroundingAmbiguous { row_count: _ } =>
+      Present { value: emit_rust_compile_error_item(message: concat("kernel grounding: ", module_name, ".", item_text, " has more than one gunbc.structural_realization_bindings kernel_grounding_rows row")) }
+    std.literal_elaboration.KernelGroundingFound { row: _ } =>
+      match v1.compiler.coercion.target_checkpoints(target: v1.compiler.artifact.Rust) |> filter(cp => cp.dag_name == "Int") |> first {
+        Present { value: cp } => Present { value: concat(rust_visibility_prefix(), "type ", item_text, " = ", cp.grounding_type, ";") }
+        Absent => Present { value: emit_rust_compile_error_item(message: concat("kernel grounding: the Rust target declares no Int checkpoint to realize ", module_name, ".", item_text, " as")) }
+      }
+  }
+}

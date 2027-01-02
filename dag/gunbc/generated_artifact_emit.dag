@@ -13,6 +13,7 @@ fn artifact_production(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.g
     gunbc.generated_artifact.BranchRunGrantBrokerWorkflowYamlArtifact => gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_workflow_yaml_artifact_production
     gunbc.generated_artifact.GitignoreArtifact => gunbc.gitignore_emit.gitignore_artifact_production
     gunbc.generated_artifact.GitattributesArtifact => gunbc.gitattributes_emit.gitattributes_artifact_production
+    gunbc.generated_artifact.CargoWorkspaceArtifact => gunbc.repo.cargo_workspace_emit.workspace_production
     gunbc.generated_artifact.CargoConfigArtifact => gunbc.repo.cargo_config_emit.cargo_config_artifact_production
     gunbc.generated_artifact.DesignArtifact => gunbc.design_document.design_artifact_production
     gunbc.generated_artifact.DocsArtifact { projection } => gunbc.docs_production.docs_production(projection: projection)
@@ -21,9 +22,6 @@ fn artifact_production(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.g
     gunbc.generated_artifact.ReleaseBinsConsumerCheckScriptArtifact => gunbc.fleet.fleet_release_bins_key.release_bins_consumer_check_script_artifact_production
     gunbc.generated_artifact.GeneratedArtifactMergeDriverArtifact => gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_artifact_production
     gunbc.generated_artifact.RunnerDeployArtifact => gunbc.runner.runner_deploy_emit.runner_deploy_artifact_production
-    gunbc.generated_artifact.Stage0CrateLayoutGeneratedDagArtifact => gunbc.stage0.stage0_crate_layout_emit.stage0_crate_layout_generated_dag_artifact_production
-    gunbc.generated_artifact.Stage0CratePartitionGeneratedDagArtifact => gunbc.stage0.stage0_crate_partition_emit.stage0_crate_partition_generated_dag_artifact_production
-    gunbc.generated_artifact.Stage0ExecutableAssemblyGeneratedDagArtifact => gunbc.stage0.stage0_executable_assembly_emit.stage0_executable_assembly_generated_dag_artifact_production
     gunbc.generated_artifact.Stage0LinkedPartitionCratesArtifact => gunbc.stage0.stage0_executable_assembly_emit.stage0_linked_partition_crates_artifact_production
     gunbc.generated_artifact.V1InterpreterDispatchGeneratedRsArtifact => gunbc.v1.v1_interpreter_dispatch_emit.v1_interpreter_dispatch_generated_rs_artifact_production
     gunbc.generated_artifact.EvaluationBudgetConsequenceGeneratedRsArtifact => gunbc.evaluation_budget_consequence_emit.evaluation_budget_consequence_generated_rs_artifact_production
@@ -58,12 +56,9 @@ fn artifact_production(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.g
 
 fn artifact_generate(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   let production = artifact_production(a: a)
-  if !gunbc.generated_artifact.artifact_eq(a: production.artifact, b: a) {
-    gunbc.generated_artifact_production.ArtifactGenerationRefused {
-      reason: concat(concat("the production matched to ", gunbc.generated_artifact.artifact_path(a: a)), concat(" generates ", gunbc.generated_artifact.artifact_path(a: production.artifact)))
-    }
-  } else {
-    artifact_generate_from(a: a, production: production)
+  match gunbc.generated_artifact_production.production_identity_refusal(a: a, production: production) {
+    std.optional.Present { value: reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
+    std.optional.Absent => artifact_generate_from(a: a, production: production)
   }
 }
 
@@ -74,20 +69,12 @@ fn artifact_generate_from(a: gunbc.generated_artifact.GeneratedArtifact, product
       gunbc.generated_artifact_production.ArtifactGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: concat(header, content) }
       gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
-    gunbc.generated_artifact_production.GeneratedWorkflowProvenanceHeaderNotApplicable => match gunbc.generated_artifact.artifact_commit_policy(a: a) {
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.GithubActionsWorkflow } => gunbc.generated_artifact_production.ArtifactGenerationRefused {
-        reason: "GithubActionsWorkflow artifact has no generated-workflow provenance projection"
+    gunbc.generated_artifact_production.GeneratedWorkflowProvenanceHeaderNotApplicable =>
+      if gunbc.generated_artifact.artifact_directory(a: a) == extdeps.github.ci.github_actions_workflows_dir {
+        gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: "a GitHub Actions workflow has no generated-workflow provenance projection" }
+      } else {
+        generated
       }
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.GitProtocol } => generated
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.CargoToolchain } => generated
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.ProjectDocumentation } => generated
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.HostReconciler } => generated
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.CompilerRunInput } => generated
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.CrossLanguageClientTest } => generated
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.XcodeProjectGenerator } => generated
-      gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.SwiftCompiler } => generated
-      gunbc.generated_artifact.NotCommitted => generated
-    }
   }
 }
 

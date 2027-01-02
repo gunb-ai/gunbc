@@ -1,37 +1,15 @@
 module gunbc.tailscale_fleet_auth_key
 
 
-data tailscale_fleet_auth_key_secret_id: std.types.NonEmptyStr = "tailscale-fleet-auth-key"
-
-data tailscale_fleet_auth_key_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(
-  ref: gunbc.secret_provision.fleet_secret_ref(secret_id: tailscale_fleet_auth_key_secret_id),
-  version: "2" as std.types.NonEmptyStr,
-)
-
-type FleetKeyUntaggedJoinHypothesis
-  = SecretManagerLatestNotPinned
-  | AuthKeyPreAuthorizedTagsEmpty
-
-data tailscale_fleet_auth_key_untagged_join_hypotheses: std.types.List<FleetKeyUntaggedJoinHypothesis> = [
-  SecretManagerLatestNotPinned,
-  AuthKeyPreAuthorizedTagsEmpty,
-]
-
-data tailscale_fleet_key_metadata_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "Read the fleet auth-key object in Tailscale -- its pre-authorized tags, reusable/ephemeral, and expiry -- and which Secret Manager version 'latest' resolves to for gunbai-secrets/tailscale-fleet-auth-key versus the pinned '1'. Route (metadata only, never the payload): extdeps.cloud.gcp.secret_manager::SmResolvedVersionIdentity over gunbc.auth.secret_ref_credential::fetch_secret_ref_credential, with the GitHub-OIDC-to-GCP Workload-Identity federation token from gunbc.auth.github_gcp_federation, plus the Tailscale auth-key read. That federation credential is minted only inside an admitted CI job and is not held in-session, so the figure is unread and nothing about it is asserted.",
-}
-
-data tailscale_fleet_auth_key_expected_project: std.types.NonEmptyStr = gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project
-
 data tailscale_fleet_node_tag: std.types.NonEmptyStr = extdeps.tailscale.acl.tag_ci
 
 data tailscale_fleet_device_approval_enabled: Bool = false
 
 data tailscale_fleet_auth_key_policy: extdeps.tailscale.join.TailscaleAuthKeyPolicy = extdeps.tailscale.join.tailscale_auth_key_policy_of(
-  kind: extdeps.tailscale.join.AuthKeyReusable,
+  kind: extdeps.tailscale.join.AuthKeyOneOff,
   approval: Absent,
   key_tags: [tailscale_fleet_node_tag],
-  expires_after: std.measure.second(count: 30 * std.measure.seconds_per_day()),
+  expires_after: std.measure.second(count: std.measure.seconds_per_day()),
 )
 
 fn tailscale_serving_tag_for_participation(participation: std.types.List<gunbc.fleet.fleet_enrollment.FleetParticipation>) -> std.types.List<std.types.NonEmptyStr> {
@@ -58,65 +36,6 @@ fn tailscale_desired_tags_for_roles(participation: std.types.List<gunbc.fleet.fl
 
 fn tailscale_fleet_auth_key_admitted() -> extdeps.tailscale.join.TailscaleAuthKeyPolicyVerdict {
   extdeps.tailscale.join.tailscale_auth_key_policy_admit(policy: tailscale_fleet_auth_key_policy)
-}
-
-fn tailscale_fleet_auth_key_kind_wire() -> String {
-  extdeps.tailscale.join.tailscale_auth_key_kind_wire(kind: tailscale_fleet_auth_key_policy.kind)
-}
-
-fn tailscale_fleet_auth_key_approval_wire() -> String {
-  match tailscale_fleet_auth_key_policy.approval {
-    Absent => "approval-not-applicable (tailnet device approval is off)"
-    Present { value: value } => extdeps.tailscale.join.tailscale_auth_key_approval_wire(approval: value)
-  }
-}
-
-data tailscale_fleet_auth_key_generated_on: std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate> = extdeps.units.iso8601_calendar.iso8601_civil_date(
-  year: 2026,
-  month: 11,
-  day: 19,
-)
-
-data tailscale_fleet_auth_key_console_observed_expiry: std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate> = extdeps.units.iso8601_calendar.iso8601_civil_date(
-  year: 2026,
-  month: 12,
-  day: 19,
-)
-
-fn tailscale_fleet_auth_key_expiry_days() -> Int {
-  std.measure.second_count(tailscale_fleet_auth_key_policy.expires_after) / std.measure.seconds_per_day()
-}
-
-fn tailscale_fleet_auth_key_expires_on() -> std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate> {
-  match tailscale_fleet_auth_key_generated_on {
-    Absent => Absent
-    Present { value: generated } =>
-      Present {
-        value: extdeps.units.iso8601_calendar.iso8601_civil_from_days(
-          days: extdeps.units.iso8601_calendar.iso8601_days_from_civil(
-            y: generated.year,
-            m: generated.month,
-            d: generated.day,
-          ) + tailscale_fleet_auth_key_expiry_days(),
-        )
-      }
-  }
-}
-
-fn tailscale_fleet_auth_key_usable_on(today: std.optional.Optional<extdeps.units.iso8601_calendar.Iso8601CivilDate>) -> Bool {
-  match tailscale_fleet_auth_key_expires_on() {
-    Absent => false
-    Present { value: expires_on } =>
-      match today {
-        Absent => false
-        Present { value: day } =>
-          match extdeps.tailscale.join.tailscale_auth_key_expiry_verdict(expires_on: expires_on, today: day) {
-            extdeps.tailscale.join.AuthKeyStillValid => true
-            extdeps.tailscale.join.AuthKeyExpiredOn { on: _ } => false
-            extdeps.tailscale.join.AuthKeyExpiryUnverifiable { detail: _ } => false
-          }
-      }
-  }
 }
 
 data tailscale_fleet_auth_key_host_directory: std.types.NonEmptyStr = "/etc/gunbc-tailscale"

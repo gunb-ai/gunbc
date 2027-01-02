@@ -73,14 +73,10 @@ fn parse_subordinate_file_exact(path: String, exit_code: Int, od_stdout: String,
   if exit_code != 0 {
     parse_subordinate_file(path: path, exit_code: exit_code, stdout: "", stderr: stderr)
   } else {
-    let digits = join(filter(split(s: join(split(s: od_stdout, delimiter: "\n"), " "), delimiter: " "), w => w != ""), "")
-    match extdeps.numeric.base16.base16_decode_lower(hex: digits) {
-      std.optional.Absent => SubordinateFileUnreadable { path: path, cause: concat(path, " od output is not a hex dump of whole bytes") }
-      std.optional.Present { value: q } =>
-        match std.encoding.ascii_decode_octets(octets: std.integer.qualified_octet_members(q: q)) {
-          std.encoding.AsciiNonAscii { at: _, octet: _ } => SubordinateFileUnreadable { path: path, cause: concat(path, " holds a non-ASCII byte") }
-          std.encoding.AsciiDecoded { text: t } => parse_subordinate_file(path: path, exit_code: 0, stdout: t, stderr: stderr)
-        }
+    match extdeps.tools.coreutils_od.od_hex_dump_text(stdout: od_stdout) {
+      extdeps.tools.coreutils_od.OdDumpNotWholeBytes => SubordinateFileUnreadable { path: path, cause: concat(path, " od output is not a hex dump of whole bytes") }
+      extdeps.tools.coreutils_od.OdDumpNotAscii => SubordinateFileUnreadable { path: path, cause: concat(path, " holds a non-ASCII byte") }
+      extdeps.tools.coreutils_od.OdDumpDecoded { text: t } => parse_subordinate_file(path: path, exit_code: 0, stdout: t, stderr: stderr)
     }
   }
 }

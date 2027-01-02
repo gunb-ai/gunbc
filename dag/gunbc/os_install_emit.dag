@@ -48,15 +48,15 @@ fn autoinstall_ssh_section(ssh: extdeps.os.ubuntu_autoinstall.AutoinstallSshServ
   ]))
 }
 
-fn autoinstall_inner_entries(payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+fn autoinstall_inner_entries(document: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallDocument) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   let head = [
-    extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: payload.autoinstall_version)),
-    extdeps.languages.yaml.types.kv(key: "locale", value: extdeps.languages.yaml.types.yaml_string(s: payload.locale)),
+    extdeps.languages.yaml.types.kv(key: "version", value: extdeps.languages.yaml.types.yaml_int(n: document.autoinstall_version)),
+    extdeps.languages.yaml.types.kv(key: "locale", value: extdeps.languages.yaml.types.yaml_string(s: document.locale)),
     extdeps.languages.yaml.types.kv(key: "keyboard", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
-      extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_string(s: payload.keyboard_layout)),
+      extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_string(s: document.keyboard_layout)),
     ])),
   ]
-  let with_user_data = match payload.identity_posture {
+  let with_user_data = match document.identity_posture {
     extdeps.os.ubuntu_autoinstall.WithIdentity { identity: id, user_data: optional_users } => append(
       append(head, items: [
         extdeps.languages.yaml.types.kv(key: "identity", value: extdeps.languages.yaml.types.yaml_mapping(entries: identity_entries(id: id))),
@@ -78,18 +78,18 @@ fn autoinstall_inner_entries(payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoin
       ])),
     ])
   }
-  let with_ssh = match payload.ssh {
+  let with_ssh = match document.ssh {
     std.optional.Present { value: ssh } => append(with_user_data, items: [
       autoinstall_ssh_section(ssh: ssh, line: k =>
-        autoinstall_authorized_key_line(posture: payload.identity_posture, k: k)),
+        autoinstall_authorized_key_line(posture: document.identity_posture, k: k)),
     ])
     std.optional.Absent => with_user_data
   }
-  if payload.fully_automated {
+  if document.fully_automated {
     let automated = append(with_ssh, items: [
       extdeps.languages.yaml.types.kv(key: "interactive-sections", value: extdeps.languages.yaml.types.yaml_sequence(elements: extdeps.languages.yaml.types.empty_yaml_values)),
     ])
-    match payload.storage_policy {
+    match document.storage_policy {
       extdeps.os.ubuntu_autoinstall.StoragePolicyAbsent => automated
       extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: target } => append(automated, items: [
         extdeps.languages.yaml.types.kv(key: "storage", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
@@ -115,7 +115,7 @@ fn autoinstall_direct_layout_entries(target: extdeps.os.ubuntu_autoinstall.Autoi
 fn autoinstall_match_entries(pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   let serial_entry = extdeps.languages.yaml.types.kv(
     key: extdeps.os.ubuntu_autoinstall.autoinstall_match_field_serial() as String,
-    value: extdeps.languages.yaml.types.yaml_string(s: extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String),
+    value: extdeps.languages.yaml.types.yaml_string(s: extdeps.storage.installer_disk_serial.installer_disk_serial_text(serial: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin))),
   )
   match extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_model(pin: pin) {
     std.optional.Absent => [ serial_entry ]
@@ -132,14 +132,14 @@ type AutoinstallUserData
   = AutoinstallUserDataRendered { content: String }
   | AutoinstallUserDataRefused { reason: String }
 
-fn autoinstall_user_data_document(payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload) -> extdeps.languages.yaml.types.YamlValue {
+fn autoinstall_user_data_document(document: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallDocument) -> extdeps.languages.yaml.types.YamlValue {
   extdeps.languages.yaml.types.yaml_mapping(entries: [
-    extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: autoinstall_inner_entries(payload: payload))),
+    extdeps.languages.yaml.types.kv(key: "autoinstall", value: extdeps.languages.yaml.types.yaml_mapping(entries: autoinstall_inner_entries(document: document))),
   ])
 }
 
 fn autoinstall_user_data(payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload) -> AutoinstallUserData {
-  cloud_config_user_data(document: autoinstall_user_data_document(payload: payload))
+  cloud_config_user_data(document: autoinstall_user_data_document(document: payload.document))
 }
 
 fn cloud_config_user_data(document: extdeps.languages.yaml.types.YamlValue) -> AutoinstallUserData {

@@ -6,12 +6,18 @@ fn read_one_host_word(
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   command: extdeps.exec.command.ArgvCommand,
 ) -> std.types.NonEmptyStr? {
-  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(
-    kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
-    target: target,
-    context: context,
-    argv: extdeps.exec.command.argv_words(command: command),
-  ) {
+  one_host_word_of(
+    outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(
+      kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
+      target: target,
+      context: context,
+      argv: extdeps.exec.command.argv_words(command: command),
+    ),
+  )
+}
+
+fn one_host_word_of(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> std.types.NonEmptyStr? {
+  match outcome {
     gunbc.typed_argv_exec.TypedArgvExecRefused { reason: _ } => std.optional.Absent
     gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } => std.optional.Absent
     gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>

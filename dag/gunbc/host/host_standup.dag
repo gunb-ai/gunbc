@@ -36,6 +36,7 @@ type HostStandupStep {
   label: std.types.NonEmptyStr
   disposition: PhaseDisposition
   effect_evidence: std.effects.IdempotencyEvidence
+  reach: gunbc.host.bringup_dependency.BringupReach
 }
 
 type HostStandupInstallRoute
@@ -170,13 +171,15 @@ fn host_standup_prefix_step(
   phase: HostStandupPrefixPhase,
   label: std.types.NonEmptyStr,
   authorities: std.types.List<std.decl_ref.DeclarationRef>,
-  effect_evidence: std.effects.IdempotencyEvidence
+  effect_evidence: std.effects.IdempotencyEvidence,
+  reach: gunbc.host.bringup_dependency.BringupReach,
 ) -> HostStandupStep {
   HostStandupStep {
     phase: Prefix { phase: phase },
     label: label,
     disposition: ModeledCompose { authorities: authorities },
     effect_evidence: effect_evidence,
+    reach: reach,
   }
 }
 
@@ -184,13 +187,15 @@ fn host_standup_assimilation_step(
   phase: HostStandupAssimilationPhase,
   label: std.types.NonEmptyStr,
   disposition: PhaseDisposition,
-  effect_evidence: std.effects.IdempotencyEvidence
+  effect_evidence: std.effects.IdempotencyEvidence,
+  reach: gunbc.host.bringup_dependency.BringupReach,
 ) -> HostStandupStep {
   HostStandupStep {
     phase: Assimilation { phase: phase },
     label: label,
     disposition: disposition,
     effect_evidence: effect_evidence,
+    reach: reach,
   }
 }
 
@@ -199,7 +204,8 @@ fn host_standup_prefix_gap_step(
   label: std.types.NonEmptyStr,
   interim_realization: String,
   refusal: String,
-  effect_evidence: std.effects.IdempotencyEvidence
+  effect_evidence: std.effects.IdempotencyEvidence,
+  reach: gunbc.host.bringup_dependency.BringupReach,
 ) -> HostStandupStep {
   HostStandupStep {
     phase: Prefix { phase: phase },
@@ -209,6 +215,7 @@ fn host_standup_prefix_gap_step(
       refusal: refusal,
     },
     effect_evidence: effect_evidence,
+    reach: reach,
   }
 }
 
@@ -218,7 +225,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
     label: "prefix:bmc-credential-converge",
     interim_realization: "gunbc.machine_intake.bmc_secure (state-shaped BmcSecure, dry: plan_bmc_account_action under one approval per controller, consumed by gunbc.machine_intake.arrival_converge bmc_secure); the live readers and the converge entry that runs it for a fleet host are not built (bmc_secure_state_live_read_frontier, bmc_secure_state_live_apply_frontier). The legacy gunbc.tools.bmc_onboard rotation entries are deleted",
     refusal: "host_standup:prefix:bmc-credential-converge:unexecuted — refuse assimilation until the BmcSecure converge entry has run live for this host and its standing reads BmcSecure",
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.FleetSecretStore)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachPartlyRead { unread: [std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "bmc_secure_state_live_read_frontier"), std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_secure", decl_name: "bmc_secure_state_live_apply_frontier")] },
+    },
   ),
   host_standup_prefix_step(
     phase: OsInstallMechanismResolved,
@@ -226,14 +238,20 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
     authorities: [
       std.decl_ref.decl_ref(module_path: "gunbc.host.host_standup", decl_name: "host_standup_install_route"),
     ],
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.bringup_reaches_nothing,
   ),
   host_standup_prefix_gap_step(
     phase: OsInstallActuated,
     label: "prefix:os-install-actuated",
     interim_realization: "per delivery, from gunbc.host.host_standup.host_standup_install_route(delivery): virtual media -> gunbc.nbd_proxy_virtual_media_install + gunbc.host.host_effect_nbd_proxy_serve (Srv3NbdProxyServe typed session-lease on host_effect_apply; extdeps.bmc.webui.nbd_proxy_serve transport shape; systemd-run transient units interim) + extdeps.bmc.os_install_actuator_toolchain + gunbc.nbd_proxy_virtual_media_install.srv3_os_install_actuator_plan + gunbc.network_identity_subsumption, live mount+boot proof operator-gated (docs/runbooks/srv3-os-install-actuate.md); one-shot network boot -> gunbc.host.network_install + gunbc.fleet.site_pxe_edge_converge + gunbc.provisioning.install_target_disk, live boot proof operator-dispatched after merge. A medium the selector answers NoInstallPhaseOwed for owes this phase at all and is not a gap here",
     refusal: "host_standup:prefix:os-install-actuated:unexecuted — refuse assimilation until the actuation named by host_standup_install_route for THIS host's delivery has run and its own read-back is green-by-execution (NBD-proxy install for virtual media; a completed managed_host_network_install run, install read back on the pinned disk and edge binding withdrawn, for a network boot)",
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor)],
+      provides: [gunbc.host.bringup_dependency.RunningOperatingSystem],
+      standing: gunbc.host.bringup_dependency.ReachPartlyRead { unread: [std.decl_ref.decl_ref(module_path: "gunbc.host.host_standup", decl_name: "host_standup_install_route")] },
+    },
   ),
   host_standup_prefix_step(
     phase: ProviderGuestAdopted,
@@ -242,7 +260,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
       std.decl_ref.decl_ref(module_path: "gunbc.host.provider_guest_adoption", decl_name: "adopt_provider_guest"),
       std.decl_ref.decl_ref(module_path: "gunbc.host.provider_guest_adoption", decl_name: "observe_provider_guest"),
     ],
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor)],
+      provides: [gunbc.host.bringup_dependency.RunningOperatingSystem],
+      standing: gunbc.host.bringup_dependency.ReachRead,
+    },
   ),
   host_standup_prefix_step(
     phase: HostConvergePolicyDerived,
@@ -250,7 +273,8 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
     authorities: [
       std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "fleet_converge_policy"),
     ],
-    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    reach: gunbc.host.bringup_dependency.bringup_reaches_nothing,
   ),
   host_standup_assimilation_step(
     phase: HostIdentityConverge,
@@ -269,7 +293,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
         std.decl_ref.decl_ref(module_path: "gunbc.deployed_intent_v1", decl_name: "deployed_intent_v1_srv1"),
       ]
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachRead,
+    },
   ),
   host_standup_assimilation_step(
     phase: ReachSecretsNetwork,
@@ -278,7 +307,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
       interim_realization: "ACL authority: extdeps.tailscale.acl + gunbc.tailscale_acl_emit (fixture: dag/test/fixture/tailscale_acl_reference.hujson); policy apply: gunbc.tailscale_tailnet_converge_run (fleet-converge modes tailnet_policy_plan, then tailnet_policy_apply under one operator approval per write); ctrl interim: grant_host_reach.mjs, spawn_github_token.mjs; bind-dir interim: scripts/session-dashboard/container_runtime.mjs#prepareHostBindDirs",
       refusal: "host_standup:P0:reach-secrets-network:partial — ACL modeled+emit; Phase 2 credential design landed (DESIGN_ONLY); refuse live upsert until operator sign-off on tailscale_acl_upsert_wet"
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.FleetSecretStore), gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.TailscalePackageRepository), gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.TailscaleService)],
+      provides: [gunbc.host.bringup_dependency.TailnetMembership],
+      standing: gunbc.host.bringup_dependency.ReachRead,
+    },
   ),
   host_standup_assimilation_step(
     phase: RunnerDeploySlot,
@@ -293,7 +327,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
         std.decl_ref.decl_ref(module_path: "gunbc.ci.ci_runner_placement", decl_name: "runner_deployment_plan"),
       ]
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachPartlyRead { unread: [std.decl_ref.decl_ref(module_path: "gunbc.host.host_effect", decl_name: "EnsureActionsRunnerRelease")] },
+    },
   ),
   host_standup_assimilation_step(
     phase: BuildCacheProvision,
@@ -305,7 +344,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
         std.decl_ref.decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "realize_provision_build_cache"),
       ]
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem), gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.GithubReleaseDownloads)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachRead,
+    },
   ),
   host_standup_assimilation_step(
     phase: CodexRuntimeProvision,
@@ -317,7 +361,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
         std.decl_ref.decl_ref(module_path: "gunbc.host.host_effect_realize", decl_name: "realize_provision_codex_runtime"),
       ]
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem), gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.DeployedGunbcCheckout), gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.NpmRegistry)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachRead,
+    },
   ),
   host_standup_assimilation_step(
     phase: ComputeFabricEnroll,
@@ -326,7 +375,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
       interim_realization: "ctrl:scripts/session-dashboard/lib/node_registry.mjs",
       refusal: "host_standup:P2:compute-fabric-enroll:match-and-act-unmodeled — the shape CARRIER is referenced, not redeclared here: product.fabric.work Shape, where it moved when product.compute_fabric was deleted at the root. What that deletion removed and nothing replaced is the need/opportunity MATCH, so the enroll decision has no authority and the enroll act remains interim ctrl only"
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachPartlyRead { unread: [std.decl_ref.decl_ref(module_path: "gunbc.host.host_standup", decl_name: "host_standup_gap_ledger")] },
+    },
   ),
   host_standup_assimilation_step(
     phase: GreenPlaceReadiness,
@@ -339,7 +393,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
         std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "gunbc_pinned_tree_knob"),
       ]
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem)],
+      provides: [gunbc.host.bringup_dependency.PinnedGunbcTree],
+      standing: gunbc.host.bringup_dependency.ReachPartlyRead { unread: [std.decl_ref.decl_ref(module_path: "gunbc.host.host_converge", decl_name: "GunbcPinnedTree")] },
+    },
   ),
   host_standup_assimilation_step(
     phase: SessionPlacementEnrollment,
@@ -348,7 +407,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
       interim_realization: "ctrl:scripts/session-dashboard/lib/spawn_placement.mjs;scripts/session-dashboard/lib/placement_query.mjs",
       refusal: "host_standup:P4:session-placement-enrollment:unmodeled — refuse until placement enrollment has a .dag authority (interim ctrl .mjs only)"
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachPartlyRead { unread: [std.decl_ref.decl_ref(module_path: "gunbc.host.host_standup", decl_name: "host_standup_gap_ledger")] },
+    },
   ),
   host_standup_assimilation_step(
     phase: InferenceServingProvision,
@@ -361,7 +425,12 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
         std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_launch", decl_name: "serving_serve_decision"),
       ]
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.ConvergeExecutor), gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.RunningOperatingSystem)],
+      provides: [],
+      standing: gunbc.host.bringup_dependency.ReachPartlyRead { unread: [std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_artifact_placement", decl_name: "serving_fetch_leg")] },
+    },
   ),
   host_standup_assimilation_step(
     phase: StandupAssimilationComplete,
@@ -375,7 +444,8 @@ data host_standup_spine: std.types.List<HostStandupStep> = [
         host_standup_p5_desired_pin_authority,
       ]
     },
-    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence
+    effect_evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
+    reach: gunbc.host.bringup_dependency.bringup_reaches_nothing,
   ),
 ]
 

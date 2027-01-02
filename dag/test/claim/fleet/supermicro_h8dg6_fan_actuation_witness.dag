@@ -1,0 +1,61 @@
+module test.claim.fleet.supermicro_h8dg6_fan_actuation_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn hold_bytes() -> std.types.List<gunbc.host.ipmi_held_bytes.HeldByte> {
+  match gunbc.fleet.supermicro_h8dg6_fan_actuation.h8dg6_fan_hold() {
+    std.optional.Absent => []
+    std.optional.Present { value: hold } => hold.bytes
+  }
+}
+
+test fn w_the_six_writes_are_the_bytes_the_hand_script_sends_in_its_order() -> Bool {
+  map(hold_bytes(), b => join(b.write, " ")) == [
+    "ipmitool raw 0x06 0x52 0x05 0x5e 0x00 0x88 0x4c",
+    "ipmitool raw 0x06 0x52 0x05 0x5e 0x00 0x98 0x4c",
+    "ipmitool raw 0x06 0x52 0x05 0x5e 0x00 0x04 0x33",
+    "ipmitool raw 0x06 0x52 0x05 0x5e 0x00 0x05 0x50",
+    "ipmitool raw 0x06 0x52 0x05 0x5e 0x00 0x04 0x00",
+    "ipmitool raw 0x06 0x52 0x05 0x5e 0x00 0x05 0x00",
+  ]
+}
+
+test fn w_every_register_is_reached_on_its_own_page() -> Bool {
+  let bytes = hold_bytes()
+  map(bytes, b => join(flat_map(b.before, w => w), " ")) == map(["0x82", "0x82", "0x80", "0x80", "0x82", "0x82"], p => concat("ipmitool raw 0x06 0x52 0x05 0x5e 0x00 0x00 ", p))
+    && all(bytes, b => all(b.admitted_by, x => join(x.read, " ") == "ipmitool raw 0x06 0x52 0x05 0x5e 0x01 0x00") && count(b.admitted_by) == 1)
+    && map(bytes, b => map(b.admitted_by, x => x.byte)) == [[130], [130], [128], [128], [130], [130]]
+}
+
+fn is_curve(w: gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister) -> Bool {
+  match w.register {
+    extdeps.linux.w83795.CurveDuty { temperature_input: _, point: _ } => true
+    _ => false
+  }
+}
+
+fn is_mapping(w: gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister) -> Bool {
+  match w.register {
+    extdeps.linux.w83795.FansFollowingTemperature { temperature_input: _ } => true
+    _ => false
+  }
+}
+
+test fn w_the_curves_of_the_processors_are_in_force_before_an_input_leaves_the_fans() -> Bool {
+  let writes = gunbc.machine_intake.supermicro_h8dg6_fan_control.h8dg6_fan_unit_writes
+  all(writes.take(n: 2), w => is_curve(w: w)) && all(writes.skip(n: 4), w => is_mapping(w: w)) && count(writes) == 6
+}
+
+test fn w_the_setting_makes_a_script_and_a_value_over_a_byte_makes_none() -> Bool {
+  let too_big = gunbc.machine_intake.supermicro_h8dg6_fan_control.FanChipRegister { register: extdeps.linux.w83795.OutputsHoldingASpeed, value: 256, capture: gunbc.machine_intake.supermicro_h8dg6_fan_control.fan_chip_1 }
+  let statements = match gunbc.fleet.supermicro_h8dg6_fan_actuation.h8dg6_fan_hold() {
+    std.optional.Absent => []
+    std.optional.Present { value: hold } => match gunbc.host.ipmi_held_bytes.hold_statements(hold: hold) { std.optional.Absent => []  std.optional.Present { value: s } => s }
+  }
+  count(statements) > 0 && (match gunbc.fleet.supermicro_h8dg6_fan_actuation.fan_chip_hold(writes: [too_big]) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+}
+
+test fn w_one_machine_has_this_board() -> Bool {
+  gunbc.fleet.supermicro_h8dg6_fan_actuation.h8dg6_fan_hosts == [gunbc.fleet.fleet_host_identity.operator_host_c33c42]
+}

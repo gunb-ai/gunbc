@@ -67,12 +67,17 @@ test fn stage0_production_target_emits_boundary_compatible_source_holds() -> Boo
   )
 }
 
-test fn stage0_visibility_selection_is_load_bearing_holds() -> Bool {
+test fn stage0_base_and_production_targets_both_open_a_declaration_holds() -> Bool {
   stage0_emission_produced(emission: stage0_boundary_base_emitted_source())
     && stage0_emission_source_contains(
       emission: stage0_boundary_base_emitted_source(),
       marker: stage0_boundary_visibility_keyword
-    ) == false
+    )
+    && v2.test.claim.self_host.stage0_production_target.stage0_emission_produced(emission: v2.test.claim.self_host.stage0_production_target.stage0_boundary_profile_emitted_source())
+    && v2.test.claim.self_host.stage0_production_target.stage0_emission_source_contains(
+      emission: v2.test.claim.self_host.stage0_production_target.stage0_boundary_profile_emitted_source(),
+      marker: v2.test.claim.self_host.stage0_production_target.stage0_boundary_visibility_keyword
+    )
 }
 
 test fn stage0_integer_spelling_selection_is_load_bearing_holds() -> Bool {
@@ -98,7 +103,7 @@ type Stage0BoundaryRead
   | Stage0BoundaryReadEmpty
   | Stage0BoundaryReadCarried { source: String }
 
-fn stage0_source_carried(read: v2.compiler.source_authority.DagSourceReadWitness) -> String {
+fn stage0_boundary_read_text(read: v2.compiler.source_authority.DagSourceReadWitness) -> String {
   read.source.carried
 }
 
@@ -110,7 +115,7 @@ fn stage0_boundary_read_of(path: String) -> Stage0BoundaryRead {
     v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
       match ingest {
         std.algebra.Empty => Stage0BoundaryReadEmpty
-        std.algebra.Cons { head: read, tail: _ } => v2.test.claim.self_host.stage0_production_target.Stage0BoundaryReadCarried { source: v2.test.claim.self_host.stage0_production_target.stage0_source_carried(read: read) }
+        std.algebra.Cons { head: read, tail: _ } => v2.test.claim.self_host.stage0_production_target.Stage0BoundaryReadCarried { source: v2.test.claim.self_host.stage0_production_target.stage0_boundary_read_text(read: read) }
       }
   }
 }

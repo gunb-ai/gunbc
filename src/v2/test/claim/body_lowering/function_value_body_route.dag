@@ -100,9 +100,9 @@ data fvb_emit_source: String = "module fvb_emit_probe\n\nfn fvb_curried_emit(p: 
 
 data fvb_emit_direct_source: String = "module fvb_emit_probe\n\nfn fvb_direct(p: Int) -> fn(Int) -> Int { fn(q) { p } }\n"
 
-data fvb_emit_curried_golden: String = "fn fvb_curried_emit(p: i32) -> impl Fn(i32) -> Box<dyn Fn(i32) -> i32> { move |x| { Box::new(move |y| { x }) } }\n\n"
+data fvb_emit_curried_golden: String = "pub fn fvb_curried_emit(p: i32) -> impl Fn(i32) -> Box<dyn Fn(i32) -> i32> { move |x| { Box::new(move |y| { x }) } }\n\n"
 
-data fvb_emit_direct_golden: String = "fn fvb_direct(p: i32) -> impl Fn(i32) -> i32 { move |q| { p } }\n\n"
+data fvb_emit_direct_golden: String = "pub fn fvb_direct(p: i32) -> impl Fn(i32) -> i32 { move |q| { p } }\n\n"
 
 type FvbEmitVerdict
   = FvbEmitted { text: String }
@@ -155,7 +155,7 @@ test fn a_fn_returning_fn_emits_impl_fn_with_a_move_closure() -> Bool {
 
 data fvb_emit_let_tail_source: String = "module fvb_emit_probe\n\nfn fvb_let_tail(p: Int) -> fn(Int) -> Int {\n  let z = 1\n  fn(q) { p }\n}\n"
 
-data fvb_emit_let_tail_golden: String = "fn fvb_let_tail(p: i32) -> impl Fn(i32) -> i32 { let z = 1; move |q| { p } }\n\n"
+data fvb_emit_let_tail_golden: String = "pub fn fvb_let_tail(p: i32) -> impl Fn(i32) -> i32 { let z = 1; move |q| { p } }\n\n"
 
 fn fvb_emit_let_tail_verdict() -> FvbEmitVerdict {
   fvb_emit_verdict_of(source: fvb_emit_let_tail_source)
@@ -217,7 +217,7 @@ test fn an_authored_binder_hiding_an_outer_parameter_still_refuses_as_hiding() -
 
 data fvb_emit_branch_source: String = "module fvb_emit_probe\n\nfn fvb_branch_tail(k: Int) -> fn(Int) -> Int {\n  if true { fn(q) -> Int { q } } else { fn(r) -> Int { r } }\n}\n"
 
-data fvb_emit_branch_golden: String = "fn fvb_branch_tail(k: i32) -> impl Fn(i32) -> i32 { if true { move |q| { q } } else  { move |r| { r } } }\n\n"
+data fvb_emit_branch_golden: String = "pub fn fvb_branch_tail(k: i32) -> impl Fn(i32) -> i32 { if true { move |q| { q } } else  { move |r| { r } } }\n\n"
 
 fn fvb_emit_branch_verdict() -> FvbEmitVerdict {
   fvb_emit_verdict_of(source: fvb_emit_branch_source)
@@ -232,7 +232,7 @@ test fn a_branch_body_with_closure_arms_emits_move_closures_at_its_arms() -> Boo
 
 data fvb_emit_branch_int_source: String = "module fvb_emit_probe\n\nfn fvb_branch_int(k: Int) -> Int {\n  if true { 1 } else { 2 }\n}\n"
 
-data fvb_emit_branch_int_golden: String = "fn fvb_branch_int(k: i32) -> i32 { if true { 1 } else  { 2 } }\n\n"
+data fvb_emit_branch_int_golden: String = "pub fn fvb_branch_int(k: i32) -> i32 { if true { 1 } else  { 2 } }\n\n"
 
 fn fvb_emit_branch_int_verdict() -> FvbEmitVerdict {
   fvb_emit_verdict_of(source: fvb_emit_branch_int_source)

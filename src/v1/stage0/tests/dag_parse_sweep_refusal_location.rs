@@ -1,33 +1,11 @@
-// THE PARSE SWEEP'S REFUSALS CARRY THE LOCATION THE DIAGNOSTIC ALREADY HELD.
-//
-// WHAT WENT WRONG (cost an hour). A refusal carries its span and `diagnostic_to_span` reads it,
-// but `run_dag_parse_sweep` once rendered only path and message: a file with 52 refusals gave 52
-// byte-identical sentences and no way to tell which line was at fault. A typed, LOCATED
-// diagnostic rendered as untyped prose — the opposite of gunbc.design_argument::fail_closed.
-//
-// The fixture's refusal is a parse error, located at a known line and column. It used to be an
-// annotation-attachment refusal; those no longer exist (std.source_annotation attaches every
-// comment to its gap), and the property under test is the printer's, not the refusal's.
-//
-// WHY THE SECOND TEST IS NOT REDUNDANT. The first test cannot tell a constant-position printer
-// from a fixed one. The control moves the offending line down a known number of lines in an
-// otherwise identical file and requires the reported line to move with it, so a hardcoded `1:1`
-// fails here though it passes there.
+//! Move a parse error through the file and check that the diagnostic follows
+//! the authored line and column, including when the entry's closure skips it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use v1_compiler::cli_run::{local_emit_compile_probe_root, PrivateProbeRoot};
 
-// A FREE FUNCTION RATHER THAN AN RAII GUARD: a `struct` + two `impl` blocks would add four
-// hand-authored Rust items to `src/v1`, every `impl` method UNCITABLE as a `DeclarationRef`
-// (`std.decl_ref` has no `ImplMethod` field) — exactly the class `gunbc.seed_growth_admission`
-// reports and asks authors not to grow. Cleanup runs on the way IN, which makes the run
-// deterministic: a tree left by a killed run cannot decide the next one. No `tempfile`
-// dev-dependency exists in this crate and this test does not earn one; the directory is named
-// after the test, so the tests cannot collide.
-fn scratch_root(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gunbc_parse_sweep_{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("scratch tree");
-    dir
+fn scratch_root() -> PrivateProbeRoot {
+    local_emit_compile_probe_root().expect("private parse tree")
 }
 
 fn sweep_errors(dir: &Path, module: &str, body: &str) -> Vec<String> {
@@ -53,7 +31,7 @@ fn fixture(leading_blank_lines: usize) -> String {
 
 #[test]
 fn parse_sweep_refusal_names_the_offending_line() {
-    let dir = scratch_root("located");
+    let dir = scratch_root();
     let errors = sweep_errors(&dir, "located", &fixture(0));
 
     assert_eq!(
@@ -71,7 +49,7 @@ fn parse_sweep_refusal_names_the_offending_line() {
 
 #[test]
 fn parse_sweep_refusal_location_follows_the_offending_line() {
-    let dir = scratch_root("moved");
+    let dir = scratch_root();
     let errors = sweep_errors(&dir, "moved", &fixture(7));
 
     assert_eq!(
@@ -134,7 +112,7 @@ fn out_of_closure_malformed_body_is_owned_by_the_parse_sweep() {
         "the same malformed body inside the closure must still refuse the compile"
     );
 
-    let dir = scratch_root("body_probe_authority");
+    let dir = scratch_root();
     let root = dir.join("probe_root");
     std::fs::create_dir_all(&root).expect("probe root");
     std::fs::write(root.join("entry.dag"), entry).expect("entry");
@@ -217,7 +195,7 @@ fn module_comment_refusal_uses_the_first_capture_in_both_readings() {
             }
         }
         if let Some(location) = pos {
-            let errors = sweep_errors(&scratch_root("comment_location"), "probe", source);
+            let errors = sweep_errors(&scratch_root(), "probe", source);
             assert!(
                 errors
                     .iter()
@@ -272,10 +250,10 @@ fn ordinary_front_end_retains_an_authored_annotation() {
 
 #[test]
 fn a_duplicate_variant_is_swept_wherever_it_is_a_module_and_is_data_only_in_the_witness() {
-    use v1_compiler::cli_run::{namespace_baseline::in_sweep_scope, run_dag_parse_sweep};
-    let root = scratch_root("duplicate_variant_swept");
+    use v1_compiler::cli_run::{run_dag_parse_sweep, DAG_PARSE_SWEEP_ROOTS};
+    let root = scratch_root();
     let sibling = "dag/test/fixture/unit_variant_binding/other.dag";
-    assert!(in_sweep_scope(sibling));
+    assert!(DAG_PARSE_SWEEP_ROOTS.contains(&"dag"));
     std::fs::create_dir_all(root.join(sibling).parent().unwrap()).unwrap();
     std::fs::write(
         root.join(sibling),

@@ -33,6 +33,7 @@ fn ports_always_succeeds(held_watts: std.nat.Nat) -> gunbc.fleet.gpu_power_cap_c
     observe: fn(p) { gunbc.fleet.gpu_power_cap_converge.GpuCapRead { limit: std.measure.milliwatt(count: held_watts * 1000), persistence: extdeps.nvidia.system_management_interface.PersistenceEnabled } },
     set_persistence: fn(u) { no_error },
     set_limit: fn(t) { no_error },
+    against_a_raise: fn() { [] as std.types.List<String> },
   }
 }
 
@@ -42,7 +43,7 @@ test fn the_unpriced_30_w_on_a_tripped_circuit_refuses() -> Bool {
   match gunbc.fleet.gpu_cap_priced_actuation.price_the_actuation(request: srv4_request(w: 30, ceiling: std.optional.Absent), candidate: std.optional.Absent, ask: strip_ask()) {
     gunbc.fleet.gpu_cap_priced_actuation.UnpricedActuationRefused { request: r, circuits: cs, missing: ms } =>
       std.measure.watt_count(w: r.cap) == 30
-        && any(cs, c => contains(c as String, "surge strip (10 A, 1200 VA at an assumed 120 V, 1080 W at an assumed power factor of 90%)") && contains(c as String, "limits already approved and in force behind it stay as they are (gunbc.design_ruling::limits_in_force_behind_the_strip_stay_2026_12_27)"))
+        && any(cs, c => contains(c as String, "surge strip (10 A, 1200 VA at an assumed 120 V, 1080 W at an assumed power factor of 90%)") && contains(c as String, "limits already approved and in force behind it stay as they are (gunbc.design_ruling.limits_in_force_behind_the_strip_stay_2026_12_27::limits_in_force_behind_the_strip_stay_2026_12_27)"))
         && ms.length() == 4
         && any(ms, m => contains(m as String, "decode"))
         && any(ms, m => contains(m as String, "draw"))
@@ -225,8 +226,25 @@ test fn srv1_actuates_under_a_warrant_not_a_pass() -> Bool {
     && gunbc.fleet.gpu_cap_priced_actuation.demonstrated_constraints_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).length() == 1
 }
 
+test fn a_host_on_no_recorded_circuit_is_refused_by_name() -> Bool {
+  let srv1 = srv1_request(w: 300)
+  let a = gunbc.fleet.gpu_cap_priced_actuation.price_the_actuation(
+    request: gunbc.fleet.gpu_cap_priced_actuation.ActuationRequest {
+      host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA),
+      board: srv1.board, gpu_uuid: srv1.gpu_uuid, cap: srv1.cap, ceiling: srv1.ceiling,
+    },
+    candidate: std.optional.Absent,
+    ask: std.optional.Absent,
+  )
+  match a {
+    gunbc.fleet.gpu_cap_priced_actuation.HostCircuitUnreadRefused { request: _, read_obligation: o } => contains(o as String, "fixture-host-a")
+    _ => false
+  } && !admitted(a)
+}
+
 test fn reading_a_bound_extends_the_obligation_to_srv1() -> Bool {
   let breaker_with_a_bound = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing },
     identity: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_power_circuit", decl_name: "breaker-a-bounded-fixture"),
     label: "breaker carrying srv1 + srv2 (fixture: bound stated)" as std.types.NonEmptyStr,
     members: [gunbc.fleet.fleet_host_identity.operator_host_dc8318],
@@ -344,6 +362,7 @@ data w_strip_authority: extdeps.external_authority.ExternalAuthority = extdeps.e
 
 fn w_strip(bound_w: std.nat.Nat, name: String, label: String) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    installation: extdeps.standards.nfpa_70.CordConnectedProduct,
     identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_priced_actuation_witness", decl_name: name),
     label: label as std.types.NonEmptyStr,
     members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a],

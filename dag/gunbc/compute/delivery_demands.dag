@@ -11,59 +11,35 @@ type DeliveryBinding {
   delivery: std.judgment_contract.DemandIdentity
 }
 
-fn delivery_identity(kind: std.cache_identity.ArtifactKindId, subject: String) -> std.judgment_contract.DemandIdentity {
-  std.judgment_contract.DemandIdentity {
-    kind: kind,
-    subject: std.judgment_contract.identity_text_component(content: subject as std.types.NonEmptyStr),
-    declared_inputs: [],
-  }
-}
-
 fn bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest) -> DeliveryBinding {
   let commit = request.snapshot.parentless
   let ref_name = gunbc.compute.remote_build.remote_build_source_ref_name(r: request.source)
   DeliveryBinding {
     request: request,
-    source: delivery_identity(kind: "remote-source-bundle", subject: join([extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String, ref_name as String], " ")),
-    delivery: delivery_identity(kind: "remote-delivery", subject: gunbc.compute.remote_build.remote_build_request_text(r: gunbc.compute.remote_build.remote_build_request_work(r: request, commit: commit))),
+    source: gunbc.compute.prerequisites.identity(kind: "remote-source-bundle", subject: join([extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String, ref_name as String], " ")),
+    delivery: gunbc.compute.prerequisites.identity(kind: "remote-delivery", subject: gunbc.compute.remote_build.remote_build_request_text(r: gunbc.compute.remote_build.remote_build_request_work(r: request, commit: commit))),
   }
+}
+
+fn placed_bindings(requests: std.types.List<gunbc.compute.remote_build.RemoteBuildRequest>, seats: Int) -> std.types.List<DeliveryBinding> {
+  let placed = if seats <= 0 { [] } else if seats <= count(requests) {
+    requests
+  } else {
+    flat_map(requests, r => match r.operation {
+      gunbc.compute.remote_build.RemoteRunClaims { modules } =>
+        if count(modules) < 2 { [r] } else {
+          map(modules, m => gunbc.compute.remote_build.RemoteBuildRequest {
+            snapshot: r.snapshot, source: r.source, requirements: r.requirements,
+            operation: gunbc.compute.remote_build.RemoteRunClaims { modules: [m] },
+          })
+        }
+      _ => [r]
+    })
+  }
+  map(placed, r => bind_delivery(request: r))
 }
 
 fn delivery_plan<V>(empty: v2.std.demand_engine.DemandEngine<V>, bindings: std.types.List<DeliveryBinding>) -> v2.std.demand_engine.DemandEngine<V> {
-  let graph = fold(bindings, init: empty, f: fn(e, b) {
-    let source = v2.std.demand_engine.demand_engine_request(e: e, id: b.source, nature: std.materialization_ladder.IdempotentEffect)
-    let consumer = v2.std.demand_engine.demand_engine_request(e: source, id: b.delivery, nature: std.materialization_ladder.FreshEffect)
-    v2.std.demand_engine.demand_engine_relate(e: consumer, relation: v2.std.dependency.DependencyRelation {
-      prerequisite: b.source, dependent: b.delivery, kind: v2.std.dependency.DataDependsOn,
-    })
-  })
-  v2.std.demand_engine.demand_engine_seal(e: graph)
-}
-
-fn delivery_value<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> V? {
-  match v2.std.demand_engine.demand_engine_entry(e: engine, id: id) {
-    std.optional.Absent => none
-    std.optional.Present { value: entry } => match entry.state {
-      v2.std.demand_engine.DemandAvailable { value } => std.optional.Present { value: value }
-      _ => none
-    }
-  }
-}
-
-fn finish_delivery<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judgment_contract.DemandIdentity, result: V) -> v2.std.demand_engine.DemandEngine<V> {
-  match v2.std.demand_engine.demand_engine_entry(e: engine, id: id) {
-    std.optional.Absent => engine
-    std.optional.Present { value: entry } =>
-      if v2.std.demand_engine.demand_state_is_running(s: entry.state) {
-        v2.std.demand_engine.demand_engine_settle(e: engine, id: id, state: v2.std.demand_engine.DemandAvailable { value: result })
-      } else { engine }
-  }
-}
-
-fn admitted_delivery<V>(engine: v2.std.demand_engine.DemandEngine<V>, bindings: std.types.List<DeliveryBinding>, seats: Int) -> DeliveryBinding? {
-  match v2.std.demand_engine.demand_engine_next(e: engine, offer: v2.std.demand_engine.DemandLeaseOffer { seats: seats }) {
-    v2.std.demand_engine.DemandNotAdmitted { cause: _ } => none
-    v2.std.demand_engine.DemandAdmitted { identity } =>
-      bindings |> filter(b => v2.std.demand_engine.demand_identity_eq(a: b.delivery, b: identity)) |> first
-  }
+  gunbc.compute.prerequisites.plan(empty: empty, needs: map(bindings, b =>
+    gunbc.compute.prerequisites.Requirement { consumer: b.delivery, inputs: [b.source] }))
 }

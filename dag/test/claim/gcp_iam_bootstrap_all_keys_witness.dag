@@ -6,7 +6,10 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 fn declared_secrets() -> std.types.List<String> {
   let names = map(gunbc.auth.fleet_secret_accessor_roster.fleet_accessor_grant_roster, r => r.target.secret as String)
     + map(gunbc.auth.fleet_secret_accessor_roster.fleet_version_adder_grant_roster, r => r.target.secret as String)
-    + map(gunbc.fleet.host_credential_custody_roster.host_custody_credential_roster, c => gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: c).secret.secret as String)
+    + flat_map(gunbc.fleet.host_credential_custody_roster.host_custody_credential_roster, c => match gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: c).secret {
+      std.optional.Present { value: stored } => [stored.secret as String]
+      std.optional.Absent => []
+    })
     + flat_map(gunbc.auth.gcp_iam_converge.gcp_iam_converge_grant_sets, g => map(g.grants, x => x.target.secret as String))
     + flat_map(gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, f => map(f.secret_grants, x => x.target.secret as String))
     + [gunbc.auth.github_apps.gunbai_ci_app_pem_secret.secret as String, gunbc.spark.secret_access_ensure.spark_secret_access_grant().target.secret as String]
@@ -166,7 +169,7 @@ test fn no_secret_is_custody_authored_twice_with_different_cells() -> Bool {
 
 data custody_probe_secret: std.types.NonEmptyStr = "witness-custody-derivation-probe-secret"
 
-fn custody_shaped_cells(bs: std.types.List<IamBootstrapBinding>, secret: String) -> std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell> {
+fn custody_shaped_cells(bs: std.types.List<gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding>, secret: String) -> std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell> {
   filter(flat_map(bs, b => match b.resource {
     gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: s } => if (s as String) == secret { [b.cell] } else { [] }
     BootstrapBucket { bucket: _ } => []
@@ -206,5 +209,6 @@ test fn the_observe_secret_role_has_one_spelling_across_both_models() -> Bool {
 
 test fn the_operator_credential_only_secrets_are_exactly_the_router_credentials() -> Bool {
   let only = filter(declared_secrets(), s => match gunbc.auth.gcp_iam_bootstrap_model.secret_iam_owner(secret: s as std.types.NonEmptyStr) { std.optional.Present { value: o } => match o { gunbc.auth.gcp_iam_bootstrap_model.OperatorCredentialOnly { reason: _ } => true  gunbc.auth.gcp_iam_bootstrap_model.BootstrapRostered => false  gunbc.auth.gcp_iam_bootstrap_model.CeremonyTrustRoot { reason: _ } => false }  std.optional.Absent => false })
-  count(only) == 2 && any(only, s => s == "router-01-admin-password") && any(only, s => s == "router-01-tailscale-auth-key")
+  let wanted = ["router-01-admin-password", "router-01-tailscale-auth-key", "stanley-admin-password", "stanley-tailscale-auth-key", "brad-admin-password", "brad-tailscale-auth-key"]
+  count(only) == count(wanted) && all(wanted, w => any(only, s => s == w))
 }

@@ -451,3 +451,61 @@ test fn disposed_slots_and_router_labels_stay_reserved_after_rekey() -> Bool {
         _ => false
       })))
 }
+
+test fn each_site_router_name_reproduces_from_its_draw() -> Bool {
+  let machines = flat_map(gunbc.hostname_allocation.fleet_machine_registry, a => gunbc.hostname_allocation.allocation_reserved_forms(allocation: a))
+  all(gunbc.hostname_allocation.named_site_routers, r => {
+    let others = filter(gunbc.hostname_allocation.named_site_routers, o => o.router != r.router)
+    match gunbc.hostname_allocation.draw_human_name_beside(draw: r.draw, taken: machines, retired: gunbc.hostname_allocation.site_router_name_forms(routers: others)) {
+      gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => test.claim.hostname_allocation_witness.human_name_eq(a: drawn, b: r.name)
+      gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+      gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
+    }
+  })
+}
+
+fn new_machine(name: gunbc.hostname_allocation.AllocatedHostName, next_name: gunbc.hostname_allocation.AllocatedHostName?) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation { fleet_slot: "host-000001" as product.host_identity.HostIdentity, name: name, next_name: next_name }
+}
+
+fn beside_the_fleet(machine: gunbc.hostname_allocation.HostnameAllocation) -> Bool {
+  match gunbc.hostname_allocation.hostname_allocation_admission(allocations: append(gunbc.hostname_allocation.fleet_machine_registry, [machine])) {
+    std.allocation_roster.AllocationAdmitted { roster: _ } => true
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => false
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: _ } => false
+  }
+}
+
+fn admitted_then_promoted(name: gunbc.hostname_allocation.HumanName, draw: gunbc.hostname_allocation.HumanNameDraw) -> std.types.List<Bool> {
+  let drawn = gunbc.hostname_allocation.DrawnHumanName { name: name, draw: draw }
+  let legacy = gunbc.hostname_allocation.LegacyHostname { label: "bench-unit" as extdeps.dns.domain_name.DnsLabel }
+  [
+    test.claim.hostname_allocation_witness.beside_the_fleet(machine: test.claim.hostname_allocation_witness.new_machine(name: legacy, next_name: std.optional.Present { value: drawn })),
+    test.claim.hostname_allocation_witness.beside_the_fleet(machine: test.claim.hostname_allocation_witness.new_machine(name: drawn, next_name: std.optional.Absent)),
+  ]
+}
+
+fn drawn_then_admitted(entropy: Int) -> std.types.List<Bool> {
+  let draw = gunbc.hostname_allocation.HumanNameDraw { entropy: entropy }
+  match gunbc.hostname_allocation.draw_human_name(draw: draw, existing: gunbc.hostname_allocation.fleet_machine_registry) {
+    gunbc.hostname_allocation.HumanNameDrawn { name: name } => test.claim.hostname_allocation_witness.admitted_then_promoted(name: name, draw: draw)
+    gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => []
+    gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => []
+  }
+}
+
+test fn a_drawn_name_is_admitted_while_pending_and_after_promotion() -> Bool {
+  test.claim.hostname_allocation_witness.drawn_then_admitted(entropy: 707054856316) == [true, true] && test.claim.hostname_allocation_witness.drawn_then_admitted(entropy: 500000000001) == [true, true]
+}
+
+test fn a_machine_draws_no_name_whose_short_form_is_a_site_routers() -> Bool {
+  test.claim.hostname_allocation_witness.drawn_then_admitted(entropy: 272862853514) == []
+    && test.claim.hostname_allocation_witness.admitted_then_promoted(
+      name: gunbc.hostname_allocation.FirstLast { first: "nick" as extdeps.dns.domain_name.DnsLabel, last: "diaries" as extdeps.dns.domain_name.DnsLabel },
+      draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 272862853514 },
+    ) == [false, false]
+}
+
+test fn every_site_router_has_one_drawn_name() -> Bool {
+  all(gunbc.fleet.site_router_site.site_routers, s => count(filter(gunbc.hostname_allocation.named_site_routers, r => r.router == s.router)) == 1)
+}

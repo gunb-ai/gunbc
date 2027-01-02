@@ -100,6 +100,8 @@ fn ssh_session_exec_outcome(result: SshSessionExecResult) -> SshSessionExecOutco
   }
 }
 
+data hermetic_ssh_session_wall_deadline_seconds: std.optional.Optional<std.measure.Second> = std.optional.Absent
+
 service ssh.Session {
   operation Exec {
     requires std.resources.Network
@@ -139,7 +141,7 @@ service ssh.Session {
       nonzero => String "ssh portable-words exec failed"
     }
     mock_response {
-      0 => { exit_code: 0, success: true, stdout: "mock-ssh-portable-words", stderr: "", overran: false } "hermetic ssh.Session.ExecPortableWords"
+      0 => { exit_code: 0, success: true, stdout: "mock-ssh-portable-words", stderr: "", overran: false, wall_deadline_seconds: hermetic_ssh_session_wall_deadline_seconds } "hermetic ssh.Session.ExecPortableWords"
     }
   }
 
@@ -164,7 +166,7 @@ service ssh.Session {
       nonzero => String "ssh portable-words exec with stdin failed"
     }
     mock_response {
-      0 => { exit_code: 0, success: true, stdout: "mock-ssh-portable-words-stdin", stderr: "", overran: false } "hermetic"
+      0 => { exit_code: 0, success: true, stdout: "mock-ssh-portable-words-stdin", stderr: "", overran: false, wall_deadline_seconds: hermetic_ssh_session_wall_deadline_seconds } "hermetic"
     }
   }
 
@@ -189,7 +191,7 @@ service ssh.Session {
       nonzero => String "ssh portable-words exec with staged stdin failed"
     }
     mock_response {
-      0 => { exit_code: 0, success: true, stdout: "", stderr: "", overran: false } "hermetic staged file SSH"
+      0 => { exit_code: 0, success: true, stdout: "", stderr: "", overran: false, wall_deadline_seconds: hermetic_ssh_session_wall_deadline_seconds } "hermetic staged file SSH"
     }
   }
 

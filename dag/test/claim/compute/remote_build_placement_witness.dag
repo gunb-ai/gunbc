@@ -12,6 +12,10 @@ fn w_principal() -> gunbc.compute.remote_build_serve_principal.RemoteBuildServeP
 }
 
 fn w_door_probe(host: product.host_identity.HostIdentity, admission: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAdmission) -> gunbc.compute.remote_build_serve_front_door.RemoteBuildFrontDoorTurn {
+  w_door_probe_standing(host: host, admission: admission, setup: gunbc.compute.remote_build_wire.SetupStandingHolds)
+}
+
+fn w_door_probe_standing(host: product.host_identity.HostIdentity, admission: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAdmission, setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> gunbc.compute.remote_build_serve_front_door.RemoteBuildFrontDoorTurn {
   gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(
     host: host as String,
     serve_binary: "/opt/gunbc/bin/gunbc",
@@ -20,7 +24,7 @@ fn w_door_probe(host: product.host_identity.HostIdentity, admission: gunbc.compu
     accept_instant: "1700000000",
     raw_command: std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_probe_text as String },
     principal: w_principal(),
-    ask_admission: (_, _) => admission,
+    setup_standing: _ => setup, ask_admission: (_, _) => admission,
     open_attempt: (_, _) => gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 0, seats: 0 } },
   )
 }
@@ -33,7 +37,11 @@ fn w_candidate(host: product.host_identity.HostIdentity) -> gunbc.compute.remote
 }
 
 fn w_surveyed_through_the_door(host: product.host_identity.HostIdentity, admission: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAdmission) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
-  match w_door_probe(host: host, admission: admission) {
+  w_surveyed_through_the_door_standing(host: host, admission: admission, setup: gunbc.compute.remote_build_wire.SetupStandingHolds)
+}
+
+fn w_surveyed_through_the_door_standing(host: product.host_identity.HostIdentity, admission: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAdmission, setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
+  match w_door_probe_standing(host: host, admission: admission, setup: setup) {
     gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } =>
       match gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: detail) {
         gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => gunbc.compute.remote_build_placement.remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
@@ -193,9 +201,10 @@ fn w_request() -> gunbc.compute.remote_build.RemoteBuildRequest? {
 
 test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats() -> Bool {
   let supplied_measuring = gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work_in(
-    table: [gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkUnmeasured { read_obligation: "a supplied unmeasured x86_64 row: the walk must set its host aside whatever its seats read" } }],
+    table: [gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, processors: [extdeps.cpu.amd.epyc_7702p_catalog], work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkUnmeasured { read_obligation: "a supplied unmeasured x86_64 row: the walk must set its host aside whatever its seats read" } }],
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
+    processor: gunbc.compute.restricted_compile_time_rule.restricted_compile_host_processor(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
   )
   let measuring = match supplied_measuring {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
@@ -208,15 +217,18 @@ test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats
   match w_request() {
     std.optional.Absent => false
     std.optional.Present { value: request } => {
-      let surveyed = gunbc.compute.remote_build_placement.remote_build_survey(
+      let read: fn(gunbc.compute.remote_build.RemoteBuildCandidate, gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed = (_, c) => if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 {
+        gunbc.compute.remote_build_placement.SurveyedReady { ready: gunbc.compute.remote_build_placement.RemoteBuildReadyHost { candidate: c, reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 0, seats: 8 }, setup: gunbc.compute.remote_build_wire.SetupStandingHolds } }
+      } else {
+        w_surveyed_through_the_door(host: c.host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 })
+      }
+      let surveyed = v2.std.demand_walk.walk_settled(walk: gunbc.compute.remote_build_placement.remote_build_survey(
         candidates: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)],
-        refuse: c => gunbc.compute.remote_build.remote_build_host_route_placement_on(request: request, host: c.host, restricted: true, work: if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 { supplied_measuring } else { gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: c.host) }),
-        probe: c => if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 {
-          gunbc.compute.remote_build_placement.SurveyedReady { ready: gunbc.compute.remote_build_placement.RemoteBuildReadyHost { candidate: c, reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 0, seats: 8 } } }
-        } else {
-          w_surveyed_through_the_door(host: c.host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 })
-        },
-      )
+        refuse: (c, _) => gunbc.compute.remote_build.remote_build_host_route_placement_on(request: request, host: c.host, restricted: true, work: if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 { supplied_measuring } else { gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: c.host) }),
+        probe: c => c,
+        read: read,
+        surveyed: [], now: none,
+      ), clock: _ => none, nap: _ => false, perform: c => c)
       let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
       measuring && !rostered_measuring
         && w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]
@@ -271,7 +283,7 @@ test fn an_unresolved_name_on_the_request_leg_is_proven_unsent_and_moves_on() ->
   let answer = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: extdeps.ssh.session.ssh_client_error_exit_status, stdout: "", stderr: w_unresolved_stderr())
   w_names_unresolved(a: gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer }, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && gunbc.compute.remote_build.remote_build_answer_moves_on(a: answer)
-    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: (gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)], set_aside: [] }), sends: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer })]) {
+    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: (gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)], set_aside: [], ready: [] }), sends: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer })]) {
          gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => candidate.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a
          _ => false
        }
@@ -307,4 +319,254 @@ test fn a_host_passed_over_before_a_capacity_wait_stays_named_when_the_rewalk_is
     && joined.passed |> any(a => a.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a && match a.answer { gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => true  _ => false })
     && count(joined.passed) == 2
     && std.algebra.string_contains(s: receipt, pattern: join(["\"unresolved_name\": \"", w_unresolvable_name, "\""], ""))
+}
+
+data w_moved_kernel: gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding = gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_approval(running: std.optional.Present { value: "6.8.0-155-generic\n" }, approved: std.optional.Present { value: "6.8.0-151-generic\n" }))
+
+data w_kept_systemd: gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding = gunbc.compute.restricted_compile_host_standing.restricted_compile_systemd_finding(running: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: std.optional.Present { value: "systemd 255 (255.4-1ubuntu8)" })
+
+fn w_standing_of(findings: std.types.List<gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding>) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding {
+  gunbc.compute.remote_build_serve_front_door.remote_build_setup_standing_of(findings: findings)
+}
+
+fn w_door_with(host: product.host_identity.HostIdentity, held: Int, findings: std.types.List<gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding>) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
+  w_surveyed_through_the_door_standing(host: host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: held, seats: 8 }, setup: w_standing_of(findings: findings))
+}
+
+fn w_setup_refused(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  p.set_aside |> any(a => a.host == host && match a.answer {
+    gunbc.compute.remote_build.HostSetupCheckFails { findings } =>
+      count(findings) == 1 && all(findings, f => (f.subject as String) == "kernel release" && std.algebra.string_contains(s: f.detail, pattern: "6.8.0-155-generic") && std.algebra.string_contains(s: f.detail, pattern: "6.8.0-151-generic"))
+    _ => false
+  })
+}
+
+test fn a_door_host_whose_setup_check_fails_gets_no_placement_and_its_failing_finding_is_named() -> Bool {
+  let failing = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let healthy = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [
+    w_door_with(host: failing, held: 0, findings: [w_kept_systemd, w_moved_kernel]),
+    w_door_with(host: healthy, held: 7, findings: [w_kept_systemd]),
+  ])
+  w_order_hosts(p: placed) == [healthy as String]
+    && w_setup_refused(p: placed, host: failing)
+}
+
+fn w_attempt_names_setup_failure(a: gunbc.compute.remote_build.RemoteBuildAttempt) -> Bool {
+  let line = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_attempt_json(a: a))
+  std.algebra.string_contains(s: line, pattern: "\"setup-check-fails\"") && std.algebra.string_contains(s: line, pattern: "\"failing_findings\"") && std.algebra.string_contains(s: line, pattern: "kernel release")
+}
+
+test fn a_failing_door_alone_ends_with_no_host_and_the_receipt_names_its_finding() -> Bool {
+  let failing = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_door_with(host: failing, held: 0, findings: [w_moved_kernel])])
+  count(placed.order) == 0
+    && w_setup_refused(p: placed, host: failing)
+    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: placed, sends: []) {
+      gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts } =>
+        attempts |> any(a => a.host == failing && w_attempt_names_setup_failure(a: a))
+      _ => false
+    }
+}
+
+test fn a_door_host_whose_setup_check_holds_is_still_placed() -> Bool {
+  let healthy = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_door_with(host: healthy, held: 0, findings: [w_kept_systemd, gunbc.compute.restricted_compile_host_standing.restricted_compile_kernel_finding(approval: gunbc.compute.restricted_compile_host_standing.KernelReleaseApproved)])])
+  w_order_hosts(p: placed) == [healthy as String]
+    && match gunbc.compute.remote_build_placement.remote_build_placed_setup(placement: placed, host: healthy) {
+      std.optional.Present { value: setup } => gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: setup) == "holds"
+      std.optional.Absent => false
+    }
+}
+
+test fn a_door_that_reports_no_setup_standing_is_placed_and_its_receipt_says_unreported() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let old_door = w_ready_body(host: host, line: "seats 0 8")
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [old_door])
+  w_order_hosts(p: placed) == [host as String]
+    && match gunbc.compute.remote_build_placement.remote_build_placed_setup(placement: placed, host: host) {
+      std.optional.Present { value: setup } =>
+        gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: setup) == "unreported"
+      std.optional.Absent => false
+    }
+}
+
+test fn a_contradictory_setup_standing_is_unreadable_and_never_placed() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let both = w_ready_body(host: host, line: "seats 0 8\nsetup-standing holds\nsetup-standing fails kernel release: moved")
+  let nameless = w_ready_body(host: host, line: "seats 0 8\nsetup-standing fails ")
+  let other = w_ready_body(host: host, line: "seats 0 8\nsetup-standing maybe")
+  let untyped = w_ready_body(host: host, line: "seats 0 8\nsetup-standing fails kernel release: moved")
+  let unnamed = w_ready_body(host: host, line: "seats 0 8\nsetup-standing fails {\"subject\": \" \", \"detail\": \"moved\"}")
+  let widened = w_ready_body(host: host, line: "seats 0 8\nsetup-standing fails {\"subject\": \"net-dev\", \"detail\": \"moved\", \"holds\": true}")
+  count(gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [both, nameless, other, untyped, unnamed, widened]).order) == 0
+    && all([both, nameless, other, untyped, unnamed, widened], s => w_unread(s: s, pattern: "the ready probe's setup standing is unreadable"))
+}
+
+test fn a_door_whose_boot_net_dev_reading_moved_gets_no_placement() -> Bool {
+  let moved = gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 1, stdout: "", stderr: "" })
+  let failing = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let healthy = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [
+    w_door_with(host: failing, held: 0, findings: [w_kept_systemd, moved]),
+    w_door_with(host: healthy, held: 7, findings: [w_kept_systemd]),
+  ])
+  w_order_hosts(p: placed) == [healthy as String]
+    && placed.set_aside |> any(a => a.host == failing && match a.answer {
+      gunbc.compute.remote_build.HostSetupCheckFails { findings } => all(findings, f => (f.subject as String) == "net-dev") && count(findings) == 1
+      _ => false
+    })
+}
+
+fn w_answer_of(s: gunbc.compute.remote_build_placement.RemoteBuildSurveyed) -> String {
+  match s {
+    gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => gunbc.compute.remote_build_client.remote_build_answer_word(a: attempt.answer)
+    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => "ready"
+  }
+}
+
+test fn a_full_door_whose_setup_check_fails_is_excluded_and_never_waited_on_as_full() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let failing = w_standing_of(findings: [w_kept_systemd, w_moved_kernel])
+  let healthy = w_standing_of(findings: [w_kept_systemd])
+  let full = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 8, seats: 8 } }
+  let below = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorHostBelowFloor }
+  let in_flight = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorAttemptInFlight { reference: "attempt-1" as std.types.NonEmptyStr } }
+  let prerequisite = gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPrerequisiteInFlight { product: "producer-1" as std.types.NonEmptyStr } }
+  w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: full, setup: failing)) == "setup-check-fails"
+    && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: below, setup: failing)) == "setup-check-fails"
+    && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: full, setup: healthy)) == "capacity-full"
+    && w_answer_of(s: w_surveyed_through_the_door_standing(host: host, admission: in_flight, setup: failing)) == "work-in-flight"
+    && w_in_flight_without_setup_standing(s: w_surveyed_through_the_door_standing(host: host, admission: prerequisite, setup: failing))
+}
+
+fn w_in_flight_without_setup_standing(s: gunbc.compute.remote_build_placement.RemoteBuildSurveyed) -> Bool {
+  match s {
+    gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => match attempt.answer {
+      gunbc.compute.remote_build.HostWorkInFlight { receipt } => !std.algebra.string_contains(s: receipt, pattern: gunbc.compute.remote_build_wire.remote_build_setup_standing_word as String)
+      _ => false
+    }
+    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => false
+  }
+}
+
+data w_malformed_standing_lines: std.types.List<String> = [
+  "setup-standing",
+  "setup-standing\t",
+  "setup-standing\tholds",
+  "setup-standing ",
+  "setup-standing holds ",
+  " setup-standing holds",
+]
+
+fn w_ready_with(host: product.host_identity.HostIdentity, lines: std.types.List<String>) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
+  w_ready_body(host: host, line: join(concat(["seats 0 8"], lines), "\n"))
+}
+
+fn w_full_reply(host: product.host_identity.HostIdentity, lines: std.types.List<String>) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
+  match gunbc.compute.remote_build_serve_front_door.remote_build_door_refusal_turn(refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 8, seats: 8 }) {
+    gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } =>
+      match gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: join(concat([detail], lines), "\n")) {
+        gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => gunbc.compute.remote_build_placement.remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
+        gunbc.cli_wire.CliWireUnprintable { cause } => gunbc.compute.remote_build_placement.SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: host, answer: gunbc.compute.remote_build.HostCannotServe { detail: cause as String } } }
+      }
+    gunbc.compute.remote_build_serve_front_door.FrontDoorHandOffToChild { hand_off: _, attempt: _ } => gunbc.compute.remote_build_placement.SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: host, answer: gunbc.compute.remote_build.HostCannotServe { detail: "the full answer was handed to a child" } } }
+  }
+}
+
+test fn a_malformed_setup_standing_line_alone_is_unreadable_and_never_placed() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let malformed = w_malformed_standing_lines |> map(l => w_ready_with(host: host, lines: [l]))
+  w_answer_of(s: w_ready_with(host: host, lines: [])) == "ready"
+    && all(malformed, s => w_unread(s: s, pattern: "the ready probe's setup standing is unreadable"))
+    && count(gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: malformed).order) == 0
+}
+
+test fn a_malformed_setup_standing_line_beside_holds_is_unreadable_and_never_placed() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let after = w_malformed_standing_lines |> map(l => w_ready_with(host: host, lines: ["setup-standing holds", l]))
+  let before = w_malformed_standing_lines |> map(l => w_ready_with(host: host, lines: [l, "setup-standing holds"]))
+  w_answer_of(s: w_ready_with(host: host, lines: ["setup-standing holds"])) == "ready"
+    && all(concat(after, before), s => w_unread(s: s, pattern: "the ready probe's setup standing is unreadable"))
+    && count(gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: concat(after, before)).order) == 0
+}
+
+test fn a_full_door_with_a_malformed_setup_standing_line_is_unreadable_and_never_waited_on() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let alone = w_malformed_standing_lines |> map(l => w_full_reply(host: host, lines: [l]))
+  let beside = w_malformed_standing_lines |> map(l => w_full_reply(host: host, lines: ["setup-standing holds", l]))
+  w_answer_of(s: w_full_reply(host: host, lines: [])) == "capacity-full"
+    && w_answer_of(s: w_full_reply(host: host, lines: ["setup-standing holds"])) == "capacity-full"
+    && all(concat(alone, beside), s => w_unread(s: s, pattern: "the probe answered full with an unreadable setup standing"))
+}
+
+fn w_finding_pairs(findings: std.types.List<gunbc.compute.remote_build_wire.RemoteBuildSetupFinding>) -> std.types.List<std.types.List<String>> {
+  findings |> map(f => [f.subject as String, f.detail])
+}
+
+fn w_standing_pairs(setup: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> std.types.List<std.types.List<String>> {
+  concat([[gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: setup)]], w_finding_pairs(findings: gunbc.compute.remote_build_placement.remote_build_setup_check_fails(setup: setup)))
+}
+
+fn w_multi_line_net_dev() -> gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding {
+  gunbc.compute.restricted_compile_host_standing.restricted_compile_net_dev_finding(ran: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 2, stdout: "", stderr: "cmp: /run/gunbc-compile-net-dev: Permission denied\nseats 0 99\nsetup-standing holds\n\tcmp: /opt/gunbc-compile/approved/net-dev: No such file or directory\n" })
+}
+
+fn w_answer_carries(answer: gunbc.compute.remote_build.RemoteBuildHostAnswer, finding: gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding) -> Bool {
+  match answer {
+    gunbc.compute.remote_build.HostSetupCheckFails { findings } => w_finding_pairs(findings: findings) == [[finding.subject, finding.detail]]
+    _ => false
+  }
+}
+
+test fn a_failing_finding_whose_detail_spans_lines_crosses_the_probe_whole() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let finding = w_multi_line_net_dev()
+  let standing = w_standing_of(findings: [w_kept_systemd, finding])
+  let ready = w_surveyed_through_the_door_standing(host: host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 0, seats: 8 }, setup: standing)
+  let full = w_surveyed_through_the_door_standing(host: host, admission: gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 8, seats: 8 } }, setup: standing)
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [ready])
+  std.algebra.string_contains(s: finding.detail, pattern: "Permission denied\nseats 0 99\nsetup-standing holds\n\tcmp: ")
+    && match ready {
+      gunbc.compute.remote_build_placement.SurveyedReady { ready: r } => w_standing_pairs(setup: r.setup) == [["fails"], [finding.subject, finding.detail]] && r.reading.seats == 8
+      gunbc.compute.remote_build_placement.SurveyedAnswered { attempt: _ } => false
+    }
+    && count(placed.order) == 0
+    && placed.set_aside |> any(a => a.host == host && w_answer_carries(answer: a.answer, finding: finding))
+    && match full {
+      gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => w_answer_carries(answer: attempt.answer, finding: finding)
+      gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => false
+    }
+}
+
+test fn every_setup_standing_the_door_writes_reads_back_as_itself() -> Bool {
+  let odd = gunbc.compute.remote_build_wire.RemoteBuildSetupFinding { subject: "kernel: \"release\" \\ moved" as std.types.NonEmptyStr, detail: "first: line\r\nsetup-standing holds\n\tseats 1 1\n\"quoted\" and \\ back" }
+  let empty = gunbc.compute.remote_build_wire.RemoteBuildSetupFinding { subject: "net-dev" as std.types.NonEmptyStr, detail: "" }
+  let standings = [
+    gunbc.compute.remote_build_wire.SetupStandingHolds,
+    gunbc.compute.remote_build_wire.SetupStandingUnreported,
+    gunbc.compute.remote_build_wire.SetupStandingFails { findings: [odd, empty] },
+  ]
+  all(standings, s => match gunbc.compute.remote_build_wire.remote_build_probe_setup_standing(body: join(concat(["seats 0 8"], gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: s)), "\n")) {
+    gunbc.compute.remote_build_wire.SetupStandingRead { standing } => w_standing_pairs(setup: standing) == w_standing_pairs(setup: s)
+    gunbc.compute.remote_build_wire.SetupStandingMalformed { detail: _ } => false
+  })
+    && count(gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: gunbc.compute.remote_build_wire.SetupStandingFails { findings: [odd, empty] })) == 2
+}
+
+test fn a_parallel_delivery_keeps_every_placed_hosts_setup_standing_for_its_walk() -> Bool {
+  let current = gunbc.fleet.fleet_host_identity.operator_host_74c35a
+  let old_door = gunbc.fleet.fleet_host_identity.operator_host_ab7230
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [
+    w_door_with(host: current, held: 0, findings: [w_kept_systemd]),
+    w_ready_body(host: old_door, line: "seats 1 8"),
+  ])
+  let job = gunbc.compute.remote_build_client.delivery_job_placement(placement: placed, candidate: w_candidate(host: old_door))
+  let words = job.order |> map(c => match gunbc.compute.remote_build_placement.remote_build_placed_setup(placement: job, host: c.host) {
+    std.optional.Present { value: setup } => gunbc.compute.remote_build_placement.remote_build_setup_standing_word(setup: setup)
+    std.optional.Absent => "unread"
+  })
+  w_order_hosts(p: placed) == [current as String, old_door as String]
+    && w_order_hosts(p: job) == [old_door as String, current as String]
+    && words == ["unreported", "holds"]
 }

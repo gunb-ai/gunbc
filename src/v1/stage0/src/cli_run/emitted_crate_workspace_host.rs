@@ -262,7 +262,6 @@ pub struct EmittedWorkspace {
     pub module_dir: std::path::PathBuf,
     /// The modules the top package re-exports -- the closure the binary links.
     pub modules: Vec<String>,
-    pub crate_count: usize,
     /// Each member crate's directory and the modules it carries.
     pub members: Vec<(String, Vec<String>)>,
     /// Every file the workspace holds, by path relative to `root`, in the realization's order --
@@ -314,7 +313,6 @@ pub fn write_emitted_workspace(
         root: root.to_path_buf(),
         module_dir: root.join(&*realized.module_dir),
         modules,
-        crate_count: realized.build.rows.len(),
         members: realized
             .build
             .rows
@@ -522,7 +520,6 @@ struct EmittedManifest {
     registry_deps: Vec<String>,
 }
 
-#[derive(Clone)]
 struct CommittedPackage {
     name: String,
     version: String,
@@ -534,13 +531,6 @@ fn toml_unquote(value: &str) -> String {
     value.trim().trim_matches('"').to_string()
 }
 
-fn dep_key_and_kind(line: &str) -> Option<(String, bool, String)> {
-    let eq = line.find('=')?;
-    let key = line[..eq].trim().trim_matches('"').to_string();
-    let value = line[eq + 1..].to_string();
-    Some((key, value.contains("path ="), value))
-}
-
 fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
     if path != "Cargo.toml" && !path.ends_with("/Cargo.toml") {
         return None;
@@ -549,14 +539,14 @@ fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
     let mut version = String::new();
     let mut path_deps = Vec::new();
     let mut registry_deps = Vec::new();
-    let mut section = String::new();
+    let mut section = "";
     for raw in text.lines() {
         let line = raw.trim();
         if line.starts_with('[') {
-            section = line.to_string();
+            section = line;
             continue;
         }
-        match section.as_str() {
+        match section {
             "[package]" => {
                 if let Some(v) = line.strip_prefix("name = ") {
                     package = toml_unquote(v);
@@ -565,8 +555,9 @@ fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
                 }
             }
             "[dependencies]" => {
-                if let Some((key, is_path, _)) = dep_key_and_kind(line) {
-                    if is_path {
+                if let Some((key, value)) = line.split_once('=') {
+                    let key = toml_unquote(key);
+                    if value.contains("path =") {
                         path_deps.push(key);
                     } else {
                         registry_deps.push(key);
@@ -588,29 +579,15 @@ fn parse_emitted_manifest(path: &str, text: &str) -> Option<EmittedManifest> {
 }
 
 fn parse_committed_lock(text: &str) -> Vec<CommittedPackage> {
-    let mut blocks: Vec<Vec<String>> = Vec::new();
-    let mut current: Option<Vec<String>> = None;
-    for line in text.lines() {
-        if line.trim() == "[[package]]" {
-            if let Some(b) = current.take() {
-                blocks.push(b);
-            }
-            current = Some(Vec::new());
-        } else if let Some(b) = current.as_mut() {
-            b.push(line.to_string());
-        }
-    }
-    if let Some(b) = current.take() {
-        blocks.push(b);
-    }
+    let lines: Vec<_> = text.lines().collect();
     let mut out = Vec::new();
-    for body_lines in blocks {
+    for body_lines in lines.split(|line| line.trim() == "[[package]]").skip(1) {
         let mut name = String::new();
         let mut version = String::new();
         let mut has_source = false;
         let mut deps = Vec::new();
         let mut in_deps = false;
-        for l in &body_lines {
+        for l in body_lines {
             let t = l.trim();
             if t == "dependencies = [" {
                 in_deps = true;
@@ -673,69 +650,51 @@ const AUTHORITY_REMINT_RECIPE: &str =
      the registry-package blocks of the resulting Cargo.lock as the configuration's authority file at \
      src/v1/stage0/src/cli_run/emitted_crate_workspace_host.rs:AUTHORITY_DIR.";
 
-struct EmittedCrateLockConfig {
-    renders_clap: bool,
-    renders_async: bool,
-}
-
-impl EmittedCrateLockConfig {
-    fn name(&self) -> &'static str {
-        match (self.renders_clap, self.renders_async) {
-            (false, false) => "base",
-            (true, false) => "clap",
-            (false, true) => "async",
-            (true, true) => "clap-async",
-        }
-    }
-}
-
-fn emitted_crate_lock_config(manifests: &[EmittedManifest]) -> EmittedCrateLockConfig {
+fn emitted_crate_lock_config(manifests: &[EmittedManifest]) -> &'static str {
     let has = |needle: &str| {
         manifests
             .iter()
             .any(|m| m.registry_deps.iter().any(|d| d == needle))
     };
-    EmittedCrateLockConfig {
-        renders_clap: has("clap"),
-        renders_async: has("tokio") || has("async-trait"),
+    match (has("clap"), has("tokio") || has("async-trait")) {
+        (false, false) => "base",
+        (true, false) => "clap",
+        (false, true) => "async",
+        (true, true) => "clap-async",
     }
 }
 
 fn project_emitted_cargo_lock(
     files: &im::Vector<Rc<crate::v1_std_core::TextFile>>,
-    authority: &str,
+    read_authority: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<String, String> {
-    let mut manifests: Vec<EmittedManifest> = Vec::new();
-    for f in files.iter() {
-        if let Some(m) = parse_emitted_manifest(&f.path, &f.content) {
-            manifests.push(m);
-        }
-    }
+    let manifests: Vec<_> = files
+        .iter()
+        .filter_map(|f| parse_emitted_manifest(&f.path, &f.content))
+        .collect();
     if manifests.is_empty() {
         return Err(refusal(
             "LockNoManifests",
             "the emitted workspace holds no Cargo.toml to project a lock from",
         ));
     }
-    let member_names: Vec<String> = manifests.iter().map(|m| m.package.clone()).collect();
     let config = emitted_crate_lock_config(&manifests);
-    let packages = parse_committed_lock(authority);
-    let carried: std::collections::BTreeSet<&str> =
-        packages.iter().map(|p| p.name.as_str()).collect();
+    let packages = parse_committed_lock(&read_authority(config)?);
+    let carried: std::collections::BTreeSet<&str> = packages
+        .iter()
+        .map(|p| p.name.as_str())
+        .chain(manifests.iter().map(|m| m.package.as_str()))
+        .collect();
 
     for m in &manifests {
         for d in &m.registry_deps {
-            if member_names.iter().any(|n| n == d) {
-                continue;
-            }
             if !carried.contains(d.as_str()) {
                 return Err(refusal(
                     "EmittedDependencyUnlocked",
                     format!(
-                        "the emitted crate demands `{d}`, but the committed `{}` lock authority \
+                        "the emitted crate demands `{d}`, but the committed `{config}` lock authority \
                          carries no such package; the emitted lock copies the committed authority \
-                         rather than resolving a new one. {AUTHORITY_REMINT_RECIPE}",
-                        config.name()
+                         rather than resolving a new one. {AUTHORITY_REMINT_RECIPE}"
                     ),
                 ));
             }
@@ -744,14 +703,13 @@ fn project_emitted_cargo_lock(
 
     for p in &packages {
         for e in &p.deps {
-            if !carried.contains(e.as_str()) && !member_names.iter().any(|n| n == e) {
+            if !carried.contains(e.as_str()) {
                 return Err(refusal(
                     "EmittedDependencyUnlocked",
                     format!(
-                        "the committed `{}` lock authority records `{}` depending on `{e}`, but \
+                        "the committed `{config}` lock authority records `{}` depending on `{e}`, but \
                          carries no such package, so the authority is incomplete. \
                          {AUTHORITY_REMINT_RECIPE}",
-                        config.name(),
                         p.name
                     ),
                 ));
@@ -759,26 +717,19 @@ fn project_emitted_cargo_lock(
         }
     }
 
-    let mut entries: Vec<(String, String, String)> = Vec::new();
-    for m in &manifests {
-        let mut deps: Vec<String> = m
-            .path_deps
-            .iter()
-            .chain(m.registry_deps.iter())
-            .cloned()
-            .collect();
+    let mut entries = Vec::new();
+    for m in manifests {
+        let mut deps = m.path_deps;
+        deps.extend(m.registry_deps);
         deps.sort();
         deps.dedup();
-        entries.push((
-            m.package.clone(),
-            m.version.clone(),
-            render_lock_package(&m.package, &m.version, &deps),
-        ));
+        let rendered = render_lock_package(&m.package, &m.version, &deps);
+        entries.push((m.package, m.version, rendered));
     }
-    for p in &packages {
+    for p in packages {
         entries.push((
-            p.name.clone(),
-            p.version.clone(),
+            p.name,
+            p.version,
             format!("[[package]]\n{}\n", p.body.trim_end()),
         ));
     }
@@ -801,36 +752,22 @@ fn write_projected_emitted_lock(
     root: &Path,
     files: &im::Vector<Rc<crate::v1_std_core::TextFile>>,
 ) -> Result<(), String> {
-    let repo_root = super::process_workspace_root();
-    let mut manifests: Vec<EmittedManifest> = Vec::new();
-    for f in files.iter() {
-        if let Some(m) = parse_emitted_manifest(&f.path, &f.content) {
-            manifests.push(m);
-        }
-    }
-    if manifests.is_empty() {
-        return Err(refusal(
-            "LockNoManifests",
-            "the emitted workspace holds no Cargo.toml to project a lock from",
-        ));
-    }
-    let config = emitted_crate_lock_config(&manifests);
-    let authority_path = repo_root
-        .join(AUTHORITY_DIR)
-        .join(format!("{}.Cargo.lock", config.name()));
-    let authority = std::fs::read_to_string(&authority_path).map_err(|_| {
-        refusal(
-            "EmittedLockAuthorityMissing",
-            format!(
-                "the emitted crate is a `{}` configuration but no committed lock authority exists at \
-                 {}; the emitted lock copies a committed authority rather than resolving a new one. \
-                 {AUTHORITY_REMINT_RECIPE}",
-                config.name(),
-                authority_path.display()
-            ),
-        )
+    let lock = project_emitted_cargo_lock(files, |config| {
+        let authority_path = super::process_workspace_root()
+            .join(AUTHORITY_DIR)
+            .join(format!("{config}.Cargo.lock"));
+        std::fs::read_to_string(&authority_path).map_err(|_| {
+            refusal(
+                "EmittedLockAuthorityMissing",
+                format!(
+                    "the emitted crate is a `{config}` configuration but no committed lock authority exists at \
+                     {}; the emitted lock copies a committed authority rather than resolving a new one. \
+                     {AUTHORITY_REMINT_RECIPE}",
+                    authority_path.display()
+                ),
+            )
+        })
     })?;
-    let lock = project_emitted_cargo_lock(files, &authority)?;
     let path = root.join("Cargo.lock");
     std::fs::write(&path, lock).map_err(|e| {
         refusal(
@@ -853,7 +790,7 @@ mod tests {
     use crate::gunbc_rust_emitted_crate::{EmittedCrateDependencyDemand, EmittedRustCrate};
     use crate::gunbc_rust_emitted_edge::{
         declared_import_edge, rust_module_emit_filename, rust_prelude_emitted_edges, EmittedEdge,
-        EmittedEdgeProvenance, EmittedEdgeTarget,
+        EmittedEdgeProvenance,
     };
     use crate::v1_compiler_emitted_workspace::{
         emitted_workspace_realization, EmittedWorkspaceRealization,
@@ -1111,16 +1048,13 @@ mod tests {
             .iter()
             .map(|m| (m.to_string(), true))
             .collect();
-        crate::v1_compiler_emit_rust::emitted_inline_path_edges(
+        crate::v1_compiler_rust_render::emitted_inline_path_edges(
             text("src/fx_a.rs", content),
             Rc::new(modules),
         )
         .iter()
         .filter(|e| matches!(e.provenance, EmittedEdgeProvenance::InlinePathReference))
-        .filter_map(|e| match &*e.to {
-            EmittedEdgeTarget::EmittedModuleTarget { module } => Some(module.to_string()),
-            EmittedEdgeTarget::EmittedCrateRootTarget => None,
-        })
+        .map(|e| e.to.clone())
         .collect()
     }
 
@@ -1144,30 +1078,21 @@ mod tests {
         );
     }
 
-    fn text_file(path: &str, content: &str) -> Rc<crate::v1_std_core::TextFile> {
-        Rc::new(crate::v1_std_core::TextFile {
-            path: path.to_string(),
-            content: content.to_string(),
-        })
-    }
-
-    fn two_manifest_workspace() -> im::Vector<Rc<crate::v1_std_core::TextFile>> {
-        vec![
-            text_file(
+    fn two_manifest_workspace() -> im::Vector<Rc<TextFile>> {
+        im::vector![
+            text(
                 "Cargo.toml",
                 "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
                  [workspace]\nmembers = [\"src/v1/v2-emitted-runtime\"]\n\n\
                  [dependencies]\nlibc = \"0.2\"\nserde_json = \"1\"\n\
                  v2-emitted-runtime = { path = \"src/v1/v2-emitted-runtime\" }\n",
             ),
-            text_file(
+            text(
                 "src/v1/v2-emitted-runtime/Cargo.toml",
                 "[package]\nname = \"v2-emitted-runtime\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
                  [dependencies]\n",
             ),
         ]
-        .into_iter()
-        .collect()
     }
 
     fn lock_with(blocks: &str) -> String {
@@ -1200,8 +1125,11 @@ mod tests {
              checksum = \"EXTRACHECKSUM\"\n",
             authority_libc_serde()
         );
-        let lock = project_emitted_cargo_lock(&two_manifest_workspace(), &authority)
-            .expect("the base demands libc and serde_json, both carried");
+        let lock = project_emitted_cargo_lock(&two_manifest_workspace(), |config| {
+            assert_eq!(config, "base");
+            Ok(authority)
+        })
+        .expect("the base demands libc and serde_json, both carried");
         assert!(lock.contains("version = 4"), "{lock}");
         assert!(
             lock.contains("name = \"serde_json\"") && lock.contains("checksum = \"JSONCHECKSUM\""),
@@ -1222,21 +1150,36 @@ mod tests {
 
     #[test]
     fn a_direct_demand_the_authority_does_not_carry_refuses_rather_than_resolving() {
-        let files: im::Vector<Rc<crate::v1_std_core::TextFile>> = vec![text_file(
-            "Cargo.toml",
-            "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
-             [dependencies]\ntokio = { version = \"1\", features = [\"full\"] }\n",
-        )]
-        .into_iter()
-        .collect();
-        let refusal = project_emitted_cargo_lock(&files, &authority_libc_serde())
-            .expect_err("tokio is demanded but no committed authority carries it");
-        assert!(refusal.contains("EmittedDependencyUnlocked"), "{refusal}");
-        assert!(refusal.contains("tokio"), "{refusal}");
-        assert!(
-            refusal.contains("rather than resolving a new one"),
-            "{refusal}"
-        );
+        for (deps, expected, missing) in [
+            (
+                r#"tokio = { version = "1", features = ["full"] }"#,
+                "async",
+                "tokio",
+            ),
+            ("async-trait = \"0.1\"", "async", "async-trait"),
+            ("clap = \"4\"", "clap", "clap"),
+            ("clap = \"4\"\ntokio = \"1\"", "clap-async", "clap"),
+        ] {
+            let manifest = format!(
+                "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+                 [dependencies]\n{deps}\n"
+            );
+            let files = im::vector![text("Cargo.toml", &manifest)];
+            let refusal = project_emitted_cargo_lock(&files, |config| {
+                assert_eq!(config, expected);
+                Ok(authority_libc_serde())
+            })
+            .expect_err("the chosen authority lacks a direct dependency");
+            assert!(refusal.contains("EmittedDependencyUnlocked"), "{refusal}");
+            assert!(
+                refusal.contains(&format!("demands `{missing}`")),
+                "{refusal}"
+            );
+            assert!(
+                refusal.contains("rather than resolving a new one"),
+                "{refusal}"
+            );
+        }
     }
 
     #[test]
@@ -1246,14 +1189,12 @@ mod tests {
              source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
              checksum = \"STACKERCHECKSUM\"\ndependencies = [\n \"psm\",\n]\n",
         );
-        let files: im::Vector<Rc<crate::v1_std_core::TextFile>> = vec![text_file(
+        let files = im::vector![text(
             "Cargo.toml",
             "[package]\nname = \"emitted_top\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
              [dependencies]\nstacker = \"0.1\"\n",
-        )]
-        .into_iter()
-        .collect();
-        let refusal = project_emitted_cargo_lock(&files, &authority)
+        )];
+        let refusal = project_emitted_cargo_lock(&files, |_| Ok(authority))
             .expect_err("stacker names psm but the authority carries no psm package");
         assert!(refusal.contains("EmittedDependencyUnlocked"), "{refusal}");
         assert!(refusal.contains("psm"), "{refusal}");

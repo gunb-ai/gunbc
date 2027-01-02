@@ -1422,3 +1422,35 @@ test fn witness_receipt_admission_refuses_trailing_space_and_tab_via_candidate_r
       receipt_read: receipt_trailing_tab()
     ))
 }
+
+fn launcher_verdict(exe: String, digest: String, launcher: std.optional.Optional<String>) -> gunbc.live_deploy.release_pair_activation.PairActivationVerdict? {
+  match observing("service-start-77", 77, exe, selection_b().source_root, (std.optional.Present { value: digest as std.types.NonEmptyStr }), std.optional.Absent) {
+    gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: o } =>
+      std.optional.Present { value: gunbc.live_deploy.release_pair_activation.instance_activation_verdict_over_launcher(expected: gunbc.live_deploy.release_pair_activation.pair_activation_target(selection: selection_b()), observed: o, launcher: launcher) }
+    gunbc.live_deploy.release_pair_activation.MintRefused { cause: _ } => std.optional.Absent
+  }
+}
+
+fn verdict_launching(v: gunbc.live_deploy.release_pair_activation.PairActivationVerdict?) -> Bool {
+  match v {
+    std.optional.Present { value: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: _ } } => true
+    _ => false
+  }
+}
+
+fn verdict_refused(v: gunbc.live_deploy.release_pair_activation.PairActivationVerdict?) -> Bool {
+  match v {
+    std.optional.Present { value: gunbc.live_deploy.release_pair_activation.Refused { cause: _ } } => true
+    _ => false
+  }
+}
+
+test fn the_launcher_image_is_a_launching_unit_and_any_other_image_or_digest_still_refuses() -> Bool {
+  let dash = std.optional.Present { value: "/usr/bin/dash" }
+  verdict_launching(v: launcher_verdict(exe: "/usr/bin/dash", digest: digest_c_hex(), launcher: dash))
+    && verdict_refused(v: launcher_verdict(exe: "/usr/bin/dash", digest: digest_c_hex(), launcher: std.optional.Absent))
+    && verdict_refused(v: launcher_verdict(exe: "/usr/bin/python3", digest: digest_c_hex(), launcher: dash))
+    && verdict_refused(v: launcher_verdict(exe: selection_b().executable, digest: digest_c_hex(), launcher: std.optional.Present { value: selection_b().executable }))
+    && !verdict_refused(v: launcher_verdict(exe: selection_b().executable, digest: digest_b_hex(), launcher: dash))
+}
+

@@ -1,0 +1,61 @@
+module test.claim.generated_artifact_commitment_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn committed(path: String) -> Bool {
+  gunbc.generated_artifact_commitment.path_is_read_before_gunbc(path: path)
+}
+
+test fn a_path_an_early_reader_covers_is_committed() -> Bool {
+  all([
+    ".gitignore",
+    ".gitattributes",
+    ".githooks/pre-push",
+    ".github/workflows/heal.yml",
+    ".github/scripts/release-bins-consumer-check.sh",
+    ".cargo/config.toml",
+    "src/v1/stage0/src/v1_interpreter_dispatch_generated.rs",
+    "tools/whole_corpus_compile_measured_root_demands.json",
+    "tools/fabric_ci_fci1_bounded_execution_context.env",
+    "DESIGN.md",
+  ], p => committed(path: p))
+}
+
+test fn a_path_no_early_reader_covers_is_not_committed() -> Bool {
+  !any([
+    "provisioning/host-74c35a/gunbc-ghrunner.sudoers",
+    "provisioning/host-74c35a/user-data",
+    "fixtures/roadmap_authority/events/roadmap-authority-fixture-accepted/01-acceptance.json",
+    "docs/onboarding.md",
+    "manufacturing/hole_diameter_ladder_r1.py",
+    ".github/fleet-runner-deploy.manifest",
+    "apps/approve-ios/project.yml",
+    "apps/approve-ios/Approve/Wire.swift",
+    "dag/test/fixture/approval_device_redemption/vectors.json",
+    ".github/workflows-extra/heal.yml",
+    "dag/gunbc/stage0/stage0_crate_partition.dag",
+  ], p => committed(path: p))
+}
+
+test fn every_seed_build_artifact_is_covered_by_the_seed_build() -> Bool {
+  all(gunbc.seed_build_artifact_emit.seed_build_artifacts(), a => {
+    let path = gunbc.generated_artifact.artifact_path(a: a)
+    any(gunbc.seed_build_inputs.seed_build_input_members, m => v2.std.read_set.read_set_member_covers(member: m, path: path))
+  })
+}
+
+fn is_gunbc_source(path: String) -> Bool {
+  ends_with(s: path, suffix: ".dag")
+}
+
+test fn no_generated_artifact_is_gunbc_source() -> Bool {
+  length(gunbc.generated_artifact_registry.generated_artifact_registry) > 0
+    && !any(gunbc.generated_artifact_registry.generated_artifact_registry, a => is_gunbc_source(path: gunbc.generated_artifact.artifact_path(a: a)))
+    && all(["src/v1/example.dag", "src/v2/example.dag", "dag/gunbc/example.dag"], p => is_gunbc_source(path: p))
+}
+
+test fn the_registry_holds_committed_and_uncommitted_artifacts() -> Bool {
+  any(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact_commitment.artifact_is_committed(a: a))
+    && any(gunbc.generated_artifact_registry.generated_artifact_registry, a => !gunbc.generated_artifact_commitment.artifact_is_committed(a: a))
+}

@@ -1,0 +1,486 @@
+module gunbc.site_county_survey
+
+
+type SiteAsk {
+  power: std.measure.Watt
+  floor_area: std.measure.SquareFoot
+  main_building: std.measure.SquareFoot?
+}
+
+type RuleBearing
+  = RuleClosesTown
+  | RuleTurnsOnDefinition
+  | RuleSparesSite
+  | RuleClosesPart { area: std.types.NonEmptyStr }
+  | RuleAddsDuty
+
+fn reach_covers(reach: gunbc.land_use.types.RuleReach, ask: SiteAsk) -> Bool {
+  match reach {
+    gunbc.land_use.types.AnySize => true
+    gunbc.land_use.types.ByDefinition => true
+    gunbc.land_use.types.AbovePower { limit: l } => !std.measure.measure_le(ask.power, l)
+    gunbc.land_use.types.FromPower { limit: l } => std.measure.measure_le(l, ask.power)
+    gunbc.land_use.types.AboveFloorArea { limit: l } => !std.measure.measure_le(ask.floor_area, l)
+    gunbc.land_use.types.OnlyIn { area: _ } => true
+    gunbc.land_use.types.SizeSetLater { at_most: _ } => true
+  }
+}
+
+fn closing(reach: gunbc.land_use.types.RuleReach) -> RuleBearing {
+  match reach {
+    gunbc.land_use.types.OnlyIn { area: a } => RuleClosesPart { area: a }
+    gunbc.land_use.types.ByDefinition => RuleTurnsOnDefinition
+    _ => RuleClosesTown
+  }
+}
+
+fn rule_bearing(effect: gunbc.land_use.types.RuleEffect, reach: gunbc.land_use.types.RuleReach, ask: SiteAsk) -> RuleBearing {
+  if !reach_covers(reach: reach, ask: ask) { RuleSparesSite } else {
+    match effect {
+      gunbc.land_use.types.Prohibits => closing(reach: reach)
+      gunbc.land_use.types.RestrictsUnread => closing(reach: reach)
+      gunbc.land_use.types.Pauses { until: _ } => closing(reach: reach)
+      gunbc.land_use.types.PermitsUse => RuleSparesSite
+      gunbc.land_use.types.ReportsUsage => RuleAddsDuty
+      gunbc.land_use.types.SeparateRateClass => RuleAddsDuty
+    }
+  }
+}
+
+data read_town_rules: std.types.List<gunbc.land_use.types.MunicipalRule> = [
+  extdeps.municipality.hampton_township_nj.hampton_data_center_rule,
+  extdeps.municipality.parsippany_troy_hills_nj.parsippany_data_center_rule,
+  extdeps.municipality.secaucus_nj.secaucus_data_center_rule,
+  extdeps.municipality.new_brunswick_nj.new_brunswick_data_center_rule,
+  extdeps.municipality.newark_nj.newark_data_center_rule,
+  extdeps.municipality.jersey_city_nj.jersey_city_data_center_rule,
+  extdeps.municipality.west_whiteland_pa.west_whiteland_residential_rule,
+  extdeps.municipality.west_whiteland_pa.west_whiteland_accessory_rule,
+]
+
+data state_rules: std.types.List<gunbc.land_use.types.StateRule> = [
+  extdeps.statute.nj_pl_2026_c75.nj_usage_reporting,
+  extdeps.statute.nj_pl_2026_c32.nj_large_data_center_rate,
+  extdeps.statute.ny_a11560_2026.ny_permit_pause,
+]
+
+data county_readings: std.types.List<gunbc.land_use.types.CountyReading> = [
+  extdeps.county.wayne_pa.wayne_pa_reading,
+  extdeps.county.pike_pa.pike_pa_reading,
+  extdeps.county.schuylkill_pa.schuylkill_pa_reading,
+  extdeps.county.monroe_pa.monroe_pa_reading,
+  extdeps.county.northampton_pa.northampton_pa_reading,
+  extdeps.county.lehigh_pa.lehigh_pa_reading,
+  extdeps.county.bucks_pa.bucks_pa_reading,
+  extdeps.county.luzerne_pa.luzerne_pa_reading,
+  extdeps.county.wyoming_pa.wyoming_pa_reading,
+  extdeps.county.carbon_pa.carbon_pa_reading,
+  extdeps.county.berks_pa.berks_pa_reading,
+  extdeps.county.greene_ny.greene_ny_reading,
+  extdeps.county.delaware_ny.delaware_ny_reading,
+  extdeps.county.sullivan_ny.sullivan_ny_reading,
+  extdeps.county.ulster_ny.ulster_ny_reading,
+  extdeps.county.orange_ny.orange_ny_reading,
+]
+
+fn detailed_rules() -> std.types.List<gunbc.land_use.types.MunicipalRule> {
+  concat(read_town_rules, extdeps.land_use.food_and_water_watch_tracker.food_and_water_watch_rules)
+}
+
+fn tracker_rules(county: gunbc.land_use.types.County) -> std.types.List<gunbc.land_use.types.MunicipalRule> {
+  let passed = filter(extdeps.land_use.anjec_data_center_tracker.anjec_rows, r => gunbc.land_use.types.county_eq(a: r.county, b: county) && match r.status {
+    extdeps.land_use.anjec_data_center_tracker.TrackerPassed => true
+    _ => false
+  })
+  let typed = flat_map(passed, r => map(r.municipalities, m => extdeps.land_use.anjec_data_center_tracker.anjec_passed_rule(county: r.county, municipality: m)))
+  typed
+}
+
+fn town_rules(county: gunbc.land_use.types.County) -> std.types.List<gunbc.land_use.types.MunicipalRule> {
+  concat(filter(detailed_rules(), r => gunbc.land_use.types.county_eq(a: r.county, b: county)), tracker_rules(county: county))
+}
+
+fn is_closed(rule: gunbc.land_use.types.MunicipalRule, ask: SiteAsk) -> Bool {
+  match rule_bearing(effect: rule.effect, reach: rule.reach, ask: ask) {
+    RuleClosesTown => true
+    _ => false
+  }
+}
+
+fn turns_on_definition(rule: gunbc.land_use.types.MunicipalRule, ask: SiteAsk) -> Bool {
+  match rule_bearing(effect: rule.effect, reach: rule.reach, ask: ask) {
+    RuleTurnsOnDefinition => true
+    _ => false
+  }
+}
+
+type Placement = InsideMainBuilding | SeparateOnSameLot | OnlyUseOfLot
+
+type SiteActivity {
+  label: std.types.NonEmptyStr
+  placement: Placement
+  supports_main_use: Bool?
+  reaches_off_site: Bool?
+  outside_customers: Bool?
+  floor_area: std.measure.SquareFoot
+  main_building: std.measure.SquareFoot?
+}
+
+type Condition = ConditionMet | ConditionNotMet | ConditionOpen { missing: std.types.List<String> }
+
+type DefinitionVerdict = OutsideDefinition | InsideDefinition | DefinitionOpen { missing: std.types.List<String> }
+
+fn open_on(question: String) -> Condition { ConditionOpen { missing: [question] } }
+
+fn known(fact: Bool?, question: String) -> Condition {
+  match fact {
+    std.optional.Present { value: f } => if f { ConditionMet } else { ConditionNotMet }
+    std.optional.Absent => open_on(question: question)
+  }
+}
+
+fn both(a: Condition, b: Condition) -> Condition {
+  match a {
+    ConditionNotMet => ConditionNotMet
+    ConditionMet => b
+    ConditionOpen { missing: m } => match b {
+      ConditionNotMet => ConditionNotMet
+      ConditionMet => a
+      ConditionOpen { missing: n } => ConditionOpen { missing: concat(m, n) }
+    }
+  }
+}
+
+fn every_condition(conditions: std.types.List<Condition>) -> Condition {
+  conditions |> fold(init: ConditionMet, f: fn(acc, c) { both(a: acc, b: c) })
+}
+
+fn mainly_computing(definition: gunbc.land_use.types.DataCenterDefinition, activity: SiteActivity) -> Condition {
+  match activity.placement {
+    OnlyUseOfLot => ConditionMet
+    _ => match definition.accessory {
+      gunbc.land_use.types.AccessoryIncluded => ConditionMet
+      _ => open_on(question: "whether the rule counts one room or building, or only what the whole property is mainly for")
+    }
+  }
+}
+
+fn core_condition(definition: gunbc.land_use.types.DataCenterDefinition, activity: SiteActivity) -> Condition {
+  match definition.core {
+    gunbc.land_use.types.HousesComputers => ConditionMet
+    gunbc.land_use.types.MainlyStoresAndProcessesData => mainly_computing(definition: definition, activity: activity)
+    gunbc.land_use.types.ServesRemoteUsers => every_condition(conditions: [
+      known(fact: activity.reaches_off_site, question: "whether it serves people or equipment somewhere else"),
+      mainly_computing(definition: definition, activity: activity),
+    ])
+  }
+}
+
+fn place_condition(place: gunbc.land_use.types.AccessoryPlace, placement: Placement) -> Condition {
+  match placement {
+    InsideMainBuilding => ConditionMet
+    OnlyUseOfLot => ConditionNotMet
+    SeparateOnSameLot => match place { gunbc.land_use.types.InsideTheBuilding => ConditionNotMet, gunbc.land_use.types.AnywhereOnTheLot => ConditionMet }
+  }
+}
+
+fn room_condition(room: gunbc.land_use.types.AccessoryRoom?, activity: SiteActivity) -> Condition {
+  match room {
+    std.optional.Absent => ConditionMet
+    std.optional.Present { value: r } => if !std.measure.measure_le(activity.floor_area, r.floor_area) { ConditionNotMet } else {
+      match activity.main_building {
+        std.optional.Absent => open_on(question: "how big the main building is, because the exemption is a share of it")
+        std.optional.Present { value: b } =>
+          if std.measure.square_foot_count(a: activity.floor_area) * 100 <= std.measure.square_foot_count(a: b) * std.measure.percent_count(p: r.floor_share) { ConditionMet } else { ConditionNotMet }
+      }
+    }
+  }
+}
+
+fn away_condition(activity: SiteActivity) -> Condition {
+  match activity.reaches_off_site {
+    std.optional.Present { value: away } => if away { open_on(question: "whether serving your own people somewhere else still counts as own use") } else { ConditionMet }
+    std.optional.Absent => open_on(question: "whether it serves people or equipment somewhere else")
+  }
+}
+
+fn customer_condition(serves: gunbc.land_use.types.AccessoryServes, activity: SiteActivity) -> Condition {
+  let sells = known(fact: activity.outside_customers, question: "whether anyone outside pays to use it")
+  match sells {
+    ConditionOpen { missing: _ } => sells
+    ConditionMet => match serves {
+      gunbc.land_use.types.OnlyTheMainUse => ConditionNotMet
+      gunbc.land_use.types.MostlyTheMainUse => open_on(question: "whether it still mostly supports the main use and is not run as a separate business")
+      gunbc.land_use.types.ServesAnyone => open_on(question: "whether selling the service still counts as secondary to the main use")
+    }
+    ConditionNotMet => match serves {
+      gunbc.land_use.types.ServesAnyone => ConditionMet
+      _ => away_condition(activity: activity)
+    }
+  }
+}
+
+fn exemption(definition: gunbc.land_use.types.DataCenterDefinition, activity: SiteActivity) -> Condition {
+  let secondary = known(fact: activity.supports_main_use, question: "whether it is secondary to a lawful main use on the property")
+  match definition.accessory {
+    gunbc.land_use.types.AccessoryIncluded => ConditionNotMet
+    gunbc.land_use.types.AccessorySilent => every_condition(conditions: [secondary, open_on(question: "whether the town treats equipment like this as part of the main use, because its rule does not say")])
+    gunbc.land_use.types.AccessoryExcluded { place: p, serves: who, room: r } => every_condition(conditions: [
+      secondary,
+      place_condition(place: p, placement: activity.placement),
+      customer_condition(serves: who, activity: activity),
+      room_condition(room: r, activity: activity),
+    ])
+  }
+}
+
+fn sells_to_others(activity: SiteActivity) -> Bool {
+  match activity.outside_customers { std.optional.Present { value: s } => s, std.optional.Absent => false }
+}
+
+fn definition_verdict(definition: gunbc.land_use.types.DataCenterDefinition, activity: SiteActivity) -> DefinitionVerdict {
+  let named = match definition.small { gunbc.land_use.types.SmallSitesSellingComputeNamed => sells_to_others(activity: activity), _ => false }
+  if named { InsideDefinition } else {
+    match exemption(definition: definition, activity: activity) {
+      ConditionMet => OutsideDefinition
+      ConditionNotMet => match core_condition(definition: definition, activity: activity) {
+        ConditionMet => InsideDefinition
+        ConditionNotMet => OutsideDefinition
+        ConditionOpen { missing: m } => DefinitionOpen { missing: m }
+      }
+      ConditionOpen { missing: e } => match core_condition(definition: definition, activity: activity) {
+        ConditionNotMet => OutsideDefinition
+        ConditionMet => DefinitionOpen { missing: e }
+        ConditionOpen { missing: m } => DefinitionOpen { missing: std.list.distinct_by_key(xs: concat(m, e), key: q => q) }
+      }
+    }
+  }
+}
+
+fn verdict_text(verdict: DefinitionVerdict) -> String {
+  match verdict {
+    DefinitionOpen { missing: m } => concat("open until you know ", join(m, "; and "))
+    _ => verdict_label(verdict: verdict) as String
+  }
+}
+
+fn verdict_label(verdict: DefinitionVerdict) -> std.types.NonEmptyStr {
+  match verdict {
+    OutsideDefinition => "not a data center"
+    InsideDefinition => "a data center"
+    DefinitionOpen { missing: _ } => "more facts needed"
+  }
+}
+
+fn all_definitions() -> std.types.List<gunbc.land_use.types.DataCenterDefinition> {
+  flat_map([
+    extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions,
+    [extdeps.municipality.toms_river_nj.toms_river_definition],
+    extdeps.land_use.pa_data_center_definitions.pa_data_center_definitions,
+  ], xs => xs)
+}
+
+fn towns_that_say(verdict: DefinitionVerdict, activity: SiteActivity) -> std.types.List<gunbc.land_use.types.DataCenterDefinition> {
+  filter(all_definitions(), d => (verdict_label(verdict: definition_verdict(definition: d, activity: activity)) as String) == (verdict_label(verdict: verdict) as String))
+}
+
+fn compared_activities(ask: SiteAsk) -> std.types.List<SiteActivity> {
+  let yes = std.optional.Present { value: true }
+  let no = std.optional.Present { value: false }
+  [
+    SiteActivity { label: "a room supporting the office or home it is in, used only there", placement: InsideMainBuilding, supports_main_use: yes, reaches_off_site: no, outside_customers: no, floor_area: ask.floor_area, main_building: ask.main_building },
+    SiteActivity { label: "a room for your own computing, used from elsewhere", placement: InsideMainBuilding, supports_main_use: none, reaches_off_site: yes, outside_customers: no, floor_area: ask.floor_area, main_building: ask.main_building },
+    SiteActivity { label: "a separate building supporting your business on the same lot", placement: SeparateOnSameLot, supports_main_use: yes, reaches_off_site: none, outside_customers: no, floor_area: ask.floor_area, main_building: ask.main_building },
+    SiteActivity { label: "a property used only for your own computing", placement: OnlyUseOfLot, supports_main_use: no, reaches_off_site: yes, outside_customers: no, floor_area: ask.floor_area, main_building: ask.main_building },
+    SiteActivity { label: "a room serving paying customers elsewhere", placement: InsideMainBuilding, supports_main_use: none, reaches_off_site: yes, outside_customers: yes, floor_area: ask.floor_area, main_building: ask.main_building },
+  ]
+}
+
+fn activity_report(activity: SiteActivity) -> String {
+  join(concat([concat("  ", activity.label as String)], map([OutsideDefinition, DefinitionOpen { missing: [] }, InsideDefinition], v => {
+    let towns = towns_that_say(verdict: v, activity: activity)
+    join(["    ", verdict_label(verdict: v) as String, ": ", to_string(std.algebra.length(towns)), if std.algebra.length(towns) == 0 { "" } else { concat(" - ", join(map(towns, d => join([d.municipality as String, " (", d.county.name as String, " ", d.county.region_code as String, ")"], "")), ", ")) }], "")
+  })), "\n")
+}
+
+type PlanReading { name: std.types.NonEmptyStr, shares: std.types.List<gunbc.land_use.types.PlanShare> }
+
+data regional_plans: std.types.List<PlanReading> = [
+  PlanReading { name: "Highlands", shares: extdeps.land_use.nj_highlands_council.highlands_shares },
+  PlanReading { name: "Pinelands", shares: extdeps.land_use.nj_pinelands_commission.pinelands_shares },
+  PlanReading { name: "coastal zone", shares: extdeps.land_use.nj_coastal_zone.coastal_zone_shares },
+]
+
+type CountyPlan { name: std.types.NonEmptyStr, share: gunbc.land_use.types.PlanShare }
+
+fn county_plans(county: gunbc.land_use.types.County) -> std.types.List<CountyPlan> {
+  flat_map(regional_plans, p => map(filter(p.shares, s => gunbc.land_use.types.county_eq(a: s.county, b: county)), s => CountyPlan { name: p.name, share: s }))
+}
+
+fn names(xs: std.types.List<std.types.NonEmptyStr>) -> String { join(map(xs, x => x as String), ", ") }
+
+fn size_text(reach: gunbc.land_use.types.RuleReach) -> String {
+  match reach {
+    gunbc.land_use.types.AnySize => "any size"
+    gunbc.land_use.types.ByDefinition => "by the town's definition"
+    gunbc.land_use.types.AbovePower { limit: l } => join(["above ", to_string(std.measure.watt_count(w: l) / 1000000), " MW"], "")
+    gunbc.land_use.types.FromPower { limit: l } => join(["from ", to_string(std.measure.watt_count(w: l) / 1000000), " MW"], "")
+    gunbc.land_use.types.AboveFloorArea { limit: l } => join(["above ", to_string(std.measure.square_foot_count(a: l)), " square feet"], "")
+    gunbc.land_use.types.OnlyIn { area: a } => a as String
+    gunbc.land_use.types.SizeSetLater { at_most: l } => join(["size still to be set, at most ", to_string(std.measure.watt_count(w: l) / 1000000), " MW"], "")
+  }
+}
+
+fn effect_text(effect: gunbc.land_use.types.RuleEffect) -> String {
+  match effect {
+    gunbc.land_use.types.Prohibits => "prohibited"
+    gunbc.land_use.types.RestrictsUnread => "a ban or limit has passed, wording not read here"
+    gunbc.land_use.types.Pauses { until: u } => join(["paused until ", u as String, ", so check it is still in force"], "")
+    gunbc.land_use.types.PermitsUse => "permitted use"
+    gunbc.land_use.types.ReportsUsage => "must report energy and water use"
+    gunbc.land_use.types.SeparateRateClass => "separate electric rate"
+  }
+}
+
+fn rule_text(rule: gunbc.land_use.types.MunicipalRule) -> String {
+  join([rule.municipality as String, ": ", effect_text(effect: rule.effect), ", ", size_text(reach: rule.reach), gunbc.land_use.use_lines.standing_text(standing: rule.standing)], "")
+}
+
+fn heading(county: gunbc.land_use.types.County) -> String { join([county.name as String, " ", county.region_code as String], "") }
+
+fn plan_text(p: CountyPlan) -> String {
+  let strict = match p.share.strictest {
+    std.optional.Present { value: s } => join([" (", to_string(std.measure.percent_count(p: s)), "% strictest zone)"], "")
+    std.optional.Absent => ""
+  }
+  join([p.name as String, " ", to_string(std.measure.percent_count(p: p.share.share)), "%", strict], "")
+}
+
+fn one_per_town(rules: std.types.List<gunbc.land_use.types.MunicipalRule>) -> std.types.List<gunbc.land_use.types.MunicipalRule> {
+  std.list.distinct_by_key(xs: rules, key: r => r.municipality as String)
+}
+
+fn new_jersey_text(county: gunbc.land_use.types.County, ask: SiteAsk) -> String {
+  let rules = town_rules(county: county)
+  let closed = one_per_town(rules: filter(rules, r => is_closed(rule: r, ask: ask)))
+  let asks = one_per_town(rules: filter(rules, r => turns_on_definition(rule: r, ask: ask)))
+  let other = filter(rules, r => !is_closed(rule: r, ask: ask) && match r.reach {
+    gunbc.land_use.types.ByDefinition => false
+    _ => true
+  })
+  let plans = county_plans(county: county)
+  let utilities = filter(extdeps.energy.nj_electric_territories.nj_electric_shares, u => gunbc.land_use.types.county_eq(a: u.county, b: county))
+  join(concat([
+    heading(county: county),
+    join(["  closed to this site: ", to_string(std.algebra.length(closed)), " of ", to_string(std.algebra.length(extdeps.census.town_positions_2020.towns_in(county: county))), " municipalities"], ""),
+    join(["  depends on the definition: ", to_string(std.algebra.length(asks)), " of ", to_string(std.algebra.length(extdeps.census.town_positions_2020.towns_in(county: county))), " (", names(xs: map(asks, r => r.municipality)), ")"], ""),
+    concat("  regional plans: ", if std.algebra.length(plans) == 0 { "none" } else { join(map(plans, p => plan_text(p: p)), ", ") }),
+    concat("  electricity: ", join(map(utilities, u => join([u.utility as String, " ", to_string(std.measure.percent_count(p: u.share)), "%"], "")), ", ")),
+  ], map(other, r => concat("  other rule: ", rule_text(rule: r)))), "\n")
+}
+
+fn zoning_text(zoning: gunbc.land_use.types.ZoningCoverage) -> String {
+  match zoning {
+    gunbc.land_use.types.SomeWithoutZoning { municipalities: ms } => concat("no zoning in ", names(xs: ms))
+    gunbc.land_use.types.EveryMunicipalityZoned => "every municipality has its own"
+    gunbc.land_use.types.CountyZoningFillsGaps => "the county ordinance covers towns without their own"
+    gunbc.land_use.types.ZoningUnread { obligation: o } => concat("not read: ", o)
+  }
+}
+
+fn local_rules_text(rules: gunbc.land_use.types.LocalRules) -> String {
+  match rules {
+    gunbc.land_use.types.LocalRulesNamed { municipalities: ms, note: n } => join([names(xs: ms), " (", n as String, ")"], "")
+    gunbc.land_use.types.LocalRulesUnread { obligation: o } => concat("not read: ", o)
+  }
+}
+
+fn status_label(status: extdeps.land_use.pa_data_center_tracker.PaRuleStatus) -> String {
+  match status {
+    extdeps.land_use.pa_data_center_tracker.RuleAdopted => "rule adopted"
+    extdeps.land_use.pa_data_center_tracker.RuleProposed => "rule proposed"
+    extdeps.land_use.pa_data_center_tracker.NoRuleFound => "no data center rule found"
+    extdeps.land_use.pa_data_center_tracker.CountyRulesApply => "county rules apply"
+  }
+}
+
+fn pa_status_text(county: gunbc.land_use.types.County) -> std.types.List<String> {
+  let rules = filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => gunbc.land_use.types.county_eq(a: r.county, b: county))
+  let counts = flat_map([extdeps.land_use.pa_data_center_tracker.RuleAdopted, extdeps.land_use.pa_data_center_tracker.RuleProposed, extdeps.land_use.pa_data_center_tracker.CountyRulesApply, extdeps.land_use.pa_data_center_tracker.NoRuleFound], s => {
+    let n = std.algebra.length(filter(rules, r => status_label(status: r.status) == status_label(status: s)))
+    if n == 0 { [] } else { [join([to_string(n), " ", status_label(status: s)], "")] }
+  })
+  if std.algebra.length(rules) == 0 { [] } else { [join(["  every town as of ", extdeps.land_use.pa_data_center_tracker.tracker_read_on as String, ": ", join(counts, ", "), " [", extdeps.land_use.pa_data_center_tracker.tracker_credit as String, "]"], "")] }
+}
+
+fn unread_town_text(county: gunbc.land_use.types.County) -> String {
+  let towns = extdeps.census.town_positions_2020.towns_in(county: county)
+  let unread = filter(towns, t => !all_definitions().any(d => gunbc.land_use.types.county_eq(a: d.county, b: county) && (d.municipality as String) == (t as String)))
+  join(["  towns whose own data center definition is not read: ", to_string(std.algebra.length(unread)), " of ", to_string(std.algebra.length(towns)), " - ", names(xs: unread)], "")
+}
+
+fn reading_text(reading: gunbc.land_use.types.CountyReading) -> String {
+  join(concat([
+    heading(county: reading.county),
+    join(["  zoning: ", zoning_text(zoning: reading.zoning), gunbc.land_use.use_lines.standing_text(standing: reading.zoning_standing)], ""),
+    join(["  data center rules: ", local_rules_text(rules: reading.local_rules), gunbc.land_use.use_lines.standing_text(standing: reading.local_rules_standing)], ""),
+    concat("  regional limits: ", if std.algebra.length(reading.regional_limits) == 0 { "none found" } else { names(xs: reading.regional_limits) }),
+    join(["  electricity: ", if std.algebra.length(reading.utilities) == 0 { "not read" } else { join(map(reading.utilities, u => join([u.utility as String, " (", u.area as String, ")"], "")), ", ") }, gunbc.land_use.use_lines.standing_text(standing: reading.utility_standing)], ""),
+    unread_town_text(county: reading.county),
+  ], pa_status_text(county: reading.county)), "\n")
+}
+
+fn unread_counties() -> std.types.List<gunbc.land_use.types.County> {
+  filter(concat(extdeps.census.town_positions_2020.counties_in(region_code: "PA"), extdeps.census.town_positions_2020.counties_in(region_code: "NY")), c =>
+    !county_readings.any(r => gunbc.land_use.types.county_eq(a: r.county, b: c)))
+}
+
+fn unread_county_text(county: gunbc.land_use.types.County) -> String {
+  join(concat([heading(county: county), "  county not read", unread_town_text(county: county)], pa_status_text(county: county)), "\n")
+}
+
+fn state_text(rule: gunbc.land_use.types.StateRule, ask: SiteAsk) -> String {
+  let bearing = match rule_bearing(effect: rule.effect, reach: rule.reach, ask: ask) {
+    RuleSparesSite => "does not reach this site"
+    RuleAddsDuty => match rule.reach {
+      gunbc.land_use.types.SizeSetLater { at_most: _ } => "cannot tell until the size is set"
+      _ => "reaches a site whose main service is data processing"
+    }
+    RuleTurnsOnDefinition => "turns on how it defines a data center"
+    RuleClosesTown => "stops the approvals it covers"
+    RuleClosesPart { area: _ } => "stops the approvals it covers in part of the state"
+  }
+  join([rule.region_code as String, ", ", rule.law as String, ": ", effect_text(effect: rule.effect), ", ", size_text(reach: rule.reach), "; ", bearing], "")
+}
+
+fn square_feet_ceil(area: std.measure.SquareMillimeter) -> std.measure.SquareFoot {
+  std.measure.square_foot(count: product.site_envelope.ceil_div(a: std.measure.square_millimeter_count(m: area), b: 92903))
+}
+
+fn site_ask(design: product.equipment_site_design.SiteDesign) -> SiteAsk {
+  let bay = std.measure.square_millimeter_count(m: design.ground.footprint)
+  SiteAsk { power: design.size.peak, floor_area: square_feet_ceil(area: std.measure.square_millimeter(count: bay * design.size.bays)), main_building: none }
+}
+
+fn designed_site() -> SiteAsk {
+  let peak = gunbc.equipment_site_cost.server_power_available()
+  site_ask(design: gunbc.equipment_site_cost.site_design(
+    size: product.equipment_site.SiteSize { bays: gunbc.equipment_site_cost.feeder_bays, peak: peak },
+    average: gunbc.equipment_site_cost.average_of(peak: peak),
+  ))
+}
+
+fn survey_text(ask: SiteAsk) -> String {
+  join(concat(concat([
+    join(["SITE ASKED ABOUT: ", to_string(std.measure.watt_count(w: ask.power)), " W of servers, ", to_string(std.measure.square_foot_count(a: ask.floor_area)), " square feet"], ""),
+    "",
+    "STATE LAW",
+  ], map(state_rules, r => state_text(rule: r, ask: ask))), concat(
+    concat(concat(["", join(["IS IT A DATA CENTER? ", to_string(std.algebra.length(all_definitions())), " town definitions read", match ask.main_building { std.optional.Present { value: b } => join([", main building of ", to_string(std.measure.square_foot_count(a: b)), " square feet"], ""), std.optional.Absent => "; where a town compares the room with the building, its size is needed" }], "")], map(compared_activities(ask: ask), a => activity_report(activity: a))), concat(["", concat("NEW JERSEY, town rules as of ", extdeps.land_use.anjec_data_center_tracker.anjec_tracker_as_of), ""], map(extdeps.census.town_positions_2020.counties_in(region_code: "NJ"), c => concat(new_jersey_text(county: c, ask: ask), "\n")))),
+    concat(["PENNSYLVANIA AND NEW YORK", ""], concat(map(county_readings, r => concat(reading_text(reading: r), "\n")), map(unread_counties(), c => concat(unread_county_text(county: c), "\n")))),
+  )), "\n")
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: survey_text(ask: designed_site()), exit: std.process.ExitSuccess }
+}

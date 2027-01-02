@@ -42,7 +42,7 @@ type ConsoleReading
   = ConsoleRetained { path: std.types.NonEmptyStr, size: std.measure.ByteSize, lines: Int, firmware: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport, firmware_error_lines: Int, capture_digest: extdeps.tools.sha256sum.Sha256FileDigest, dram: gunbc.machine_intake.ampere_dram_console_observation.AmpereDramConsoleObservation, checkpoints: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointConsoleObservation, checkpoint_relations: std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation>, milestones: ConsoleMilestoneObservation, sockets: gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation, against_reference: gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketReferenceComparison, loader: extdeps.bootloader.grub.GrubConsoleReport, linux: gunbc.machine_intake.linux_boot_console_observation.LinuxBootConsoleObservation, modules: gunbc.machine_intake.kernel_module_decompression_observation.KernelModuleDecompressionObservation, nvparam: gunbc.machine_intake.ampere_nvparam_console_observation.NvParamConsoleObservation, span_readings: std.types.List<SpanConsoleReading> }
   | ConsoleExceedsBound { path: std.types.NonEmptyStr, size: std.measure.ByteSize, bound: std.measure.ByteSize }
   | NotRetained { path: std.types.NonEmptyStr }
-  | ConsoleUnread { path: std.types.NonEmptyStr, detail: String }
+  | ConsoleUnread { path: std.types.NonEmptyStr }
   | ConsoleNotConfigured
 
 fn console_path_retained(path: String, prefix: std.types.NonEmptyStr) -> Bool {
@@ -122,7 +122,7 @@ fn console_reading(path: String, size: std.measure.ByteSize, capture: CaptureCon
     std.optional.Absent => match console_size_guard(path: path, size: size) {
       std.optional.Present { value: over_bound } => over_bound
       std.optional.Absent => match capture {
-        CaptureContentsUnread { reason: r } => ConsoleUnread { path: path as std.types.NonEmptyStr, detail: r }
+        gunbc.host.boot_console_observation.CaptureContentsUnread { reason: r } => gunbc.host.boot_console_observation.ConsoleUnread { path: path as std.types.NonEmptyStr }
         CaptureContentsRead { text: text, digest: capture_digest } => {
           let lines = gunbc.machine_intake.host_capture_envelope.host_capture_lines(capture: gunbc.machine_intake.host_capture_envelope.HostCaptureLiveStream { text: text })
           let sockets = gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: lines)
@@ -155,7 +155,7 @@ fn console(path: String, retained_prefix: std.types.NonEmptyStr, census_sol_refe
     std.optional.Absent => {
       let st = extdeps.tools.coreutils_stat.coreutils.Stat.PathSize(path: path as std.types.NonEmptyStr)
       match if st.success { console_size_of_stat(size_text: st.size_text) } else { none } {
-        std.optional.Absent => ConsoleUnread { path: path as std.types.NonEmptyStr, detail: concat("stat -c %s could not size the capture: ", std.algebra.trim(st.size_text)) }
+        std.optional.Absent => gunbc.host.boot_console_observation.ConsoleUnread { path: path as std.types.NonEmptyStr }
         std.optional.Present { value: size } => match console_size_guard(path: path, size: size) {
           std.optional.Present { value: over_bound } => over_bound
           std.optional.Absent => console_reading(path: path, size: size,
@@ -175,7 +175,7 @@ fn file_capture_contents(path: String) -> CaptureContents {
   if r.success {
     CaptureContentsRead { text: r.content, digest: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path as std.types.NonEmptyStr) }
   } else {
-    CaptureContentsUnread { reason: r.error }
+    gunbc.host.boot_console_observation.CaptureContentsUnread { reason: "the file could not be read" }
   }
 }
 
@@ -210,7 +210,7 @@ fn console_text(c: ConsoleReading, retained_prefix: std.types.NonEmptyStr, censu
       concat("capture ", p as String, " is ", to_string(std.measure.byte_size_count(b: b)), " bytes (stat), OVER the ", to_string(std.measure.byte_size_count(b: bound)), "-byte bound; the collector does not truncate, so the artifact carries it whole")
     NotRetained { path: p } =>
       concat("capture ", p as String, " is NOT under ", retained_prefix, " and is not uploaded with this artifact")
-    ConsoleUnread { path: p, detail: d } => concat("capture ", p as String, " UNREAD: ", d)
+    gunbc.host.boot_console_observation.ConsoleUnread { path: p } => concat("capture ", p as String, " UNREAD")
     ConsoleNotConfigured => "NOT CONFIGURED: the SOL capture path was unset for this attempt"
   }
 }

@@ -49,112 +49,60 @@ fn quality_charge_basis(charge: QualityCharge) -> std.types.List<String> {
   }
 }
 
-type PrefillBasis
-  = PrefillOneMovedTurn
-  | PrefillColdReading { low: std.measure.TokensPerSecond, high: std.measure.TokensPerSecond }
-  | PrefillUnsourced
-
-type PrefillFigure { rate: std.measure.TokensPerSecond, basis: PrefillBasis }
-
-fn prefill_basis(figure: PrefillFigure) -> String {
-  match figure.basis {
-    PrefillOneMovedTurn => "prefill: one moved conversation about 2026-12-27T16:52Z, prompt tokens over the seconds to its first finished reply, so a lower bound"
-    PrefillColdReading { low: l, high: h } => join(["prefill: cold prefill read between ", count_text(n: std.measure.tokens_per_second_count(r: l)), " and ", count_text(n: std.measure.tokens_per_second_count(r: h)), " tokens a second; see capacity_rests_on"], "")
-    PrefillUnsourced => "prefill: no source is recorded for this figure"
-  }
-}
-
-type DecodeBasis = DecodeRead | DecodeAssumed
-
-type ReplyFigure
-  = ReplyFromMeans { mean_output: std.measure.TokenCount, decode: std.measure.TokensPerSecond, decode_basis: DecodeBasis }
-  | ReplyFitted { seconds: std.measure.Second }
-
 fn rounded_ratio(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { if b == 0 { std.nat.Zero } else { (a + b / 2) / b } }
 
-fn reply_seconds(figure: ReplyFigure) -> std.measure.Second {
-  match figure {
-    ReplyFromMeans { mean_output: t, decode: d, decode_basis: _ } => std.measure.second(count: rounded_ratio(a: std.measure.token_count_value(t: t), b: std.measure.tokens_per_second_count(r: d)))
-    ReplyFitted { seconds: s } => s
-  }
-}
-
-fn reply_basis(figure: ReplyFigure) -> String {
-  match figure {
-    ReplyFromMeans { mean_output: t, decode: d, decode_basis: b } => join(["reply_s: a starting value until the router's own running mean replaces it; ", count_text(n: std.measure.token_count_value(t: t)), " output tokens a request, the model's mean to 2026-12-27T16:42Z, over ", count_text(n: std.measure.tokens_per_second_count(r: d)), " tokens a second, ", match b { DecodeRead => "read on such a card" DecodeAssumed => "assumed" }], "")
-    ReplyFitted { seconds: _ } => "reply_s: a starting value fitted so a simulation matched 1,171 to 1,306 turns an hour; not a reading"
-  }
-}
-
 type CardTurn {
-  prefill: PrefillFigure
-  reply: ReplyFigure
+  reading: gunbc.serving.reading_cost.ReadingCost
+  reply: std.measure.Second
   quality: QualityCharge
+  measured: String
 }
 
-type NamedCardTurn { card: String, turn: CardTurn }
-
-data srv1_card_turn: CardTurn = CardTurn {
-  prefill: PrefillFigure { rate: std.measure.tokens_per_second(count: 9800), basis: PrefillUnsourced },
-  reply: ReplyFitted { seconds: std.measure.second(count: 23) },
-  quality: ReferenceQuality,
+type MeanReply {
+  written: std.measure.TokenCount
+  read: String
 }
 
-fn iq3_s_card_turn(prefill: std.measure.TokensPerSecond) -> CardTurn {
-  CardTurn {
-    prefill: PrefillFigure { rate: prefill, basis: PrefillOneMovedTurn },
-    reply: ReplyFromMeans { mean_output: std.measure.token_count(count: 649), decode: std.measure.tokens_per_second(count: 20), decode_basis: DecodeAssumed },
-    quality: ChargedByJudgement { charge: std.measure.percent(count: 3), between: flash_next_q4_index, and: flash_next_q2_index },
+fn mean_reply(weights: gunbc.serving.served_layers.ServedWeights) -> MeanReply {
+  match weights {
+    gunbc.serving.served_layers.WeightsNvfp4 => MeanReply { written: gunbc.serving.request_count.real_turns.written, read: gunbc.serving.request_count.real_turns.read_from as String }
+    gunbc.serving.served_layers.WeightsIq3S => MeanReply { written: std.measure.token_count(count: 649), read: "the router's totals for this model to 2026-12-27T16:42Z" }
+    gunbc.serving.served_layers.WeightsQ4Lite => MeanReply { written: std.measure.token_count(count: 2624), read: "the router's totals for this model to 2026-12-27T16:42Z" }
+    gunbc.serving.served_layers.WeightsQ4LiteBalanced => MeanReply { written: std.measure.token_count(count: 2624), read: "the router's totals for the Compact weights to 2026-12-27T16:42Z" }
   }
 }
 
-fn q4_lite_card_turn(prefill: PrefillFigure, decode: std.measure.TokensPerSecond) -> CardTurn {
-  CardTurn {
-    prefill: prefill,
-    reply: ReplyFromMeans { mean_output: std.measure.token_count(count: 2624), decode: decode, decode_basis: DecodeRead },
-    quality: ChargedFromStandIns { stand_in: qwen4_q4_index, reference_stand_in: flash_next_q4_index },
+fn weights_charge(weights: gunbc.serving.served_layers.ServedWeights) -> QualityCharge {
+  match weights {
+    gunbc.serving.served_layers.WeightsNvfp4 => ReferenceQuality
+    gunbc.serving.served_layers.WeightsIq3S => ChargedByJudgement { charge: std.measure.percent(count: 3), between: flash_next_q4_index, and: flash_next_q2_index }
+    gunbc.serving.served_layers.WeightsQ4Lite => ChargedFromStandIns { stand_in: qwen4_q4_index, reference_stand_in: flash_next_q4_index }
+    gunbc.serving.served_layers.WeightsQ4LiteBalanced => ChargedFromStandIns { stand_in: qwen4_q4_index, reference_stand_in: flash_next_q4_index }
   }
 }
 
-fn cold_prefill(rate: std.nat.Nat, low: std.nat.Nat, high: std.nat.Nat) -> PrefillFigure {
-  PrefillFigure { rate: std.measure.tokens_per_second(count: rate), basis: PrefillColdReading { low: std.measure.tokens_per_second(count: low), high: std.measure.tokens_per_second(count: high) } }
+fn card_turn(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> CardTurn? {
+  match gunbc.serving.request_count.deployed_cell(setup: setup) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => {
+      let mean = mean_reply(weights: setup.serves.weights)
+      std.optional.Present { value: CardTurn {
+        reading: c.reading,
+        reply: std.measure.second(count: std.nat.nat_max(a: 1, b: rounded_ratio(a: std.measure.token_count_value(t: mean.written) * 1000, b: std.measure.milli_tokens_per_second_count(r: gunbc.serving.decode_policy.each(p: c.sizing))))),
+        quality: weights_charge(weights: setup.serves.weights),
+        measured: join(["the card benchmark of ", gunbc.serving.request_count.latest.date, ": prefill is one prompt of ", count_text(n: std.measure.token_count_value(t: c.prompt)), " tokens read alone, the short and long readings are text added to it; reply_s, with ", count_text(n: c.sizing.requests),
+          " at once, is ", count_text(n: std.measure.token_count_value(t: mean.written)), " tokens written, the mean in ", mean.read, ", and only a starting value until the router's own running mean replaces it"], ""),
+      } }
+    }
+  }
 }
-
-fn srv3_card_turn() -> CardTurn { q4_lite_card_turn(prefill: cold_prefill(rate: 640, low: 640, high: 670), decode: std.measure.tokens_per_second(count: 30)) }
-fn srv4_card_turn() -> CardTurn { q4_lite_card_turn(prefill: cold_prefill(rate: 363, low: 363, high: 364), decode: std.measure.tokens_per_second(count: 13)) }
-fn lionel_card_turn() -> CardTurn { q4_lite_card_turn(prefill: cold_prefill(rate: 430, low: 392, high: 469), decode: std.measure.tokens_per_second(count: 40)) }
-
-fn card_of(machine: gunbc.hostname_allocation.HostnameAllocation, card: std.nat.Nat, turn: CardTurn) -> NamedCardTurn {
-  NamedCardTurn { card: gunbc.serving.serving_card_name.machine_card_name(machine: machine, card: card) as String, turn: turn }
-}
-
-fn router_card_turns() -> std.types.List<NamedCardTurn> {
-  [
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0, turn: srv1_card_turn),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 1, turn: srv1_card_turn),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0, turn: iq3_s_card_turn(prefill: std.measure.tokens_per_second(count: 610))),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1, turn: iq3_s_card_turn(prefill: std.measure.tokens_per_second(count: 690))),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_ken, card: 0, turn: iq3_s_card_turn(prefill: std.measure.tokens_per_second(count: 475))),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_john, card: 0, turn: iq3_s_card_turn(prefill: std.measure.tokens_per_second(count: 725))),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0, turn: srv3_card_turn()),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1, turn: srv3_card_turn()),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0, turn: srv4_card_turn()),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 1, turn: srv4_card_turn()),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_lionel, card: 0, turn: lionel_card_turn()),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_lionel, card: 1, turn: lionel_card_turn()),
-    card_of(machine: gunbc.hostname_allocation.fleet_machine_lionel, card: 2, turn: lionel_card_turn()),
-  ]
-}
-
-fn router_card_turn(card: String) -> CardTurn? { filter(router_card_turns(), t => t.card == card) |> map(t => t.turn) |> first() }
 
 fn nat_member(key: String, n: std.nat.Nat) -> extdeps.languages.json.emit.JsonKeyValue { extdeps.languages.json.emit.json_kv(key: key, value: extdeps.languages.json.emit.json_int(n: n as Int)) }
 
 fn card_turn_value(turn: CardTurn) -> extdeps.languages.json.emit.JsonValue {
-  extdeps.languages.json.emit.json_object(members: [
-    nat_member(key: "prefill", n: std.measure.tokens_per_second_count(r: turn.prefill.rate)),
-    nat_member(key: "reply_s", n: std.measure.second_count(s: reply_seconds(figure: turn.reply))),
+  extdeps.languages.json.emit.json_object(members: concat(gunbc.serving.reading_cost.reading_members(c: turn.reading), [
+    nat_member(key: "reply_s", n: std.measure.second_count(s: turn.reply)),
     nat_member(key: "charge_percent", n: std.measure.percent_count(p: quality_charge(charge: turn.quality))),
-    extdeps.languages.json.emit.json_kv(key: "rests_on", value: extdeps.languages.json.emit.json_array(elements: map(concat([prefill_basis(figure: turn.prefill), reply_basis(figure: turn.reply)], quality_charge_basis(charge: turn.quality)), s => extdeps.languages.json.emit.json_string(s: s)))),
-  ])
+    extdeps.languages.json.emit.json_kv(key: "rests_on", value: extdeps.languages.json.emit.json_array(elements: map(concat([turn.measured], quality_charge_basis(charge: turn.quality)), s => extdeps.languages.json.emit.json_string(s: s)))),
+  ]))
 }

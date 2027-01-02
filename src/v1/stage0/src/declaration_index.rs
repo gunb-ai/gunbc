@@ -1,111 +1,3 @@
-//! ONE per-module declaration index, built where each module is already parsed.
-//!
-//! WHY THIS EXISTS, and why one module rather than three checks. DESIGN carries two
-//! next-rung triggers naming the same construction. gunbc.design_argument::how_to_work, on the deleted inert-lens and
-//! construction-justification censuses: "an authorship fact belongs on the module's own
-//! declaration, checked at ingestion where the module is parsed anyway — one module's facts
-//! from one module's source — rather than reconstructed corpus-wide by a consumer that
-//! wanted something else." gunbc.design_argument::single_authority's cited-symbol rung-drop row, on the deleted
-//! `--required-cited-symbol` job: "this row retires when the citation wall is re-derived
-//! where the operator's own framing puts it — *you would just make them a normal compiler
-//! error* — checked at ingestion, on the module whose source carries the citation, from
-//! that module's own text, rather than reconstructed corpus-wide by a second job. That is
-//! the same next-rung trigger gunbc.design_argument::how_to_work already names for module authorship facts, and the two
-//! should land together rather than each rebuilding a corpus walk."
-//!
-//! THE COST SHAPE BOTH TRIGGERS COMPLAIN ABOUT. Every mechanism wanting a per-module fact
-//! acquired the whole corpus: `decl_facts(roots)` re-parses every `.dag` file into a FLAT
-//! `Vec<DeclFact>`, `module_declaration_facts(roots)` walks them again for a flat `Vec` of
-//! module rows, and the cited-symbol resolver answers each reference by a LINEAR SCAN over
-//! both. gunbc.design_argument::how_to_work's cost-shape defect exactly — unit of computation the world, unit of fact one
-//! module — and why the checks kept being authored as separate corpus-wide jobs.
-//!
-//! WHAT IS CONSTRUCTED HERE. `run_dag_parse_sweep` already parses every `.dag` file under
-//! `DAG_PARSE_SWEEP_ROOTS`, once, in parallel, on every required run — and threw the tree
-//! away. This module turns that parse into one `ModuleDeclarationRecord` per module: what it
-//! DECLARES, what it CLAIMS from other modules (import members), what it CITES
-//! (`DeclarationRef` literals in its own text), and its authorship fact. The integrity
-//! questions are answered from that single index by keyed lookup, not linear scan:
-//!
-//!   1. import-member claim integrity — `import m { X }` where `m` declares no `X`
-//!   2. the cited-symbol wall — an authored `DeclarationRef` naming a symbol that
-//!      does not resolve (gunbc.design_argument::single_authority: cite the symbol, not the position)
-//!   3. module authorship — a top-level lens with no `construction_justification`
-//!   4. cited-authority reachability — a non-fixture module cited as a fact's home by
-//!      another non-fixture module, while no authored import edge reaches that home
-//!
-//! WHAT THIS IS NOT. Not a widening of the required floor's source roots; the objection
-//! `gunbc.ci.ci_layer_roots` `v1_dead_witness_tree_triage_receipt_remainder` raises against that
-//! cannot reach it, as it cannot reach the parse sweep it rides on: NOTHING HERE RESOLVES
-//! ACROSS FILES IN THE COMPILER'S SENSE. Each record derives from one file's own tree; the
-//! index maps the module path a file DECLARES to that file's facts. Two roots colliding on a
-//! last segment re-bind nothing — no bare reference is resolved, only fully qualified module
-//! paths are looked up, and a module path is unique or a duplicate the index reports.
-//!
-//! WHY EVERY ROSTER ROW NAMES ITS CITING MODULE, AND NOT ONLY ITS TARGET. The three suppression
-//! rosters below used to be keyed `(module, decl, field)` — the TARGET — so one row exempted
-//! EVERY citation of that target, corpus-wide, while it stood: an open wall in a direction
-//! nothing could observe. A patch could author a BRAND NEW dangling `DeclarationRef` naming any
-//! enrolled target, from any module, and the wall would silently decline to judge it — decidable
-//! from the patch alone (new site, no row named it), so rot admitted by the mechanism built to
-//! refuse rot.
-//!
-//! IT WAS OCCUPIED, NOT MERELY REACHABLE, which settled the grain. Measured over the live corpus
-//! through `DAG_PARSE_SWEEP_ROOTS`, the 70 target-keyed rows covered 87 refusing sites, and seven
-//! targets were cited from more than one module: `gunbc.host.host_effect` `host_effect_apply` from
-//! three (`extdeps.github.actions_runner`, `gunbc.executor_privileged_operation`,
-//! `gunbc.runner.runner_slot_provision`), `std.bytes` `builtin_function_registry` from three,
-//! `extdeps.network.mac` `parse_mac_address` from two (`extdeps.dhcp.v4` and a witness), and
-//! four more from two apiece. (That measurement stands; the `parse_mac_address` example has since
-//! been DISCHARGED, not falsified — the module landed, the witness citations resolve and their
-//! rows are deleted, and `extdeps.dhcp.v4` stopped citing it when its frontier trigger was
-//! re-pointed off the artifact onto the capability. Noted so a reader does not grep for a
-//! two-site collision that is gone.) Every extra site was suppressed by a row authored about a
-//! different module.
-//!
-//! THE ROSTERS ARE RE-DERIVED FROM THAT MEASUREMENT, AND THE FIRST DERIVATION WAS TAKEN OVER THE
-//! WRONG DENOMINATOR — the same class this module keeps catching. The sweep's roots are
-//! `src/v1`, `dag` and `src/v2`; the first measurement used only the last two, so five sites in
-//! modules the narrow walk never read were absent from the rosters and the required run refused
-//! them. A roster derived from a subset of its subject is not smaller, it is wrong.
-//!
-//! So a row is `(citing_module, in_declaration, module, decl, field)` and exempts THE SITE THAT
-//! AUTHORED IT. Both inverse arms read that same identity: a suppression arm and a staleness
-//! arm keyed differently is the desynchronization `corpus_findings` carries a receipt for.
-//!
-//! THE DECLARATION IN THE ROW IS THE SECOND HALF OF THE SAME REPAIR, A DISCLOSED RESIDUE BEFORE
-//! A CLOSED ONE (review 56227). Keyed on the citing MODULE alone, a row still covered every
-//! citation of that target ANYWHERE IN THAT MODULE, so a new dangling citation BESIDE an
-//! enrolled one was suppressed — the same fail-open one level in. A residue with an available
-//! identity is not a residue: `record_from_module` already iterates top-level items, so the
-//! enclosing declaration's name costs one string at extraction. It is a NAME, reachable from the
-//! containment tree, not the positional citation gunbc.design_argument::single_authority forbids — an offset would be finer
-//! and would rot on any edit above the line.
-//!
-//! WHAT REMAINS (a closed residue is not a total one): two citations of ONE target inside ONE
-//! declaration still share a row. Only a position separates those, and a position is what this
-//! grain exists not to be, so this is a ceiling, not a stall — the next rung is a citation
-//! carrying an occurrence ordinal within its declaration, which the ingestion record could hold
-//! but no measured site needs today.
-//!
-//! It is also not the compiler's own name resolution. `v1.03_resolve` refuses `MissingExport`
-//! for an import member inside a COMPILE CLOSURE; this index answers the same question over the
-//! whole authored corpus — DESIGN's 2026-08-25 row records `gunbc.auth.credentials` standing on
-//! main with four hard errors because NO CLOSURE REACHES IT. An orphan module's import claims
-//! are checked here and nowhere else.
-
-// CLIPPY ROSTER -- 2 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::empty_line_after_doc_comments,  // 1
-    clippy::items_after_test_module,  // 1
-)]
-
 use crate::citation_site_roster_seed_projection_generated::{
     CitationSiteRow, FIXTURE_CARRIER_CITATION_EXEMPTIONS, NEXT_RUNG_TRIGGER_CITATIONS,
     PLANTED_CONTROL_CITATIONS, PRE_EXISTING_CITATION_DEBT,
@@ -218,22 +110,10 @@ pub struct ModuleDeclarationRecord {
     /// reaches, paired with the top-level declaration whose subtree carries it:
     /// `(in_declaration, spelling)`.
     ///
-    /// WHY A NAME OCCURRENCE AND NOT A SEMANTIC REFERENCE. Derived by walking the parsed tree
-    /// — parse-then-derive, as DESIGN prescribes after the raw-text scanner family was ruled a
-    /// heuristic — but NOT a resolution: a parameter name and a `let` binder land here beside
-    /// a genuine reference, because telling those apart is the resolver's job and this index
-    /// resolves nothing across files.
-    ///
-    /// THE OVER-COLLECTION IS BOUNDED, and the earlier reasoning for leaving it unbounded is
-    /// refuted: that it is SYMMETRIC across the two trees the consumer of the day
-    /// (`namespace_wave_admission`, deleted with the wave-admission wall 2026-09-19; its
-    /// baseline machinery survives as `namespace_baseline`) compares, so a spelling denoting
-    /// nothing on both sides contributes no delta. A symmetric COLLECTOR does not give a
-    /// symmetric VERDICT — the
-    /// supplier set is a function of the CORPUS, so deleting an unrelated declaration moves it
-    /// under every site merely spelling the same word. The measured specimen, the two kinds
-    /// now excluded, and the remaining members of the class are on
-    /// `collect_reference_occurrences`.
+    /// These are syntactic reads. The parser distinguishes parameter and
+    /// field labels from references, but a bare name here can still denote
+    /// a local binding. See `collect_reference_occurrences` for the reason to
+    /// exclude labels even when comparing the same spelling across revisions.
     ///
     /// Dotted spellings are recorded WHOLE as well as by segment, so `v2.std.node.Hash` is
     /// observable as naming the module `v2.std.node`, not only four unrelated segments.
@@ -265,7 +145,7 @@ pub struct ModuleDeclarationRecord {
 
 /// The names an `import m { X }` may legitimately claim — the same surface
 /// `v1.03_resolve` `get_exported_names` admits, minus the kernel types it appends to
-/// `std.types` alone (handled by the caller, `import_member_is_kernel_named`).
+/// `std.types` alone (handled by the caller, `check_import_members`).
 pub fn import_surface_has(record: &ModuleDeclarationRecord, name: &str) -> bool {
     record.declared.contains(name)
         || record.variants.contains(name)
@@ -325,27 +205,6 @@ pub struct DeclarationIntegrityFinding {
     pub message: String,
 }
 
-/// Whether a module is a WITNESS OR FIXTURE CARRIER, and therefore whether its authored
-/// `DeclarationRef`s are CLAIMS or FIXTURE DATA.
-///
-/// THE ONE DISTINCTION THE CITATION WALL CANNOT DO WITHOUT, found by measurement. Over the
-/// live corpus the wall refuses in two different populations: the rot gunbc.design_argument::single_authority's rule exists to
-/// catch (a citation naming a module the floor cut deleted), and DELIBERATELY FALSE TEXT — a
-/// witness proving the resolver refuses an absent module must AUTHOR one, so
-/// `test.claim.annotation_carrier` cites `extdeps.network.mac` `parse_mac_addres` on purpose,
-/// one letter short, and refusing it would refuse the evidence for the wall's own mechanism.
-/// Not a leniency carve-out: the difference between a claim and an input, decidable from the
-/// carrier's identity.
-///
-/// NOT AN AUTHORED EXEMPTION LIST — read off the module's own path: a `test` namespace segment
-/// (`test.fixture.decl_facts_reflection.specimens`) puts a module in the class, and no file-name
-/// spelling does. The population is COUNTED, not dropped: `citations_in_fixtures` is
-/// reported beside the enrolled count, so a green cannot read as covering what it excluded.
-///
-/// WHAT IT COSTS: a genuinely stale citation authored inside a witness module is not refused.
-/// Strictly better than what it replaces — `decl_facts` did not INDEX test modules at all, so
-/// citations INTO them refused spuriously and needed an authored outside-index disposition;
-/// here they resolve, and only citations FROM them are unenrolled.
 pub fn module_is_fixture_carrier(module_path: &str) -> bool {
     module_path.split('.').any(|segment| segment == "test")
 }
@@ -359,32 +218,34 @@ pub fn is_top_level_lens_module(module_path: &str) -> bool {
     !tail.contains('.')
 }
 
-/// Walk one node's whole subtree, visiting every reachable child edge.
-pub(super) fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
+/// Visit the seven parser edges in preorder. The flag applies only to
+/// the current identifier. Initializers and argument values still carry reads.
+fn visit_nodes(node: &Rc<Node>, label: bool, visit: &mut impl FnMut(&Rc<Node>, bool)) {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        visit(node);
-        for c in node.children.iter() {
-            for_each_node(c, visit);
+        visit(node, label);
+        let labels =
+            is_record_literal(node) || is_call(node) || node.connective == Connective::Disj;
+        for child in node.children.iter() {
+            visit_nodes(child, labels, visit);
         }
-        for c in node.params.iter() {
-            for_each_node(c, visit);
+        for param in node.params.iter() {
+            visit_nodes(param, true, visit);
         }
-        for c in node.properties.iter() {
-            for_each_node(c, visit);
-        }
-        for c in node.uses.iter() {
-            for_each_node(c, visit);
-        }
-        if let Some(b) = node.body.as_ref() {
-            for_each_node(b, visit);
-        }
-        if let Some(t) = node.transport.as_ref() {
-            for_each_node(t, visit);
-        }
-        if let Some(t) = node.type_annotation.as_ref() {
-            for_each_node(t, visit);
+        for child in node
+            .properties
+            .iter()
+            .chain(node.uses.iter())
+            .chain(node.body.iter())
+            .chain(node.transport.iter())
+            .chain(node.type_annotation.iter())
+        {
+            visit_nodes(child, false, visit);
         }
     })
+}
+
+pub(super) fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
+    visit_nodes(node, false, &mut |node, _| visit(node));
 }
 
 /// The whole dotted spelling a field-access spine authors, or `None` when the node is not
@@ -535,92 +396,10 @@ fn citation_from_constructor_call(
     })
 }
 
-/// The field names a `NamedField` citation may legitimately name inside a declaration.
-///
-/// WHY THE DECLARATION'S WHOLE SUBTREE AND NOT ITS DIRECT CHILDREN. The first version read
-/// one level down and produced FABRICATED REFUSALS over the live corpus: `extdeps.llm.anthropic`
-/// cites `cache_control` of `AnthropicTextBlock`, a field of a VARIANT of a coproduct, two
-/// levels down; `std.disposition` `Disposition` `marker` is the same shape; a `data`
-/// declaration's fields live inside its initializer, deeper still. A refusal firing because
-/// the reader did not descend is worse than no check — its remedy is deleting a correct
-/// citation.
-///
-/// WHAT THIS GIVES UP: the set is the union over the subtree, so a citation naming a field of
-/// a DIFFERENT variant of the same coproduct resolves. A real weakening confined to this arm —
-/// the module and declaration arms are exact. Next rung: a field lookup descending the
-/// declared TYPE rather than the declaration's text, which needs the inferred tree this
-/// ingestion walk deliberately does not build.
-fn declaration_field_names(
-    item: &Rc<Node>,
-    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
-) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for_each_node(item, &mut |node| {
-        // A record literal's field initializers and a `type`'s declared fields are both named
-        // child nodes one step below their parent. BOTH NAME READINGS ARE TAKEN:
-        // `make_field_init_node` stamps `.name` directly; a declared field's name is recovered
-        // from its ident span as the rest of the frontend does; the two are not
-        // interchangeable across node families.
-        for child in node.children.iter() {
-            if !child.name.is_empty() {
-                out.insert(child.name.clone());
-            }
-            let authored = authored_name_at(source_indices.clone(), child.clone());
-            if !authored.is_empty() {
-                out.insert(authored);
-            }
-        }
-    });
-    out
-}
-
-/// One declaration's REFERENCE occurrences, recorded into `out` as `(in_declaration, spelling)`.
-///
-/// WHY SELECTIVE BY NODE KIND. The first version took every node's authored name unfiltered,
-/// arguing over-collection is harmless because SYMMETRIC across the two trees the wave wall
-/// compares. REFUTED BY A MEASURED SPECIMEN: symmetry of the COLLECTOR does not give symmetry
-/// of the VERDICT, because the supplier set is a function of the corpus, not the site. On
-/// gunbc#9106 a witness module deleted a helper `fn live_tree_declined_entries` and kept twelve
-/// RECORD FIELD LABELS spelling the same word. The labels never bound to the helper and need no
-/// supplier, yet each was collected as a reference, reported base `{that module}` -> head `{}`,
-/// and the wall raised twelve `NewUnresolvedness` rows against a correct cut — a delta true
-/// about the declaration and false about every site it names.
-///
-/// THE FIX IS THE SHAPE THE `cited` COLLECTOR ON THE SAME TREE ALREADY USES — decide by node
-/// kind, not by name — and exactly two kinds are excluded here:
-///
-///   * A RECORD LITERAL'S FIELD LABELS. `ExprRecordLit`'s children are its field initializers
-///     and nothing else, so the label is decidable from the parent's kind. The initializer's
-///     VALUE is still walked, because that is where a reference lives.
-///   * A FIELD PROJECTION'S MEMBER NAME. `f.widget` names a field of the value `f`, not a
-///     declaration `widget`. The SPELLING is kept — `dotted_chain` records `f.widget` whole,
-///     which lets a reader distinguish a module-qualified reference
-///     (`probe.home.widget`) from an ordinary projection; the wall keys on the last segment
-///     either way, so a qualified reference keeps its leaf.
-///
-/// THE REMAINING MEMBERS OF THE CLASS, each excluded by a structural discriminator derived
-/// against a fixture — the parent kinds carrying them also carry children that ARE real
-/// references, so every rule below suppresses ONLY the label or binder and keeps the
-/// genuine-reference children walked:
-///
-///   * A RECORD TYPE DECLARATION'S FIELD LABEL. `field_to_child_node` builds it with the
-///     declared type parked in `inferred`, nothing in `children`/`params`, no expr data, no
-///     connective — a shape no reference node has (a refinement's base type is a
-///     `leaf_type_node` with `inferred: None`, so it stays collected). The declared TYPE lives
-///     in `inferred`, which this walk never visits; it reaches consumers through
-///     `authored_type_references`, so that channel must be unioned wherever `referenced` is
-///     read.
-///   * A NAMED CALL ARGUMENT'S LABEL. `ExprCall`'s children are its argument nodes, the same
-///     parent-kind rule as the record literal; the callee spelling is on the call node and the
-///     argument VALUE is still walked. A positional argument's node has no ident span and
-///     contributed nothing already.
-///   * A PARAMETER BINDER. Everything directly on the `params` edge declares a name — value
-///     parameter or generic type parameter — so the edge passes the label flag; the declared
-///     type is `children[0]` and is still walked, the flag being consumed at one level.
-///   * A COPRODUCT'S VARIANT NAMES IN THE DECLARATION. `Connective::Disj` is set only by the
-///     two coproduct item builders, so a `Disj` parent's direct children are variant
-///     declarations — already exported via `variants` — and their payload field nodes are
-///     still walked (their labels then fall to the field rule).
+/// A reference contributes its authored spelling within one declaration.
+/// Counting labels here made the removal of an unrelated helper in #9106
+/// report twelve unresolved uses. A projection keeps its whole dotted chain
+/// and its receiver without counting the member as a bare read.
 fn collect_reference_occurrences(
     node: &Rc<Node>,
     source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
@@ -628,109 +407,35 @@ fn collect_reference_occurrences(
     ident_is_a_binder_or_label: bool,
     out: &mut BTreeSet<(String, String)>,
 ) {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let is_projection_member = matches!(&*node.expr_data, ExprData::ExprFieldAccess { .. });
-        // The `field_to_child_node` shape: declared type in `inferred`, no children, no
-        // params, no expr data, no connective, an authored ident. `inferred: Some` alone
-        // separates it from every reference node; the rest pins the constructor.
-        let is_declared_field_label = node.inferred.is_some()
-            && node.children.is_empty()
-            && node.params.is_empty()
-            && matches!(&*node.expr_data, ExprData::NoExprData)
-            && node.connective == Connective::NoConnective
-            && node.ident_span.is_some();
-        if !ident_is_a_binder_or_label && !is_projection_member && !is_declared_field_label {
-            let name = authored_name_at(source_indices.clone(), node.clone());
-            if !name.is_empty() {
-                out.insert((in_declaration.to_string(), name));
-            }
+    let is_projection_member = matches!(&*node.expr_data, ExprData::ExprFieldAccess { .. });
+    // The `field_to_child_node` shape: declared type in `inferred`, no children, no
+    // params, no expr data, no connective, an authored ident. `inferred: Some` alone
+    // separates it from every reference node; the rest pins the constructor.
+    let is_declared_field_label = node.inferred.is_some()
+        && node.children.is_empty()
+        && node.params.is_empty()
+        && matches!(&*node.expr_data, ExprData::NoExprData)
+        && node.connective == Connective::NoConnective
+        && node.ident_span.is_some();
+    if !ident_is_a_binder_or_label && !is_projection_member && !is_declared_field_label {
+        let name = authored_name_at(source_indices.clone(), node.clone());
+        if !name.is_empty() {
+            out.insert((in_declaration.to_string(), name));
         }
-        if let Some(chain) = dotted_chain(node, source_indices) {
-            out.insert((in_declaration.to_string(), chain));
-        }
-        let children_are_field_labels =
-            is_record_literal(node) || is_call(node) || node.connective == Connective::Disj;
-        for c in node.children.iter() {
-            collect_reference_occurrences(
-                c,
-                source_indices,
-                in_declaration,
-                children_are_field_labels,
-                out,
-            );
-        }
-        for c in node.params.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, true, out);
-        }
-        for c in node.properties.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
-        }
-        for c in node.uses.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
-        }
-        if let Some(b) = node.body.as_ref() {
-            collect_reference_occurrences(b, source_indices, in_declaration, false, out);
-        }
-        if let Some(t) = node.transport.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
-        }
-        if let Some(t) = node.type_annotation.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
-        }
+    }
+    if let Some(chain) = dotted_chain(node, source_indices) {
+        out.insert((in_declaration.to_string(), chain));
+    }
 
-        // THE VARIANT-PATTERN CONSTRUCTOR NAME -- THE ONE AUTHORED REFERENCE WITH NO
-        // TRANSPORT ENTRY TO CONSUME, AND THE ONLY REASON THIS FUNCTION READS A NAME AT ALL.
-        //
-        // The operator ruling: authored references come from the parser's
-        // `OccurrenceTransport`, never from re-reading the final `Node` -- the parser stamps
-        // the fact exactly, so a Node-reading projection is a SECOND AUTHORITY free to
-        // diverge. `authored_type_references` below obeys that.
-        //
-        // THAT RATIONALE HAS NO REFERENT HERE, checked rather than argued:
-        //   `MatchPattern::VariantPattern { name: String, .. }` -- the head is a String
-        //   `stamp_parsed_pattern`'s VariantPattern arm stamps `field_bindings` ONLY
-        //   `ConstructorOccurrence` is stamped NOWHERE in `v1_compiler_parse`
-        //   occurrence ids are minted per `Node`, so a String can never carry one
-        // The parser mints nothing for this position, so there is no first authority to be
-        // second to: reading the authored String is the ONLY derivation. A prohibition whose
-        // reason does not apply is not extended by its letter -- that would forbid the only
-        // available construction in favour of one that does not exist.
-        //
-        // THE TRANSPORT REPAIR IS BLOCKED ON A RULING, NOT ON A RISK. The objection to stamping
-        // the head -- occurrence ids come from a sequential allocator, so a new stamp shifts
-        // every later id -- is ANSWERED: `v2.std.node` `content_hash` folds node kind, edge
-        // labels and child hashes, NOT the occurrence id, so a shifted id cannot move a hash;
-        // and `v2.workflow.legacy_binding_delta` (deleted 2026-11-10) stated outright that an `OccurrenceId` is not
-        // a stable cross-compile name BECAUSE the counter is consumed in DFS order and encodes
-        // walk position -- naming inserted tokens as exactly the edit that shifts ids. The
-        // corpus declares that dependency illegitimate, not merely absent.
-        //
-        // What remains is an authority question: stamping a new occurrence is a change to the
-        // parser. This block is provisional pending that ruling; when it comes the deletion is
-        // this `if` and nothing else -- the name then arrives in `authored_type_references`
-        // and the consumer already reading the union does not change.
-        //
-        // A pattern head is unreachable by the seven-slot walk above even in principle: a raw
-        // `String` on `MatchPattern`, not a `Node`. So a module whose only use of an imported
-        // coproduct is naming its variants in match arms contributed NOTHING to `referenced`,
-        // and the gate concluded no name here resolved into the target.
-        //
-        // ONLY `name`. NOT `parent_enum`: v1.02_parse writes `parent_enum: none` and INFERENCE
-        // fills it later, so collecting it would mint a membership fact from a compiler
-        // consequence rather than authored source -- the failure the operator ruling forbids,
-        // through the one field of this enum that looks authored and is not.
-        //
-        // NOT `field_bindings` either. Those are BINDERS -- they declare names -- and the
-        // recursion below would otherwise report a pattern's own bound variables as references
-        // into whatever module spells them the same way.
-        if let Some(pattern) = node.match_pattern.as_ref() {
-            if let MatchPattern::VariantPattern { name, .. } = &**pattern {
-                if !name.is_empty() {
-                    out.insert((in_declaration.to_string(), name.clone()));
-                }
-            }
+    // VariantPattern stores its head as a string. The parser stamps the
+    // field binders, but has no occurrence for that string. Only the head
+    // is an authored reference. Inference supplies parent_enum. If the parser
+    // starts stamping heads, take them from the transport and drop this case.
+    if let Some(MatchPattern::VariantPattern { name, .. }) = node.match_pattern.as_deref() {
+        if !name.is_empty() {
+            out.insert((in_declaration.to_owned(), name.clone()));
         }
-    })
+    }
 }
 
 /// A record borrows one parser transport. Keep its ID lookup local to the same
@@ -758,56 +463,17 @@ fn enclosing_item_name<'a>(
     Some(occurrences.by_id.get(item)?.authored_name.as_str())
 }
 
-fn projected_type_references<'a>(
-    occurrences: &'a ModuleOccurrences<'_>,
-) -> impl Iterator<Item = (&'a ReferenceOccurrence, &'a OccurrenceProjection)> {
-    occurrences
-        .transport
-        .references
-        .iter()
-        .filter(|r| r.category == OccurrenceCategory::TypeOccurrence)
-        .filter_map(|r| Some((r.as_ref(), *occurrences.by_id.get(&r.occurrence)?)))
-}
-
-/// Use the parser's type references. Re-reading identifiers from the tree
-/// would also pick up field labels and namespace segments.
-fn authored_type_references_from_transport(
-    occurrences: &ModuleOccurrences<'_>,
-    declared: &BTreeSet<String>,
-) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
-    for (reference, projection) in projected_type_references(occurrences) {
-        let spelling = &projection.authored_name;
-        if spelling.is_empty() {
-            continue;
-        }
-        let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
-            continue;
-        };
-        // Import members are type occurrences too. Counting the import itself
-        // as a use would hide every unused member from the namespace check.
-        if !declared.contains(enclosing) {
-            continue;
-        }
-        out.insert((enclosing.to_owned(), spelling.to_owned()));
-    }
-    out
-}
-
 #[derive(Default)]
-struct LexicalReads {
+struct DeclarationReads {
     calls: BTreeSet<(String, String)>,
     values: BTreeSet<(String, String)>,
+    types: BTreeSet<(String, String)>,
 }
 
 /// The same lexical environments protect short reads and newly introduced path heads.
-pub struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
+struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
 
 impl<'a> LexicalScopes<'a> {
-    pub fn new(transport: &'a OccurrenceTransport) -> Self {
-        Self::from_occurrences(&module_occurrences(transport))
-    }
-
     fn from_occurrences(occurrences: &ModuleOccurrences<'a>) -> Self {
         let transport = occurrences.transport;
         // In Wrap { inner: u }, the parser stamps u under the field binding.
@@ -839,7 +505,7 @@ impl<'a> LexicalScopes<'a> {
         Self(scopes)
     }
 
-    pub fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
+    fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
         let path = &reference.containment.ancestors;
         self.0.get(spelling).is_some_and(|candidates| {
             candidates
@@ -851,10 +517,10 @@ impl<'a> LexicalScopes<'a> {
 
 /// A local value shadows both reads of its name and calls through that name.
 /// A binder is in scope when its path is a prefix of the reference's path.
-fn lexical_reads_from_transport(
+fn reads_from_transport(
     occurrences: &ModuleOccurrences<'_>,
     declared: &BTreeSet<String>,
-) -> LexicalReads {
+) -> DeclarationReads {
     let transport = occurrences.transport;
     let scopes = LexicalScopes::from_occurrences(occurrences);
 
@@ -879,9 +545,10 @@ fn lexical_reads_from_transport(
         }
     }
 
-    let mut reads = LexicalReads::default();
+    let mut reads = DeclarationReads::default();
     for reference in transport.references.iter() {
         let out = match reference.category {
+            OccurrenceCategory::TypeOccurrence => &mut reads.types,
             OccurrenceCategory::LexicalValueOccurrence => &mut reads.values,
             OccurrenceCategory::CallableOccurrence
                 if call_nodes.contains(&reference.occurrence) =>
@@ -901,11 +568,13 @@ fn lexical_reads_from_transport(
         let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
             continue;
         };
-        if !declared.contains(enclosing) {
-            continue;
-        }
-        let shadowed = scopes.shadows(spelling, reference);
-        if !shadowed {
+        // Imports also have type occurrences. Only reads in declarations
+        // count as uses. A local value can shadow a call or a value read,
+        // while a type with the same spelling stays visible.
+        if declared.contains(enclosing)
+            && (reference.category == OccurrenceCategory::TypeOccurrence
+                || !scopes.shadows(spelling, reference))
+        {
             out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
     }
@@ -923,8 +592,41 @@ pub fn record_from_module(
     let mut declared = BTreeSet::new();
     let mut variants = BTreeSet::new();
     let mut decl_fields = BTreeMap::new();
+    let mut cited = Vec::new();
+    let mut referenced = BTreeSet::new();
+    let mut called = BTreeSet::new();
     for item in module_items(module.clone()).iter() {
         let name = authored_name_at(source_indices.clone(), item.clone());
+        let mut fields = BTreeSet::new();
+        visit_nodes(item, false, &mut |node, label| {
+            collect_reference_occurrences(node, source_indices, &name, label, &mut referenced);
+
+            // NamedField citations reach nested variants and data initializers.
+            // Keep the union across the declaration, including sibling variants.
+            // Initializers carry a stored name and declared fields use the span.
+            if !name.is_empty() {
+                for child in node.children.iter() {
+                    if !child.name.is_empty() {
+                        fields.insert(child.name.clone());
+                    }
+                    let authored = authored_name_at(source_indices.clone(), child.clone());
+                    if !authored.is_empty() {
+                        fields.insert(authored);
+                    }
+                }
+            }
+            if let Some(citation) = citation_from_record_literal(node, &name)
+                .or_else(|| citation_from_constructor_call(node, &name, source_indices))
+            {
+                cited.push(citation);
+            }
+            if is_call(node) && !node.name.is_empty() {
+                if let Some((_, tail)) = node.name.rsplit_once('.') {
+                    called.insert(tail.to_owned());
+                }
+                called.insert(node.name.clone());
+            }
+        });
         if name.is_empty() {
             continue;
         }
@@ -936,7 +638,7 @@ pub fn record_from_module(
                 }
             }
         }
-        decl_fields.insert(name.clone(), declaration_field_names(item, source_indices));
+        decl_fields.insert(name.clone(), fields);
         declared.insert(name);
     }
 
@@ -945,29 +647,23 @@ pub fn record_from_module(
     let mut imports = Vec::new();
     for imp in module_imports(module.clone()).iter() {
         let target = authored_name_at(source_indices.clone(), imp.clone());
-        if import_is_all(imp.clone()) {
-            imports.push(ImportClaim {
-                target,
-                members: Vec::new(),
-                location: source_location_of(&imp.span),
-            });
-            continue;
-        }
         let mut members = Vec::new();
-        for (i, name) in import_specific_names_at(imp.clone(), source_indices.clone())
-            .iter()
-            .enumerate()
-        {
-            if name.is_empty() {
-                continue;
+        if !import_is_all(imp.clone()) {
+            for (i, name) in import_specific_names_at(imp.clone(), source_indices.clone())
+                .iter()
+                .enumerate()
+            {
+                if name.is_empty() {
+                    continue;
+                }
+                reexported.insert(name.clone());
+                let location = imp
+                    .children
+                    .get(i)
+                    .map(|c| source_location_of(&c.span))
+                    .unwrap_or_else(|| source_location_of(&imp.span));
+                members.push((name.clone(), location));
             }
-            reexported.insert(name.clone());
-            let location = imp
-                .children
-                .get(i)
-                .map(|c| source_location_of(&c.span))
-                .unwrap_or_else(|| source_location_of(&imp.span));
-            members.push((name.clone(), location));
         }
         imports.push(ImportClaim {
             target,
@@ -976,49 +672,13 @@ pub fn record_from_module(
         });
     }
 
-    let mut cited = Vec::new();
-    for item in module_items(module.clone()).iter() {
-        // The enclosing declaration is known HERE and nowhere deeper: carrying its name into
-        // the subtree walk costs one string and closes the "two citations in one module share
-        // one row" residue.
-        let in_declaration = authored_name_at(source_indices.clone(), item.clone());
-        for_each_node(item, &mut |node| {
-            if let Some(c) = citation_from_record_literal(node, &in_declaration)
-                .or_else(|| citation_from_constructor_call(node, &in_declaration, source_indices))
-            {
-                cited.push(c);
-            }
-        });
-    }
-
-    let mut referenced = BTreeSet::new();
-    let mut called = BTreeSet::new();
-    for item in module_items(module.clone()).iter() {
-        let in_declaration = authored_name_at(source_indices.clone(), item.clone());
-        collect_reference_occurrences(
-            item,
-            source_indices,
-            &in_declaration,
-            false,
-            &mut referenced,
-        );
-        for_each_node(item, &mut |node| {
-            if is_call(node) && !node.name.is_empty() {
-                called.insert(node.name.clone());
-                if let Some(tail) = node.name.rsplit('.').next() {
-                    called.insert(tail.to_string());
-                }
-            }
-        });
-    }
-
-    let reads = lexical_reads_from_transport(&occurrences, &declared);
+    let reads = reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
         called,
         called_occurrences: reads.calls,
         value_occurrences: reads.values,
-        authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
+        authored_type_references: reads.types,
         declares_construction_justification: declared.contains(CONSTRUCTION_JUSTIFICATION_DECL),
         is_fixture_carrier: module_is_fixture_carrier(&module_path),
         module_path,
@@ -1040,31 +700,15 @@ pub struct DeclarationIndex {
     duplicates: Vec<(String, String, String)>,
     /// The first segment of every module path the sweep observed. It is what makes an
     /// absent cited module DECIDABLE rather than an authored exception list — see
-    /// `citation_is_outside_index`.
+    /// `outside_namespace`.
     namespace_roots: BTreeSet<String>,
 }
 
-/// The denominators a green must name (gunbc.design_argument::fail_closed — a green that cannot say what it
-/// covered is an instrument failure wearing coverage's clothes).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeclarationIndexPopulation {
     pub modules: usize,
     pub declarations: usize,
-    pub import_members: usize,
     pub citations: usize,
-    /// Citations suppressed by an enumerated `PRE_EXISTING_CITATION_DEBT` row. Counted, so
-    /// a reader can watch the contract shrink rather than take the roster on trust.
-    ///
-    /// THE `!is_fixture_carrier` FILTER THAT USED TO GUARD THIS IS GONE, a property of the row
-    /// grain, not of today's roster contents. A row names its citing module, so enrolment is
-    /// answered by the row itself; a carrier-shaped pre-filter could only change the answer by
-    /// disagreeing with the rows — the paired-arm desynchronization this module carries a
-    /// receipt for. Were a fixture citer enrolled tomorrow, counting it is the CORRECT reading
-    /// of this field, whose subject is the roster and not the carrier.
-    pub citations_pre_existing_debt: usize,
-    /// Citations authored inside a witness or fixture carrier, where deliberately false
-    /// text is the evidence rather than a defect. Counted, never silently dropped.
-    pub citations_in_fixtures: usize,
     /// Citations naming a namespace no swept module declares — hand-Rust and other
     /// universes. Counted rather than dropped, so a green names what it did NOT cover.
     pub citations_outside_index: usize,
@@ -1080,14 +724,8 @@ pub struct DeclarationIndexPopulation {
     /// coverage; gunbc#9453 demonstrates the import-edge repair for one called specimen only.
     pub cited_and_called_without_import_edges: Vec<String>,
     pub cited_not_called_without_import_edges: Vec<String>,
-    /// Retained citees under `dag/`, the FIRST and therefore entry-producing root of the
-    /// existing `--source-root dag --source-root src/v2` corpus compile.
-    pub cited_authorities_under_primary_dag_entry_root: Vec<String>,
-    /// Retained citees under `src/v2/`, which that invocation indexes only as a dependency
-    /// pool. With no inbound import edge these identities are structurally unreachable there.
-    pub cited_authorities_in_src_v2_dependency_pool_only: Vec<String>,
     /// Import members admitted ONLY because they name a kernel type, over `std.types`, which
-    /// declares no such name. Counted rather than skipped — see `import_member_findings`.
+    /// declares no such name. Counted rather than skipped — see `check_import_members`.
     pub import_members_kernel_named: usize,
     pub lens_modules: usize,
 }
@@ -1096,7 +734,7 @@ pub fn index_insert(index: &mut DeclarationIndex, record: ModuleDeclarationRecor
     if record.module_path.is_empty() {
         return;
     }
-    if let Some(prior) = index.modules.get(&record.module_path) {
+    if let Some(prior) = index_get(index, &record.module_path) {
         index.duplicates.push((
             record.module_path.clone(),
             prior.rel_path.clone(),
@@ -1117,149 +755,53 @@ pub fn index_get<'a>(
     index.modules.get(module_path)
 }
 
-#[cfg(test)]
-fn module_identity_difference(
-    declared_module_identities: Vec<String>,
-    judged_module_identities: &[String],
-) -> Vec<String> {
-    let judged: BTreeSet<&str> = judged_module_identities
-        .iter()
-        .map(String::as_str)
-        .collect();
-    declared_module_identities
-        .into_iter()
-        .filter(|identity| !judged.contains(identity.as_str()))
-        .collect()
-}
-
-#[cfg(test)]
-mod lane_resolution_join_tests {
-    use super::module_identity_difference;
-
-    #[test]
-    fn identical_populations_have_empty_difference() {
-        let declared = vec!["probe.alpha".to_string(), "probe.beta".to_string()];
-        assert_eq!(
-            module_identity_difference(declared.clone(), &declared),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn difference_enumerates_the_missing_identity() {
-        let declared = vec!["probe.alpha".to_string(), "probe.beta".to_string()];
-        assert_eq!(
-            module_identity_difference(declared, &["probe.alpha".to_string()]),
-            vec!["probe.beta".to_string()]
-        );
-    }
-}
-
 pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation {
-    let imported_modules: BTreeSet<String> = index
+    let imported: BTreeSet<_> = index
         .modules
         .values()
         .filter(|record| !record.is_fixture_carrier)
-        .flat_map(|record| record.imports.iter())
-        .filter_map(|import| {
-            resolve_cited_module(index, &import.target).map(|target| target.module_path.clone())
-        })
+        .flat_map(|record| &record.imports)
+        .filter_map(|import| resolve_cited_module(index, &import.target))
+        .map(|target| &target.module_path)
         .collect();
-    let retained_citations: Vec<(&ModuleDeclarationRecord, &CitedSymbol, String)> = index
-        .modules
-        .values()
-        .filter(|record| !record.is_fixture_carrier)
-        .flat_map(|record| record.cited.iter().map(move |cited| (record, cited)))
-        .filter_map(|(record, cited)| {
-            resolve_cited_module(index, &cited.module_path)
-                .filter(|target| {
-                    !target.is_fixture_carrier
-                        && target.module_path != record.module_path
-                        && !imported_modules.contains(&target.module_path)
-                })
-                .map(|target| (record, cited, target.module_path.clone()))
-        })
-        .collect();
-    let cited_authorities_without_import_edges: Vec<String> = retained_citations
-        .iter()
-        .map(|(_, _, target)| target.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let cited_and_called_without_import_edges: Vec<String> = retained_citations
-        .iter()
-        .filter(|(record, cited, _)| record.called.contains(&cited.decl_name))
-        .map(|(_, _, target)| target.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let cited_not_called_without_import_edges: Vec<String> = cited_authorities_without_import_edges
-        .iter()
-        .filter(|target| !cited_and_called_without_import_edges.contains(target))
-        .cloned()
-        .collect();
-    let cited_authorities_under_primary_dag_entry_root: Vec<String> =
-        cited_authorities_without_import_edges
-            .iter()
-            .filter(|module_path| {
-                index
-                    .modules
-                    .get(*module_path)
-                    .is_some_and(|record| record.rel_path.starts_with("dag/"))
-            })
-            .cloned()
-            .collect();
-    let cited_authorities_in_src_v2_dependency_pool_only: Vec<String> =
-        cited_authorities_without_import_edges
-            .iter()
-            .filter(|module_path| {
-                index
-                    .modules
-                    .get(*module_path)
-                    .is_some_and(|record| record.rel_path.starts_with("src/v2/"))
-            })
-            .cloned()
-            .collect();
-    DeclarationIndexPopulation {
+    let mut counts = DeclarationIndexPopulation {
         modules: index.modules.len(),
-        declarations: index.modules.values().map(|r| r.declared.len()).sum(),
-        import_members: index
-            .modules
-            .values()
-            .flat_map(|r| r.imports.iter())
-            .map(|i| i.members.len())
-            .sum(),
-        citations: index.modules.values().map(|r| r.cited.len()).sum(),
-        citations_pre_existing_debt: index
-            .modules
-            .values()
-            .flat_map(|r| r.cited.iter().map(move |c| (r, c)))
-            .filter(|(r, c)| citation_in_roster(&r.module_path, c, &PRE_EXISTING_CITATION_DEBT))
-            .count(),
-        citations_in_fixtures: index
-            .modules
-            .values()
-            .filter(|r| r.is_fixture_carrier)
-            .map(|r| r.cited.len())
-            .sum(),
-        citations_outside_index: index
-            .modules
-            .values()
-            .flat_map(|r| r.cited.iter())
-            .filter(|c| citation_is_outside_index(index, &c.module_path))
-            .count(),
-        cited_authorities_without_import_edges,
-        cited_and_called_without_import_edges,
-        cited_not_called_without_import_edges,
-        cited_authorities_under_primary_dag_entry_root,
-        cited_authorities_in_src_v2_dependency_pool_only,
-        import_members_kernel_named: import_member_kernel_named_count(index),
-        lens_modules: index
-            .modules
-            .keys()
-            .filter(|m| is_top_level_lens_module(m))
-            .count(),
+        import_members_kernel_named: check_import_members(index, None),
+        ..Default::default()
+    };
+    let mut unimported = BTreeMap::new();
+    for record in index.modules.values() {
+        counts.declarations += record.declared.len();
+        counts.citations += record.cited.len();
+        counts.lens_modules += usize::from(is_top_level_lens_module(&record.module_path));
+        for cited in &record.cited {
+            let Some(target) = resolve_cited_module(index, &cited.module_path) else {
+                counts.citations_outside_index +=
+                    usize::from(outside_namespace(index, &cited.module_path));
+                continue;
+            };
+            if !record.is_fixture_carrier
+                && !target.is_fixture_carrier
+                && target.module_path != record.module_path
+                && !imported.contains(&target.module_path)
+            {
+                *unimported.entry(&target.module_path).or_insert(false) |=
+                    record.called.contains(&cited.decl_name);
+            }
+        }
     }
+    for (target, called) in unimported {
+        counts
+            .cited_authorities_without_import_edges
+            .push(target.clone());
+        let group = if called {
+            &mut counts.cited_and_called_without_import_edges
+        } else {
+            &mut counts.cited_not_called_without_import_edges
+        };
+        group.push(target.clone());
+    }
+    counts
 }
 
 /// A citation may name a module by its LOGICAL path — `v2.` stripped — the identity
@@ -1275,135 +817,58 @@ pub(crate) fn resolve_cited_module<'a>(
         .or_else(|| index.modules.get(&format!("v2.{module_path}")))
 }
 
-/// WHETHER AN ABSENT CITED MODULE IS A REFUSAL OR A COVERAGE BOUNDARY, decided from the
-/// index rather than from an authored allowlist.
-///
-/// The corpus cites modules that are not `.dag` — `v1_compiler.cli_run` and siblings name
-/// hand-Rust, a namespace no `.dag` file declares. Such a citation is TRUE and UNRESOLVABLE at
-/// once, which `std.decl_ref` `CitationIndexCoverage` models: resolution answers "does this
-/// name a real declaration", coverage "is it inside the universe the index covers". Refusing
-/// them would refuse correct citations.
-///
-/// The decidable line is the NAMESPACE ROOT. If some swept module declares the citation's
-/// first segment, the citation is inside the `.dag` namespace and its module must exist — so
-/// a DELETED `.dag` module still refuses, the rot gunbc.design_argument::single_authority's rule exists to catch. If no module
-/// declares that root, the citation names another universe and is counted as outside the
-/// index, never dropped.
-///
-/// NOT A THRESHOLD OR A HEURISTIC (gunbc.design_argument::closed_grounded_substrate — a heuristic is never necessary in a closed
-/// system): a namespace root is declared by a swept module or it is not; the predicate is
-/// total and derived from the same one index.
-fn citation_is_outside_index(index: &DeclarationIndex, module_path: &str) -> bool {
-    if resolve_cited_module(index, module_path).is_some() {
-        return false;
-    }
+/// Check the root only after trying both spellings of the module. Missing
+/// modules inside a swept namespace are errors. A citation of host Rust
+/// such as `v1_compiler.cli_run` instead counts as outside the index.
+fn outside_namespace(index: &DeclarationIndex, module_path: &str) -> bool {
     let root = module_path.split('.').next().unwrap_or(module_path);
     !index.namespace_roots.contains(root)
 }
 
-/// Whether an import member is admitted ONLY by the kernel-type escape below.
+/// Count uses of the resolver's kernel exception and optionally collect
+/// missing members. An absent module can be outside the sweep, so only judge
+/// imports whose target we found. A real export always takes precedence.
 ///
-/// THE HOLE, NARROWED TO ONE MODULE. `v1.03_resolve` `get_exported_names` used to append
-/// `map_keys(kernel_type_set)` to EVERY module's export surface, so `import m { Int }` was
-/// admitted whatever `m` was. It now appends them only to `std.types`
-/// (`module_exports_kernel_spellings`), the module that declares `kernel_type_set`; a kernel
-/// name claimed from any other module that neither declares nor imports it refuses at resolve
-/// with `MissingExport`, so the index refuses it here too as an ordinary `ImportMemberAbsent`.
-/// The cost that forced the cut: 337 `import std.logic { Bool }`-shaped clauses bound nothing,
-/// and once the Rust emitter read what an import names, each emitted `use crate::std_logic::Bool`
-/// (E0432) -- the fleet-converge release-bins build of `approval_device_crypto_serve` from
-/// 2026-12-07.
-///
-/// THE RESIDUAL SPECIMEN IS NOT SYNTHETIC. `std.types` declares no `Int`, `String` or `Float` —
-/// it names them as KEYS of `kernel_type_set`, a different fact — and thousands of modules
-/// author `import std.types { Int, String }`. Every such claim is false about `std.types`;
-/// counted rather than refused because refusing them is the per-type home migration, not a
-/// resolver edit. A bare `continue` would zero the deficit by construction so the class never
-/// ranks for fixing (gunbc.design_argument::fail_closed); counted, it can be burned down.
-///
-/// NEXT-RUNG TRIGGER: each kernel name's declaration reaches its home and the `std.types`
-/// clauses move with it, at which point `module_exports_kernel_spellings` and this predicate
-/// delete and the members it admits become ordinary `ImportMemberAbsent` findings.
-fn import_member_is_kernel_named(target: &ModuleDeclarationRecord, name: &str) -> bool {
-    target.module_path == "std.types"
-        && !import_surface_has(target, name)
-        && crate::std_types::kernel_type_set().contains_key(name)
-}
-
-fn import_member_kernel_named_count(index: &DeclarationIndex) -> usize {
-    let mut n = 0;
+/// Only `std.types` admits an undeclared kernel name. Extending this to
+/// `std.logic` once admitted `Bool` imports that failed in generated Rust.
+/// Remove the exception when each kernel type has its own declaration.
+fn check_import_members(
+    index: &DeclarationIndex,
+    mut findings: Option<&mut Vec<DeclarationIntegrityFinding>>,
+) -> usize {
+    let mut count = 0;
     for record in index.modules.values() {
         for claim in &record.imports {
-            let Some(target) = index.modules.get(&claim.target) else {
-                continue;
-            };
-            for (name, _) in &claim.members {
-                if import_member_is_kernel_named(target, name) {
-                    n += 1;
-                }
-            }
-        }
-    }
-    n
-}
-
-/// (1) Import-member claim integrity.
-///
-/// A target ABSENT from the index is not reported here — a denominator reason, not leniency:
-/// the sweep's roots are the authored `.dag` roots, so an absent target is a module never
-/// observed, and "member absent" over it would assert a fact about text never read. Module
-/// existence is a different question — the compiler's `UnresolvedImport`.
-///
-/// The kernel-type escape is the one admission that is NOT a fact about the target module;
-/// counted as `import_members_kernel_named`, receipt on `import_member_is_kernel_named`.
-pub fn import_member_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = Vec::new();
-    for record in index.modules.values() {
-        for claim in &record.imports {
-            let Some(target) = index.modules.get(&claim.target) else {
+            let Some(target) = index_get(index, &claim.target) else {
                 continue;
             };
             for (name, location) in &claim.members {
                 if import_surface_has(target, name) {
                     continue;
                 }
-                if import_member_is_kernel_named(target, name) {
-                    continue;
+                if target.module_path == "std.types"
+                    && crate::std_types::kernel_type_set().contains_key(name)
+                {
+                    count += 1;
+                } else if let Some(out) = &mut findings {
+                    out.push(DeclarationIntegrityFinding {
+                        kind: DeclarationIntegrityKind::ImportMemberAbsent,
+                        rel_path: record.rel_path.clone(),
+                        offset: span_offset_in(location, &record.rel_path),
+                        message: format!(
+                            "`{}` imports `{name}` from `{}`, which declares no such name",
+                            record.module_path, claim.target
+                        ),
+                    });
                 }
-                out.push(DeclarationIntegrityFinding {
-                    kind: DeclarationIntegrityKind::ImportMemberAbsent,
-                    rel_path: record.rel_path.clone(),
-                    offset: span_offset_in(location, &record.rel_path),
-                    message: format!(
-                        "`{}` imports `{name}` from `{}`, which declares no such name",
-                        record.module_path, claim.target
-                    ),
-                });
             }
         }
     }
-    out
+    count
 }
 
-/// Whether a citation names one of the enumerated pre-existing targets.
-/// Whether a citation is enrolled in `roster`, at SITE grain — the citing module included.
-/// See the module header for why the target alone is not an identity a roster may key on.
-///
-/// The roster is a parameter because an enrolled-debt roster is a fact about ONE corpus, and
-/// a predicate reading it from module scope makes its behaviour unauthorable by any fixture.
-fn citation_in_roster(
-    citing_module: &str,
-    cited: &CitedSymbol,
-    roster: &[CitationSiteRow],
-) -> bool {
-    roster
-        .iter()
-        .any(|row| *row == citation_site(citing_module, cited))
-}
-
-/// A citation's SITE identity — who cites, and what is cited. Every roster row is one of these;
-/// the first field is the whole content of this change: a row exempts the site that authored
-/// it, never the target it names.
+/// The citing module and declaration are part of the identity. A row for
+/// one use must never suppress another citation of the same target.
 fn citation_site<'a>(
     citing_module: &'a str,
     cited: &'a CitedSymbol,
@@ -1417,196 +882,83 @@ fn citation_site<'a>(
     )
 }
 
-/// THE CONTRACT'S OWN REFUSAL — a roster row that no longer reproduces.
-///
-/// Without this the roster is the "quieter snapshot" gunbc.design_argument::fail_closed rejects: rows survive their
-/// subjects, the population drifts from the corpus, and a reader takes a memory for a
-/// measurement. With it the roster is monotone by construction: removing a violation means
-/// repairing it AND deleting its row, and keeping a row means the violation is still there.
-pub fn citation_debt_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    citation_debt_findings_against(index, &PRE_EXISTING_CITATION_DEBT)
+/// A roster row suppresses one refusing site. Each roster gives a
+/// different meaning to a site which no longer refuses.
+pub enum RosterCheck<'a> {
+    Debt(&'a str),
+    Control,
+    Trigger,
 }
 
-/// Spent-roster join: citations that USED to refuse and now resolve.
-///
-/// Three contracts share this traversal — debt rows that must shrink, planted controls that
-/// must keep refusing, next-rung trigger citations whose resolve is the stamp firing — and
-/// they share nothing else. Kind and message are parameters; copying the fold would mint a
-/// fourth authority for the same question (gunbc.design_argument::minimize_redundancy).
-fn resolved_roster_findings(
+/// Resolve a citation once. Use the same five fields to decide both whether
+/// to report the citation and whether its roster row still earns its place.
+/// Keep the original slices for reporting so order and duplicate rows survive.
+fn review_citations(
     index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-    kind: DeclarationIntegrityKind,
-    message: impl Fn(&str, &str, &str, &str, &str) -> String,
+    rosters: &[(&[CitationSiteRow], RosterCheck<'_>)],
 ) -> Vec<DeclarationIntegrityFinding> {
-    let still_refusing = refusing_sites(index);
-    roster
-        .iter()
-        .filter(|row| !still_refusing.contains(&site_owned(row)))
-        .map(
-            |(citer, in_decl, module, decl, field)| DeclarationIntegrityFinding {
-                kind: kind.clone(),
-                rel_path: "src/v1/stage0/src/declaration_index.rs".to_string(),
-                offset: None,
-                message: message(citer, in_decl, module, decl, field),
-            },
-        )
-        .collect()
-}
-
-fn citation_field_suffix(field: &str) -> String {
-    if field.is_empty() {
-        String::new()
-    } else {
-        format!(" field `{field}`")
+    let mut enrolled = BTreeMap::new();
+    for (rows, _) in rosters {
+        for &site in *rows {
+            enrolled.insert(site, false);
+        }
     }
-}
-
-/// A control that has STOPPED refusing has lost its discriminating power, and that is a red in
-/// its own right — the inverse of a spent debt row, and the reason these are a separate roster.
-pub fn planted_control_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    planted_control_findings_against(index, &PLANTED_CONTROL_CITATIONS)
-}
-
-pub fn planted_control_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    resolved_roster_findings(
-        index,
-        roster,
-        DeclarationIntegrityKind::PlantedControlNoLongerRefuses,
-        |citer, in_decl, module, decl, field| {
-            format!(
-                "PLANTED_CONTROL_CITATIONS lists `{citer}` `{in_decl}` citing `{module}` `{decl}`{} as a \
-                 control that must NOT resolve, and it no longer refuses — the control has \
-                 lost its discriminating power and the mechanism it proves is now unevidenced",
-                citation_field_suffix(field)
-            )
-        },
-    )
-}
-
-pub fn next_rung_trigger_citation_findings(
-    index: &DeclarationIndex,
-) -> Vec<DeclarationIntegrityFinding> {
-    next_rung_trigger_citation_findings_against(index, &NEXT_RUNG_TRIGGER_CITATIONS)
-}
-
-pub fn next_rung_trigger_citation_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    resolved_roster_findings(
-        index,
-        roster,
-        DeclarationIntegrityKind::NextRungTriggerCitationResolved,
-        |citer, in_decl, module, decl, field| {
-            format!(
-                "NEXT_RUNG_TRIGGER_CITATIONS lists `{citer}` `{in_decl}` citing `{module}` `{decl}`{} as \
-                 an OutsideModeledGuarantee required_capability that must not exist yet, and it \
-                 now resolves — the stamp's climb has fired; delete this row and take the stamp \
-                 off OutsideModeledGuarantee",
-                citation_field_suffix(field)
-            )
-        },
-    )
-}
-
-/// The debt join, over an EXPLICIT roster.
-///
-/// The roster is a parameter rather than a constant read from inside, which is what makes this
-/// arm's red authorable at the fixture boundary. A fixture tree of a few `probe.*` modules
-/// joined against the 42-row production roster makes every row trivially absent, and the arm
-/// reports 38 stale rows saying nothing about the fixture. Passing the roster lets a fixture
-/// author a ONE-ROW roster and plant both directions — a row whose citation still refuses
-/// (live, no finding) and one whose does not (spent, one finding) — the discriminating pair,
-/// unauthorable while the roster is baked in.
-pub fn citation_debt_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    citation_debt_findings_named(index, roster, "PRE_EXISTING_CITATION_DEBT")
-}
-
-/// The same arm, told which roster carried the row, so the diagnostic names the list the
-/// reader must edit rather than sending them to a file that does not contain the row.
-pub fn citation_debt_findings_named(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-    roster_name: &str,
-) -> Vec<DeclarationIntegrityFinding> {
-    resolved_roster_findings(
-        index,
-        roster,
-        DeclarationIntegrityKind::CitationDebtRowStale,
-        |citer, in_decl, module, decl, field| {
-            format!(
-                "{roster_name} still lists `{citer}` `{in_decl}` citing `{module}` `{decl}`{} — that \
-                 citation no longer refuses, so the row is spent and must be deleted; the \
-                 roster only shrinks",
-                citation_field_suffix(field)
-            )
-        },
-    )
-}
-
-/// (2) The cited-symbol wall — gunbc.design_argument::single_authority's cite-the-symbol rule, executing.
-///
-/// A citation resolves against the DECLARED surface of the module it names, never its
-/// re-exports: a citation names where a fact LIVES, and a module merely importing a name is
-/// not its authority (gunbc.design_argument::single_authority).
-///
-/// ONE RESOLUTION, TWO CONSUMERS. The wall and the debt contract both read
-/// `citation_resolution_refusal` — a second predicate agreeing today is a fork disagreeing
-/// later, the objection `v2.lens.cited_symbol_resolution` recorded against a second resolver.
-pub fn cited_symbol_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    cited_symbol_findings_against(index, &[])
-}
-
-/// The citation wall, with the ENROLLED-DEBT roster passed in.
-///
-/// SAME CLASS AS THE DEBT JOIN BELOW, FOUND BY ASKING THE QUESTION ONE LEVEL UP. That arm read
-/// its roster from a constant inside the function; this one suppressed citations against the
-/// same constant, silently, unvariable by any fixture. Suppression is the more dangerous: a
-/// spurious refusal is loud, a spurious SUPPRESSION is a citation the wall quietly declines to
-/// judge — the arm could stop enrolling a whole class with every fixture still passing.
-///
-/// So the roster is a parameter here too, defaulting to EMPTY rather than the production
-/// constant — the denominator argument again: an arbitrary swept tree has no pre-existing
-/// debt, so `index_findings` judges every citation, and only `corpus_findings` — whose subject
-/// IS this repository — passes the roster suppressing this repository's enrolled rows. One
-/// roster, reachable from one place.
-///
-/// THE RULE THE EMPTY DEFAULT ENCODES, stated so a later reader does not flip it back for
-/// convenience: **a policy roster passed as a parameter defaults to the IDENTITY ELEMENT OF
-/// THE JUDGMENT, never to the production value.** Empty means judge everything, the strictest
-/// answer, so a caller forgetting the roster gets MORE refusals. Defaulted to the production
-/// roster, the forgetful caller gets silent suppression — the defect this parameter closes,
-/// reintroduced through the default. That makes this a construction move, not a tidier
-/// signature: the fail-closed direction is a property of the type's default, not of
-/// discipline.
-///
-/// The seam this creates — that `corpus_findings` really passes the production roster — needs
-/// its own evidence, and has it:
-/// `corpus_findings_is_wired_to_the_production_suppression_roster` declares a module the
-/// roster names and requires the same tree refused unenrolled and suppressed enrolled.
-pub fn cited_symbol_findings_against(
-    index: &DeclarationIndex,
-    roster: &[CitationSiteRow],
-) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = Vec::new();
+    let mut findings = Vec::new();
     for record in index.modules.values() {
         for cited in &record.cited {
-            if citation_in_roster(&record.module_path, cited, roster) {
-                continue;
-            }
             if let Some(finding) = citation_resolution_refusal(index, record, cited) {
-                out.push(finding);
+                match enrolled.get_mut(&citation_site(&record.module_path, cited)) {
+                    Some(refuses) => *refuses = true,
+                    None => findings.push(finding),
+                }
             }
         }
     }
-    out
+    for (rows, check) in rosters {
+        for row in *rows {
+            if enrolled[row] {
+                continue;
+            }
+            let (citer, in_decl, module, decl, field) = row;
+            let mut site = format!("`{citer}` `{in_decl}` citing `{module}` `{decl}`");
+            if !field.is_empty() {
+                site.push_str(&format!(" field `{field}`"));
+            }
+            let (kind, message) = match check {
+                RosterCheck::Debt(name) => (
+                    DeclarationIntegrityKind::CitationDebtRowStale,
+                    format!(
+                        "{name} still lists {site} — that citation no longer refuses, so the \
+                         row is spent and must be deleted; the roster only shrinks"
+                    ),
+                ),
+                RosterCheck::Control => (
+                    DeclarationIntegrityKind::PlantedControlNoLongerRefuses,
+                    format!(
+                        "PLANTED_CONTROL_CITATIONS lists {site} as a control that must NOT \
+                         resolve, and it no longer refuses — the control has lost its \
+                         discriminating power and the mechanism it proves is now unevidenced"
+                    ),
+                ),
+                RosterCheck::Trigger => (
+                    DeclarationIntegrityKind::NextRungTriggerCitationResolved,
+                    format!(
+                        "NEXT_RUNG_TRIGGER_CITATIONS lists {site} as an OutsideModeledGuarantee \
+                         required_capability that must not exist yet, and it now resolves — the \
+                         stamp's climb has fired; delete this row and take the stamp off \
+                         OutsideModeledGuarantee"
+                    ),
+                ),
+            };
+            findings.push(DeclarationIntegrityFinding {
+                kind,
+                message,
+                rel_path: "src/v1/stage0/src/declaration_index.rs".to_owned(),
+                offset: None,
+            });
+        }
+    }
+    findings
 }
 
 /// The typed refusal one citation earns, or `None` if it resolves.
@@ -1615,49 +967,42 @@ fn citation_resolution_refusal(
     record: &ModuleDeclarationRecord,
     cited: &CitedSymbol,
 ) -> Option<DeclarationIntegrityFinding> {
-    let Some(target) = resolve_cited_module(index, &cited.module_path) else {
-        if citation_is_outside_index(index, &cited.module_path) {
+    let refuse = |kind, message| {
+        Some(DeclarationIntegrityFinding {
+            kind,
+            message,
+            rel_path: record.rel_path.clone(),
+            offset: span_offset_in(&cited.location, &record.rel_path),
+        })
+    };
+    let (citer, _, module, decl, _) = citation_site(&record.module_path, cited);
+    let Some(target) = resolve_cited_module(index, module) else {
+        if outside_namespace(index, module) {
             return None;
         }
-        return Some(DeclarationIntegrityFinding {
-            kind: DeclarationIntegrityKind::CitedModuleAbsent,
-            rel_path: record.rel_path.clone(),
-            offset: span_offset_in(&cited.location, &record.rel_path),
-            message: format!(
-                "`{}` cites `{}` `{}`, and no module declares `{}`",
-                record.module_path, cited.module_path, cited.decl_name, cited.module_path
-            ),
-        });
+        return refuse(
+            DeclarationIntegrityKind::CitedModuleAbsent,
+            format!("`{citer}` cites `{module}` `{decl}`, and no module declares `{module}`"),
+        );
     };
-    if !target.declared.contains(&cited.decl_name) && !target.variants.contains(&cited.decl_name) {
-        return Some(DeclarationIntegrityFinding {
-            kind: DeclarationIntegrityKind::CitedDeclarationAbsent,
-            rel_path: record.rel_path.clone(),
-            offset: span_offset_in(&cited.location, &record.rel_path),
-            message: format!(
-                "`{}` cites `{}` `{}`, which that module does not declare",
-                record.module_path, cited.module_path, cited.decl_name
-            ),
-        });
+    if !target.declared.contains(decl) && !target.variants.contains(decl) {
+        return refuse(
+            DeclarationIntegrityKind::CitedDeclarationAbsent,
+            format!("`{citer}` cites `{module}` `{decl}`, which that module does not declare"),
+        );
     }
-    if let Some(field) = cited.field.as_ref() {
-        let present = target
-            .decl_fields
-            .get(&cited.decl_name)
-            .is_some_and(|fields| fields.contains(field));
-        if !present {
-            return Some(DeclarationIntegrityFinding {
-                kind: DeclarationIntegrityKind::CitedFieldAbsent,
-                rel_path: record.rel_path.clone(),
-                offset: span_offset_in(&cited.location, &record.rel_path),
-                message: format!(
-                    "`{}` cites field `{field}` of `{}` `{}`, which has no such field",
-                    record.module_path, cited.module_path, cited.decl_name
-                ),
-            });
-        }
+    let field = cited.field.as_ref()?;
+    if target
+        .decl_fields
+        .get(decl)
+        .is_some_and(|fields| fields.contains(field))
+    {
+        return None;
     }
-    None
+    refuse(
+        DeclarationIntegrityKind::CitedFieldAbsent,
+        format!("`{citer}` cites field `{field}` of `{module}` `{decl}`, which has no such field"),
+    )
 }
 
 /// (3) Module authorship — one module's fact, from one module's source.
@@ -1718,62 +1063,39 @@ pub fn import_syntax_specimen(path: &str) -> bool {
         || path.starts_with("fixtures/free_call_pool_binding/")
 }
 
-/// Every finding, ordered so the report is stable across runs.
-/// Every finding DERIVABLE FROM THE INDEX ITSELF — the four arms whose subject is the tree
-/// that was swept, whatever tree that is.
-///
-/// THE DEBT ARM IS DELIBERATELY NOT HERE — a denominator distinction. The other four arms ask
-/// ABOUT THE SWEPT MODULES (does this import member exist, does this citation resolve, does
-/// this lens carry its authorship fact), answered by the modules in front of them, so
-/// meaningful over any tree. `PRE_EXISTING_CITATION_DEBT` is a fact about ONE SPECIFIC CORPUS
-/// — the repository's own — and joined against another tree it answers a question nobody
-/// asked: a fixture tree of `probe.*` modules makes all 42 rows trivially absent, so the arm
-/// reports 38 spent rows saying nothing about the fixture and drowning every real finding.
-///
-/// That is the failure `review 55817` found: with the debt arm folded in here, every fixture in
-/// `tests/declaration_index_integrity.rs` received 42 findings it did not plant, the
-/// planted-red and positive-control assertions could not pass, and the gunbc.design_argument::guarantee_ladder fixture-boundary
-/// evidence did not execute. The repair is not to gate the arm on a corpus-shape signal — a
-/// smuggled heuristic (gunbc.design_argument::closed_grounded_substrate: a heuristic is never necessary in a closed system) — but to put the
-/// arm where its denominator is, in `corpus_findings` below, with a roster parameter so its
-/// own red stays authorable.
-pub fn index_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = duplicate_findings(index);
-    out.extend(import_member_findings(index));
-    out.extend(cited_symbol_findings(index));
+/// A fixture supplies its own rosters. Only the corpus sweep enrolls the
+/// live debt, controls, triggers and exemptions.
+pub fn index_findings(
+    index: &DeclarationIndex,
+    rosters: &[(&[CitationSiteRow], RosterCheck<'_>)],
+) -> Vec<DeclarationIntegrityFinding> {
+    let mut out = review_citations(index, rosters);
+    out.extend(duplicate_findings(index));
+    check_import_members(index, Some(&mut out));
     out.extend(lens_authorship_findings(index));
     out.sort();
     out
 }
 
-/// PAIRED INVERSE ARMS MUST RUN IN ONE REPORT OVER ONE SUBJECT SET.
-///
-/// Four arms in two inverse pairs, the pairing load-bearing. `cited_symbol_findings_against`
-/// SUPPRESSES what a roster enrolls; `citation_debt_findings` refuses a roster row nothing
-/// enrolls; `planted_control_findings` reads the same trigger as the latter in the opposite
-/// direction. Each arm is a partial answer, individually honest.
-///
-/// SPLITTING A PAIR ACROSS SEPARATE CHECKS DOES NOT WEAKEN IT, IT DESTROYS IT — different jobs,
-/// cadences, or roster arguments all have that effect, usually for good job-granularity
-/// reasons. The receipt: one roster row with an empty field where its citation carries
-/// `NamedField { "price" }` desynchronized the arms — the suppression arm reported the citation
-/// as UNENROLLED DEBT while the staleness arm reported its row as SPENT, in one run. Both
-/// locally correct, both wrong. NEITHER COULD DETECT IT ALONE; the only observable is the two
-/// answers present together and disagreeing.
-///
-/// So the arms share this one entry point and subject set, and the desynchronization is
-/// asserted rather than left to a reader noticing two report lines:
-/// `a_roster_row_on_the_wrong_identity_desynchronizes_both_arms` plants the exact mismatch and
-/// requires BOTH findings, then repairs the row and requires NEITHER.
-///
-/// What a run OVER THIS REPOSITORY must answer: everything the index derives, plus the debt
-/// contract, whose subject universe is this corpus. This is what the required run and the
-/// standalone sweep call; nothing else should.
+/// A wrong identity must report both the unlisted citation and the spent
+/// row in the same run. A different part of the citation, even its field,
+/// changes the identity. Do not split these checks across separate runs.
 pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = duplicate_findings(index);
-    out.extend(import_member_findings(index));
-    // Source policy for the live corpus. Dedicated grammar fixtures and
-    // historical inputs still use the parser and its import-member checks.
+    let mut out = index_findings(
+        index,
+        &[
+            (
+                &PRE_EXISTING_CITATION_DEBT,
+                RosterCheck::Debt("PRE_EXISTING_CITATION_DEBT"),
+            ),
+            (
+                &FIXTURE_CARRIER_CITATION_EXEMPTIONS,
+                RosterCheck::Debt("FIXTURE_CARRIER_CITATION_EXEMPTIONS"),
+            ),
+            (&PLANTED_CONTROL_CITATIONS, RosterCheck::Control),
+            (&NEXT_RUNG_TRIGGER_CITATIONS, RosterCheck::Trigger),
+        ],
+    );
     for record in index.modules.values() {
         if import_syntax_specimen(&record.rel_path) {
             continue;
@@ -1790,25 +1112,6 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
             });
         }
     }
-    out.extend(cited_symbol_findings_against(
-        index,
-        &[
-            &PRE_EXISTING_CITATION_DEBT[..],
-            &PLANTED_CONTROL_CITATIONS[..],
-            &NEXT_RUNG_TRIGGER_CITATIONS[..],
-            &FIXTURE_CARRIER_CITATION_EXEMPTIONS[..],
-        ]
-        .concat()[..],
-    ));
-    out.extend(lens_authorship_findings(index));
-    out.extend(citation_debt_findings(index));
-    out.extend(citation_debt_findings_named(
-        index,
-        &FIXTURE_CARRIER_CITATION_EXEMPTIONS,
-        "FIXTURE_CARRIER_CITATION_EXEMPTIONS",
-    ));
-    out.extend(planted_control_findings(index));
-    out.extend(next_rung_trigger_citation_findings(index));
     out.sort();
     out
 }
@@ -1816,121 +1119,47 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
 /// A span's offset when it names the file the record came from; `None` otherwise, so a
 /// synthetic span renders as the path alone rather than as a fabricated `1:1`.
 fn span_offset_in(location: &SourceLocation, rel_path: &str) -> Option<i64> {
-    if location.file == rel_path
-        || location.file.ends_with(rel_path)
-        || rel_path.ends_with(&location.file)
-    {
-        Some(location.offset)
-    } else {
-        None
-    }
+    (location.file.ends_with(rel_path) || rel_path.ends_with(&location.file))
+        .then_some(location.offset)
 }
 
-/// Render one finding as a typed, LOCATED refusal line.
-///
-/// THE LOCATION IS THE AUTHORITY'S, not this module's. It used to do its own arithmetic here --
-/// `build_newline_index` then `byte_to_line_col`, then `format!("{}:{}:{}", path, lc.line, lc.col)`
-/// -- which is a SECOND renderer in host Rust, the exact fork this PR removes (gunbc.design_argument::earliest_unjustified_boundary: one
-/// authority owns the arithmetic AND the format). It now calls the function emitted from the seed's
-/// span authority, through the stream entry, so a file that lexes to nothing but trivia gets the
-/// authority's typed unlocated phrase naming its own file rather than a position the file does not
-/// have. The file is read only when a finding exists -- a finding is rare, and holding the corpus
-/// resident so a green run could render nothing is the cost shape this module exists to remove.
+/// An unlocated finding names only its path. For a known start, let the
+/// compiler distinguish missing source, trivia and a position in a token stream.
 pub fn render_finding(
     workspace: &std::path::Path,
     finding: &DeclarationIntegrityFinding,
 ) -> String {
-    let located = match finding.offset {
-        Some(offset) => match std::fs::read_to_string(workspace.join(&finding.rel_path)) {
+    let path = &finding.rel_path;
+    let located = if let Some(offset) = finding.offset {
+        let span = Rc::new(SourceSpan {
+            file: path.clone(),
+            start: offset,
+            end: offset,
+        });
+        match std::fs::read_to_string(workspace.join(path)) {
             Ok(content) => {
                 let tokens = crate::v1_compiler_tokenize::tokenize(
                     content.clone(),
-                    finding.rel_path.clone(),
+                    path.clone(),
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                 );
-                let index = crate::v1_std_core::build_newline_index(
-                    finding.rel_path.clone(),
-                    content.clone(),
-                );
-                let mut source_indices: im::HashMap<
-                    String,
-                    std::rc::Rc<crate::v1_std_core::NewlineIndex>,
-                > = im::HashMap::new();
-                source_indices.insert(finding.rel_path.clone(), index);
-                let span = crate::v1_std_core::SourceSpan {
-                    file: finding.rel_path.clone(),
-                    // A finding carries ONE offset: the site's start. End is the same boundary --
-                    // the renderer's start arm is what an author reads, and the authority, not this
-                    // number, decides whether a position exists at all.
-                    start: offset,
-                    end: offset,
-                };
-                // THE STREAM SAYS WHETHER THE FILE HAS ANY LEXEME; the authority says what that
-                // means, in its own words. This module never formats a position.
+                let index = crate::v1_std_core::build_newline_index(path.clone(), content);
                 crate::v1_compiler_tokenize::render_span_location_in_stream(
-                    std::rc::Rc::new(span),
+                    span,
                     tokens,
-                    std::rc::Rc::new(source_indices),
+                    Rc::new(im::hashmap! { path.clone() => index }),
                 )
             }
-            // THE FILE COULD NOT BE READ, so there is genuinely no source index for it. That is
-            // the authority's `NoSourceIndex` cause, and it renders as
-            // `<path>: (no position: no source index for this file)` -- typed, and it keeps the
-            // file name. Not a bare path (which reads as a location with the position missing) and
-            // not a `1:1`.
-            Err(_) => crate::v1_std_core::render_span_location(
-                std::rc::Rc::new(crate::v1_std_core::SourceSpan {
-                    file: finding.rel_path.clone(),
-                    start: offset,
-                    end: offset,
-                }),
-                std::rc::Rc::new(im::HashMap::new()),
-            ),
-        },
-        // NO OFFSET AT ALL: this finding carries no site, so there is no position to render and
-        // nothing to dress one up from. The path alone, as before -- it carries no digit-after-colon
-        // run, so it does not read as a location.
-        None => finding.rel_path.clone(),
+            Err(_) => crate::v1_std_core::render_span_location(span, Rc::default()),
+        }
+    } else {
+        path.clone()
     };
     format!(
         "{} {}: {}",
         integrity_kind_label(&finding.kind),
         located,
         finding.message
-    )
-}
-
-/// Every citation SITE in the corpus that currently refuses, as owned identities.
-///
-/// ONE SET, BOTH INVERSE ARMS. The debt arm and the planted-control arm read it in opposite
-/// directions and must read the SAME subject set — two separately-built sets are the easiest
-/// way to reintroduce the desynchronization receipt on `corpus_findings`.
-fn refusing_sites(index: &DeclarationIndex) -> BTreeSet<(String, String, String, String, String)> {
-    let mut out = BTreeSet::new();
-    for record in index.modules.values() {
-        for cited in &record.cited {
-            if citation_resolution_refusal(index, record, cited).is_some() {
-                let (a, b, c, d, e) = citation_site(&record.module_path, cited);
-                out.insert((
-                    a.to_string(),
-                    b.to_string(),
-                    c.to_string(),
-                    d.to_string(),
-                    e.to_string(),
-                ));
-            }
-        }
-    }
-    out
-}
-
-fn site_owned(row: &(&str, &str, &str, &str, &str)) -> (String, String, String, String, String) {
-    (
-        row.0.to_string(),
-        row.1.to_string(),
-        row.2.to_string(),
-        row.3.to_string(),
-        row.4.to_string(),
     )
 }
 
@@ -2097,15 +1326,6 @@ mod import_binding_authority_tests {
             CallTargetIdentity::CallableTargetUndetermined => ObservedTarget::TargetUndetermined,
         }
     }
-
-    /// The builtin-rival subjects. `string_length` is a real builtin, so a bare call to it can
-    /// reach `builtin_callable_candidates` -- which is what makes the third visibility state
-    /// observable at all.
-    const ENTRY_BUILTIN_NO_IMPORTS: &str =
-        "module cut.entry\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
-    const ENTRY_BUILTIN_UNLISTED: &str = "module cut.entry\n\nimport cut.c { cut_unrelated_marker }\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
-    const ENTRY_BUILTIN_UNLISTED_WITH_RIVAL: &str = "module cut.entry\n\nimport cut.c { cut_unrelated_marker }\n\nfn string_length(cut_s: String) -> Int { 7 }\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
-    const ENTRY_BUILTIN_RIVAL_NO_IMPORTS: &str = "module cut.entry\n\nfn string_length(cut_s: String) -> Int { 7 }\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
 
     const ENTRY_IMPORTS_A: &str = "module cut.entry\n\nimport cut.a { cut_probe }\n\nfn cut_use() -> Int { cut_probe(cut_v: 1) }\n";
     const ENTRY_IMPORTS_B: &str = "module cut.entry\n\nimport cut.b { cut_probe }\n\nfn cut_use() -> Int { cut_probe(cut_v: 1) }\n";

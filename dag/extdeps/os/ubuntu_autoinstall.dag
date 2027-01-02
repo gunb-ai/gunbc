@@ -37,18 +37,21 @@ type AutoinstallDirectLayoutTarget
   | MatchedDisk { pin: AutoinstallDiskPin }
 
 type AutoinstallDiskPin sole_constructor {
-  serial: extdeps.storage.device_identification.DeviceIdentificationToken
+  serial: extdeps.storage.installer_disk_serial.InstallerDiskSerial
   model: std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken>
 }
 
 fn admit_autoinstall_disk_pin(
-  serial: extdeps.storage.device_identification.DeviceIdentificationToken,
+  serial: extdeps.storage.installer_disk_serial.InstallerDiskSerial,
   model: std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken>,
-) -> AutoinstallDiskPin {
+) -> AutoinstallDiskPin
+  admit_callers: [
+    decl_ref(module_path: "gunbc.provisioning.install_target_disk", decl_name: "admit_install_target_disk"),
+  ] {
   AutoinstallDiskPin { serial: serial, model: model }
 }
 
-fn autoinstall_disk_pin_serial(pin: AutoinstallDiskPin) -> extdeps.storage.device_identification.DeviceIdentificationToken {
+fn autoinstall_disk_pin_serial(pin: AutoinstallDiskPin) -> extdeps.storage.installer_disk_serial.InstallerDiskSerial {
   match pin { AutoinstallDiskPin { serial: serial, model: _ } => serial }
 }
 
@@ -86,15 +89,19 @@ type AutoinstallIdentityPosture
   | UserDataOnly { users: std.types.List<CloudInitUserEntry> }
 
 fn autoinstall_identity_of(payload: UbuntuAutoinstallPayload) -> std.optional.Optional<AutoinstallIdentity> {
-  match payload.identity_posture {
+  match payload.document.identity_posture {
     WithIdentity { identity: id, user_data: _ } => std.optional.Present { value: id }
     UserDataOnly { users: _ } => std.optional.Absent
   }
 }
 
 type UbuntuAutoinstallPayload {
-  autoinstall_version: Int
   delivery: AutoinstallDeliveryMethod
+  document: UbuntuAutoinstallDocument
+}
+
+type UbuntuAutoinstallDocument {
+  autoinstall_version: Int
   fully_automated: Bool
   target_distribution: std.os.types.UbuntuDistribution
   identity_posture: AutoinstallIdentityPosture

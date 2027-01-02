@@ -1,0 +1,207 @@
+module test.claim.runner.runner_stored_receipt_machine_identity_witness
+
+
+fn drawn_pair_row(slot: String, first: String, last: String, entropy: Int) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.DrawnHumanName {
+      name: gunbc.hostname_allocation.FirstLast { first: first as extdeps.dns.domain_name.DnsLabel, last: last as extdeps.dns.domain_name.DnsLabel },
+      draw: gunbc.hostname_allocation.HumanNameDraw { entropy: entropy },
+    },
+    next_name: std.optional.Absent,
+  }
+}
+
+fn session_document(host_word: String) -> String {
+  join(
+    ["runner_user_session_converge host=", host_word, " job_user=ghrunner probed_at=2026-10-28T00:00:00Z\n",
+     "enable_linger=ok\nlinger=yes\nuser_manager=answered\n"],
+    "",
+  )
+}
+
+test fn a_record_written_under_the_earlier_name_is_read_as_the_machines_identity() -> Bool {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "srv4")) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
+      r.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
+        && gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_names_host(receipt: r, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  }
+}
+
+test fn a_record_written_under_todays_identity_is_read_the_same_way() -> Bool {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "host-ab7230")) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
+      r.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  }
+}
+
+test fn a_record_naming_a_stranger_is_refused_and_names_the_stranger() -> Bool {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "totch")) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: c } =>
+      match c {
+        gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: gunbc.hostname_allocation.ObservedHostUnknown { observed: o } } =>
+          o == "totch"
+            && gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_parse_refusal_reason(cause: c)
+                == "[totch] is no host's identity, allocated hostname, or shorter form of its drawn name; a spelling is a name and is never a HostIdentity"
+        _ => false
+      }
+  }
+}
+
+test fn a_record_naming_nothing_is_refused_as_unnamed() -> Bool {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "")) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: gunbc.hostname_allocation.ObservedHostUnnamed { observed: o } } } =>
+      o == ""
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  }
+}
+
+test fn an_ambiguous_word_is_refused_by_the_modules_own_cause_and_said_in_full() -> Bool {
+  let roster = [
+    test.claim.runner.runner_stored_receipt_machine_identity_witness.drawn_pair_row(slot: "host-ada-smith", first: "ada", last: "smith", entropy: 707054856316),
+    test.claim.runner.runner_stored_receipt_machine_identity_witness.drawn_pair_row(slot: "host-ada-jones", first: "ada", last: "jones", entropy: 707054856317),
+  ]
+  match gunbc.hostname_allocation.observed_host_identity_in(allocations: roster, observed: "ada") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
+      match r {
+        gunbc.hostname_allocation.ObservedHostAmbiguous { observed: o, candidates: c } =>
+          o == "ada"
+            && c.length() == 2
+            && gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_parse_refusal_reason(
+                 cause: gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: r },
+               )
+               == "[ada] answers to more than one host (ada-smith, ada-jones); a shorter form selects a host only when exactly one answers to it"
+        gunbc.hostname_allocation.ObservedHostUnnamed { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostUnknown { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostRegistryRefused { key: _ } => false
+      }
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
+  }
+}
+
+test fn a_doubled_registry_is_refused_by_the_modules_own_cause_and_said_in_full() -> Bool {
+  let roster = [
+    test.claim.runner.runner_stored_receipt_machine_identity_witness.drawn_pair_row(slot: "host-ada-smith", first: "ada", last: "smith", entropy: 707054856316),
+    test.claim.runner.runner_stored_receipt_machine_identity_witness.drawn_pair_row(slot: "host-ada-smith", first: "grace", last: "hopper", entropy: 707054856318),
+  ]
+  match gunbc.hostname_allocation.observed_host_identity_in(allocations: roster, observed: "ada") {
+    gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } =>
+      match r {
+        gunbc.hostname_allocation.ObservedHostRegistryRefused { key: k } =>
+          k == "host-ada-smith"
+            && gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_parse_refusal_reason(
+                 cause: gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: r },
+               )
+               == "[host-ada-smith] is claimed by more than one machine in the fleet registry; the registry admits no host until that is repaired, so nothing here can be resolved"
+        gunbc.hostname_allocation.ObservedHostUnnamed { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostUnknown { observed: _ } => false
+        gunbc.hostname_allocation.ObservedHostAmbiguous { observed: _, candidates: _ } => false
+      }
+    gunbc.hostname_allocation.ObservedHostIdentityResolved { host: _ } => false
+  }
+}
+
+test fn a_record_of_another_machine_is_refused_by_the_comparison_not_the_parser() -> Bool {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "srv2")) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
+      r.host == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+        && !gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_names_host(receipt: r, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  }
+}
+
+test fn a_record_missing_the_linger_line_names_the_line_it_is_missing() -> Bool {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(
+    text: "runner_user_session_converge host=srv4 job_user=ghrunner probed_at=2026-10-28T00:00:00Z\nenable_linger=ok\nuser_manager=answered\n") {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.LingerLineAbsent } => true
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  }
+}
+
+test fn a_record_stating_the_linger_line_twice_names_the_repetition() -> Bool {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(
+    text: concat(test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "srv4"), "linger=no\n")) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.LingerLineRepeated } => true
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  }
+}
+
+
+test fn a_record_naming_two_machines_in_its_header_is_refused_by_the_repetition() -> Bool {
+  (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(
+    text: "runner_user_session_converge host=srv1 host=srv2 job_user=ghrunner probed_at=2026-10-28T00:00:00Z\nenable_linger=ok\nlinger=yes\nuser_manager=answered\n") {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostWordRepeated } =>
+      gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_parse_refusal_reason(cause: gunbc.runner.runner_user_session_receipt.HostWordRepeated)
+        == "the converge receipt header names its host more than once"
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: _ } => false
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+  })
+    && (match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(
+      text: test.claim.runner.runner_stored_receipt_machine_identity_witness.session_document(host_word: "srv4")) {
+      gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } =>
+        r.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
+      gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: _ } => false
+    })
+}
+
+test fn a_network_record_naming_a_stranger_machine_is_refused_with_the_resolvers_sentence() -> Bool {
+  match gunbc.runner.runner_microvm_network.parse_converged_slot_network(
+    text: test.claim.runner.runner_stored_receipt_machine_identity_witness.network_wire(host_word: "totch"),
+    candidates: [],
+  ) {
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } =>
+      cause as String
+        == "[totch] is no host's identity, allocated hostname, or shorter form of its drawn name; a spelling is a name and is never a HostIdentity"
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: _ } => false
+  }
+}
+
+test fn a_network_record_naming_a_real_machine_is_read_through_todays_identity() -> Bool {
+  match gunbc.runner.runner_microvm_network.parse_converged_slot_network(
+    text: test.claim.runner.runner_stored_receipt_machine_identity_witness.network_wire(host_word: "srv2"),
+    candidates: [],
+  ) {
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: _ } => false
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: r } =>
+      r.host == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+  }
+}
+
+test fn a_network_record_naming_two_machines_is_refused_for_naming_its_host_twice() -> Bool {
+  (match gunbc.runner.runner_microvm_network.parse_converged_slot_network(
+    text: concat(test.claim.runner.runner_stored_receipt_machine_identity_witness.network_wire(host_word: "srv2"), "host=srv1\n"),
+    candidates: [],
+  ) {
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } =>
+      cause as String == "the receipt names its host more than once"
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: _ } => false
+  })
+    && (match gunbc.runner.runner_microvm_network.parse_converged_slot_network(
+      text: test.claim.runner.runner_stored_receipt_machine_identity_witness.network_wire(host_word: "srv2"),
+      candidates: [],
+    ) {
+      gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: _ } => false
+      gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: r } =>
+        r.host == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+    })
+}
+
+fn network_wire(host_word: String) -> String {
+  join([
+    "gunbc.converged_slot_network.v1\n",
+    "host=", host_word, "\n",
+    "generation=gen-2026-10-28\n",
+    "nft_digest=da7a00c54f267b39227a02557ebef28c90282376673cef9c78784caca7479099\n",
+    "helper_auto=absent_from_kernel:6.8.0-138-generic\n",
+    "helper_nft=counted:0\n",
+    "helper_xtables=counted:0\n",
+    "helper_userspace=counted:0\n",
+    "helper_expectations=counted:0\n",
+  ], "")
+}

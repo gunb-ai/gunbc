@@ -1,0 +1,62 @@
+module test.claim.live_deploy.piece_acceptor_unit_witness
+
+
+fn lab() -> gunbc.live_deploy.spec.DeploymentSpec { test.claim.live_deploy.live_deploy_apply_plan_witness.lab_spec() }
+
+fn live() -> gunbc.live_deploy.spec.DeploymentSpec { gunbc.live_deploy.desired.deployment_spec_srv1() }
+
+fn steps(spec: gunbc.live_deploy.spec.DeploymentSpec, mode: gunbc.roadmap.piece_switch.Mode) -> std.types.List<String> {
+  let standing = gunbc.live_deploy.piece_acceptor_unit.standing(spec: spec, mode: mode)
+  map(concat(gunbc.live_deploy.apply_legs.apply_piece_acceptor_unit_legs(spec: spec, standing: standing), gunbc.live_deploy.apply_legs.apply_piece_acceptor_switch_legs(spec: spec, standing: standing)), l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l))
+}
+
+test fn only_the_lab_runs_it_and_only_while_acceptance_is_on() -> Bool {
+  steps(spec: lab(), mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts) == ["piece-acceptor-unit", "piece-acceptor-timer", "piece-acceptor-timer-enable", "piece-acceptor-timer-restart"]
+    && all(steps(spec: lab(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides), s => s == "piece-acceptor-timer-retire") && count(steps(spec: lab(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)) > 0
+    && count(steps(spec: live(), mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts)) == 0
+}
+
+test fn each_pass_starts_from_current_main() -> Bool {
+  let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.piece_acceptor_unit.service_file(spec: lab()))
+  let source = gunbc.live_deploy.piece_acceptor_unit.source_root(spec: lab())
+  let runs = filter(lines, l => starts_with(s: l, prefix: "ExecStart"))
+  let last_three = map(runs.skip(n: count(runs) - 3), l => l)
+  match last_three {
+    std.algebra.Cons { head: fetch, tail: rest } => fetch == join(["ExecStartPre=/usr/bin/git -C ", source, " fetch --quiet origin +refs/heads/main:refs/remotes/origin/main"], "")
+      && match rest {
+        std.algebra.Cons { head: checkout, tail: run } => checkout == join(["ExecStartPre=/usr/bin/git -C ", source, " checkout --quiet --force --detach refs/remotes/origin/main"], "")
+          && all(run, l => starts_with(s: l, prefix: join(["ExecStart=/usr/bin/env -C ", source, " "], "")) && std.algebra.string_contains(s: l, pattern: "--entry dag/gunbc/roadmap/piece_loop_cli.dag --function once"))
+        std.algebra.Empty => false
+      }
+    std.algebra.Empty => false
+  }
+}
+
+test fn the_timer_starts_the_service_again_after_each_pass() -> Bool {
+  let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: gunbc.live_deploy.piece_acceptor_unit.timer_file(spec: lab()))
+  let has = text => any(lines, l => l == text)
+  has(concat("Unit=", gunbc.live_deploy.spec.deployment_piece_acceptor_unit_name(names: lab().names) as String)) && any(lines, l => starts_with(s: l, prefix: "OnUnitInactiveSec=")) && has("WantedBy=timers.target")
+}
+
+fn row() -> gunbc.live_deploy.desired.DesiredDeployment { gunbc.live_deploy.desired.srv1_lab_desired_deployment() }
+
+fn move_steps(of: gunbc.live_deploy.desired.DesiredDeployment, mode: gunbc.roadmap.piece_switch.Mode) -> std.types.List<String> {
+  map(gunbc.live_deploy.instance_release_move.instance_move_acceptor_legs(row: of, mode: mode), l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l))
+}
+
+test fn the_real_lab_move_installs_and_removes_the_timer() -> Bool {
+  let off = move_steps(of: row(), mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
+  move_steps(of: row(), mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts) == ["piece-acceptor-unit", "piece-acceptor-timer", "move-daemon-reload", "piece-acceptor-timer-enable", "piece-acceptor-timer-restart"]
+    && count(filter(off, s => s == "piece-acceptor-timer-retire")) == 4 && count(off) == 5
+    && move_steps(of: gunbc.live_deploy.desired.srv2_deploy_desired_deployment(), mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts) == []
+}
+
+test fn a_confirm_leaves_the_acceptor_timer_to_its_legs_a_recovery_resumes_it_and_neither_waits_for_a_pass() -> Bool {
+  let timer = gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: row().names) as String
+  let service = gunbc.live_deploy.spec.deployment_piece_acceptor_unit_name(names: row().names) as String
+  let units = ["other.timer", timer, "retired.timer"]
+  gunbc.live_deploy.instance_release_move.instance_move_resumable(row: row(), kept: ["other.timer", timer], units: units, route: gunbc.live_deploy.instance_release_move.ResumeConfirming) == ["other.timer"]
+    && gunbc.live_deploy.instance_release_move.instance_move_resumable(row: row(), kept: ["other.timer", timer], units: units, route: gunbc.live_deploy.instance_release_move.ResumeRecovering) == ["other.timer", timer]
+    && gunbc.live_deploy.instance_release_move.instance_move_resumable(row: row(), kept: ["other.timer"], units: units, route: gunbc.live_deploy.instance_release_move.ResumeRecovering) == ["other.timer"]
+    && any(gunbc.live_deploy.instance_release_move.instance_move_excluded_units(row: row()), u => u == service)
+}

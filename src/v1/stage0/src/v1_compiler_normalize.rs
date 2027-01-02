@@ -4,11 +4,7 @@
 pub use crate::v1_compiler_resolve::{ModuleGraph, ResolvedModule};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CompilerDiagnostic::*;
-use crate::v1_std_core::Connective::*;
 pub use crate::v1_std_core::{CompilerDiagnostic, Connective, ErrorNode, NewlineIndex, Node};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -92,36 +88,28 @@ pub fn check_bare_containers(
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let self_diags =
             container_diagnostics_at(n.clone(), module_name.clone(), source_indices.clone());
-        let child_diags = Rc::new({
-            let mut __result = Vec::new();
-            for c in n.children.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        c.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let param_diags = Rc::new({
-            let mut __result = Vec::new();
-            for p in n.params.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        p.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
+        let child_diags = Rc::new(
+            n.children
+                .clone()
+                .iter()
+                .cloned()
+                .map(|c| {
+                    check_bare_containers(c.clone(), module_name.clone(), source_indices.clone())
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
+        let param_diags = Rc::new(
+            n.params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| {
+                    check_bare_containers(p.clone(), module_name.clone(), source_indices.clone())
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
         let type_ann_diags = match n.type_annotation.clone() {
             Some(ta) => {
                 check_bare_containers(ta.clone(), module_name.clone(), source_indices.clone())
@@ -151,39 +139,30 @@ pub fn check_bare_containers(
                 std::option::Option::None => Rc::new(vec![]),
             }
         };
-        let uses_diags = Rc::new({
-            let mut __result = Vec::new();
-            for u in n.uses.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        u.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let prop_diags = Rc::new({
-            let mut __result = Vec::new();
-            for p in n.properties.clone().iter().cloned() {
-                __result.extend(
-                    (*check_bare_containers(
-                        p.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        Rc::new({
-            let mut __result = Vec::new();
-            for d in Rc::new(vec![
+        let uses_diags = Rc::new(
+            n.uses
+                .clone()
+                .iter()
+                .cloned()
+                .map(|u| {
+                    check_bare_containers(u.clone(), module_name.clone(), source_indices.clone())
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
+        let prop_diags = Rc::new(
+            n.properties
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| {
+                    check_bare_containers(p.clone(), module_name.clone(), source_indices.clone())
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
+        Rc::new(
+            Rc::new(vec![
                 self_diags.clone(),
                 child_diags.clone(),
                 param_diags.clone(),
@@ -195,11 +174,10 @@ pub fn check_bare_containers(
             ])
             .iter()
             .cloned()
-            {
-                __result.extend((*d.clone()).iter().cloned());
-            }
-            __result
-        })
+            .map(|d| d.clone())
+            .flat_map(v1_rt::take_owned)
+            .collect::<Vec<_>>(),
+        )
     })
 }
 
@@ -210,24 +188,16 @@ pub fn normalize_module_diagnostics(
     {
         let module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone());
-        Rc::new({
-            let mut __result = Vec::new();
-            for item in crate::v1_std_core::module_items(m.module.clone())
+        Rc::new(
+            crate::v1_std_core::module_items(m.module.clone())
                 .iter()
                 .cloned()
-            {
-                __result.extend(
-                    (*check_bare_containers(
-                        item.clone(),
-                        module_name.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        })
+                .map(|item| {
+                    check_bare_containers(item.clone(), module_name.clone(), source_indices.clone())
+                })
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -236,17 +206,16 @@ pub fn normalize_graph(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<NormalizeResult> {
     {
-        let diags = Rc::new({
-            let mut __result = Vec::new();
-            for m in graph.modules.clone().iter().cloned() {
-                __result.extend(
-                    (*normalize_module_diagnostics(m.clone(), source_indices.clone()))
-                        .iter()
-                        .cloned(),
-                );
-            }
-            __result
-        });
+        let diags = Rc::new(
+            graph
+                .modules
+                .clone()
+                .iter()
+                .cloned()
+                .map(|m| normalize_module_diagnostics(m.clone(), source_indices.clone()))
+                .flat_map(v1_rt::take_owned)
+                .collect::<Vec<_>>(),
+        );
         Rc::new(NormalizeResult {
             graph: graph.clone(),
             diagnostics: diags.clone(),

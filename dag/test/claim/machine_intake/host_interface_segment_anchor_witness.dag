@@ -51,4 +51,31 @@ test fn a_matching_segment_beside_an_unjudged_one_is_refused_with_its_cause() ->
   }
 }
 
+data plus_signed_prefix_segment: product.network_topology.NetworkSegment = product.network_topology.NetworkSegment { cidr: "192.168.1.0/+1", gateway: none, locality: product.network_topology.Lan }
+
+data minus_zero_prefix_segment: product.network_topology.NetworkSegment = product.network_topology.NetworkSegment { cidr: "192.168.1.0/-0", gateway: none, locality: product.network_topology.Lan }
+
+data ordinary_prefix_segment: product.network_topology.NetworkSegment = product.network_topology.NetworkSegment { cidr: "192.168.1.0/24", gateway: none, locality: product.network_topology.Lan }
+
+test fn a_plus_signed_cidr_prefix_is_unjudged_with_its_cause() -> Bool {
+  match gunbc.site_segment_anchor.judge_address_in_segment(address: extdeps.network.ipv4.Ipv4Address { octet1: 192, octet2: 168, octet3: 1, octet4: 10 }, segment: plus_signed_prefix_segment) {
+    gunbc.site_segment_anchor.SegmentUnjudged { cidr: _, cause: gunbc.site_segment_anchor.CidrPrefixNotInteger } => true
+    _ => false
+  }
+}
+
+test fn a_minus_zero_cidr_prefix_is_unjudged_with_its_cause() -> Bool {
+  match gunbc.site_segment_anchor.judge_address_in_segment(address: extdeps.network.ipv4.Ipv4Address { octet1: 192, octet2: 168, octet3: 1, octet4: 10 }, segment: minus_zero_prefix_segment) {
+    gunbc.site_segment_anchor.SegmentUnjudged { cidr: _, cause: gunbc.site_segment_anchor.CidrPrefixNotInteger } => true
+    _ => false
+  }
+}
+
+test fn an_ordinary_cidr_prefix_still_judges_the_address_inside() -> Bool {
+  match gunbc.site_segment_anchor.judge_address_in_segment(address: extdeps.network.ipv4.Ipv4Address { octet1: 192, octet2: 168, octet3: 1, octet4: 10 }, segment: ordinary_prefix_segment) {
+    gunbc.site_segment_anchor.AddressInSegment => true
+    _ => false
+  }
+}
+
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly

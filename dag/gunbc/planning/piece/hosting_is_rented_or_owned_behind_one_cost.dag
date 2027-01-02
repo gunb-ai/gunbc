@@ -1,0 +1,22 @@
+module gunbc.planning.piece.hosting_is_rented_or_owned_behind_one_cost
+
+
+data hosting_is_rented_or_owned_behind_one_cost_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.hosting_supply_witness")
+
+data hosting_is_rented_or_owned_behind_one_cost: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "hosting-is-rented-or-owned-behind-one-cost"),
+  identity: gunbc.planning.piece.minted(s: "rn_4RRYY39QG8JY8NNBF57FV0BRRD"),
+  owner: gunbc.planning.piece.ModelOwner,
+  name: "Hosting is rented or owned behind one cost, and an owned card pays it",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.new_module(path: "gunbc.hosting_supply")),
+    gunbc.planning.piece.creates(module_path: hosting_is_rented_or_owned_behind_one_cost_witness_module),
+    gunbc.planning.piece.changes(module_path: "product.fabric.serving_recipe", decl_name: "serving_card_hourly"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.an_equipment_site_is_priced_layer_by_layer.an_equipment_site_is_priced_layer_by_layer.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: hosting_is_rented_or_owned_behind_one_cost_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fabric.serving_recipe_witness", anchor: "an_owned_card_pays_for_its_hosting"),
+  ],
+}

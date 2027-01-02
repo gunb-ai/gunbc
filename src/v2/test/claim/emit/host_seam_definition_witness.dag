@@ -1,0 +1,273 @@
+module v2.test.claim.emit.host_seam_definition_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type SeamEmissionVerdict
+  = SeamEmitted { text: String }
+  | SeamRefused { reason: v2.std.node.Symbol, locus: String }
+  | SeamClosureRefused { reason: v2.std.node.Symbol, locus: String }
+
+fn seam_locus() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^seam_row_locus } }, children: [])
+}
+
+fn seam_emission_of(source: String, entry_dotted: String, target: v2.std.compilers.target_model.TargetModel) -> v2.compiler.self_host.closure_emission.ClosureEmissionLocated {
+  v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
+    ingest: [
+      v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^seam_row_read, file_path: "src/v2/test/fixture/host_seam_definition/entry.dag" },
+        compilation_unit: ^seam_row_read,
+        source_root: v2.std.cross_tree.import_model.DagTree
+      }
+    ],
+    entry: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: entry_dotted),
+    entry_locus: v2.test.claim.emit.host_seam_definition_witness.seam_locus(),
+    target: target
+  )
+}
+
+fn seam_verdict_of(source: String, entry_dotted: String, target: v2.std.compilers.target_model.TargetModel) -> v2.test.claim.emit.host_seam_definition_witness.SeamEmissionVerdict {
+  let e = v2.test.claim.emit.host_seam_definition_witness.seam_emission_of(source: source, entry_dotted: entry_dotted, target: target)
+  match e.outcome {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.test.claim.emit.host_seam_definition_witness.SeamClosureRefused {
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        locus: v2.std.lens_verdict.lens_verdict_diagnostic_locus_text_in_spans(d: v2.std.diagnostic.diagnostics_fatal(d: d), index: e.spans)
+      }
+    v2.std.diagnostic.Accepted { value: ce, diagnostics: _ } =>
+      match first(ce.modules) {
+        std.optional.Absent => v2.test.claim.emit.host_seam_definition_witness.SeamClosureRefused { reason: ^seam_row_no_member, locus: "" }
+        std.optional.Present { value: v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: _, text: t, references: _ } } => v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t }
+        std.optional.Present { value: v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: _, diagnostics: d } } =>
+          v2.test.claim.emit.host_seam_definition_witness.SeamRefused {
+            reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+            locus: v2.std.lens_verdict.lens_verdict_diagnostic_locus_text_in_spans(d: v2.std.diagnostic.diagnostics_fatal(d: d), index: e.spans)
+          }
+      }
+  }
+}
+
+fn seam_target() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.rust.rust_target_model()
+}
+
+fn seam_rows_without_stop() -> v2.std.compilers.target_model.ProducedDeclRenderRows {
+  let base = v2.extdeps.languages.rust.rust_produced_decl_render_rows
+  v2.std.compilers.target_model.ProducedDeclRenderRows {
+    signature: base.signature,
+    param_layout: base.param_layout,
+    param_separator: base.param_separator,
+    type_ref_token_class: base.type_ref_token_class,
+    block_close: base.block_close,
+    block_evaluation_mode: base.block_evaluation_mode,
+    function_type_realizations: base.function_type_realizations,
+    host_seam_stop_body: []
+  }
+}
+
+fn seam_target_without_stop_row() -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.rust.rust_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: base.primitive_realizations,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclWired {
+      render_rows: v2.test.claim.emit.host_seam_definition_witness.seam_rows_without_stop(),
+      scaffold_relation_rule_name: match base.produced_decl_support {
+        v2.std.compilers.target_model.ProducedDeclWired { render_rows: _, scaffold_relation_rule_name: r, scaffold_base_row: _ } => r
+        v2.std.compilers.target_model.ProducedDeclUnwired => ^seam_row_unwired_rule
+      },
+      scaffold_base_row: match base.produced_decl_support {
+        v2.std.compilers.target_model.ProducedDeclWired { render_rows: _, scaffold_relation_rule_name: _, scaffold_base_row: b } => b
+        v2.std.compilers.target_model.ProducedDeclUnwired => v2.std.compilers.target_model.target_model_type_atom_node(identity: ^seam_row_base_row)
+      }
+    },
+    bundle: base.bundle,
+    lex: base.lex,
+    binding_spellings: base.binding_spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row
+  }
+}
+
+fn seam_target_ambiguous() -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.rust.rust_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsWired {
+      rows: concat(
+        v2.extdeps.languages.rust.rust_primitive_realization_rows(),
+        [
+          v2.std.compilers.target_model.TargetPrimitiveRealization {
+            primitive: v2.std.primitive_contract_ref.primitive_contract_declaration_ref(head: ^string_length),
+            form: v2.std.compilers.target_model.PrimitiveFreeCall { callee: ^string_length },
+            arguments: [
+              v2.std.compilers.target_model.TargetPrimitiveArgument {
+                passing: v2.std.compilers.target_model.PrimitivePassBySharedReference { prefix_token: ^rust_token_amp }
+              }
+            ],
+            result: v2.std.compilers.target_model.PrimitiveResultAsReturned
+          }
+        ]
+      )
+    },
+    produced_decl_support: base.produced_decl_support,
+    bundle: base.bundle,
+    lex: base.lex,
+    binding_spellings: base.binding_spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row
+  }
+}
+
+fn seam_trim_source() -> String {
+  "module std.algebra\n\nfn trim(s: String) -> String { trim(s) }\n"
+}
+
+fn seam_ordinary_trim_source() -> String {
+  "module v2.test.seam_row_control\n\nfn trim(s: String) -> String { s }\n\nfn use_trim(s: String) -> String { trim(s) }\n"
+}
+
+fn seam_ordinary_recursion_source() -> String {
+  "module v2.test.seam_row_control\n\nfn loop_back(s: String) -> String { loop_back(s) }\n"
+}
+
+fn seam_call_source() -> String {
+  "module std.algebra\n\nfn use_trim(s: String) -> String { trim(s) }\n\nfn trim(s: String) -> String { trim(s) }\n"
+}
+
+fn seam_value_source() -> String {
+  "module std.algebra\n\nfn trim(s: String) -> String { trim(s) }\n\nfn give_trim() -> fn(String) -> String { trim }\n"
+}
+
+fn seam_host_text_source() -> String {
+  "module std.host_text\n\nfn string_length(s: String) -> Int { string_length(s) }\n"
+}
+
+fn seam_host_text_call_source() -> String {
+  "module std.host_text\n\nfn use_len(s: String) -> Int { string_length(s) }\n\nfn string_length(s: String) -> Int { string_length(s) }\n"
+}
+
+test fn the_ordinary_rust_target_writes_the_stop_for_an_unrealized_seam() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_trim_source(), entry_dotted: "std.algebra", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["pub fn trim(s: String) -> String { panic!(\"std.algebra.trim has no realization in this target\") }", "\n\n"], "")
+    _ => false
+  }
+}
+
+test fn the_stop_holds_no_call_of_the_seam() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_trim_source(), entry_dotted: "std.algebra", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => !(std.algebra.string_contains(s: t, pattern: "trim(s)"))
+    _ => false
+  }
+}
+
+test fn a_call_of_an_unrealized_seam_is_refused_at_its_place() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_call_source(), entry_dotted: "std.algebra", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^translate_reason_callable_callee_host_seam_unrealized && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "55", end: "59")
+    _ => false
+  }
+}
+
+test fn a_seam_handed_on_as_a_value_is_refused_never_written() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_value_source(), entry_dotted: "std.algebra", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^emit_declaration_reference_not_nullary_coproduct_arm && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "103", end: "107")
+    v2.test.claim.emit.host_seam_definition_witness.SeamClosureRefused { reason: _, locus: _ } => false
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: _ } => false
+  }
+}
+
+test fn a_target_without_the_stop_row_refuses_the_seam_definition_with_a_place() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_trim_source(), entry_dotted: "std.algebra", target: v2.test.claim.emit.host_seam_definition_witness.seam_target_without_stop_row()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^emit_module_member_host_seam_stop_row_absent && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "20", end: "22")
+    _ => false
+  }
+}
+
+test fn a_seam_whose_primitive_has_a_row_on_the_target_refuses_by_its_own_name() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_host_text_source(), entry_dotted: "std.host_text", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^emit_module_member_host_seam_wired_not_realized && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "22", end: "24")
+    _ => false
+  }
+}
+
+test fn a_call_of_a_seam_whose_primitive_has_a_row_is_refused_by_its_own_name() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_host_text_call_source(), entry_dotted: "std.host_text", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^translate_reason_callable_callee_host_seam_realized_not_writable && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "53", end: "66")
+    _ => false
+  }
+}
+
+test fn two_rows_for_one_primitive_refuse_the_seam_definition_by_their_own_name() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_host_text_source(), entry_dotted: "std.host_text", target: v2.test.claim.emit.host_seam_definition_witness.seam_target_ambiguous()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^emit_module_member_host_seam_realization_ambiguous && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "22", end: "24")
+    _ => false
+  }
+}
+
+test fn an_ordinary_function_of_the_same_short_name_in_another_module_is_written_as_before() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_ordinary_trim_source(), entry_dotted: "v2.test.seam_row_control", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["pub fn trim(s: String) -> String { s }", "\n\n", "pub fn use_trim(s: String) -> String { trim(s) }", "\n\n"], "")
+    _ => false
+  }
+}
+
+test fn an_ordinary_recursive_function_is_written_as_before() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_ordinary_recursion_source(), entry_dotted: "v2.test.seam_row_control", target: v2.test.claim.emit.host_seam_definition_witness.seam_target()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamEmitted { text: t } => t == join(["pub fn loop_back(s: String) -> String { loop_back(s) }", "\n\n"], "")
+    _ => false
+  }
+}
+
+fn seam_locus_at(l: String, cu: String, start: String, end: String) -> Bool {
+  let head = concat(concat(cu, " bytes "), concat(start, concat("..", end)))
+  std.algebra.string_contains(s: l, pattern: head) && std.algebra.fold_list(xs: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], empty: true, cons: fn(acc, d) { acc && !std.algebra.string_contains(s: l, pattern: concat(head, d)) })
+}
+
+test fn a_call_of_the_seam_with_two_rows_for_one_primitive_is_refused_by_its_own_name() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_verdict_of(source: v2.test.claim.emit.host_seam_definition_witness.seam_host_text_call_source(), entry_dotted: "std.host_text", target: v2.test.claim.emit.host_seam_definition_witness.seam_target_ambiguous()) {
+    v2.test.claim.emit.host_seam_definition_witness.SeamRefused { reason: r, locus: l } => r == ^translate_reason_callable_callee_host_seam_realization_ambiguous && v2.test.claim.emit.host_seam_definition_witness.seam_locus_at(l: l, cu: "seam_row_read", start: "53", end: "66")
+    _ => false
+  }
+}
+
+fn seam_channel_free_emission(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^seam_row_read, file_path: "src/v2/test/fixture/host_seam_definition/entry.dag" },
+        compilation_unit: ^seam_row_read,
+        source_root: v2.std.cross_tree.import_model.DagTree
+      },
+      tail: std.algebra.Empty
+    },
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject {
+        name: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^algebra, tail: std.algebra.Empty } }
+      },
+      imports: std.algebra.Empty
+    },
+    lm: v2.extdeps.languages.dag.dag_language_model()
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+            inferred: inferred,
+            target: v2.test.claim.emit.host_seam_definition_witness.seam_target(),
+            declarations: resolved.resolved_declarations
+          )
+      }
+  }
+}
+
+test fn a_seam_is_refused_where_no_declarations_are_handed_over() -> Bool {
+  match v2.test.claim.emit.host_seam_definition_witness.seam_channel_free_emission(source: v2.test.claim.emit.host_seam_definition_witness.seam_trim_source()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^translate_reason_callable_callee_channel_absent
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}

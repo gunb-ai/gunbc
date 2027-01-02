@@ -1,5 +1,5 @@
 // THE DURABLE ENROLMENT STATE. Enrolment is one Google sign-in and one idempotent POST (ruling
-// gunbc.design_ruling approval_enrolment_is_google_sign_in), so the phone persists nothing before the
+// gunbc.design_ruling.approval_enrolment_is_google_sign_in), so the phone persists nothing before the
 // answer: an unanswered POST is re-sent byte-identical within the same sign-in, and a refused or
 // abandoned sign-in is "sign in again". Which phase follows which answer is the generated
 // EnrolmentMachine's (gunbc.approve_ios_enrolment_machine); this file keeps the payloads.

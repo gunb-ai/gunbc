@@ -27,38 +27,13 @@
 //! source), so a "does not contain FAKE_SECRET" assertion would be vacuous and is deliberately omitted;
 //! the allow-list is the real discriminator.
 
-use crate::helpers::workspace_root;
-use v1_compiler::cli_run::compile_entry_emission;
-use v1_compiler::v1_compiler_artifact::{RenderTarget, RustEmitOutputForm};
+use crate::helpers::emit_fixture;
 
-/// The entry fixture (repo-root `fixtures/` tree) whose lowered rest call reaches the REST lowering.
 const PROBE_ENTRY: &str = "fixtures/rest_emitted_leak_probe/probe.dag";
 
 #[test]
 fn emitted_rest_body_undecodable_cause_carries_declared_text_not_body_derived_error() {
-    // Emission needs the workspace as cwd (set_current_dir is process-global), so this is the single
-    // test over this emission -- mirrors grounded_shared_carrier_wrap_test.
-    std::env::set_current_dir(workspace_root()).expect("cwd");
-    let roots = vec![
-        "dag".to_string(),
-        "src/v2".to_string(),
-        "fixtures/rest_emitted_leak_probe".to_string(),
-    ];
-    let run = compile_entry_emission(
-        &roots,
-        PROBE_ENTRY,
-        true,
-        RenderTarget::Rust,
-        RustEmitOutputForm::StandaloneAssembly,
-    );
-
-    let emission = run.emissions.first().unwrap_or_else(|| {
-        panic!(
-            "the rest probe entry must reach emission; disposition: {}",
-            run.measurement_line("rest-emitted-leak-probe")
-        )
-    });
-    let result = &emission.result;
+    let result = emit_fixture(PROBE_ENTRY);
     let emitted: String = result
         .files
         .iter()

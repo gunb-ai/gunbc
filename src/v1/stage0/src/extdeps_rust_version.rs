@@ -3,12 +3,9 @@
 
 pub use crate::extdeps_external_authority::ExternalAuthority;
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::extdeps_version_semver::{SemVerConstraint, SemVerIdentity};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -42,25 +39,19 @@ pub fn default_stage0_package_version() -> CargoPackageVersion {
 }
 
 pub fn render_cargo_package_version_field(version: CargoPackageVersion) -> String {
-    v1_rt::concat(
-        v1_rt::concat("version = \"".to_string(), version.clone()),
-        "\"".to_string(),
-    )
+    ["version = \"", (version).as_str(), "\""].concat()
 }
 
 pub fn render_cargo_version_requirement_toml(req: CargoVersionRequirement) -> String {
-    v1_rt::concat(
-        v1_rt::concat("\"".to_string(), req.clone()),
-        "\"".to_string(),
-    )
+    ["\"", (req).as_str(), "\""].concat()
 }
 
 pub fn render_cargo_package_header_prefix(name: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat("[package]\nname = \"".to_string(), name.clone()),
-            "\"\n".to_string(),
-        ),
-        render_cargo_package_version_field(default_stage0_package_version()),
-    )
+    [
+        "[package]\nname = \"",
+        (name).as_str(),
+        "\"\n",
+        (render_cargo_package_version_field(default_stage0_package_version())).as_str(),
+    ]
+    .concat()
 }

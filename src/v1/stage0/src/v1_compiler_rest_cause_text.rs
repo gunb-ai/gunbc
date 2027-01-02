@@ -3,8 +3,6 @@
 
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -17,19 +15,14 @@ pub fn rest_body_not_json_cause_text() -> String {
 }
 
 pub fn rest_body_null_members_cause_text(missing_count: String, noun: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "body did not inhabit the declared output: ".to_string(),
-                    missing_count.clone(),
-                ),
-                " ".to_string(),
-            ),
-            noun.clone(),
-        ),
-        " left uninhabited, their names withheld on a credential path".to_string(),
-    )
+    [
+        "body did not inhabit the declared output: ",
+        (missing_count).as_str(),
+        " ",
+        (noun).as_str(),
+        " left uninhabited, their names withheld on a credential path",
+    ]
+    .concat()
 }
 
 pub fn rest_body_uninhabited_declared_phrase() -> String {
@@ -41,23 +34,14 @@ pub fn rest_body_uninhabited_located_withheld() -> String {
 }
 
 pub fn rest_declared_cause_text(declared: String, located: String, coproduct: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "body did not inhabit the declared output: ".to_string(),
-                            declared.clone(),
-                        ),
-                        " at ".to_string(),
-                    ),
-                    located.clone(),
-                ),
-                " (".to_string(),
-            ),
-            coproduct.clone(),
-        ),
-        ")".to_string(),
-    )
+    [
+        "body did not inhabit the declared output: ",
+        (declared).as_str(),
+        " at ",
+        (located).as_str(),
+        " (",
+        (coproduct).as_str(),
+        ")",
+    ]
+    .concat()
 }

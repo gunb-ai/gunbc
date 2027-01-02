@@ -1,56 +1,7 @@
-// Split from cli_run.rs (pure code motion; no semantic change).
-// CLIPPY ROSTER -- 97 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 75
-    clippy::needless_borrow,  // 7
-    clippy::needless_return,  // 1
-    clippy::nonminimal_bool,  // 1
-    clippy::type_complexity,  // 1
-)]
-// cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
-// under it -- the same cascade this commit removed at the crate root, one level down.
-// These are the names its roster carries that this module does not trip, restored to
-// warn so `-D warnings` still judges them here. A name moves from this list to the
-// allow list above only with a counted site, never silently.
-#![warn(
-    unused_imports,
-    clippy::assertions_on_constants,
-    clippy::clone_on_copy,
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_str_replace,
-    clippy::doc_lazy_continuation,
-    clippy::empty_line_after_doc_comments,
-    clippy::enum_variant_names,
-    clippy::iter_kv_map,
-    clippy::manual_is_multiple_of,
-    clippy::manual_strip,
-    clippy::map_identity,
-    clippy::missing_const_for_thread_local,
-    clippy::needless_lifetimes,
-    clippy::only_used_in_recursion,
-    clippy::ptr_arg,
-    clippy::redundant_closure,
-    clippy::single_char_add_str,
-    clippy::too_many_arguments,
-    clippy::unnecessary_to_owned,
-    clippy::unneeded_struct_pattern,
-    clippy::useless_vec,
-    unused_mut
-)]
-
 use super::*;
 use std::rc::Rc;
 
 use crate::v1_compiler_compile;
-/// The two grounds on which the floor removes an enrolled identity from a roster BEFORE the
-/// fold. The authority is `v1.compiler.expected_red_roster_join`; this alias only shortens the
-/// path at the suppression site, which is the one place both grounds are decided.
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
 
@@ -122,7 +73,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
     frame: &v1_interpreter::InterpContext,
     acquisition: &DemandAcquisition,
     sources: impl IntoIterator<Item = &'a Rc<v1_compiler_compile::SourceFile>>,
-) -> Result<Vec<DiscoveryRow>, FloorDiscoveryFoldRefusal> {
+) -> Result<Vec<(String, String)>, FloorDiscoveryFoldRefusal> {
     let mut outcomes: Vec<v1_interpreter::Value> = Vec::new();
     for source in sources {
         let repo_path = source.path.replace('\\', "/");
@@ -168,167 +119,8 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
         function: "floor_discovery_finalize_source_outcomes",
         error: e.to_string(),
     })?;
-    parse_floor_discovery_producer_result(frame, &finalized)
+    parse_floor_discovery_producer_result(&finalized)
         .map_err(|reason| FloorDiscoveryFoldRefusal::Refused { reason })
-}
-
-#[cfg(test)]
-fn floor_diff_context() -> Result<v1_interpreter::InterpContext, String> {
-    let roots = default_source_roots();
-    let entry = "src/v2/workflow/floor_diff_observe.dag";
-    let (_graph, ctx, _subject) = load_entry_for_functions(
-        &EntrySession::per_entry(&roots),
-        ProgramEntry::Path(entry),
-        &[
-            "floor_observe_diff_comparison_readout_for_ci",
-            "floor_observe_diff_baseline_readout_for_ci",
-        ],
-        v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    )
-    .map_err(|e| format!("floor_diff_observe resolve: {e}"))?;
-    Ok(ctx)
-}
-
-#[cfg(test)]
-/// Read the base, head and relation from the authored comparison-window observer.
-pub(crate) fn floor_diff_comparison_readout() -> Result<FreezeBaselineComparison, String> {
-    use v1_interpreter::Value;
-    let ctx = floor_diff_context()?;
-    let result =
-        v1_interpreter::evaluate_entry(&ctx, "floor_observe_diff_comparison_readout_for_ci", &[])
-            .map_err(|e| format!("floor_observe_diff_comparison_readout_for_ci: {e}"))?;
-    let str_field = |fields: &_, name: &str| -> Result<String, String> {
-        match ctx.field(fields, name) {
-            Some(Value::Str(s)) => Ok(s.to_string()),
-            _ => Err(format!("comparison readout missing `{name}`")),
-        }
-    };
-    // The baseline KIND is a closed coproduct in `gunbc.diff_baseline`, so an unrecognized arm is an
-    // unmodeled state rather than a formatting question: it refuses instead of rendering a guess.
-    let kind_name = |fields: &_| -> Result<String, String> {
-        match ctx.field(fields, "kind") {
-            Some(Value::Variant { variant_name, .. }) => {
-                for name in [
-                    "MergeTargetBaseline",
-                    "ExactReplayBaseline",
-                    "PushBeforeBaseline",
-                    "PushParentBaseline",
-                    "MergeGroupBaseBaseline",
-                    "OperatorOverrideBaseline",
-                ] {
-                    if ctx.sym_eq(*variant_name, name) {
-                        return Ok(name.to_string());
-                    }
-                }
-                Err("comparison readout carries an unmodeled DiffBaselineKind arm".to_string())
-            }
-            _ => Err("comparison readout missing `kind`".to_string()),
-        }
-    };
-    match &result {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "DirectComparison") => {
-            Ok(FreezeBaselineComparison::Direct {
-                base: str_field(fields, "base")?,
-                head: str_field(fields, "head")?,
-                kind: kind_name(fields)?,
-            })
-        }
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "MergeBaseComparison") => {
-            Ok(FreezeBaselineComparison::MergeBase {
-                base: str_field(fields, "base")?,
-                head: str_field(fields, "head")?,
-                kind: kind_name(fields)?,
-            })
-        }
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "ComparisonReadoutRefused") => {
-            match ctx.field(fields, "reason") {
-                Some(Value::Str(r)) => Err(r.to_string()),
-                _ => Err("comparison readout refused (no reason)".to_string()),
-            }
-        }
-        other => Err(format!(
-            "floor_observe_diff_comparison_readout_for_ci returned `{}`, expected \
-             FloorDiffComparisonReadout",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn floor_diff_baseline_readout() -> Result<(String, String), String> {
-    use v1_interpreter::Value;
-    let ctx = floor_diff_context()?;
-    let result =
-        v1_interpreter::evaluate_entry(&ctx, "floor_observe_diff_baseline_readout_for_ci", &[])
-            .map_err(|e| format!("floor_observe_diff_baseline_readout_for_ci: {e}"))?;
-    match &result {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "BaselineReadout") => {
-            let base = match ctx.field(fields, "ref") {
-                Some(Value::Str(s)) => s.to_string(),
-                _ => return Err("BaselineReadout missing `ref`".to_string()),
-            };
-            let event = match ctx.field(fields, "event_name") {
-                Some(Value::Str(s)) => s.to_string(),
-                _ => return Err("BaselineReadout missing `event_name`".to_string()),
-            };
-            Ok((base, event))
-        }
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } if ctx.sym_eq(*variant_name, "BaselineReadoutRefused") => match ctx.field(fields, "reason")
-        {
-            Some(Value::Str(r)) => Err(r.to_string()),
-            _ => Err("baseline readout refused (no reason)".to_string()),
-        },
-        other => Err(format!(
-            "floor_observe_diff_baseline_readout_for_ci returned `{}`, expected FloorDiffBaselineReadout",
-            ctx.format_value(other)
-        )),
-    }
-}
-
-/// Enable detailed discovery and binding diagnostics.
-pub(crate) fn floor_verbose() -> bool {
-    std::env::var("GUNBC_FLOOR_VERBOSE")
-        .map(|v| v == "1" || v == "true")
-        .unwrap_or(false)
-}
-
-#[cfg(test)]
-/// Wall-clock stamp `HH:MM:SS.mmm` (UTC) prefixed on the live diagnostic lines so the stream reads as
-/// a timeline and correlates with CI's wall-clock log — dependency-free (no chrono): seconds
-/// since the epoch reduced to a 24h clock, plus millis.
-pub(crate) fn floor_ts() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let secs = now.as_secs();
-    let millis = now.subsec_millis();
-    let h = (secs / 3600) % 24;
-    let m = (secs / 60) % 60;
-    let s = secs % 60;
-    format!("{h:02}:{m:02}:{s:02}.{millis:03}")
 }
 
 pub fn floor_prepared_subject_exclusions() -> Result<Vec<String>, String> {
@@ -338,8 +130,7 @@ pub fn floor_prepared_subject_exclusions() -> Result<Vec<String>, String> {
     /// read is a REFUSAL rather than an empty exclusion set: an empty set would prepare the subject
     /// with the designed must-not-resolve probes and the offline manual receipts in it, which is the
     /// failure each row exists to prevent. The list shrinks only by rows deleting in the authority.
-    /// `ExecutionMode::Wet` is the mode every host read of a `.dag` authority here uses, including
-    /// `floor_diff_context` in this file; this read performs no host effect.
+    /// The projection itself performs no host effect.
     const ENTRY: &str = "dag/gunbc/ci/ci_layer_roots.dag";
     const FUNCTION: &str = "floor_prepared_subject_exclusion_patterns";
     let (_graph, ctx, _subject) = load_entry_for_functions(

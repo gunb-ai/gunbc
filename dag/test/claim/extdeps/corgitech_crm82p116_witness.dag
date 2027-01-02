@@ -1,0 +1,155 @@
+module test.claim.extdeps.corgitech_crm82p116_witness
+
+
+fn card() -> extdeps.corgitech.crm82p116.RiserCard {
+  extdeps.corgitech.crm82p116.crm82p116
+}
+
+fn types() -> extdeps.snia.sff_ta_1016.ReferenceContactTypes {
+  extdeps.snia.sff_ta_1016.sff_ta_1016.with_sidebands_74
+}
+
+fn guide() -> extdeps.snia.sff_9402.Guide {
+  extdeps.snia.sff_9402.sff_9402
+}
+
+fn card_with(pins: std.types.List<extdeps.corgitech.crm82p116.PinDefinition>) -> extdeps.corgitech.crm82p116.RiserCard {
+  let c = card()
+  extdeps.corgitech.crm82p116.RiserCard { maker: c.maker, model: c.model, sockets: c.sockets, socket_lanes: c.socket_lanes, socket_pins: pins, standing: c.standing }
+}
+
+fn rows_exchanged(c: extdeps.corgitech.crm82p116.RiserCard) -> extdeps.corgitech.crm82p116.RiserCard {
+  card_with(pins: map(c.socket_pins, p => extdeps.corgitech.crm82p116.PinDefinition { contact: extdeps.snia.sff_ta_1016.contact(row: extdeps.snia.sff_ta_1016.other_row(row: p.contact.row), index: p.contact.index), signal: p.signal, connected: p.connected }))
+}
+
+fn at(row: extdeps.snia.sff_ta_1016.ContactRow, index: std.nat.Nat) -> extdeps.snia.sff_ta_1016.Contact {
+  extdeps.snia.sff_ta_1016.contact(row: row, index: index)
+}
+
+fn assigned_by(c: extdeps.corgitech.crm82p116.RiserCard) -> std.types.List<extdeps.snia.sff_9402.Assigned> {
+  extdeps.corgitech.crm82p116.assignment(card: c)
+}
+
+fn name_at(row: extdeps.snia.sff_ta_1016.ContactRow, index: std.nat.Nat) -> String {
+  join(map(filter(assigned_by(c: card()), x => extdeps.snia.sff_ta_1016.contact_eq(a: x.contact, b: at(row: row, index: index))), x => extdeps.snia.sff_9402.signal_name(signal: x.signal)), "|")
+}
+
+fn each_contact_once(c: extdeps.corgitech.crm82p116.RiserCard) -> Bool {
+  extdeps.snia.sff_9402.each_contact_is_assigned_once(assignment: assigned_by(c: c), interface: guide().eight_lane_74)
+}
+
+fn follows_the_contact_types(c: extdeps.corgitech.crm82p116.RiserCard) -> Bool {
+  all(extdeps.corgitech.crm82p116.lane_pins(card: c), p => extdeps.snia.sff_ta_1016.index_listed(indices: types().signal_type, index: p.contact.index))
+    && all(extdeps.corgitech.crm82p116.sideband_pins(card: c), p => extdeps.snia.sff_ta_1016.is_sideband_type(types: types(), index: p.contact.index))
+    && all(c.socket_pins, p => !extdeps.snia.sff_ta_1016.index_listed(indices: types().ground_type, index: p.contact.index) || extdeps.snia.sff_9402.is_ground(signal: p.signal))
+}
+
+fn guides_end(end: extdeps.snia.sff_9402.FixedEnd) -> std.types.List<extdeps.snia.sff_9402.Assigned> {
+  extdeps.snia.sff_9402.reference_assignment(interface: guide().eight_lane_74, end: end)
+}
+
+fn same_table(a: std.types.List<extdeps.snia.sff_9402.Assigned>, b: std.types.List<extdeps.snia.sff_9402.Assigned>) -> Bool {
+  count(a) == count(b) && all(a, x => extdeps.snia.sff_9402.assigns(assignment: b, contact: x.contact, signal: x.signal))
+}
+
+fn found_crossed(found: extdeps.snia.sff_9402.RowMapping?) -> Bool {
+  match found {
+    std.optional.Present { value: m } => match m {
+      extdeps.snia.sff_9402.RowsCross => true
+      extdeps.snia.sff_9402.RowsKept => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn found_kept(found: extdeps.snia.sff_9402.RowMapping?) -> Bool {
+  match found {
+    std.optional.Present { value: m } => match m {
+      extdeps.snia.sff_9402.RowsCross => false
+      extdeps.snia.sff_9402.RowsKept => true
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn found_neither(found: extdeps.snia.sff_9402.RowMapping?) -> Bool {
+  match found {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+test fn each_of_the_seventy_four_socket_contacts_is_defined_once() -> Bool {
+  let c = card()
+  each_contact_once(c: c)
+    && count(c.socket_pins) == 74
+    && !each_contact_once(c: card_with(pins: concat(c.socket_pins, [extdeps.corgitech.crm82p116.ground(row: extdeps.snia.sff_ta_1016.RowA, index: 1)])))
+    && !each_contact_once(c: card_with(pins: extdeps.corgitech.crm82p116.socket_row_a))
+    && !each_contact_once(c: card_with(pins: concat(extdeps.corgitech.crm82p116.socket_row_a, extdeps.corgitech.crm82p116.socket_row_a)))
+}
+
+test fn twenty_six_contacts_are_ground_thirty_two_are_lanes_and_sixteen_are_sidebands() -> Bool {
+  let c = card()
+  count(extdeps.corgitech.crm82p116.ground_pins(card: c)) == 26
+    && count(extdeps.corgitech.crm82p116.lane_pins(card: c)) == 32
+    && count(extdeps.corgitech.crm82p116.sideband_pins(card: c)) == 16
+    && count(extdeps.corgitech.crm82p116.unconnected_pins(card: c)) == 3
+    && c.socket_lanes == 8 && count(c.sockets) == 2
+}
+
+test fn the_signal_names_are_the_ones_the_brief_prints() -> Bool {
+  name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 1) == "GND"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 2) == "PETp0"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 36) == "PETn7"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 3) == "PERn0"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 35) == "PERp7"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 8) == "BP_TYPEA"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 9) == "CWAKEA#"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 11) == "REFCLKA+"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 30) == "REFCLKB-"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 8) == "2W-CLKA"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 27) == "2W-DATAB"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 11) == "PERSTA#"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 29) == "PERSTB#"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 12) == "CPRSNTA#"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 30) == "CPRSNTB#"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowA, index: 28) == "GND"
+    && name_at(row: extdeps.snia.sff_ta_1016.RowB, index: 10) == "GND"
+}
+
+test fn the_three_unconnected_contacts_are_both_wake_lines_and_the_second_presence_line() -> Bool {
+  join(map(extdeps.corgitech.crm82p116.unconnected_pins(card: card()), p => join([extdeps.snia.sff_ta_1016.contact_text(c: p.contact), " ", extdeps.snia.sff_9402.signal_name(signal: p.signal)], "")), ", ") == "A9 CWAKEA#, A27 CWAKEB#, B30 CPRSNTB#"
+}
+
+test fn the_definition_follows_the_standards_contact_types_except_for_four_grounds() -> Bool {
+  let c = card()
+  let off = extdeps.corgitech.crm82p116.grounds_at_sideband_type_locations(card: c, types: types())
+  follows_the_contact_types(c: c)
+    && join(map(off, x => extdeps.snia.sff_ta_1016.contact_text(c: x)), ", ") == "A10, A28, B10, B28"
+    && !follows_the_contact_types(c: card_with(pins: concat([extdeps.corgitech.crm82p116.transmitter(row: extdeps.snia.sff_ta_1016.RowA, index: 1, lane: 0, polarity: extdeps.snia.sff_9402.Positive)], c.socket_pins)))
+    && !follows_the_contact_types(c: card_with(pins: [extdeps.corgitech.crm82p116.sideband(row: extdeps.snia.sff_ta_1016.RowB, index: 2, set: extdeps.snia.sff_9402.SetA, line: extdeps.snia.sff_9402.Reset, connected: true)]))
+}
+
+test fn the_definition_is_the_guides_endpoint_end_with_its_rows_exchanged() -> Bool {
+  let c = card()
+  same_table(a: assigned_by(c: rows_exchanged(c: c)), b: guides_end(end: extdeps.snia.sff_9402.EndpointEnd))
+    && !same_table(a: assigned_by(c: c), b: guides_end(end: extdeps.snia.sff_9402.EndpointEnd))
+    && !same_table(a: assigned_by(c: c), b: guides_end(end: extdeps.snia.sff_9402.RootEnd))
+    && !same_table(a: assigned_by(c: rows_exchanged(c: c)), b: guides_end(end: extdeps.snia.sff_9402.RootEnd))
+}
+
+test fn the_assigned_names_are_the_guides_root_end_names_under_a_row_keeping_mapping() -> Bool {
+  let c = card()
+  found_kept(found: extdeps.corgitech.crm82p116.row_mapping_aligning_names_with_the_guides_root(card: c, guide: guide()))
+    && !found_crossed(found: extdeps.corgitech.crm82p116.row_mapping_aligning_names_with_the_guides_root(card: c, guide: guide()))
+    && found_crossed(found: extdeps.corgitech.crm82p116.row_mapping_aligning_names_with_the_guides_root(card: rows_exchanged(c: c), guide: guide()))
+    && found_neither(found: extdeps.corgitech.crm82p116.row_mapping_aligning_names_with_the_guides_root(card: card_with(pins: extdeps.corgitech.crm82p116.socket_row_a), guide: guide()))
+    && found_neither(found: extdeps.corgitech.crm82p116.row_mapping_aligning_names_with_the_guides_root(card: card_with(pins: concat(extdeps.corgitech.crm82p116.socket_row_a, extdeps.corgitech.crm82p116.socket_row_a)), guide: guide()))
+    && join(map(extdeps.corgitech.crm82p116.unconnected_contacts(card: c), k => extdeps.snia.sff_ta_1016.contact_text(c: k)), ", ") == "A9, A27, B30"
+    && count(extdeps.corgitech.crm82p116.unconnected_contacts(card: card_with(pins: [extdeps.corgitech.crm82p116.ground(row: extdeps.snia.sff_ta_1016.RowA, index: 1)]))) == 0
+}
+
+test fn the_card_is_named_by_its_maker_and_model_and_its_two_sockets() -> Bool {
+  extdeps.corgitech.crm82p116.card_name(card: card()) == "CORGITECH LLC CRM82P116"
+    && extdeps.corgitech.crm82p116.socket_names(card: card()) == "J4 and J5"
+}

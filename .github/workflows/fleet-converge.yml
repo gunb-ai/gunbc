@@ -14,12 +14,12 @@ on:
         required: false
         type: string
       host:
-        description: "Executor fleet host (runner pinned here; plan mode observes this host). hostname_converge only: the EXECUTING PEER -- this is the one mode whose runner is not the machine it renames, because the target's own runner label is the label the rename window retires; it must not name the same host as subject_host, which the pair law in gunbc.host.host_hostname_converge hostname_converge_select refuses in the build job"
+        description: Executor fleet host (runner pinned here; plan mode observes this host). The options are the machines that have runners. Only modes whose declared needs leave the machine to the dispatch read it; for every other mode the machine is derived from its needs. A mode that acts on a named machine reads subject_host and refuses without it
         required: true
-        options: [host-dc8318, host-c7e1f9, host-74c35a, host-ab7230, host-3598aa, host-4a10df]
+        options: [host-dc8318, host-74c35a, host-ab7230, host-4a10df]
         type: choice
       subject_host:
-        description: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, qualification_attempt, service_slot_start). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Under a required_and_distinct subject_rule (the drain trio, hostname_converge) it must NOT equal host: the bracket drains every slot of its subject, and an executor slot on its own subject waits for the job's own executor forever (refused run 40085967610, srv3-13); a primary network readback from the subject never crosses the uplink it judges. Enforced as a precondition refusal before any drain, mask or netplan leg. Under may_be_executors_own (the serving pair) it MAY equal host: that mode installs onto the machine it runs from and drains nothing (runs 44656574939 srv3, 44660458690 srv4, 44658646391 srv1)."
+        description: "The host this run ACTS ON, required by every mode named here and never filled from host (gunbc_client_install, administrator_access_observe / converge, runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, operating_point_converge, host_power_limits_observe, qualification_attempt, service_slot_start, tailscale_join_converge). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Any runner may do work that reaches this machine over SSH. A withdraw, restore, rename, primary network or board change runs on the machine named in host and is refused when that is the subject itself, so name another one there; a primary network readback from the subject never crosses the uplink it judges. runner_host_file_converge may act on its own machine, because its bracket leaves the job's own slot alone"
         required: false
         options: [host-dc8318, host-c7e1f9, host-74c35a, host-ab7230, host-3598aa, host-e2d4b7, host-6ce85c, host-33d28b, host-021171, host-c7692b, host-4a10df, host-183527, host-3dde7f]
         type: choice
@@ -31,17 +31,17 @@ on:
       mode:
         description: "Closed choice of fleet-converge modes. Contracts: gunbc.fleet.fleet_converge_workflow."
         required: true
-        options: [plan, launch_environment_plan, allocation_store_plan, workspace_commissioning_plan, workspace_allocation_plan, workspace_image_build, revision_job_image_build, apply, org_actions_observe, app_control_plane_observe, microvm_host_converge, microvm_network_observe, microvm_network_apply, guest_image_observe, guest_image_converge, microvm_boot_probe, dashboard_deploy, approval_broker_dark_install, approval_ntfy_retire, microvm_controller_install, microvm_slot_reserve, microvm_slot_start, rlm_launch_deployment_receipt, hostname_converge, host_reset_return, runner_host_file_observe, host_memory_observe, administrator_access_observe, host_truth_read_observe, runner_host_file_converge, host_primary_network_observe, host_primary_network_converge, board_function_converge, runner_host_withdraw, runner_host_restore, site_pxe_edge_observe, site_pxe_edge_converge, runner_password_session_tool_converge, runner_browser_toolchain_converge, runner_user_session_converge, runner_gpu_container_toolchain_converge, managed_host_network_install, r2_mint_preflight, r2_object_write_mint, org_runner_roster_observe, approval_keyring_converge, mtcollins1_boot, mtcollins1_pxe_mac_discovery, mtcollins1_bmc_cold_reset, mtcollins1_fan_observe, mtcollins1_kvm_observer_observe, mtcollins1_census_image_publish, mtcollins1_runner_image_publish, mtcollins1_census_member_readback, mtcollins1_census_qemu_host_observe, mtcollins1_census_qemu_toolchain_converge, host_credential_custody_converge, tailscale_join_converge, app_key_version_verify, r2_bucket_ensure, r2_bucket_admin_mint, r2_workspace_object_read_mint, r2_workspace_object_write_mint, r2_cache_object_read_mint, r2_cache_object_write_mint, r2_conditional_put_race_probe, workspace_source_pack, gunbc_client_publish, gunbc_client_install, workspace_checkpoint_measure, workspace_checkpoint_restore, workspace_transcript_rate_observe, fabric_writer_identity_observe, microvm_runner_group_ensure, tailnet_policy_plan, tailnet_policy_apply, tailnet_device_tags_plan, tailnet_device_tags_apply, service_runner_lost_boot_sweep, service_runner_lost_boot_sweep_dry_run, jit_dead_registration_sweep, jit_dead_registration_sweep_dry_run, service_slot_start, gcp_iam_converge, namecheap_observe, review_sheet_converge, printer, arrival_converge, hetzner_cloud_server_read, export_host_reader_converge, boot_medium_reader_probe, fleet_keypair_mint, fleet_host_key_scan, flex_pass, flex_template_ensure, branch_run_grant, qualification_floor, qualification_attempt]
+        options: [plan, launch_environment_plan, allocation_store_plan, workspace_commissioning_plan, workspace_allocation_plan, workspace_image_build, revision_job_image_build, apply, org_actions_observe, app_control_plane_observe, microvm_host_converge, microvm_network_observe, microvm_network_apply, guest_image_observe, guest_image_converge, microvm_boot_probe, dashboard_deploy, approval_broker_dark_install, approval_ntfy_retire, microvm_controller_install, microvm_slot_reserve, microvm_slot_start, rlm_launch_deployment_receipt, hostname_converge, host_reset_return, runner_host_file_observe, host_memory_observe, administrator_access_observe, host_power_limits_observe, host_truth_read_observe, runner_host_file_converge, host_primary_network_observe, host_primary_network_converge, board_function_converge, operating_point_converge, administrator_access_converge, runner_host_withdraw, runner_host_restore, site_pxe_edge_observe, site_pxe_edge_converge, runner_password_session_tool_converge, runner_browser_toolchain_converge, runner_user_session_converge, runner_gpu_container_toolchain_converge, managed_host_network_install, r2_mint_preflight, r2_object_write_mint, org_runner_roster_observe, approval_keyring_converge, mtcollins1_boot, mtcollins1_pxe_mac_discovery, mtcollins1_bmc_cold_reset, mtcollins1_fan_observe, mtcollins1_kvm_observer_observe, mtcollins1_census_image_publish, mtcollins1_runner_image_publish, mtcollins1_census_member_readback, mtcollins1_census_qemu_host_observe, mtcollins1_census_qemu_toolchain_converge, host_credential_custody_converge, tailscale_join_converge, app_key_version_verify, r2_bucket_ensure, r2_bucket_admin_mint, r2_workspace_object_read_mint, r2_workspace_object_write_mint, r2_cache_object_read_mint, r2_cache_object_write_mint, r2_conditional_put_race_probe, workspace_source_pack, gunbc_client_publish, gunbc_client_install, workspace_checkpoint_measure, workspace_checkpoint_restore, workspace_transcript_rate_observe, fabric_writer_identity_observe, microvm_runner_group_ensure, tailnet_policy_plan, tailnet_policy_apply, tailnet_device_tags_plan, tailnet_device_tags_apply, service_runner_lost_boot_sweep, service_runner_lost_boot_sweep_dry_run, jit_dead_registration_sweep, jit_dead_registration_sweep_dry_run, service_slot_start, gcp_iam_converge, namecheap_observe, review_sheet_converge, printer, arrival_converge, hetzner_cloud_server_read, export_host_reader_converge, boot_medium_reader_probe, fleet_keypair_mint, fleet_host_key_scan, flex_pass, flex_template_ensure, branch_run_grant, qualification_floor, qualification_attempt]
         type: choice
       reset_observer:
         description: "host_reset_return only: the PEER that observes the reset. The subject is NOT an input -- it is derived from this observer through the modeled pairing, so a job cannot be pointed at the host it is resetting"
         required: false
-        options: [host-dc8318, host-c7e1f9, host-74c35a, host-ab7230, host-3598aa]
+        options: [host-dc8318, host-74c35a, host-ab7230]
         type: choice
       credential:
         description: "host_credential_custody_converge only: which rostered custody row to deliver (gunbc.fleet.host_credential_custody_converge). A closed choice, never a free-text secret name: each option carries its own SecretRef, path, owner, group, mode and directory, and its target host: a row scoped to one host is delivered there from whichever executor host names"
         required: false
-        options: [controller_app_key, fabric_state_writer_key, cursor_worker_turn_api_key, codex_worker_turn_auth, oracle_oci_api_signing_key, claude_code_oauth_harness_token, tracker_web_test_oauth_client_secret, tracker_web_stage_oauth_client_secret, gunbai_bot_publication_app_key, flex_vast_api_key, service_slot_app_key, mtcollins1_ssh_host_key, approval_apns_auth_key, printer_01_access_code, printer_02_access_code, tailscale_fleet_auth_key, router_01_admin_password, router_01_tailscale_auth_key, runner_ci_app_key, roadmap_fabric_write_mac_key]
+        options: [controller_app_key, fabric_state_writer_key, cursor_worker_turn_api_key, codex_worker_turn_auth, oracle_oci_api_signing_key, claude_code_oauth_harness_token, tracker_web_test_oauth_client_secret, tracker_web_stage_oauth_client_secret, gunbai_bot_publication_app_key, flex_vast_api_key, service_slot_app_key, mtcollins1_ssh_host_key, lionel_ssh_host_key, approval_apns_auth_key, printer_01_access_code, printer_02_access_code, runner_ci_app_key, roadmap_fabric_write_mac_key]
         type: choice
       app_key_version:
         description: "app_key_version_verify only: the Secret Manager version NUMBER of ci-github-app-private-key to verify. The alias latest is refused -- it names whatever is newest when it resolves, so a mint through it proves nothing about a specific key"
@@ -435,7 +435,7 @@ jobs:
           'rustc' '-vV' > "$RUNNER_TEMP"'/rustc-vV.out'
           AXIS_TOOLCHAIN=$('paste' '-s' '-d' ';' "$RUNNER_TEMP"'/rustc-vV.out')
           '[' '-n' "$AXIS_TOOLCHAIN" ']' || ('echo' '::error title=release-bins AxisValueUnread::the key input AXIS_TOOLCHAIN read back empty, so the key would not name the build; refusing to key'; exit 1)
-          ('printf' 'kind=%s\n' 'gunbc.fleet_release_bins'; 'printf' 'address=sha256 scope=cross_run\n'; 'printf' 'producer_compiler=%s\n' "$AXIS_PRODUCER"; 'printf' 'source_closure=%s\n' "$SOURCE_CLOSURE"; 'printf' 'target_model=%s;cc=%s;ld=%s;libc=%s\n' "$AXIS_HOST" "$AXIS_CC" "$AXIS_LD" "$AXIS_LIBC"; 'printf' 'toolchain=%s\n' "$AXIS_TOOLCHAIN"; 'printf' 'build_configuration=%s;embedded_build_identity=%s;environment=%s;roster=%s\n' '"$CARGO_BIN" build -p v1-compiler --release --features text_lookup_work_counter,interp_test_witness,test_hooks --bin gunbc --bin interp_recorded_fixture_witness --bin v1_src_dag_parse --bin auth_declared_but_unwired_witness --bin bootstrap_witness --bin dag_collect_fingerprint_witness --bin diagnostics_witness --bin effects_rest_transport_witness --bin infer_semantics_witness --bin parse_witness --bin cssl_assemble --bin namespace_structural_root_exposure_generated_witness --bin codex_app_server_stdio_session ; rm -rf "$ROOT/target/emitted/approval_device_crypto_serve" && "$ROOT/target/release/gunbc" compile --source-root dag --source-root src/v1 --source-root src/v2 --entry dag/gunbc/auth/approval_device_crypto_ingress.dag --output-dir "$ROOT/target/emitted/approval_device_crypto_serve" --target rust && ( cd "$ROOT/target/emitted/approval_device_crypto_serve" && CARGO_TARGET_DIR=target RUSTFLAGS="$RUSTFLAGS -D warnings" "$CARGO_BIN" build --release --offline --locked --message-format json --color never ) > "$ROOT/target/emitted/approval_device_crypto_serve.cargo.json" && cp "$(sed -n '\''s/.*"executable":"\([^"]*\)".*/\1/p'\'' "$ROOT/target/emitted/approval_device_crypto_serve.cargo.json" | tail -n 1)" "$ROOT/target/release/approval_device_crypto_serve"' "$SOURCE_CLOSURE" 'sha256:'"$AXIS_ENVIRONMENT_DIGEST" 'gunbc interp_recorded_fixture_witness v1_src_dag_parse auth_declared_but_unwired_witness bootstrap_witness dag_collect_fingerprint_witness diagnostics_witness effects_rest_transport_witness infer_semantics_witness parse_witness cssl_assemble namespace_structural_root_exposure_generated_witness codex_app_server_stdio_session approval_device_crypto_serve'; 'printf' 'seed_build_environment=%s\n' 'sha256:347d7d9e99c0b091404a099bffb6af0bc035954d25cd01f2ceb169ce801ac5c4'; 'printf' 'required_lens_contract=none (a seed cargo build admits no lens contract)\n') > "$EXPECTED"
+          ('printf' 'kind=%s\n' 'gunbc.fleet_release_bins'; 'printf' 'address=sha256 scope=cross_run\n'; 'printf' 'producer_compiler=%s\n' "$AXIS_PRODUCER"; 'printf' 'source_closure=%s\n' "$SOURCE_CLOSURE"; 'printf' 'target_model=%s;cc=%s;ld=%s;libc=%s\n' "$AXIS_HOST" "$AXIS_CC" "$AXIS_LD" "$AXIS_LIBC"; 'printf' 'toolchain=%s\n' "$AXIS_TOOLCHAIN"; 'printf' 'build_configuration=%s;embedded_build_identity=%s;environment=%s;roster=%s\n' '"$CARGO_BIN" build -p v1-compiler --release --features text_lookup_work_counter,interp_test_witness,test_hooks --bin gunbc --bin cssl_assemble --bin codex_app_server_stdio_session ; rm -rf "$ROOT/target/emitted/approval_device_crypto_serve" && "$ROOT/target/release/gunbc" compile --source-root dag --source-root src/v1 --source-root src/v2 --entry dag/gunbc/auth/approval_device_crypto_ingress.dag --output-dir "$ROOT/target/emitted/approval_device_crypto_serve" --target rust && ( cd "$ROOT/target/emitted/approval_device_crypto_serve" && CARGO_TARGET_DIR=target RUSTFLAGS="$RUSTFLAGS -D warnings" "$CARGO_BIN" build --release --offline --locked --message-format json --color never ) > "$ROOT/target/emitted/approval_device_crypto_serve.cargo.json" && cp "$(sed -n '\''s/.*"executable":"\([^"]*\)".*/\1/p'\'' "$ROOT/target/emitted/approval_device_crypto_serve.cargo.json" | tail -n 1)" "$ROOT/target/release/approval_device_crypto_serve"' "$SOURCE_CLOSURE" 'sha256:'"$AXIS_ENVIRONMENT_DIGEST" 'gunbc cssl_assemble codex_app_server_stdio_session approval_device_crypto_serve'; 'printf' 'seed_build_environment=%s\n' 'sha256:347d7d9e99c0b091404a099bffb6af0bc035954d25cd01f2ceb169ce801ac5c4'; 'printf' 'required_lens_contract=none (a seed cargo build admits no lens contract)\n') > "$EXPECTED"
           'sha256sum' "$EXPECTED" > "$RUNNER_TEMP"'/PREIMAGE_DIGEST.out'
           PREIMAGE_DIGEST=$('cut' '-d' ' ' '-f' '1' "$RUNNER_TEMP"'/PREIMAGE_DIGEST.out')
           KEY='release-bins-'"$PREIMAGE_DIGEST"
@@ -551,17 +551,7 @@ jobs:
           STORED_DIGEST=$('cut' '-d' ' ' '-f' '1' "$RUNNER_TEMP"'/STORED_DIGEST.out')
           '[' 'release-bins-'"$STORED_DIGEST" '=' "$RELEASE_BINS_KEY" ']' || ('echo' '::error title=release-bins StoredPreimageKeyMismatch::the stored preimage does not hash to the probed key'; exit 1)
           'printf' '%s' 'gunbc
-          interp_recorded_fixture_witness
-          v1_src_dag_parse
-          auth_declared_but_unwired_witness
-          bootstrap_witness
-          dag_collect_fingerprint_witness
-          diagnostics_witness
-          effects_rest_transport_witness
-          infer_semantics_witness
-          parse_witness
           cssl_assemble
-          namespace_structural_root_exposure_generated_witness
           codex_app_server_stdio_session
           approval_device_crypto_serve
           ' > "$RUNNER_TEMP"'/release-bins.roster'
@@ -574,28 +564,18 @@ jobs:
           'mkdir' '-p' "$STAGE"'/unpacked'
           'tar' '-xzf' "$STAGE"'/release-bins.tgz' '-C' "$STAGE"'/unpacked' '--no-same-owner'
           'printf' '%s' 'gunbc:regular file:1
-          interp_recorded_fixture_witness:regular file:1
-          v1_src_dag_parse:regular file:1
-          auth_declared_but_unwired_witness:regular file:1
-          bootstrap_witness:regular file:1
-          dag_collect_fingerprint_witness:regular file:1
-          diagnostics_witness:regular file:1
-          effects_rest_transport_witness:regular file:1
-          infer_semantics_witness:regular file:1
-          parse_witness:regular file:1
           cssl_assemble:regular file:1
-          namespace_structural_root_exposure_generated_witness:regular file:1
           codex_app_server_stdio_session:regular file:1
           approval_device_crypto_serve:regular file:1
           ' > "$RUNNER_TEMP"'/member-types.expected'
-          ('cd' "$STAGE"'/unpacked' && 'stat' '-c' '%n:%F:%h' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve') > "$RUNNER_TEMP"'/member-types.out'
+          ('cd' "$STAGE"'/unpacked' && 'stat' '-c' '%n:%F:%h' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve') > "$RUNNER_TEMP"'/member-types.out'
           'cmp' '-s' "$RUNNER_TEMP"'/member-types.out' "$RUNNER_TEMP"'/member-types.expected' || ('diff' "$RUNNER_TEMP"'/member-types.expected' "$RUNNER_TEMP"'/member-types.out' || ':' 'no-op'; ('echo' '::error title=release-bins MemberNotRegularFile::the stored pack has a member that is not a self-contained regular file (a link, special file or hard-link dependency; the report above names it)'; exit 1))
-          ('cd' "$STAGE"'/unpacked' && 'find' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' '-maxdepth' '0' '!' '-perm' '-u+x') > "$RUNNER_TEMP"'/member-nonexec.out'
+          ('cd' "$STAGE"'/unpacked' && 'find' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' '-maxdepth' '0' '!' '-perm' '-u+x') > "$RUNNER_TEMP"'/member-nonexec.out'
           '[' '!' '-s' "$RUNNER_TEMP"'/member-nonexec.out' ']' || ('cat' "$RUNNER_TEMP"'/member-nonexec.out'; ('echo' '::error title=release-bins MemberNotExecutable::the stored pack has a member that is not executable (listed above)'; exit 1))
           ('cd' "$STAGE"'/unpacked' && 'sha256sum' '--strict' '--quiet' '-c' "$STAGE"'/release-bins.manifest') || ('echo' '::error title=release-bins MemberDigestMismatch::the stored member bytes do not match the manifest under strict checking; refusing before any member is promoted or run'; exit 1)
           'mkdir' '-p' "$ROOT"'/target/release'
-          ('cd' "$ROOT"'/target/release' && 'rm' '-f' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve')
-          ('cd' "$STAGE"'/unpacked' && 'cp' '-p' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' "$ROOT"'/target/release/')
+          ('cd' "$ROOT"'/target/release' && 'rm' '-f' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve')
+          ('cd' "$STAGE"'/unpacked' && 'cp' '-p' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' "$ROOT"'/target/release/')
           'rm' '-rf' "$STAGE"'/unpacked'
           'echo' 'release-bins: stored pack verified and promoted'
           'sha256sum' "$STAGE"'/release-bins.manifest' > "$RUNNER_TEMP"'/OUTPUT_DIGEST.out'
@@ -667,10 +647,10 @@ jobs:
           ROOT=$('git' 'rev-parse' '--show-toplevel')
           set -o pipefail
           BUILD_LOG=$(mktemp)
-          if ! ("$CARGO_BIN" build -p v1-compiler --release --features text_lookup_work_counter,interp_test_witness,test_hooks --bin gunbc --bin interp_recorded_fixture_witness --bin v1_src_dag_parse --bin auth_declared_but_unwired_witness --bin bootstrap_witness --bin dag_collect_fingerprint_witness --bin diagnostics_witness --bin effects_rest_transport_witness --bin infer_semantics_witness --bin parse_witness --bin cssl_assemble --bin namespace_structural_root_exposure_generated_witness --bin codex_app_server_stdio_session) 2>&1 | tee "$BUILD_LOG"; then
+          if ! ("$CARGO_BIN" build -p v1-compiler --release --features text_lookup_work_counter,interp_test_witness,test_hooks --bin gunbc --bin cssl_assemble --bin codex_app_server_stdio_session) 2>&1 | tee "$BUILD_LOG"; then
             if grep -qiE 'Resource temporarily unavailable|failed to spawn|sccache: encountered fatal error|(exit status: 254)|sccache: error: failed to execute compile' "$BUILD_LOG"; then
               echo "::warning::cargo/sccache EAGAIN under fleet pressure; cold retry CARGO_BUILD_JOBS=1 (keep sccache)"
-              CARGO_BUILD_JOBS=1 "$CARGO_BIN" build -p v1-compiler --release --features text_lookup_work_counter,interp_test_witness,test_hooks --bin gunbc --bin interp_recorded_fixture_witness --bin v1_src_dag_parse --bin auth_declared_but_unwired_witness --bin bootstrap_witness --bin dag_collect_fingerprint_witness --bin diagnostics_witness --bin effects_rest_transport_witness --bin infer_semantics_witness --bin parse_witness --bin cssl_assemble --bin namespace_structural_root_exposure_generated_witness --bin codex_app_server_stdio_session
+              CARGO_BUILD_JOBS=1 "$CARGO_BIN" build -p v1-compiler --release --features text_lookup_work_counter,interp_test_witness,test_hooks --bin gunbc --bin cssl_assemble --bin codex_app_server_stdio_session
             else
               exit 1
             fi
@@ -687,7 +667,7 @@ jobs:
             fi
           fi
           rm -f "$BUILD_LOG"
-          "$ROOT"'/target/release/gunbc' 'stage0' 'verify-build-artifacts' "$ROOT"'/target/release/gunbc' "$ROOT"'/target/release/interp_recorded_fixture_witness' "$ROOT"'/target/release/v1_src_dag_parse' "$ROOT"'/target/release/auth_declared_but_unwired_witness' "$ROOT"'/target/release/bootstrap_witness' "$ROOT"'/target/release/dag_collect_fingerprint_witness' "$ROOT"'/target/release/diagnostics_witness' "$ROOT"'/target/release/effects_rest_transport_witness' "$ROOT"'/target/release/infer_semantics_witness' "$ROOT"'/target/release/parse_witness' "$ROOT"'/target/release/cssl_assemble' "$ROOT"'/target/release/namespace_structural_root_exposure_generated_witness' "$ROOT"'/target/release/codex_app_server_stdio_session'
+          "$ROOT"'/target/release/gunbc' 'stage0' 'verify-build-artifacts' "$ROOT"'/target/release/gunbc' "$ROOT"'/target/release/cssl_assemble' "$ROOT"'/target/release/codex_app_server_stdio_session'
           'sccache' '--show-stats' 2>/dev/null || 'true'
 
           fi
@@ -741,8 +721,8 @@ jobs:
           ROOT=$('git' 'rev-parse' '--show-toplevel')
           STAGE="$ROOT"'/.release-bins-staging'
           'mkdir' '-p' "$STAGE"
-          ('cd' "$ROOT"'/target/release' && 'sha256sum' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve') > "$STAGE"'/release-bins.manifest'
-          'tar' '-czf' "$STAGE"'/release-bins.tgz' '-C' "$ROOT"'/target/release' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve'
+          ('cd' "$ROOT"'/target/release' && 'sha256sum' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve') > "$STAGE"'/release-bins.manifest'
+          'tar' '-czf' "$STAGE"'/release-bins.tgz' '-C' "$ROOT"'/target/release' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve'
           'cp' "$RUNNER_TEMP"'/release-bins.preimage.expected' "$STAGE"'/release-bins.preimage'
           'sha256sum' "$STAGE"'/release-bins.manifest' > "$RUNNER_TEMP"'/OUTPUT_DIGEST.out'
           OUTPUT_DIGEST=$('cut' '-d' ' ' '-f' '1' "$RUNNER_TEMP"'/OUTPUT_DIGEST.out')
@@ -846,7 +826,7 @@ jobs:
         timeout-minutes: 50
   fleet_keypair_mint:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 85
+    timeout-minutes: 100
     if: github.event.inputs.mode == 'fleet_keypair_mint'
     permissions:
       contents: read
@@ -940,7 +920,7 @@ jobs:
           name: fleet-keypair-mint-receipt-boot_medium_reader_ssh_key
           path: target/boot-medium-reader-key-mint.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'fleet_keypair_mint'
         timeout-minutes: 10
       - name: "Mint fleet keypair: mtcollins1 ssh host key (ed25519 in-run, in the runner's tmpfs; private half to Secret Manager only)"
@@ -959,20 +939,39 @@ jobs:
           name: fleet-keypair-mint-receipt-mtcollins1_ssh_host_key
           path: target/mtcollins1-ssh-host-key-mint.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
+        if: always() && github.event.inputs.mode == 'fleet_keypair_mint'
+        timeout-minutes: 10
+      - name: "Mint fleet keypair: lionel ssh host key (ed25519 in-run, in the runner's tmpfs; private half to Secret Manager only)"
+        id: mint_lionel_ssh_host_key
+        run: |-
+          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/lionel_ssh_host_key_mint.dag --function lionel_host_key_mint_wet
+        env:
+          WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
+        if: github.event.inputs.mode == 'fleet_keypair_mint'
+        timeout-minutes: 5
+      - name: "Upload mint receipt: lionel ssh host key (public key, fingerprint, version; no private material)"
+        id: mint_lionel_ssh_host_key_receipt_upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: fleet-keypair-mint-receipt-lionel_ssh_host_key
+          path: target/lionel-ssh-host-key-mint.txt
+          if-no-files-found: error
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'fleet_keypair_mint'
         timeout-minutes: 10
   fleet-converge:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ (github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_power_limits_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'fleet_host_key_scan' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure') && fromJSON('["self-hosted","linux","arm64"]') || (github.event.inputs.mode == 'operating_point_converge' || github.event.inputs.mode == 'administrator_access_converge' || github.event.inputs.mode == 'mtcollins1_fan_observe' || github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_apply') && fromJSON('["self-hosted","linux","arm64","srv1"]') || fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build, branch-run-grant-await]
     timeout-minutes: 334
-    if: "!cancelled() && needs.build.result == 'success' && (needs['branch-run-grant-await'].result == 'success' || needs['branch-run-grant-await'].result == 'skipped' && !(github.event.inputs.mode == 'plan' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'apply' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_observe' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_converge' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'mtcollins1_boot' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'hetzner_cloud_server_read')) && (github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'workspace_allocation_plan' || github.event.inputs.mode == 'workspace_image_build' || github.event.inputs.mode == 'revision_job_image_build' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'microvm_slot_reserve' || github.event.inputs.mode == 'microvm_slot_start' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_truth_read_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_fan_observe' || github.event.inputs.mode == 'mtcollins1_kvm_observer_observe' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'mtcollins1_census_qemu_host_observe' || github.event.inputs.mode == 'mtcollins1_census_qemu_toolchain_converge' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'workspace_source_pack' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'workspace_checkpoint_measure' || github.event.inputs.mode == 'workspace_checkpoint_restore' || github.event.inputs.mode == 'workspace_transcript_rate_observe' || github.event.inputs.mode == 'fabric_writer_identity_observe' || github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'tailnet_device_tags_apply' || github.event.inputs.mode == 'service_runner_lost_boot_sweep' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'boot_medium_reader_probe' || github.event.inputs.mode == 'fleet_host_key_scan' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure' || github.event.inputs.mode == 'qualification_attempt')"
+    if: "!cancelled() && needs.build.result == 'success' && (needs['branch-run-grant-await'].result == 'success' || needs['branch-run-grant-await'].result == 'skipped' && !(github.event.inputs.mode == 'plan' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'apply' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_observe' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'runner_host_file_converge' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'mtcollins1_boot' && github.ref != 'refs/heads/main' || github.event.inputs.mode == 'hetzner_cloud_server_read')) && (github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'workspace_allocation_plan' || github.event.inputs.mode == 'workspace_image_build' || github.event.inputs.mode == 'revision_job_image_build' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'org_actions_observe' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'microvm_slot_reserve' || github.event.inputs.mode == 'microvm_slot_start' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_power_limits_observe' || github.event.inputs.mode == 'host_truth_read_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'operating_point_converge' || github.event.inputs.mode == 'administrator_access_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'org_runner_roster_observe' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_fan_observe' || github.event.inputs.mode == 'mtcollins1_kvm_observer_observe' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'mtcollins1_census_qemu_host_observe' || github.event.inputs.mode == 'mtcollins1_census_qemu_toolchain_converge' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'app_key_version_verify' || github.event.inputs.mode == 'r2_bucket_ensure' || github.event.inputs.mode == 'r2_bucket_admin_mint' || github.event.inputs.mode == 'r2_workspace_object_read_mint' || github.event.inputs.mode == 'r2_workspace_object_write_mint' || github.event.inputs.mode == 'r2_cache_object_read_mint' || github.event.inputs.mode == 'r2_cache_object_write_mint' || github.event.inputs.mode == 'r2_conditional_put_race_probe' || github.event.inputs.mode == 'workspace_source_pack' || github.event.inputs.mode == 'gunbc_client_publish' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'workspace_checkpoint_measure' || github.event.inputs.mode == 'workspace_checkpoint_restore' || github.event.inputs.mode == 'workspace_transcript_rate_observe' || github.event.inputs.mode == 'fabric_writer_identity_observe' || github.event.inputs.mode == 'microvm_runner_group_ensure' || github.event.inputs.mode == 'tailnet_policy_plan' || github.event.inputs.mode == 'tailnet_policy_apply' || github.event.inputs.mode == 'tailnet_device_tags_plan' || github.event.inputs.mode == 'tailnet_device_tags_apply' || github.event.inputs.mode == 'service_runner_lost_boot_sweep' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'jit_dead_registration_sweep' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'hetzner_cloud_server_read' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'boot_medium_reader_probe' || github.event.inputs.mode == 'fleet_host_key_scan' || github.event.inputs.mode == 'flex_pass' || github.event.inputs.mode == 'flex_template_ensure' || github.event.inputs.mode == 'qualification_attempt')"
     permissions:
       contents: read
       actions: read
       id-token: write
     concurrency:
-      group: ${{ github.event.inputs.mode == 'workspace_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'revision_job_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'spark_serving_apply' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'spark_native_serving_apply' && 'gunbc-arm-mutation-glm-group-b-native' || github.event.inputs.mode == 'hostname_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_memory_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'administrator_access_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_truth_read_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'runner_host_file_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_withdraw' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_restore' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'r2_conditional_put_race_probe' && 'r2-conditional-put-race-probe' || github.event.inputs.mode == 'gunbc_client_install' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'review_sheet_converge' && 'review-sheet-converge' || github.event.inputs.mode == 'export_host_reader_converge' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'boot_medium_reader_probe' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'flex_pass' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'flex_template_ensure' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'qualification_floor' && format('gunbc-own-run-{0}', github.run_id) || format('gunbc-host-mutation-{0}', github.event.inputs.host) }}
+      group: ${{ github.event.inputs.mode == 'workspace_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'revision_job_image_build' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'org_actions_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'app_control_plane_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'spark_serving_apply' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'spark_native_serving_apply' && 'gunbc-arm-mutation-glm-group-b-native' || github.event.inputs.mode == 'dashboard_deploy' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'approval_broker_dark_install' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'approval_ntfy_retire' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'microvm_controller_install' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'hostname_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_memory_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'administrator_access_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_power_limits_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_truth_read_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'runner_host_file_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_primary_network_observe' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'host_primary_network_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'board_function_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'operating_point_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'administrator_access_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_withdraw' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'runner_host_restore' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'r2_mint_preflight' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'r2_object_write_mint' && 'gunbc-cloudflare-r2-object-write-token' || github.event.inputs.mode == 'org_runner_roster_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'mtcollins1_boot' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'mtcollins1_pxe_mac_discovery' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'mtcollins1_bmc_cold_reset' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'mtcollins1_fan_observe' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'cursor_worker_turn_api_key' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'codex_worker_turn_auth' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'oracle_oci_api_signing_key' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'claude_code_oauth_harness_token' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'tracker_web_test_oauth_client_secret' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'tracker_web_stage_oauth_client_secret' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'gunbai_bot_publication_app_key' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'flex_vast_api_key' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'service_slot_app_key' && 'gunbc-host-mutation-host-4a10df' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'mtcollins1_ssh_host_key' && 'gunbc-host-mutation-host-4a10df' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'lionel_ssh_host_key' && 'gunbc-host-mutation-host-c33c42' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'approval_apns_auth_key' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'printer_01_access_code' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'printer_02_access_code' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'runner_ci_app_key' && 'gunbc-host-mutation-host-3598aa' || github.event.inputs.mode == 'host_credential_custody_converge' && github.event.inputs.credential == 'roadmap_fabric_write_mac_key' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'tailscale_join_converge' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'app_key_version_verify' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'r2_bucket_ensure' && 'gunbc-cloudflare-r2-buckets' || github.event.inputs.mode == 'r2_bucket_admin_mint' && 'gunbc-cloudflare-r2-buckets' || github.event.inputs.mode == 'r2_workspace_object_read_mint' && 'gunbc-cloudflare-r2-workspace-object-read-token' || github.event.inputs.mode == 'r2_workspace_object_write_mint' && 'gunbc-cloudflare-r2-workspace-object-write-token' || github.event.inputs.mode == 'r2_cache_object_read_mint' && 'gunbc-cloudflare-r2-cache-object-read-token' || github.event.inputs.mode == 'r2_cache_object_write_mint' && 'gunbc-cloudflare-r2-cache-object-write-token' || github.event.inputs.mode == 'r2_conditional_put_race_probe' && 'r2-conditional-put-race-probe' || github.event.inputs.mode == 'gunbc_client_publish' && 'gunbc-client-publish' || github.event.inputs.mode == 'gunbc_client_install' && format('gunbc-host-mutation-{0}', github.event.inputs.subject_host) || github.event.inputs.mode == 'microvm_runner_group_ensure' && 'gunbc-github-runner-groups' || github.event.inputs.mode == 'tailnet_policy_plan' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'tailnet_policy_apply' && 'gunbc-tailnet-policy' || github.event.inputs.mode == 'tailnet_device_tags_plan' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'tailnet_device_tags_apply' && 'gunbc-tailnet-device-tags' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'jit_dead_registration_sweep' && 'gunbc-github-runner-registrations' || github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'gcp_iam_converge' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'namecheap_observe' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'review_sheet_converge' && 'review-sheet-converge' || github.event.inputs.mode == 'printer' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'arrival_converge' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'hetzner_cloud_server_read' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'export_host_reader_converge' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'boot_medium_reader_probe' && 'gunbc-host-mutation-host-c7e1f9' || github.event.inputs.mode == 'fleet_host_key_scan' && format('gunbc-own-run-{0}', github.run_id) || github.event.inputs.mode == 'flex_pass' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'flex_template_ensure' && 'gunbc-flex-vast-account' || github.event.inputs.mode == 'branch_run_grant' && 'gunbc-host-mutation-host-dc8318' || github.event.inputs.mode == 'qualification_floor' && format('gunbc-own-run-{0}', github.run_id) || format('gunbc-host-mutation-{0}', github.event.inputs.host) }}
       cancel-in-progress: false
     steps:
       - name: Checkout
@@ -1050,17 +1049,7 @@ jobs:
           SOURCE_CLOSURE='tree:'"$OBJECT_FORMAT"':'"$SOURCE_TREE"
           'grep' '-qxF' 'source_closure='"$SOURCE_CLOSURE" "$RUNNER_TEMP"'/release-bins-download/release-bins.preimage' || ('echo' '::error title=release-bins ConsumerSourceTreeMismatch::the pack was keyed on a different source tree than this job'\''s checkout'; exit 1)
           'printf' '%s' 'gunbc
-          interp_recorded_fixture_witness
-          v1_src_dag_parse
-          auth_declared_but_unwired_witness
-          bootstrap_witness
-          dag_collect_fingerprint_witness
-          diagnostics_witness
-          effects_rest_transport_witness
-          infer_semantics_witness
-          parse_witness
           cssl_assemble
-          namespace_structural_root_exposure_generated_witness
           codex_app_server_stdio_session
           approval_device_crypto_serve
           ' > "$RUNNER_TEMP"'/release-bins.roster'
@@ -1073,30 +1062,20 @@ jobs:
           'mkdir' '-p' "$RUNNER_TEMP"'/release-bins-check'
           'tar' '-xzf' "$RUNNER_TEMP"'/release-bins-download/release-bins.tgz' '-C' "$RUNNER_TEMP"'/release-bins-check' '--no-same-owner'
           'printf' '%s' 'gunbc:regular file:1
-          interp_recorded_fixture_witness:regular file:1
-          v1_src_dag_parse:regular file:1
-          auth_declared_but_unwired_witness:regular file:1
-          bootstrap_witness:regular file:1
-          dag_collect_fingerprint_witness:regular file:1
-          diagnostics_witness:regular file:1
-          effects_rest_transport_witness:regular file:1
-          infer_semantics_witness:regular file:1
-          parse_witness:regular file:1
           cssl_assemble:regular file:1
-          namespace_structural_root_exposure_generated_witness:regular file:1
           codex_app_server_stdio_session:regular file:1
           approval_device_crypto_serve:regular file:1
           ' > "$RUNNER_TEMP"'/member-types.expected'
-          ('cd' "$RUNNER_TEMP"'/release-bins-check' && 'stat' '-c' '%n:%F:%h' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve') > "$RUNNER_TEMP"'/member-types.out'
+          ('cd' "$RUNNER_TEMP"'/release-bins-check' && 'stat' '-c' '%n:%F:%h' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve') > "$RUNNER_TEMP"'/member-types.out'
           'cmp' '-s' "$RUNNER_TEMP"'/member-types.out' "$RUNNER_TEMP"'/member-types.expected' || ('diff' "$RUNNER_TEMP"'/member-types.expected' "$RUNNER_TEMP"'/member-types.out' || ':' 'no-op'; ('echo' '::error title=release-bins MemberNotRegularFile::the downloaded pack has a member that is not a self-contained regular file (a link, special file or hard-link dependency; the report above names it)'; exit 1))
-          ('cd' "$RUNNER_TEMP"'/release-bins-check' && 'find' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' '-maxdepth' '0' '!' '-perm' '-u+x') > "$RUNNER_TEMP"'/member-nonexec.out'
+          ('cd' "$RUNNER_TEMP"'/release-bins-check' && 'find' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' '-maxdepth' '0' '!' '-perm' '-u+x') > "$RUNNER_TEMP"'/member-nonexec.out'
           '[' '!' '-s' "$RUNNER_TEMP"'/member-nonexec.out' ']' || ('cat' "$RUNNER_TEMP"'/member-nonexec.out'; ('echo' '::error title=release-bins MemberNotExecutable::the downloaded pack has a member that is not executable (listed above)'; exit 1))
           ('cd' "$RUNNER_TEMP"'/release-bins-check' && 'sha256sum' '--strict' '--quiet' '-c' "$RUNNER_TEMP"'/release-bins-download/release-bins.manifest') || ('echo' '::error title=release-bins MemberDigestMismatch::the downloaded member bytes do not match the manifest under strict checking; refusing before any member is promoted or run'; exit 1)
           'mkdir' '-p' "$ROOT"'/target/release'
-          ('cd' "$ROOT"'/target/release' && 'rm' '-f' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve')
-          ('cd' "$RUNNER_TEMP"'/release-bins-check' && 'cp' '-p' 'gunbc' 'interp_recorded_fixture_witness' 'v1_src_dag_parse' 'auth_declared_but_unwired_witness' 'bootstrap_witness' 'dag_collect_fingerprint_witness' 'diagnostics_witness' 'effects_rest_transport_witness' 'infer_semantics_witness' 'parse_witness' 'cssl_assemble' 'namespace_structural_root_exposure_generated_witness' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' "$ROOT"'/target/release/')
+          ('cd' "$ROOT"'/target/release' && 'rm' '-f' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve')
+          ('cd' "$RUNNER_TEMP"'/release-bins-check' && 'cp' '-p' 'gunbc' 'cssl_assemble' 'codex_app_server_stdio_session' 'approval_device_crypto_serve' "$ROOT"'/target/release/')
           'rm' '-rf' "$RUNNER_TEMP"'/release-bins-check'
-          "$ROOT"'/target/release/gunbc' 'stage0' 'verify-build-artifacts' "$ROOT"'/target/release/gunbc' "$ROOT"'/target/release/interp_recorded_fixture_witness' "$ROOT"'/target/release/v1_src_dag_parse' "$ROOT"'/target/release/auth_declared_but_unwired_witness' "$ROOT"'/target/release/bootstrap_witness' "$ROOT"'/target/release/dag_collect_fingerprint_witness' "$ROOT"'/target/release/diagnostics_witness' "$ROOT"'/target/release/effects_rest_transport_witness' "$ROOT"'/target/release/infer_semantics_witness' "$ROOT"'/target/release/parse_witness' "$ROOT"'/target/release/cssl_assemble' "$ROOT"'/target/release/namespace_structural_root_exposure_generated_witness' "$ROOT"'/target/release/codex_app_server_stdio_session'
+          "$ROOT"'/target/release/gunbc' 'stage0' 'verify-build-artifacts' "$ROOT"'/target/release/gunbc' "$ROOT"'/target/release/cssl_assemble' "$ROOT"'/target/release/codex_app_server_stdio_session'
 
           fi
         env:
@@ -1121,7 +1100,7 @@ jobs:
           service_account: ${{ (github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'runner_host_file_converge') && github.ref != 'refs/heads/main' && (github.event.inputs.mode == 'plan' && 'fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com' || github.event.inputs.mode == 'apply' && 'fleet-apply-run@gunbai-secrets.iam.gserviceaccount.com' || github.event.inputs.mode == 'runner_host_file_observe' && 'fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com' || github.event.inputs.mode == 'runner_host_file_converge' && 'fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com' || 'fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com') || 'fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com' }}
           token_format: access_token
           create_credentials_file: false
-        if: "!(github.event.inputs.mode == 'hetzner_cloud_server_read') && ((github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'dashboard_deploy' || github.event.inputs.mode == 'approval_broker_dark_install' || github.event.inputs.mode == 'approval_ntfy_retire' || github.event.inputs.mode == 'microvm_controller_install' || github.event.inputs.mode == 'rlm_launch_deployment_receipt' || github.event.inputs.mode == 'hostname_converge' || github.event.inputs.mode == 'host_reset_return' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_boot' || github.event.inputs.mode == 'mtcollins1_pxe_mac_discovery' || github.event.inputs.mode == 'mtcollins1_bmc_cold_reset' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'qualification_attempt') || (github.event.inputs.mode == 'org_actions_observe') || (github.event.inputs.mode == 'org_runner_roster_observe') || (github.event.inputs.mode == 'app_control_plane_observe') || (github.event.inputs.mode == 'app_key_version_verify') || (github.event.inputs.mode == 'mtcollins1_fan_observe') || (github.event.inputs.mode == 'mtcollins1_kvm_observer_observe') || (github.event.inputs.mode == 'r2_mint_preflight') || (github.event.inputs.mode == 'r2_bucket_admin_mint') || (github.event.inputs.mode == 'r2_bucket_ensure') || (github.event.inputs.mode == 'r2_object_write_mint') || (github.event.inputs.mode == 'r2_workspace_object_read_mint') || (github.event.inputs.mode == 'r2_workspace_object_write_mint') || (github.event.inputs.mode == 'flex_pass') || (github.event.inputs.mode == 'flex_template_ensure') || (github.event.inputs.mode == 'r2_cache_object_read_mint') || (github.event.inputs.mode == 'r2_cache_object_write_mint') || (github.event.inputs.mode == 'r2_conditional_put_race_probe') || (github.event.inputs.mode == 'workspace_source_pack') || (github.event.inputs.mode == 'gunbc_client_publish') || (github.event.inputs.mode == 'gunbc_client_install') || (github.event.inputs.mode == 'workspace_checkpoint_measure') || (github.event.inputs.mode == 'workspace_checkpoint_restore') || (github.event.inputs.mode == 'approval_keyring_converge') || (github.event.inputs.mode == 'microvm_runner_group_ensure') || (github.event.inputs.mode == 'tailnet_policy_plan') || (github.event.inputs.mode == 'tailnet_policy_apply') || (github.event.inputs.mode == 'tailnet_device_tags_plan') || (github.event.inputs.mode == 'tailnet_device_tags_apply') || (github.event.inputs.mode == 'service_runner_lost_boot_sweep') || (github.event.inputs.mode == 'qualification_attempt') || (github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run') || (github.event.inputs.mode == 'jit_dead_registration_sweep') || (github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run') || (github.event.inputs.mode == 'service_slot_start') || (github.event.inputs.mode == 'spark_grants') || (github.event.inputs.mode == 'spark_bootstrap') || (github.event.inputs.mode == 'spark_serving_apply') || (github.event.inputs.mode == 'spark_native_serving_apply') || (github.event.inputs.mode == 'spark_runtime_image_probe') || (github.event.inputs.mode == 'spark_wireless_link_converge') || (github.event.inputs.mode == 'runner_host_file_converge') || (github.event.inputs.mode == 'host_credential_custody_converge') || (github.event.inputs.mode == 'tailscale_join_converge'))"
+        if: "!(github.event.inputs.mode == 'hetzner_cloud_server_read') && ((github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'dashboard_deploy' || github.event.inputs.mode == 'approval_broker_dark_install' || github.event.inputs.mode == 'approval_ntfy_retire' || github.event.inputs.mode == 'microvm_controller_install' || github.event.inputs.mode == 'rlm_launch_deployment_receipt' || github.event.inputs.mode == 'hostname_converge' || github.event.inputs.mode == 'host_reset_return' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_power_limits_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'operating_point_converge' || github.event.inputs.mode == 'administrator_access_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_boot' || github.event.inputs.mode == 'mtcollins1_pxe_mac_discovery' || github.event.inputs.mode == 'mtcollins1_bmc_cold_reset' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'qualification_attempt') || (github.event.inputs.mode == 'org_actions_observe') || (github.event.inputs.mode == 'org_runner_roster_observe') || (github.event.inputs.mode == 'app_control_plane_observe') || (github.event.inputs.mode == 'app_key_version_verify') || (github.event.inputs.mode == 'mtcollins1_fan_observe') || (github.event.inputs.mode == 'mtcollins1_kvm_observer_observe') || (github.event.inputs.mode == 'r2_mint_preflight') || (github.event.inputs.mode == 'r2_bucket_admin_mint') || (github.event.inputs.mode == 'r2_bucket_ensure') || (github.event.inputs.mode == 'r2_object_write_mint') || (github.event.inputs.mode == 'r2_workspace_object_read_mint') || (github.event.inputs.mode == 'r2_workspace_object_write_mint') || (github.event.inputs.mode == 'flex_pass') || (github.event.inputs.mode == 'flex_template_ensure') || (github.event.inputs.mode == 'r2_cache_object_read_mint') || (github.event.inputs.mode == 'r2_cache_object_write_mint') || (github.event.inputs.mode == 'r2_conditional_put_race_probe') || (github.event.inputs.mode == 'workspace_source_pack') || (github.event.inputs.mode == 'gunbc_client_publish') || (github.event.inputs.mode == 'workspace_checkpoint_measure') || (github.event.inputs.mode == 'workspace_checkpoint_restore') || (github.event.inputs.mode == 'approval_keyring_converge') || (github.event.inputs.mode == 'microvm_runner_group_ensure') || (github.event.inputs.mode == 'tailnet_policy_plan') || (github.event.inputs.mode == 'tailnet_policy_apply') || (github.event.inputs.mode == 'tailnet_device_tags_plan') || (github.event.inputs.mode == 'tailnet_device_tags_apply') || (github.event.inputs.mode == 'service_runner_lost_boot_sweep') || (github.event.inputs.mode == 'qualification_attempt') || (github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run') || (github.event.inputs.mode == 'jit_dead_registration_sweep') || (github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run') || (github.event.inputs.mode == 'service_slot_start') || (github.event.inputs.mode == 'spark_grants') || (github.event.inputs.mode == 'spark_bootstrap') || (github.event.inputs.mode == 'spark_serving_apply') || (github.event.inputs.mode == 'spark_native_serving_apply') || (github.event.inputs.mode == 'spark_runtime_image_probe') || (github.event.inputs.mode == 'spark_wireless_link_converge') || (github.event.inputs.mode == 'gunbc_client_install') || (github.event.inputs.mode == 'runner_host_file_converge') || (github.event.inputs.mode == 'operating_point_converge') || (github.event.inputs.mode == 'administrator_access_converge') || (github.event.inputs.mode == 'host_credential_custody_converge') || (github.event.inputs.mode == 'tailscale_join_converge'))"
         timeout-minutes: 5
       - name: WIF auth (OIDC -> branch-dispatch pool -> hetzner-cloud-control SA; only after this run's grant)
         id: wif_auth_hetzner_cloud_control
@@ -1161,7 +1140,7 @@ jobs:
           echo "fleet-key: agent loaded (identity fleet-automation@gunbc; secret versions/1 pinned; fingerprint verified against modeled authority; key file wiped)"
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-        if: github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'dashboard_deploy' || github.event.inputs.mode == 'approval_broker_dark_install' || github.event.inputs.mode == 'approval_ntfy_retire' || github.event.inputs.mode == 'microvm_controller_install' || github.event.inputs.mode == 'rlm_launch_deployment_receipt' || github.event.inputs.mode == 'hostname_converge' || github.event.inputs.mode == 'host_reset_return' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_boot' || github.event.inputs.mode == 'mtcollins1_pxe_mac_discovery' || github.event.inputs.mode == 'mtcollins1_bmc_cold_reset' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'qualification_attempt'
+        if: github.event.inputs.mode == 'plan' || github.event.inputs.mode == 'launch_environment_plan' || github.event.inputs.mode == 'allocation_store_plan' || github.event.inputs.mode == 'workspace_commissioning_plan' || github.event.inputs.mode == 'apply' || github.event.inputs.mode == 'app_control_plane_observe' || github.event.inputs.mode == 'microvm_host_converge' || github.event.inputs.mode == 'microvm_network_observe' || github.event.inputs.mode == 'microvm_network_apply' || github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge' || github.event.inputs.mode == 'microvm_boot_probe' || github.event.inputs.mode == 'spark_grants' || github.event.inputs.mode == 'spark_bootstrap' || github.event.inputs.mode == 'spark_serving_apply' || github.event.inputs.mode == 'spark_native_serving_apply' || github.event.inputs.mode == 'spark_runtime_image_probe' || github.event.inputs.mode == 'spark_wireless_link_converge' || github.event.inputs.mode == 'spark_grants_observe' || github.event.inputs.mode == 'dashboard_deploy' || github.event.inputs.mode == 'approval_broker_dark_install' || github.event.inputs.mode == 'approval_ntfy_retire' || github.event.inputs.mode == 'microvm_controller_install' || github.event.inputs.mode == 'rlm_launch_deployment_receipt' || github.event.inputs.mode == 'hostname_converge' || github.event.inputs.mode == 'host_reset_return' || github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_power_limits_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge' || github.event.inputs.mode == 'board_function_converge' || github.event.inputs.mode == 'operating_point_converge' || github.event.inputs.mode == 'administrator_access_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge' || github.event.inputs.mode == 'runner_password_session_tool_converge' || github.event.inputs.mode == 'runner_browser_toolchain_converge' || github.event.inputs.mode == 'runner_user_session_converge' || github.event.inputs.mode == 'runner_gpu_container_toolchain_converge' || github.event.inputs.mode == 'managed_host_network_install' || github.event.inputs.mode == 'r2_mint_preflight' || github.event.inputs.mode == 'r2_object_write_mint' || github.event.inputs.mode == 'approval_keyring_converge' || github.event.inputs.mode == 'mtcollins1_boot' || github.event.inputs.mode == 'mtcollins1_pxe_mac_discovery' || github.event.inputs.mode == 'mtcollins1_bmc_cold_reset' || github.event.inputs.mode == 'mtcollins1_census_image_publish' || github.event.inputs.mode == 'mtcollins1_runner_image_publish' || github.event.inputs.mode == 'mtcollins1_census_member_readback' || github.event.inputs.mode == 'host_credential_custody_converge' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'gunbc_client_install' || github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run' || github.event.inputs.mode == 'service_slot_start' || github.event.inputs.mode == 'export_host_reader_converge' || github.event.inputs.mode == 'qualification_attempt'
         timeout-minutes: 5
       - name: Fleet converge plan (membership_reconcile → artifact)
         id: plan
@@ -1230,7 +1209,7 @@ jobs:
             target/workspace-image-artifact/base/vmlinux-6.1.128
             target/workspace-image-artifact/build-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 6
         if: github.event.inputs.mode == 'workspace_image_build'
         timeout-minutes: 10
@@ -1255,7 +1234,7 @@ jobs:
             target/revision-job-image-artifact/toolchain
             target/revision-job-image-artifact/build-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 6
         if: github.event.inputs.mode == 'revision_job_image_build'
         timeout-minutes: 10
@@ -1315,7 +1294,7 @@ jobs:
           name: fleet-converge-apply-receipt
           path: /tmp/fleet-converge-apply
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: github.event.inputs.mode == 'apply'
         timeout-minutes: 10
@@ -1367,7 +1346,7 @@ jobs:
           name: org-actions-credential-validation
           path: target/org-actions-credential-validation-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: github.event.inputs.mode == 'org_actions_observe'
         timeout-minutes: 10
       - name: "Org runner roster: paginated read of GitHub self-hosted runner registrations"
@@ -1420,7 +1399,7 @@ jobs:
           name: org-runner-roster
           path: target/org-runner-roster-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'org_runner_roster_observe'
         timeout-minutes: 10
       - name: "GitHub App control plane: registration + webhook config observation"
@@ -1470,7 +1449,7 @@ jobs:
           name: app-control-plane-observation
           path: target/app-control-plane-observation-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'app_control_plane_observe'
         timeout-minutes: 10
       - name: "App key version verify: mint an installation token with the exact version"
@@ -1537,7 +1516,7 @@ jobs:
           name: app-key-version-verify
           path: target/app-key-version-verify-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'app_key_version_verify'
         timeout-minutes: 10
@@ -1569,8 +1548,8 @@ jobs:
           name: mtcollins1-fan-observation
           path: target/mtcollins1-fan-observation.txt
           if-no-files-found: error
-          retention-days: 30
-        if: github.event.inputs.mode == 'mtcollins1_fan_observe'
+          retention-days: 7
+        if: always() && (github.event.inputs.mode == 'mtcollins1_fan_observe')
         timeout-minutes: 10
       - name: "Mt. Collins vendor UI status mapping: fetch the virtual-media page and the scripts it names, commit the status-0 branch with its offsets (reads only)"
         id: mtcollins1_ui_status_asset_observe
@@ -1641,7 +1620,7 @@ jobs:
           name: mtcollins1-kvm-observer
           path: artifacts/mtcollins1-boot-kvm-probe-*
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'mtcollins1_kvm_observer_observe'
         timeout-minutes: 10
@@ -1662,7 +1641,7 @@ jobs:
           name: fabric-writer-identity
           path: target/fabric-writer-identity-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'fabric_writer_identity_observe'
         timeout-minutes: 10
@@ -1681,7 +1660,7 @@ jobs:
           name: mtcollins1-census-image
           path: target/mtcollins1-census-image.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_image_publish'
         timeout-minutes: 10
       - name: "Mt. Collins runner image: over fleet SSH to srv2, build the derived runner image and publish it create-only in /srv/bmc"
@@ -1699,7 +1678,7 @@ jobs:
           name: mtcollins1-runner-image
           path: target/mtcollins1-runner-image.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_runner_image_publish'
         timeout-minutes: 10
       - name: "Mt. Collins census image: read the published kernel and initrd back against the stock medium"
@@ -1717,7 +1696,7 @@ jobs:
           name: mtcollins1-census-member-readback
           path: target/mtcollins1-census-member-readback.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_member_readback'
         timeout-minutes: 10
       - name: "Mt. Collins census: read the QEMU, AAVMF and KVM standing of the selected host"
@@ -1735,7 +1714,7 @@ jobs:
           name: mtcollins1-census-qemu-host
           path: target/mtcollins1-census-qemu-host.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_qemu_host_observe'
         timeout-minutes: 10
       - name: "Mt. Collins census: place the pinned QEMU toolchain under the job user's root and read it back"
@@ -1755,7 +1734,7 @@ jobs:
           name: mtcollins1-census-qemu-toolchain
           path: target/mtcollins1-census-qemu-host.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'mtcollins1_census_qemu_toolchain_converge'
         timeout-minutes: 10
       - name: "R2 mint preflight: bootstrap read + account permission-group listing (reachability, no mutation)"
@@ -1775,7 +1754,7 @@ jobs:
           name: r2-mint-preflight
           path: target/r2-mint-preflight-permission-groups.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: github.event.inputs.mode == 'r2_mint_preflight'
         timeout-minutes: 10
       - name: R2 bucket-admin token mint (AccountTokens.Create + Secret Manager custody)
@@ -1794,7 +1773,7 @@ jobs:
           name: r2-bucket-admin-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-bucket-admin-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_bucket_admin_mint'
         timeout-minutes: 10
       - name: "R2 bucket ensure: entitlement + bucket existence per allocated purpose (create on absence, readback)"
@@ -1814,7 +1793,7 @@ jobs:
           name: r2-bucket-ensure
           path: target/r2-bucket-ensure-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_bucket_ensure'
         timeout-minutes: 10
       - name: R2 object-write token mint (AccountTokens.Create + Secret Manager custody)
@@ -1833,7 +1812,7 @@ jobs:
           name: r2-object-write-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-write-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_object_write_mint'
         timeout-minutes: 10
       - name: R2 workspace object-read token mint (AccountTokens.Create + Secret Manager custody)
@@ -1852,7 +1831,7 @@ jobs:
           name: r2-workspace-object-read-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-read-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_workspace_object_read_mint'
         timeout-minutes: 10
       - name: R2 workspace object-write token mint (AccountTokens.Create + Secret Manager custody)
@@ -1871,7 +1850,7 @@ jobs:
           name: r2-workspace-object-write-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-write-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_workspace_object_write_mint'
         timeout-minutes: 10
       - name: Hetzner Cloud acquired-server read (GET /v1/servers/{id}; changes nothing)
@@ -1890,7 +1869,7 @@ jobs:
           name: hetzner-cloud-server-read-receipt
           path: target/hetzner-cloud-server-read-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'hetzner_cloud_server_read'
         timeout-minutes: 10
       - name: "Export host reader rows (srv2): account, key file, sshd drop-in; sshd -t, reload, fresh-login readback, rollback"
@@ -1907,7 +1886,7 @@ jobs:
           name: export-host-reader-converge-receipt
           path: target/export-host-reader-converge.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'export_host_reader_converge'
         timeout-minutes: 10
       - name: "Boot medium reader probe (srv2): reader login, forced-command RED, /srv/bmc read, locked-account and UsePAM facts"
@@ -1924,7 +1903,7 @@ jobs:
           name: boot-medium-reader-probe-receipt
           path: target/boot-medium-reader-probe.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'boot_medium_reader_probe'
         timeout-minutes: 10
       - name: "Flex pass: Vast instances, charges and offers read; one planned write under the policy's actuation"
@@ -1943,7 +1922,7 @@ jobs:
           name: flex-pass-receipt
           path: target/flex-pass-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'flex_pass'
         timeout-minutes: 10
       - name: "Flex template ensure: secret-free Vast template by name, created if absent, read back"
@@ -1962,7 +1941,7 @@ jobs:
           name: flex-template-ensure-receipt
           path: target/flex-vast-template-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'flex_template_ensure'
         timeout-minutes: 10
       - name: R2 cache-blobs object-read token mint (AccountTokens.Create + Secret Manager custody)
@@ -1981,7 +1960,7 @@ jobs:
           name: r2-cache-object-read-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-read-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_cache_object_read_mint'
         timeout-minutes: 10
       - name: R2 cache-blobs object-write token mint (AccountTokens.Create + Secret Manager custody)
@@ -2000,7 +1979,7 @@ jobs:
           name: r2-cache-object-write-mint-receipt
           path: /tmp/r2-mint-receipts/${{ github.run_id }}-${{ github.run_attempt }}/r2-*-object-write-mint-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'r2_cache_object_write_mint'
         timeout-minutes: 10
       - name: R2 If-Match race probe (two concurrent conditional PUTs per round on one entity tag)
@@ -2020,7 +1999,7 @@ jobs:
           name: r2-conditional-put-race-probe-receipt
           path: target/r2-conditional-put-race-probe-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
         if: always() && github.event.inputs.mode == 'r2_conditional_put_race_probe'
         timeout-minutes: 10
       - name: "Workspace source pack: the operator workspace minus credentials and build output, into the workspace bucket by its SHA-256"
@@ -2041,7 +2020,7 @@ jobs:
           name: workspace-source-pack
           path: target/workspace-source-pack-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_source_pack'
         timeout-minutes: 10
@@ -2062,32 +2041,9 @@ jobs:
           name: gunbc-client-publish
           path: target/gunbc-client-publish-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'gunbc_client_publish'
-        timeout-minutes: 10
-      - name: "gunbc client install: fetch the pinned client by digest on the runner, write it into a mktemp staging directory on the subject over fleet SSH, re-check the sha256 there, install at the pinned path and read back its bytes and its revision"
-        id: gunbc_client_install
-        run: |-
-          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/gunbc_client_install_run.dag --function gunbc_client_install_wet
-          cat "$ROOT/target/gunbc-client-install-receipt.txt"
-        env:
-          WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
-          FLEET_CONVERGE_SUBJECT_RULE: may_be_executors_own
-        if: github.event.inputs.mode == 'gunbc_client_install'
-        timeout-minutes: 120
-      - name: Upload gunbc client install receipt
-        id: gunbc_client_install_receipt_upload
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: gunbc-client-install
-          path: target/gunbc-client-install-receipt.txt
-          if-no-files-found: error
-          retention-days: 90
-          compression-level: 0
-        if: always() && github.event.inputs.mode == 'gunbc_client_install'
         timeout-minutes: 10
       - name: "Workspace checkpoint stage 0: btrfs snapshot vs kopia scan vs chunk upload and gated commit, timed"
         id: workspace_checkpoint_measure
@@ -2107,7 +2063,7 @@ jobs:
           name: workspace-checkpoint-measure
           path: target/workspace-checkpoint-measure-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_checkpoint_measure'
         timeout-minutes: 10
@@ -2128,7 +2084,7 @@ jobs:
           name: workspace-checkpoint-restore
           path: target/workspace-checkpoint-restore-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_checkpoint_restore'
         timeout-minutes: 10
@@ -2149,7 +2105,7 @@ jobs:
           name: workspace-transcript-rate-observe
           path: target/workspace-transcript-rate-receipt.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always() && github.event.inputs.mode == 'workspace_transcript_rate_observe'
         timeout-minutes: 10
@@ -2232,7 +2188,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/runner/runner_group_restriction_ensure_run.dag --function microvm_runner_group_ensure_wet
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'microvm_runner_group_ensure'
         timeout-minutes: 53
       - name: Upload the microVM runner group ensure receipt
@@ -2242,7 +2198,7 @@ jobs:
           name: microvm-runner-group-ensure-receipts
           path: artifacts/microvm-runner-group-ensure-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'microvm_runner_group_ensure'
         timeout-minutes: 10
       - name: "Tailnet policy plan: read the live policy, print its difference from the emitted policy (changes nothing)"
@@ -2282,7 +2238,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/tailscale_tailnet_converge_run.dag --function tailnet_policy_apply_wet
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'tailnet_policy_apply'
         timeout-minutes: 22
       - name: Upload the tailnet policy apply receipt
@@ -2332,7 +2288,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/tailscale_tailnet_converge_run.dag --function tailnet_device_tags_apply_wet
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'tailnet_device_tags_apply'
         timeout-minutes: 22
       - name: Upload the tailnet device tags apply receipt
@@ -2375,7 +2331,7 @@ jobs:
           name: qualification-attempt-receipts
           path: artifacts/qualification-attempt-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'qualification_attempt'
       - name: Upload the service runner lost-boot sweep receipt
         id: service_runner_lost_boot_sweep_receipt_upload
@@ -2384,7 +2340,7 @@ jobs:
           name: service-runner-lost-boot-sweep-receipts
           path: artifacts/service-runner-lost-boot-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'service_runner_lost_boot_sweep'
         timeout-minutes: 10
       - name: "service runner lost-boot sweep, dry run: admit the current boot over the anchored transport, plan against the organization runner listing, record, delete nothing"
@@ -2406,7 +2362,7 @@ jobs:
           name: service-runner-lost-boot-sweep-dry-run-receipts
           path: artifacts/service-runner-lost-boot-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'service_runner_lost_boot_sweep_dry_run'
         timeout-minutes: 10
       - name: "JIT dead-registration sweep (GATED until the operator's go): retire a host's dead JIT registrations and its retired-name-prefix rows, reading each back absent"
@@ -2426,7 +2382,7 @@ jobs:
           name: jit-dead-registration-sweep-receipts
           path: artifacts/jit-dead-registration-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'jit_dead_registration_sweep'
         timeout-minutes: 10
       - name: "JIT dead-registration dry run: list exactly what would be deleted, with counts by host; delete nothing"
@@ -2446,7 +2402,7 @@ jobs:
           name: jit-dead-registration-sweep-dry-run-receipts
           path: artifacts/jit-dead-registration-sweep-*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && github.event.inputs.mode == 'jit_dead_registration_sweep_dry_run'
         timeout-minutes: 10
       - name: "service-slot start: start one controller unit per member of the subject host's current service population, read each back active"
@@ -2493,7 +2449,7 @@ jobs:
           name: runner-guest-image-standing
           path: target/runner-guest-image-standing.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'guest_image_observe' || github.event.inputs.mode == 'guest_image_converge')
         timeout-minutes: 10
       - name: "Runner micro-VM host: install the cited Firecracker release and re-observe"
@@ -2513,7 +2469,7 @@ jobs:
           name: runner-microvm-host-standing
           path: target/runner-microvm-host-standing.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_host_converge')
         timeout-minutes: 10
       - name: "Runner micro-VM network: read the slot taps, ruleset and forwarding back into a receipt (installs nothing)"
@@ -2533,7 +2489,7 @@ jobs:
           name: runner-microvm-network-observe-receipt
           path: target/microvm-network-observe.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_network_observe')
         timeout-minutes: 10
       - name: "Runner micro-VM network: stage and install the slot and host network files as the host administrator, then read the ruleset back"
@@ -2554,7 +2510,7 @@ jobs:
           name: runner-microvm-network-apply-receipt
           path: target/microvm-network-apply-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_network_apply')
         timeout-minutes: 10
       - name: "Runner micro-VM: boot the guest image and read the serial console"
@@ -2574,7 +2530,7 @@ jobs:
           name: runner-microvm-boot-probe
           path: target/runner-microvm-boot-probe.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_boot_probe')
         timeout-minutes: 10
       - name: "Runner micro-VM: reserve the shakedown cell through its broker unit and read the reservation"
@@ -2594,7 +2550,7 @@ jobs:
           name: microvm-slot-reserve
           path: target/microvm-slot-reserve-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_slot_reserve')
         timeout-minutes: 10
       - name: "Runner micro-VM: start the shakedown slot's controller unit once and read its receipt"
@@ -2614,7 +2570,7 @@ jobs:
           name: microvm-slot-start
           path: target/microvm-slot-start-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'microvm_slot_start')
         timeout-minutes: 10
       - name: Spark managed grant reconcile (materializes its own administrator credential in-run, installs only the grants measured missing at the named target, removes the credential within this same step)
@@ -2752,20 +2708,43 @@ jobs:
           FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
         if: github.event.inputs.mode == 'runner_host_file_observe'
         timeout-minutes: 15
-      - name: "Split precondition, by the dispatched mode's rule: a drain mode refuses a run whose executor host is its own subject (self-drain deadlock, run 40085967610) or names no subject; a serving mode must at least name the machine it serves and the lane it runs on"
+      - name: "Split precondition, by the dispatched mode's rule: a mode that drains every slot refuses a run whose executor host is its own subject (self-drain deadlock, run 40085967610); a drain mode must name its subject; a serving mode must at least name the machine it serves and the lane it runs on"
         id: fleet_converge_executor_subject_split_gate
         run: |
           set -e
-          if '[' "$FLEET_CONVERGE_SUBJECT_RULE" '=' 'required_and_distinct' ']' && ('[' '-z' "$FLEET_CONVERGE_SUBJECT_HOST" ']' || '[' '-z' "$FLEET_CONVERGE_EXPECTED_HOST" ']'); then 'echo' 'REFUSED: fleet-converge subject absent: a mode that drains its subject must name both' >&2; exit 1; fi
-          if '[' '-z' "$FLEET_CONVERGE_SUBJECT_RULE" ']' || ('[' "$FLEET_CONVERGE_SUBJECT_RULE" '!=' 'not_applicable' ']' && '[' "$FLEET_CONVERGE_SUBJECT_RULE" '!=' 'required_and_distinct' ']' && '[' "$FLEET_CONVERGE_SUBJECT_RULE" '!=' 'may_be_executors_own' ']'); then 'echo' 'REFUSED: fleet-converge subject absent: FLEET_CONVERGE_SUBJECT_RULE carries no rule the facts table declares' >&2; exit 1; fi
+          if '[' "$FLEET_CONVERGE_SUBJECT_RULE" '=' 'required_and_distinct' ']' || '[' "$FLEET_CONVERGE_SUBJECT_RULE" '=' 'drained_around_own_slot' ']' && ('[' '-z' "$FLEET_CONVERGE_SUBJECT_HOST" ']' || '[' '-z' "$FLEET_CONVERGE_EXPECTED_HOST" ']'); then 'echo' 'REFUSED: fleet-converge subject absent: a mode that drains its subject must name both' >&2; exit 1; fi
+          if '[' '-z' "$FLEET_CONVERGE_SUBJECT_RULE" ']' || ('[' "$FLEET_CONVERGE_SUBJECT_RULE" '!=' 'not_applicable' ']' && '[' "$FLEET_CONVERGE_SUBJECT_RULE" '!=' 'required_and_distinct' ']' && '[' "$FLEET_CONVERGE_SUBJECT_RULE" '!=' 'drained_around_own_slot' ']' && '[' "$FLEET_CONVERGE_SUBJECT_RULE" '!=' 'may_be_executors_own' ']'); then 'echo' 'REFUSED: fleet-converge subject absent: FLEET_CONVERGE_SUBJECT_RULE carries no rule the facts table declares' >&2; exit 1; fi
           if '[' '-z' "$FLEET_CONVERGE_EXPECTED_HOST" ']'; then 'echo' 'REFUSED: fleet-converge executor identity absent: the dispatch named no executor lane' >&2; exit 1; fi
           if '[' "$FLEET_CONVERGE_SUBJECT_RULE" '=' 'required_and_distinct' ']' && '[' "$FLEET_CONVERGE_EXPECTED_HOST" '=' "$FLEET_CONVERGE_SUBJECT_HOST" ']'; then 'echo' 'REFUSED: fleet-converge self-subject' >&2; exit 1; fi
           'echo' 'split precondition holds for the dispatched mode'\''s rule'
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.mode == 'operating_point_converge' && 'host-dc8318' || github.event.inputs.mode == 'administrator_access_converge' && 'host-dc8318' || github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
-          FLEET_CONVERGE_SUBJECT_RULE: ${{ github.event.inputs.mode == 'host_memory_observe' && 'may_be_executors_own' || github.event.inputs.mode == 'administrator_access_observe' && 'may_be_executors_own' || github.event.inputs.mode == 'runner_host_file_converge' && 'required_and_distinct' || github.event.inputs.mode == 'runner_host_withdraw' && 'required_and_distinct' || github.event.inputs.mode == 'runner_host_restore' && 'required_and_distinct' || github.event.inputs.mode == 'gunbc_client_install' && 'may_be_executors_own' || 'not_applicable' }}
-        if: github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'gunbc_client_install'
+          FLEET_CONVERGE_SUBJECT_RULE: ${{ github.event.inputs.mode == 'host_memory_observe' && 'may_be_executors_own' || github.event.inputs.mode == 'administrator_access_observe' && 'may_be_executors_own' || github.event.inputs.mode == 'host_power_limits_observe' && 'may_be_executors_own' || github.event.inputs.mode == 'runner_host_file_converge' && 'drained_around_own_slot' || github.event.inputs.mode == 'operating_point_converge' && 'may_be_executors_own' || github.event.inputs.mode == 'administrator_access_converge' && 'may_be_executors_own' || github.event.inputs.mode == 'runner_host_withdraw' && 'required_and_distinct' || github.event.inputs.mode == 'runner_host_restore' && 'required_and_distinct' || github.event.inputs.mode == 'tailscale_join_converge' && 'may_be_executors_own' || github.event.inputs.mode == 'gunbc_client_install' && 'may_be_executors_own' || 'not_applicable' }}
+        if: github.event.inputs.mode == 'host_memory_observe' || github.event.inputs.mode == 'administrator_access_observe' || github.event.inputs.mode == 'host_power_limits_observe' || github.event.inputs.mode == 'runner_host_file_converge' || github.event.inputs.mode == 'operating_point_converge' || github.event.inputs.mode == 'administrator_access_converge' || github.event.inputs.mode == 'runner_host_withdraw' || github.event.inputs.mode == 'runner_host_restore' || github.event.inputs.mode == 'tailscale_join_converge' || github.event.inputs.mode == 'gunbc_client_install'
+      - name: "gunbc client install: fetch the pinned client by digest on the runner, write it into a mktemp staging directory on the subject over fleet SSH, re-check the sha256 there, install at the pinned path and read back its bytes and its revision"
+        id: gunbc_client_install
+        run: |-
+          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/gunbc_client_install_run.dag --function gunbc_client_install_wet
+          cat "$ROOT/target/gunbc-client-install-receipt.txt"
+        env:
+          WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
+          FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
+          FLEET_CONVERGE_SUBJECT_RULE: may_be_executors_own
+        if: github.event.inputs.mode == 'gunbc_client_install'
+        timeout-minutes: 120
+      - name: Upload gunbc client install receipt
+        id: gunbc_client_install_receipt_upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: gunbc-client-install
+          path: target/gunbc-client-install-receipt.txt
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+        if: always() && github.event.inputs.mode == 'gunbc_client_install'
+        timeout-minutes: 10
       - name: "Host memory envelope: read-only MemTotal/MemAvailable/Swap, active runner-unit count, top-level slice limits (no writes)"
         id: host_memory_observe
         run: |-
@@ -2785,7 +2764,7 @@ jobs:
           name: host-memory-quiescent-observe-receipt
           path: target/host-memory-quiescent-observe.txt
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_memory_observe')
         timeout-minutes: 10
       - name: "Administrator access: read the subject's administrator account, authorized key population, sshd login posture and privileged probe (no writes)"
@@ -2807,8 +2786,30 @@ jobs:
           name: administrator-access-read-receipt
           path: target/administrator-access-read-receipt.txt
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'administrator_access_observe')
+        timeout-minutes: 10
+      - name: "Host power limits: read the CPU clock and every card's limit on the subject and compare them with the clock on record and the approved card limits, all on one boot, and print the power plan of every machine (no writes)"
+        id: host_power_limits_observe
+        run: |-
+          ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/fleet/host_power_limits_check.dag --function host_power_limits_check_ci_wet
+          cat "$ROOT/target/host-power-limits-check-receipt.txt"
+        env:
+          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
+          FLEET_CONVERGE_SUBJECT_RULE: may_be_executors_own
+        if: github.event.inputs.mode == 'host_power_limits_observe'
+        timeout-minutes: 15
+      - name: Upload host power limits receipt
+        id: host_power_limits_observe_receipt_upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: host-power-limits-check-receipt
+          path: target/host-power-limits-check-receipt.txt
+          if-no-files-found: warn
+          retention-days: 7
+        if: always() && (github.event.inputs.mode == 'host_power_limits_observe')
         timeout-minutes: 10
       - name: "Host truth read: observe-only cgroup cap and leaf swap ceiling per host (no writes; identity, PCI count and enabled-unit read as typed refusals)"
         id: host_truth_read_observe
@@ -2837,7 +2838,7 @@ jobs:
           name: fleet-host-key-scan-receipt
           path: target/fleet-host-key-scan-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'fleet_host_key_scan')
         timeout-minutes: 10
       - name: "Runner host files: write what differs as the administrator, reload if the drop-in changed, read the loaded teardown back"
@@ -2881,6 +2882,7 @@ jobs:
         env:
           FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
           FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
+          FLEET_CONVERGE_SUBJECT_RULE: drained_around_own_slot
           RUNNER_HOST_CAP_STEP_BUDGET_SECONDS: "6855"
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
         if: github.event.inputs.mode == 'runner_host_file_converge'
@@ -2903,7 +2905,7 @@ jobs:
           name: runner-host-cap-release-receipt
           path: target/runner-host-cap-release-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_file_converge')
         timeout-minutes: 10
       - name: "Primary network: read the target's links, lease, default route and /etc/netplan from the observer and plan (no writes)"
@@ -2935,7 +2937,7 @@ jobs:
           name: host-primary-network-receipt
           path: target/host-primary-network-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_primary_network_observe' || github.event.inputs.mode == 'host_primary_network_converge')
         timeout-minutes: 10
       - name: "Board-function converge: install the snapshot and unit on the subject ungated, gate the workloads only after the converge reads back"
@@ -2956,8 +2958,72 @@ jobs:
           name: board-function-converge-delivery-receipt
           path: target/board-function-converge-delivery-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'board_function_converge')
+        timeout-minutes: 10
+      - name: "Operating point converge: read the subject's processor clock and boot files; if the power plan wants another clock, file one approval, write it only once approved, read it back. A higher clock also needs every card limit in place and every circuit above it to allow a raise. Restarts nothing"
+        id: operating_point_converge
+        run: |
+          'set' '-euo' 'pipefail'
+          'umask' '077'
+          HDR_FILE="$RUNNER_TEMP"'/operating-point-converge-auth-header'
+          RESP_FILE="$RUNNER_TEMP"'/operating-point-converge-sm.json'
+          SUB_FILE="$RUNNER_TEMP"'/approval-submission-mac-key'
+          'trap' ''\''rm'\'' '\''-f'\'' "$HDR_FILE" "$RESP_FILE" "$SUB_FILE"
+          ' 'EXIT'
+          'printf' 'Authorization: Bearer %s\n' "$WIF_ACCESS_TOKEN" > "$HDR_FILE"
+          if 'curl' '-sSf' '--connect-timeout' '10' '--max-time' '60' '-o' "$RESP_FILE" '-H' '@'"$HDR_FILE" 'https://secretmanager.googleapis.com/v1/projects/gunbai-secrets/secrets/approval-submission-mac-key/versions/1:access' && 'python3' '-c' 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(open(sys.argv[1]))["payload"]["data"]))' "$RESP_FILE" > "$SUB_FILE"; then 'chmod' '600' "$SUB_FILE"; 'export' 'GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE='"$SUB_FILE"; else 'rm' '-f' "$SUB_FILE"; 'echo' 'submission MAC key not materialized: a run that must file will refuse there; a held lifecycle resumes without it'; fi
+          ROOT=$('git' 'rev-parse' '--show-toplevel' 2>/dev/null || 'pwd')
+
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/fleet/operating_point_converge.dag --function operating_point_converge_ci_wet
+        env:
+          WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
+          FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
+          FLEET_CONVERGE_SUBJECT_RULE: may_be_executors_own
+        if: github.event.inputs.mode == 'operating_point_converge'
+        timeout-minutes: 30
+      - name: Upload operating point converge receipt
+        id: operating_point_converge_receipt_upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: operating-point-converge-receipt
+          path: target/operating-point-converge-receipt.txt
+          if-no-files-found: error
+          retention-days: 7
+        if: always() && (github.event.inputs.mode == 'operating_point_converge')
+        timeout-minutes: 10
+      - name: "Administrator access converge: read the subject's administrator account; file one approval for the missing granted keys and for turning password login off; write them only once approved, and read the account back. Refuses while a key no principal is granted stands there, or while the operator's own login has no key"
+        id: administrator_access_converge
+        run: |
+          'set' '-euo' 'pipefail'
+          'umask' '077'
+          HDR_FILE="$RUNNER_TEMP"'/administrator-access-converge-auth-header'
+          RESP_FILE="$RUNNER_TEMP"'/administrator-access-converge-sm.json'
+          SUB_FILE="$RUNNER_TEMP"'/approval-submission-mac-key'
+          'trap' ''\''rm'\'' '\''-f'\'' "$HDR_FILE" "$RESP_FILE" "$SUB_FILE"
+          ' 'EXIT'
+          'printf' 'Authorization: Bearer %s\n' "$WIF_ACCESS_TOKEN" > "$HDR_FILE"
+          if 'curl' '-sSf' '--connect-timeout' '10' '--max-time' '60' '-o' "$RESP_FILE" '-H' '@'"$HDR_FILE" 'https://secretmanager.googleapis.com/v1/projects/gunbai-secrets/secrets/approval-submission-mac-key/versions/1:access' && 'python3' '-c' 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(open(sys.argv[1]))["payload"]["data"]))' "$RESP_FILE" > "$SUB_FILE"; then 'chmod' '600' "$SUB_FILE"; 'export' 'GUNBC_APPROVAL_SUBMISSION_MAC_KEY_FILE='"$SUB_FILE"; else 'rm' '-f' "$SUB_FILE"; 'echo' 'submission MAC key not materialized: a run that must file will refuse there; a held lifecycle resumes without it'; fi
+          ROOT=$('git' 'rev-parse' '--show-toplevel' 2>/dev/null || 'pwd')
+
+          "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/host/administrator_access_step.dag --function administrator_access_converge_ci_wet
+        env:
+          WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
+          FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
+          FLEET_CONVERGE_SUBJECT_RULE: may_be_executors_own
+        if: github.event.inputs.mode == 'administrator_access_converge'
+        timeout-minutes: 25
+      - name: Upload administrator access converge receipt
+        id: administrator_access_converge_receipt_upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: administrator-access-converge-receipt
+          path: target/administrator-access-converge-receipt.txt
+          if-no-files-found: error
+          retention-days: 7
+        if: always() && (github.event.inputs.mode == 'administrator_access_converge')
         timeout-minutes: 10
       - name: "Runner host withdraw: drain through the cap bracket's own legs, mask every slot, and LEAVE THE HOST OUT of admission, with the mask read back"
         id: runner_host_withdraw
@@ -2978,7 +3044,7 @@ jobs:
           name: runner-host-withdraw-receipt
           path: target/runner-host-withdraw-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_withdraw')
         timeout-minutes: 10
       - name: "Runner host restore: lift the withdrawal's mask on the recorded units, activate them, and read every slot back ADMITTING"
@@ -2999,7 +3065,7 @@ jobs:
           name: runner-host-restore-receipt
           path: target/runner-host-restore-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_restore')
         timeout-minutes: 10
       - name: "Password-session tools: ensure every tool password_session_host_cli_requirements enrolls is present on this runner, installing only what is measured absent"
@@ -3019,7 +3085,7 @@ jobs:
           name: runner-password-session-tool-converge-receipt
           path: target/runner-password-session-tool-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_password_session_tool_converge')
         timeout-minutes: 10
       - name: "Browser toolchain: apt host libraries as the administrator, digest-pinned node/Playwright/Chromium archives into the job user's root, then read back digests, versions, libraries and a headless render"
@@ -3039,7 +3105,7 @@ jobs:
           name: runner-browser-toolchain-converge-receipt
           path: target/runner-browser-toolchain-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_browser_toolchain_converge')
         timeout-minutes: 10
       - name: "User session: loginctl enable-linger for the host's job account as the administrator, then read back that its user manager answers over /run/user/<uid>/bus"
@@ -3079,7 +3145,7 @@ jobs:
           name: runner-gpu-container-toolchain-converge-receipt
           path: target/runner-gpu-container-toolchain-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_gpu_container_toolchain_converge')
         timeout-minutes: 10
       - name: "Host credential custody: deliver the chosen rostered credential from Secret Manager at its row's owner, group and mode, read owner, mode, directory, bytes and staging back"
@@ -3101,10 +3167,10 @@ jobs:
           name: host-credential-custody-converge-receipt
           path: target/host-credential-custody-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_credential_custody_converge')
         timeout-minutes: 10
-      - name: "Tailscale fleet join: install if absent, tailscale up with the auth key from the root-only file (never argv), advertise the fleet tag, then read the tailnet name back resolving and answering from srv1"
+      - name: "Tailscale fleet join of the machine that subject_host names: clear what an earlier run left, install if absent, tailscale up with the auth key from the root-only file (never argv), then read the device back on the machine and from another enrolled machine"
         id: tailscale_join_converge
         run: |-
           ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
@@ -3112,7 +3178,8 @@ jobs:
           cat "$ROOT/target/tailscale-join-converge-receipt.txt"
         env:
           FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
-          TAILSCALE_JOIN_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_SUBJECT_HOST: ${{ github.event.inputs.subject_host }}
+          FLEET_CONVERGE_SUBJECT_RULE: may_be_executors_own
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
         if: github.event.inputs.mode == 'tailscale_join_converge'
         timeout-minutes: 15
@@ -3123,7 +3190,7 @@ jobs:
           name: tailscale-join-converge-receipt
           path: target/tailscale-join-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'tailscale_join_converge')
         timeout-minutes: 10
       - name: Upload runner host file converge receipt
@@ -3133,7 +3200,7 @@ jobs:
           name: runner-host-file-converge-receipt
           path: target/runner-host-file-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'runner_host_file_observe' || github.event.inputs.mode == 'runner_host_file_converge')
         timeout-minutes: 10
       - name: "Site PXE edge: observe the chainloader digest, dnsmasq, the edge config and unit (no writes)"
@@ -3163,7 +3230,7 @@ jobs:
           name: site-pxe-edge-converge-receipt
           path: target/site-pxe-edge-converge-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'site_pxe_edge_observe' || github.event.inputs.mode == 'site_pxe_edge_converge')
         timeout-minutes: 10
       - name: Upload site PXE edge live-evidence record
@@ -3214,7 +3281,7 @@ jobs:
           name: managed-host-network-install-receipt
           path: target/managed-host-network-install-receipt.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'managed_host_network_install')
         timeout-minutes: 10
       - name: End the fleet ssh masters, then kill the in-run ssh-agent (key never outlives the job)
@@ -3310,7 +3377,7 @@ jobs:
           ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/machine_intake/mtcollins1_boot_admission.dag --function mtcollins1_boot_admit_executor
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         timeout-minutes: 5
       - name: Admit the site PXE edge run pointer for its live-evidence record and hand on the artifact id
         id: site_pxe_edge_receipt_admit
@@ -3500,7 +3567,7 @@ jobs:
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/machine_intake/mtcollins1_boot_run.dag --function mtcollins1_boot_wet
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
           GUNBC_BOOT_ATTEMPT_RECEIPT: ${{ github.event.inputs.attempt_receipt }}
           GUNBC_BOOT_ATTEMPT_NONCE: ${{ github.event.inputs.transaction_nonce }}
         if: github.event.inputs.mode == 'mtcollins1_boot' && steps.fan_policy_phase.outputs.fan_outcome == 'observed'
@@ -3533,7 +3600,7 @@ jobs:
 
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'mtcollins1_pxe_mac_discovery' && github.ref == 'refs/heads/main' && steps.fan_policy_phase.outputs.fan_outcome == 'observed'
         timeout-minutes: 155
       - name: Mt. Collins unit 1 controller cold reset under the unit hold (read, one IPMI cold reset attempt, watch availability lost then recovered, read; no chassis-power command)
@@ -3564,7 +3631,7 @@ jobs:
 
         env:
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
         if: github.event.inputs.mode == 'mtcollins1_bmc_cold_reset' && github.ref == 'refs/heads/main'
         timeout-minutes: 67
       - name: Upload fan-policy-phase observation series
@@ -3574,7 +3641,7 @@ jobs:
           name: fan-policy-phase-observation
           path: target/mtcollins1-fan-observation.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && !(github.event.inputs.mode == 'mtcollins1_bmc_cold_reset')
         timeout-minutes: 10
       - name: Upload Mt. Collins unit 1 boot SOL capture and receipts
@@ -3596,12 +3663,12 @@ jobs:
         if: always()
         timeout-minutes: 5
   host-reset-return:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.reset_observer == 'host-4a10df' && 'mtcollins1' || github.event.inputs.reset_observer == 'host-3598aa' && 'srv14' || github.event.inputs.reset_observer == 'host-ab7230' && 'srv4' || github.event.inputs.reset_observer == 'host-74c35a' && 'srv3' || github.event.inputs.reset_observer == 'host-c7e1f9' && 'srv2' || github.event.inputs.reset_observer == 'host-dc8318' && 'srv1' || github.event.inputs.reset_observer)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.reset_observer == 'host-4a10df' && 'mtcollins1' || github.event.inputs.reset_observer == 'host-ab7230' && 'srv4' || github.event.inputs.reset_observer == 'host-74c35a' && 'srv3' || github.event.inputs.reset_observer == 'host-dc8318' && 'srv1' || github.event.inputs.reset_observer)) }}
     needs: [build]
     timeout-minutes: 115
     if: github.event.inputs.mode == 'host_reset_return'
     concurrency:
-      group: "gunbc-host-mutation-${{ fromJSON('{\"host-dc8318\": \"host-4a10df\", \"host-c7e1f9\": \"host-4a10df\", \"host-74c35a\": \"host-4a10df\", \"host-ab7230\": \"host-4a10df\", \"host-3598aa\": \"host-4a10df\"}')[github.event.inputs.reset_observer] }}"
+      group: "gunbc-host-mutation-${{ fromJSON('{\"host-dc8318\": \"host-4a10df\", \"host-74c35a\": \"host-4a10df\", \"host-ab7230\": \"host-4a10df\"}')[github.event.inputs.reset_observer] }}"
       cancel-in-progress: false
     steps:
       - name: Checkout (the event sha only; no dispatch input selects these bytes)
@@ -3639,12 +3706,12 @@ jobs:
           name: host-reset-return
           path: target/host-reset-return.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
         if: always() && (github.event.inputs.mode == 'host_reset_return')
         timeout-minutes: 10
   hostname-converge:
     name: hostname-converge
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build]
     timeout-minutes: 115
     if: github.event.inputs.mode == 'hostname_converge'
@@ -3729,12 +3796,12 @@ jobs:
           name: hostname-converge
           path: target/host-hostname-converge.txt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: success()
         timeout-minutes: 10
   dashboard-deploy:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build]
     environment: srv1-production
     timeout-minutes: 344
@@ -3907,7 +3974,7 @@ jobs:
           name: live-deploy-srv1-live-receipt
           path: target/live-deploy-srv1-live-receipt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always()
         timeout-minutes: 10
@@ -3915,7 +3982,7 @@ jobs:
       GUNBC_SRV1_ROOT_MUTATION_MODE: ${{ github.event.inputs.mode }}
       GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR: /tmp/gunbc-fleet-converge-${{ github.run_id }}
   approval-broker-dark-install:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build]
     environment: srv1-production
     timeout-minutes: 331
@@ -3998,7 +4065,7 @@ jobs:
       GUNBC_SRV1_ROOT_MUTATION_MODE: ${{ github.event.inputs.mode }}
       GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR: /tmp/gunbc-fleet-converge-${{ github.run_id }}
   approval-ntfy-retire:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build]
     environment: srv1-production
     timeout-minutes: 314
@@ -4118,7 +4185,7 @@ jobs:
       GUNBC_SRV1_ROOT_MUTATION_MODE: ${{ github.event.inputs.mode }}
       GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR: /tmp/gunbc-fleet-converge-${{ github.run_id }}
   microvm-controller-install:
-    runs-on: ${{ github.event.inputs.host == 'host-dc8318' && fromJSON('["self-hosted","linux","arm64","srv1","gunbc-deploy"]') || fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ github.event.inputs.host == 'host-dc8318' && fromJSON('["self-hosted","linux","arm64","srv1","gunbc-deploy"]') || fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build]
     environment: srv1-production
     timeout-minutes: 344
@@ -4300,7 +4367,7 @@ jobs:
       GUNBC_SRV1_ROOT_MUTATION_MODE: ${{ github.event.inputs.mode }}
       GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR: /tmp/gunbc-fleet-converge-${{ github.run_id }}
   rlm-launch-deployment-receipt:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
     needs: [build]
     timeout-minutes: 80
     if: github.event.inputs.mode == 'rlm_launch_deployment_receipt'
@@ -4414,7 +4481,7 @@ jobs:
           name: rlm-launch-deployment-receipt
           path: target/rlm-launch-deployment-receipt
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: always()
         timeout-minutes: 10
@@ -4496,7 +4563,7 @@ jobs:
           name: host-021171-bmc-secret-versions-receipt
           path: ${{ runner.temp }}/host-021171-bmc-secret-versions-receipt.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: github.event.inputs.mode == 'gcp_iam_converge' && steps.bmc_secret_versions_read.outputs.receipt == 'present'
         timeout-minutes: 5
@@ -4681,7 +4748,7 @@ jobs:
         if: github.event.inputs.mode == 'branch_run_grant' && steps.branch_run_grant_request.outputs.approved == 'true'
         timeout-minutes: 15
   namecheap-observe:
-    runs-on: ${{ fromJSON(format('["self-hosted","linux","arm64","{0}"]', github.event.inputs.host == 'host-4a10df' && 'mtcollins1' || github.event.inputs.host == 'host-3598aa' && 'srv14' || github.event.inputs.host == 'host-ab7230' && 'srv4' || github.event.inputs.host == 'host-74c35a' && 'srv3' || github.event.inputs.host == 'host-c7e1f9' && 'srv2' || github.event.inputs.host == 'host-dc8318' && 'srv1' || github.event.inputs.host)) }}
+    runs-on: [self-hosted, linux, arm64]
     needs: [build]
     environment: namecheap-dns
     timeout-minutes: 25
@@ -4734,7 +4801,7 @@ jobs:
           name: namecheap-observation
           path: target/namecheap-observation.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: success()
         timeout-minutes: 10
@@ -4871,7 +4938,7 @@ jobs:
           ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
           "$ROOT/target/release/gunbc" run --source-root "$ROOT/dag" --source-root "$ROOT/src/v2" --entry dag/gunbc/machine_intake/arrival_admission.dag --function arrival_admit_executor
         env:
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
           FLEET_CONVERGE_ARRIVAL_SUBJECT: ${{ github.event.inputs.arrival_subject }}
         timeout-minutes: 5
       - name: WIF auth (OIDC -> dedicated arrival pool for the dispatch host -> its arrival SA, access token only)
@@ -4891,7 +4958,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           WIF_ACCESS_TOKEN: ${{ steps.wif_auth.outputs.access_token }}
-          FLEET_CONVERGE_EXPECTED_HOST: ${{ github.event.inputs.host }}
+          FLEET_CONVERGE_EXPECTED_HOST: host-dc8318
           FLEET_CONVERGE_ARRIVAL_SUBJECT: ${{ github.event.inputs.arrival_subject }}
         timeout-minutes: 21
   printer:
@@ -4950,7 +5017,7 @@ jobs:
           name: printer-operation
           path: printer-workflow-receipt.json
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
           compression-level: 0
         if: success()
         timeout-minutes: 10

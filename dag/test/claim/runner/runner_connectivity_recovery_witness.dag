@@ -27,7 +27,7 @@ fn fixture_incarnation(slot: gunbc.build_cache.build_cache_instance.RunnerSlotId
 }
 
 fn fixture_labels() -> std.types.List<String> {
-  ["srv1", "gunbc-heavy", "self-hosted", "linux", "arm64"]
+  ["srv1", "self-hosted", "linux", "arm64"]
 }
 
 fn remote_offline_evidence() -> gunbc.runner.runner_broker_progress_watchdog.RemoteRegistrationEvidence {
@@ -61,7 +61,7 @@ fn remote_busy_evidence() -> gunbc.runner.runner_broker_progress_watchdog.Remote
   }
 }
 
-fn wedged_broker_progress() -> BrokerProgressObservation {
+fn wedged_broker_progress() -> gunbc.runner.runner_broker_progress_watchdog.BrokerProgressObservation {
   gunbc.runner.runner_broker_progress_watchdog.BrokerProgressSilent {
     silence_seconds: gunbc.runner.runner_broker_progress_watchdog.runner_broker_progress_silence_bound_seconds,
     grade: gunbc.runner.runner_broker_progress_watchdog.ObservedEvidence,
@@ -606,11 +606,16 @@ fn replace_postcondition_with_labels(host: product.host_identity.HostIdentity, l
 }
 
 test fn postcondition_refuses_successor_missing_the_class_label() -> Bool {
-  !replace_postcondition_with_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, labels: ["self-hosted", "linux", "arm64", "srv1"])
+  !replace_postcondition_with_labels(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, labels: ["self-hosted", "linux", "arm64", "srv4"])
+}
+
+test fn postcondition_refuses_the_class_label_on_a_host_kept_for_pinned_jobs() -> Bool {
+  replace_postcondition_with_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, labels: ["self-hosted", "linux", "arm64", "srv1"])
+    && !replace_postcondition_with_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, labels: ["self-hosted", "linux", "arm64", "srv1", "gunbc-heavy"])
 }
 
 test fn postcondition_refuses_successor_missing_the_host_label() -> Bool {
-  !replace_postcondition_with_labels(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, labels: ["self-hosted", "linux", "arm64", "gunbc-heavy"])
+  !replace_postcondition_with_labels(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, labels: ["self-hosted", "linux", "arm64", "gunbc-heavy"])
 }
 
 test fn postcondition_refuses_successor_registered_under_another_hosts_label() -> Bool {

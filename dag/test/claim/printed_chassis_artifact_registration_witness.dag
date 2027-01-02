@@ -11,14 +11,10 @@ test fn w_the_coupon_program_artifact_is_registered() -> Bool {
 }
 
 test fn w_the_coupon_program_artifact_is_not_committed() -> Bool {
-  let policy_says = match gunbc.generated_artifact.artifact_commit_policy(a: gunbc.generated_artifact.CouponCadQueryProgramArtifact) {
-    gunbc.generated_artifact.NotCommitted => true
-    gunbc.generated_artifact.CommitRequired { consumer: _ } => false
-  }
   let derived_says = fold(gunbc.generated_artifact_registry.committed_generated_artifacts(), init: true, f: fn(acc, r) {
     acc && !gunbc.generated_artifact.artifact_eq(a: r, b: gunbc.generated_artifact.CouponCadQueryProgramArtifact)
   })
-  policy_says && derived_says && !gunbc.generated_artifact.artifact_is_committed(a: gunbc.generated_artifact.CouponCadQueryProgramArtifact)
+  derived_says && !gunbc.generated_artifact_commitment.artifact_is_committed(a: gunbc.generated_artifact.CouponCadQueryProgramArtifact)
 }
 
 test fn w_the_central_dispatch_produces_the_judged_handler_content() -> Bool {

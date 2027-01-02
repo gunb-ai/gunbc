@@ -6,53 +6,52 @@ fn basename_set(names: std.types.List<String>) -> std.types.Map<String, Bool> {
 }
 
 fn edge_pairs(edges: std.types.List<gunbc.rust_emitted_edge.EmittedEdge>) -> std.types.List<String> {
-  edges |> flat_map(e =>
-    gunbc.rust_emitted_edge.emitted_edge_target_module(edge: e) |> map(t => concat(e.from, "->", t)))
+  edges |> map(e => concat(e.from, "->", e.to))
 }
 
-fn no_emission() -> std.types.List<v1.compiler.emit_rust.ModuleEmission> {
+fn no_emission() -> std.types.List<v1.compiler.rust_render.ModuleEmission> {
   []
 }
 
 test fn cli_dispatch_carries_the_runtime_module_it_spells() -> Bool {
-  let facts = v1.compiler.emit_rust.emit_gunbc_cli_dispatch_generated(crate_name: "gunbc")
+  let facts = v1.compiler.rust_render.emit_gunbc_cli_dispatch_generated(crate_name: "gunbc")
   facts.crate_targets == ["cli_run"]
 }
 
 test fn dry_run_carries_no_crate_target() -> Bool {
-  let facts = v1.compiler.emit_rust.emit_dry_run_module()
+  let facts = v1.compiler.rust_render.emit_dry_run_module()
   facts.crate_targets == []
 }
 
 test fn computed_file_targets_become_edges_without_a_text_scan() -> Bool {
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: no_emission(),
-    generated_files: [v1.compiler.emit_rust.CarriedGeneratedFile { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { crate::cli_run::go() }\n" }, crate_targets: ["cli_run"] }],
+    generated_files: [v1.compiler.rust_render.CarriedGeneratedFile { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { crate::cli_run::go() }\n" }, crate_targets: ["cli_run"] }],
     module_basenames: basename_set(["gen_cli", "cli_run"]))
   edge_pairs(edges: edges) == ["gen_cli->cli_run"]
 }
 
 test fn a_computed_file_is_never_read_back_from_its_text() -> Bool {
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: no_emission(),
-    generated_files: [v1.compiler.emit_rust.CarriedGeneratedFile { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { crate::hidden::go() }\n" }, crate_targets: [] }],
+    generated_files: [v1.compiler.rust_render.CarriedGeneratedFile { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { crate::hidden::go() }\n" }, crate_targets: [] }],
     module_basenames: basename_set(["gen_cli", "hidden"]))
   edge_pairs(edges: edges) == []
 }
 
 test fn a_scanned_generated_input_is_still_read_from_its_text() -> Bool {
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: no_emission(),
-    generated_files: [v1.compiler.emit_rust.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/v2_rt.rs", content: "fn r() -> Int { crate::blob_target::go() }\n" } }],
+    generated_files: [v1.compiler.rust_render.ScannedGeneratedBlob { file: v1.std.core.TextFile { path: "src/v2_rt.rs", content: "fn r() -> Int { crate::blob_target::go() }\n" } }],
     module_basenames: basename_set(["v2_rt", "blob_target"]))
   edge_pairs(edges: edges) == ["v2_rt->blob_target"]
 }
 
 test fn the_handoff_routes_the_dispatch_producer_target_into_an_edge() -> Bool {
-  let dispatch = v1.compiler.emit_rust.emit_gunbc_cli_dispatch_generated(crate_name: "gunbc")
-  let dry_run = v1.compiler.emit_rust.emit_dry_run_module()
-  let sources = v1.compiler.emit_rust.generated_fragment_sources(sources: [v1.compiler.emit_rust.CarryFragmentSource { facts: dispatch }, v1.compiler.emit_rust.CarryFragmentSource { facts: dry_run }])
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let dispatch = v1.compiler.rust_render.emit_gunbc_cli_dispatch_generated(crate_name: "gunbc")
+  let dry_run = v1.compiler.rust_render.emit_dry_run_module()
+  let sources = v1.compiler.rust_render.generated_fragment_sources(sources: [v1.compiler.rust_render.CarryFragmentSource { facts: dispatch }, v1.compiler.rust_render.CarryFragmentSource { facts: dry_run }])
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: no_emission(),
     generated_files: sources,
     module_basenames: basename_set(["gunbc_cli_dispatch_generated", "dry_run", "cli_run"]))
@@ -60,9 +59,9 @@ test fn the_handoff_routes_the_dispatch_producer_target_into_an_edge() -> Bool {
 }
 
 test fn the_handoff_carries_a_supplied_target_the_text_does_not_spell() -> Bool {
-  let computed = v1.compiler.emit_rust.GeneratedFileFacts { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { 1 }\n" }, crate_targets: ["cli_run"] }
-  let sources = v1.compiler.emit_rust.generated_fragment_sources(sources: [v1.compiler.emit_rust.CarryFragmentSource { facts: computed }])
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let computed = v1.compiler.rust_render.GeneratedFileFacts { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { 1 }\n" }, crate_targets: ["cli_run"] }
+  let sources = v1.compiler.rust_render.generated_fragment_sources(sources: [v1.compiler.rust_render.CarryFragmentSource { facts: computed }])
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: no_emission(),
     generated_files: sources,
     module_basenames: basename_set(["gen_cli", "cli_run"]))
@@ -70,9 +69,9 @@ test fn the_handoff_carries_a_supplied_target_the_text_does_not_spell() -> Bool 
 }
 
 test fn the_handoff_never_admits_a_computed_file_to_the_scan() -> Bool {
-  let computed = v1.compiler.emit_rust.GeneratedFileFacts { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { crate::hidden::go() }\n" }, crate_targets: [] }
-  let sources = v1.compiler.emit_rust.generated_fragment_sources(sources: [v1.compiler.emit_rust.CarryFragmentSource { facts: computed }])
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let computed = v1.compiler.rust_render.GeneratedFileFacts { file: v1.std.core.TextFile { path: "src/gen_cli.rs", content: "fn d() -> Int { crate::hidden::go() }\n" }, crate_targets: [] }
+  let sources = v1.compiler.rust_render.generated_fragment_sources(sources: [v1.compiler.rust_render.CarryFragmentSource { facts: computed }])
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: no_emission(),
     generated_files: sources,
     module_basenames: basename_set(["gen_cli", "hidden"]))
@@ -80,10 +79,10 @@ test fn the_handoff_never_admits_a_computed_file_to_the_scan() -> Bool {
 }
 
 test fn the_handoff_preserves_a_mixed_scanned_and_carried_order() -> Bool {
-  let carried = v1.compiler.emit_rust.GeneratedFileFacts { file: v1.std.core.TextFile { path: "src/gen_cli_dispatch_like.rs", content: "fn d() -> Int { 1 }\n" }, crate_targets: ["cli_run"] }
+  let carried = v1.compiler.rust_render.GeneratedFileFacts { file: v1.std.core.TextFile { path: "src/gen_cli_dispatch_like.rs", content: "fn d() -> Int { 1 }\n" }, crate_targets: ["cli_run"] }
   let scanned = v1.std.core.TextFile { path: "src/gen_compiler_tests_like.rs", content: "fn t() -> Int { crate::cli_run::go() }\n" }
-  let sources = v1.compiler.emit_rust.generated_fragment_sources(sources: [v1.compiler.emit_rust.CarryFragmentSource { facts: carried }, v1.compiler.emit_rust.ScanFragmentSource { file: scanned }])
-  let edges = v1.compiler.emit_rust.emitted_fragment_edges(
+  let sources = v1.compiler.rust_render.generated_fragment_sources(sources: [v1.compiler.rust_render.CarryFragmentSource { facts: carried }, v1.compiler.rust_render.ScanFragmentSource { file: scanned }])
+  let edges = v1.compiler.rust_render.emitted_fragment_edges(
     emissions: no_emission(),
     generated_files: sources,
     module_basenames: basename_set(["gen_cli_dispatch_like", "gen_compiler_tests_like", "cli_run"]))

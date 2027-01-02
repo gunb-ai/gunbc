@@ -31,7 +31,7 @@ type Read = Loaded { snapshot: Snapshot } | Unavailable { reason: String }
 
 fn pull_json(pr: Pull) -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: [
-    gunbc.roadmap.piece_history.string_member(key: "repo", value: "gunb-ai/gunbc"),
+    gunbc.roadmap.piece_history.string_member(key: "repo", value: gunbc.ci.repository_ci_profile.gunbc_repository_slug as String),
     gunbc.roadmap.piece_history.integer_member(key: "number", n: pr.number),
     gunbc.roadmap.piece_history.string_member(key: "head", value: pr.head),
     gunbc.roadmap.piece_history.string_member(key: "body", value: pr.body),
@@ -162,7 +162,10 @@ fn document(snapshot: Snapshot) -> extdeps.languages.json.emit.JsonValue {
 }
 
 fn item_for(p: gunbc.planning.piece.Piece, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Item {
-  let own = filter(events, e => e.event.identity == p.identity)
+  item_from_history(p: p, own: filter(events, e => e.event.identity == p.identity))
+}
+
+fn item_from_history(p: gunbc.planning.piece.Piece, own: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Item {
   Item { piece: p, events: own, history: gunbc.roadmap.piece_history.history(events: own) }
 }
 
@@ -220,9 +223,15 @@ fn decision_facts_listed(pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull
 
 fn snapshot_of(main: String, head: String, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, pulls: std.types.List<Pull>) -> Read {
   let plan = gunbc.planning.plan.plan
-  let rows = map(plan.pieces, p => item_for(p: p, events: events))
-  let readable = gunbc.roadmap.piece_rules.readable(plan: valid_plan(plan: plan), log: std.types.commit_sha_text_holds(head: head) && !any(rows, i => i.history.state == "unreadable"),
-    prs: gunbc.roadmap.piece_snapshot.pulls_wellformed(pulls: pulls))
-  if !readable || !std.types.commit_sha_text_holds(head: main) { Unavailable { reason: "invalid plan, event chain, main commit or PR inventory" } }
+  let index = gunbc.roadmap.roadmap_event_log.events_by_identity(envs: events)
+  let rows = map(plan.pieces, p => item_from_history(p: p, own: gunbc.roadmap.roadmap_event_log.events_for_identity(index: index, identity: p.identity)))
+  let why = gunbc.roadmap.piece_rules.unreadable_reasons(
+    plan: valid_plan(plan: plan),
+    broken: map(filter(rows, i => i.history.state == "unreadable"), i => i.piece.id as String),
+    head: std.types.commit_sha_text_holds(head: head),
+    main: std.types.commit_sha_text_holds(head: main),
+    pulls: gunbc.roadmap.piece_snapshot.pulls_wellformed(pulls: pulls),
+  )
+  if count(why) != 0 { Unavailable { reason: join(why, "; ") } }
   else { Loaded { snapshot: Snapshot { main: main, head: head, items: rows, pulls: pulls } } }
 }

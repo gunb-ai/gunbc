@@ -3,8 +3,6 @@
 
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -28,28 +26,104 @@ pub fn apply_string_escape_pairs(s: String, pairs: Rc<Vec<Rc<StringEscapePair>>>
         })
 }
 
-pub fn escape_cooked_string_literal_body(s: String) -> String {
-    v1_rt::replace(
-        v1_rt::replace(
-            v1_rt::replace(
-                v1_rt::replace(
-                    v1_rt::replace(
-                        v1_rt::replace(s.clone(), "\\".to_string(), "\\\\".to_string()),
-                        "\"".to_string(),
-                        "\\\"".to_string(),
-                    ),
-                    "\n".to_string(),
-                    "\\n".to_string(),
+pub fn cooked_string_literal_escape_pairs() -> Rc<Vec<Rc<StringEscapePair>>> {
+    Rc::new(vec![
+        Rc::new(StringEscapePair {
+            from: "\\".to_string(),
+            to: "\\\\".to_string(),
+        }),
+        Rc::new(StringEscapePair {
+            from: "\"".to_string(),
+            to: "\\\"".to_string(),
+        }),
+        Rc::new(StringEscapePair {
+            from: "\n".to_string(),
+            to: "\\n".to_string(),
+        }),
+        Rc::new(StringEscapePair {
+            from: "\r".to_string(),
+            to: "\\r".to_string(),
+        }),
+        Rc::new(StringEscapePair {
+            from: "\t".to_string(),
+            to: "\\t".to_string(),
+        }),
+        Rc::new(StringEscapePair {
+            from: "\x00".to_string(),
+            to: "\\x00".to_string(),
+        }),
+    ])
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct StringEscapeScalarPair {
+    pub from_scalar: crate::std_types::Char,
+    pub to_scalars: Rc<Vec<crate::std_types::Char>>,
+}
+
+pub fn cooked_escape_scalar_pairs() -> Rc<Vec<Rc<StringEscapeScalarPair>>> {
+    cooked_string_literal_escape_pairs().iter().cloned().fold(
+        Rc::new(vec![]),
+        |acc: Rc<Vec<Rc<StringEscapeScalarPair>>>, pair: Rc<StringEscapePair>| {
+            match crate::std_algebra::list_head(v1_rt::chars(&pair.from.clone())) {
+                Some(first) => v1_rt::rc_list_push(
+                    acc.clone(),
+                    Rc::new(StringEscapeScalarPair {
+                        from_scalar: first.clone(),
+                        to_scalars: v1_rt::chars(&pair.to.clone()),
+                    }),
                 ),
-                "\r".to_string(),
-                "\\r".to_string(),
-            ),
-            "\t".to_string(),
-            "\\t".to_string(),
-        ),
-        "\x00".to_string(),
-        "\\x00".to_string(),
+                std::option::Option::None => acc.clone(),
+            }
+        },
     )
+}
+
+pub fn cooked_escape_replacement_scalars_of(
+    cp: i64,
+    pairs: Rc<Vec<Rc<StringEscapeScalarPair>>>,
+) -> Option<Rc<Vec<crate::std_types::Char>>> {
+    pairs.iter().cloned().fold(
+        std::option::Option::None,
+        |acc: Option<Rc<Vec<crate::std_types::Char>>>, pair: Rc<StringEscapeScalarPair>| match acc {
+            Some(chosen) => Some(chosen.clone()),
+            std::option::Option::None => {
+                if (pair.from_scalar.clone() == cp.clone()) {
+                    Some(pair.to_scalars.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+        },
+    )
+}
+
+pub fn cooked_escape_push_scalars(acc: Rc<Vec<i64>>, spelled: Rc<Vec<i64>>) -> Rc<Vec<i64>> {
+    spelled
+        .iter()
+        .cloned()
+        .fold(acc.clone(), |a: Rc<Vec<i64>>, c: i64| {
+            v1_rt::rc_list_push(a, c.clone())
+        })
+}
+
+pub fn cooked_escape_scalars(
+    s: String,
+    pairs: Rc<Vec<Rc<StringEscapeScalarPair>>>,
+) -> Rc<Vec<i64>> {
+    v1_rt::chars(&s)
+        .iter()
+        .cloned()
+        .fold(Rc::new(vec![]), |acc: Rc<Vec<i64>>, cp: i64| {
+            match cooked_escape_replacement_scalars_of(cp.clone(), pairs.clone()) {
+                Some(spelled) => cooked_escape_push_scalars(acc.clone(), spelled.clone()),
+                std::option::Option::None => v1_rt::rc_list_push(acc.clone(), cp.clone()),
+            }
+        })
+}
+
+pub fn escape_cooked_string_literal_body(s: String) -> String {
+    v1_rt::text_of_chars(&cooked_escape_scalars(s, cooked_escape_scalar_pairs()))
 }
 
 pub fn escape_cooked_interp_string_literal_body(

@@ -37,11 +37,11 @@ test fn cited_250w_against_249w_is_the_below_tdp_refusal() -> Bool {
 }
 
 test fn uncited_design_power_is_unestablished_either_side_of_the_comparison() -> Bool {
-  (match product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 250), processor: extdeps.cpu.ampere.altra_q8030_catalog)) {
+  (match product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 250), processor: test.fixture.processor_design_power.processor_without_a_cited_design_power())) {
     product.cooling_qualification.CoolingDesignPowerUnestablished { host: _, standing: _ } => true
     _ => false
   })
-    && (match product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 1), processor: extdeps.cpu.ampere.altra_q8030_catalog)) {
+    && (match product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 1), processor: test.fixture.processor_design_power.processor_without_a_cited_design_power())) {
       product.cooling_qualification.CoolingDesignPowerUnestablished { host: _, standing: _ } => true
       _ => false
     })
@@ -49,18 +49,23 @@ test fn uncited_design_power_is_unestablished_either_side_of_the_comparison() ->
 
 test fn an_unestablished_design_power_does_not_admit_qualification() -> Bool {
   !product.cooling_qualification.cooling_catalog_verdict_admits_qualification(
-    verdict: product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 250), processor: extdeps.cpu.ampere.altra_q8030_catalog)),
+    verdict: product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 250), processor: test.fixture.processor_design_power.processor_without_a_cited_design_power())),
   )
 }
 
-test fn q64_and_q80_figures_are_never_compared_as_design_power() -> Bool {
-  let q64 = match product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 1000), processor: extdeps.cpu.ampere.altra_q6430_catalog)) {
-    product.cooling_qualification.CoolingDesignPowerUnestablished { host: _, standing: _ } => true
-    _ => false
+fn cooler_carries(cooler: std.nat.Nat, processor: extdeps.cpu.types.CpuModelCatalogRow) -> String {
+  match product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: cooler), processor: processor)) {
+    product.cooling_qualification.CoolingCatalogCompatible { host: _, cooler_asset: _, design_power_authority: _ } => "carries it"
+    product.cooling_qualification.CoolingCatalogRefused { host: _, cause: product.cooling_qualification.CoolerDesignPowerBelowProcessorTdp { cooler_max_design_power: _, processor_tdp: _ } } => "too small"
+    _ => "not established"
   }
-  let q80 = match product.cooling_qualification.cooling_catalog_verdict(realization: realization_with(cooler_power: std.measure.watt(count: 1000), processor: extdeps.cpu.ampere.altra_q8030_catalog)) {
-    product.cooling_qualification.CoolingDesignPowerUnestablished { host: _, standing: _ } => true
-    _ => false
-  }
-  q64 && q80
+}
+
+test fn the_altra_parts_are_held_against_their_design_power_and_not_against_their_usage_power() -> Bool {
+  cooler_carries(cooler: 210, processor: extdeps.cpu.ampere.altra_q8030_catalog) == "carries it"
+    && cooler_carries(cooler: 209, processor: extdeps.cpu.ampere.altra_q8030_catalog) == "too small"
+    && cooler_carries(cooler: 180, processor: extdeps.cpu.ampere.altra_q6430_catalog) == "carries it"
+    && cooler_carries(cooler: 179, processor: extdeps.cpu.ampere.altra_q6430_catalog) == "too small"
+    && std.measure.watt_count(w: extdeps.cpu.ampere.altra_q8030_usage_power.watts) == 161
+    && std.measure.watt_count(w: extdeps.cpu.ampere.altra_q6430_usage_power.watts) == 124
 }

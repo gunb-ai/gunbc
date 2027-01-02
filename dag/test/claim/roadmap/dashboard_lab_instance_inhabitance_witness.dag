@@ -35,33 +35,101 @@ test fn dashboard_lab_instance_inhabitance_shapes() -> Bool {
         && attempt_state_child == ("attempt-state" as std.types.NonEmptyStr)
     gunbc.roadmap.roadmap_dashboard_instance.DispatchStateHostShared { worktree_root: _, attempt_state_root: _ } => false
   }
-  let owner = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: lab)
-  let principal_is_the_dedicated_worker_pair =
+  let directory_owner_is_the_service_principal =
     lab.directory_owner.user == gunbc.managed_directory.srv1_dashboard_service_principal().name
       && lab.directory_owner.group == gunbc.managed_directory.srv1_dashboard_service_principal().name
-      && owner.group == gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name
-      && owner.user == gunbc.managed_directory.srv1_dashboard_service_principal().name
-      && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: lab) {
-        gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => true
-        gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => false
-      }
-      && gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user.name == ("gunbc-worker" as std.types.NonEmptyStr)
-  let worker_writable_mode = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(
-    instance: lab,
-    staged: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_declared_directory_mode(child: "objects" as std.types.NonEmptyStr),
-  )
-  let modes_are_the_declared_octals =
-    gunbc.managed_directory.declared_directory_mode_octal(m: worker_writable_mode) == "2770"
-      && gunbc.managed_directory.declared_directory_mode_octal(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid) == "2770"
-      && std.algebra.string_contains(
-        s: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_mode_octal(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_granted_directory_mode),
-        pattern: "7",
-      )
   roots_are_the_production_pair
     && paths_are_the_production_derivation
     && dispatch_state_is_instance_owned
-    && principal_is_the_dedicated_worker_pair
-    && modes_are_the_declared_octals
+    && directory_owner_is_the_service_principal
+}
+
+fn lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DashboardWorkerAccountSelection) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance_admitting(
+    deployment: gunbc.deployment_risk.srv1_lab_codex_feedback_deployment,
+    instance_id: "srv1-lab-worker-account-twin" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Test,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root,
+    serve_function: "roadmap_serve_handle_srv1_lab_worker_account_twin" as std.types.NonEmptyStr,
+    listen_port: 18091,
+    source_seed: gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence {
+      serve_binary_origin: gunbc.roadmap.roadmap_dashboard_instance.BuildInPlaceFromAdmittedRevision,
+      apply_workdir: gunbc.roadmap.roadmap_dashboard_instance.dashboard_apply_neutral_workdir,
+    },
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source },
+    dispatch_base_ref: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as std.types.NonEmptyStr,
+    publication_base_branch: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_publication_base_branch,
+    worker: worker,
+    provision_parent_root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_provision_parent,
+    belt_max_concurrent: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_belt_max_concurrent,
+    belt_spawn_mode_override: std.optional.Present { value: gunbc.roadmap.roadmap_spawn_mode.ManualReady },
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: std.optional.Present { value: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv1Lab } } },
+    dispatch_worker_memory_max: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dispatch_worker_memory_max,
+  )
+}
+
+test fn the_service_user_worker_twin_keeps_its_owner_and_the_staged_mode() -> Bool {
+  let twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser })
+  let identity_is_the_service_user =
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: twin) == gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser
+  let owner_is_the_directory_owner_pair =
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: twin).user == twin.directory_owner.user
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: twin).group == twin.directory_owner.group
+  let staged_mode_is_kept =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    ) == "0700"
+  let second_staged_mode_is_kept_too =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid),
+    ) == "2750"
+  let everyone_traverse_kept_as_text =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    ) == "0755"
+  identity_is_the_service_user && owner_is_the_directory_owner_pair && staged_mode_is_kept && second_staged_mode_is_kept_too && everyone_traverse_kept_as_text
+}
+
+test fn the_dedicated_worker_twin_of_the_lab_wears_the_dedicated_pair() -> Bool {
+  let twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount })
+  let identity_is_dedicated =
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: twin) == gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount
+  let worker_user_is_the_dedicated_account =
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_user(instance: twin) == ("gunbc-worker" as std.types.NonEmptyStr)
+  let owner_is_the_shared_group_pair =
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: twin).user == twin.directory_owner.user
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_owner(instance: twin).group == ("gunbc-attempt" as std.types.NonEmptyStr)
+  let staged_mode_becomes_the_shared_pair =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    ) == "2770"
+  let git_worker_grant_mode_is_the_shared_octal =
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_mode_octal(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_granted_directory_mode) == "2770"
+  let everyone_traverse_becomes_the_shared_pair =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_writable_mode(instance: twin, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    ) == "2770"
+  identity_is_dedicated && worker_user_is_the_dedicated_account && owner_is_the_shared_group_pair && staged_mode_becomes_the_shared_pair && git_worker_grant_mode_is_the_shared_octal && everyone_traverse_becomes_the_shared_pair
+}
+
+test fn the_attempt_root_modes_keep_group_traverse_without_group_write() -> Bool {
+  let service_twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser })
+  let dedicated_twin = test.claim.roadmap.dashboard_lab_instance_inhabitance_witness.lab_twin_with_worker_account(worker: gunbc.roadmap.roadmap_deployment_stage.DeclaredWorkerAccount { identity: gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount })
+  let service_user_keeps_the_staged_modes =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: service_twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    ) == "0700"
+      && gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: service_twin, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    ) == "0755"
+  let dedicated_gets_group_traverse_not_group_write =
+    gunbc.managed_directory.declared_directory_mode_octal(
+      m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: dedicated_twin, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    ) == "2750"
+  service_user_keeps_the_staged_modes && dedicated_gets_group_traverse_not_group_write
 }
 
 test fn witness_supplied_row_is_the_lab_row_at_a_supplied_root() -> Bool {

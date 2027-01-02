@@ -187,14 +187,14 @@ data onboarding_steps: std.types.List<OnboardingStep> = [
     id: "propose" as std.types.NonEmptyStr,
     goal: "Push a branch and open a pull request." as std.types.NonEmptyStr,
     command: std.optional.Absent,
-    verification: "The pull request exists and the required contexts are queued against its head." as std.types.NonEmptyStr,
+    verification: "The pull request exists, and the heal check is queued when the change touches its inputs." as std.types.NonEmptyStr,
     blocker: NeedsCredential { credential: "push access to the repository, or a fork plus the ability to open a pull request from it" as std.types.NonEmptyStr },
   },
   OnboardingStep {
     id: "land" as std.types.NonEmptyStr,
     goal: "Get the change reviewed and merged." as std.types.NonEmptyStr,
     command: std.optional.Present { value: onboarding_merge_check_command as std.types.NonEmptyStr },
-    verification: "A review has been recorded, the required contexts are green on the current head, and a local merge-tree of the head against the base reports no conflict." as std.types.NonEmptyStr,
+    verification: "A review has been recorded, every check that ran is green on the current head, and a local merge-tree of the head against the base reports no conflict." as std.types.NonEmptyStr,
     blocker: NeedsOperatorDecision { decision: "who reviews and who merges; the merge itself is performed by the operator under the standing squash-merge policy" as std.types.NonEmptyStr },
   },
 ]
@@ -311,6 +311,11 @@ data onboarding_design_reading: std.types.List<DesignReading> = [
     parts: std.algebra.FreeSemigroup { head: ReferencePart { title: gunbc.design_document.worked_examples_heading, cite: std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "worked_examples_blocks") }, tail: [] },
     priority: FirstDay,
     why: "The method worked through two real problems, with the defects the tree carries today. Read it to see what sorting a problem into concerns looks like before being asked to do it in a diff." as std.types.NonEmptyStr,
+  },
+  DesignReading {
+    parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.explicit_composition), tail: [] },
+    priority: FirstDay,
+    why: "Before writing down an answer, model what makes it true and derive it. Its three questions are asked of every change, including the first implementation of anything, so a number, table or special case has to answer them before review does." as std.types.NonEmptyStr,
   },
   DesignReading {
     parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.how_to_work), tail: [] },
@@ -544,7 +549,7 @@ data onboarding_reference: std.types.List<OnboardingReference> = [
   },
   OnboardingReference {
     topic: "Local checks" as std.types.NonEmptyStr,
-    fact: "`cargo fmt --all --check` runs in the generated pre-commit hook (`gunbc.githooks.githooks_pre_commit_emit`). `cargo clippy --all-targets -- -D warnings` (`gunbc.repo.repo_self_build` `repo_self_clippy_command`, the only command compiling the integration-test and example targets) and `cargo test --release -p v1-compiler --lib` (`repo_self_test_command`) are local only and block nothing; the required job does typecheck that same population without running it, through `repo_self_test_typecheck_command` (`cargo check --profile test -p v1-compiler --lib`; `gunbc.witness.compiler_gate_workflow` `compiler_gate_v1_unit_test_compile_step`), so a `#[test]` that no longer TYPECHECKS blocks a merge while a `#[test]` that fails, or an error only codegen or link would find, does not." as std.types.NonEmptyStr,
+    fact: "`cargo fmt --all --check` runs in the generated pre-commit hook (`gunbc.githooks.githooks_pre_commit_emit`). `cargo clippy --all-targets -- -D warnings` (`gunbc.repo.repo_self_build` `repo_self_clippy_command`, the only command compiling the integration-test and example targets) and `cargo test --release -p v1-compiler --lib` (`repo_self_test_command`) are local only and block nothing; `v2-bootstrap` typechecks that same population without running it when someone starts it, through `repo_self_test_typecheck_command` (`cargo check --profile test -p v1-compiler --lib`; `gunbc.witness.compiler_gate_workflow` `compiler_gate_v1_unit_test_compile_step`), so a `#[test]` that no longer TYPECHECKS blocks a merge while a `#[test]` that fails, or an error only codegen or link would find, does not." as std.types.NonEmptyStr,
   },
   OnboardingReference {
     topic: "Hooks" as std.types.NonEmptyStr,
@@ -578,7 +583,7 @@ fn onboarding_checks_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
     gunbc.markdown_helpers.ol(items: [
       gunbc.markdown_helpers.li(text: join(["Lint over every target, which is local diligence and is run by no required step: the all-targets lint left the required path with the lanes it was kept on, and `gunbc.rung_drop` `v1_required_lanes_withdrawn` names it as a member of the withdrawn population. Its history is in `gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`, whose 2026-09-04 text says the lint did NOT leave CI and carries the dated correction that it since did: `", gunbc.repo.repo_self_build.repo_self_clippy_command(), "`"], "")),
       gunbc.markdown_helpers.li(text: join(["The package's own unit tests, which are local diligence and are run by no required step: `", gunbc.repo.repo_self_build.repo_self_test_command(), "`"], "")),
-      gunbc.markdown_helpers.li(text: join(["The same harness TYPECHECKED, which the required job does block on: `", gunbc.repo.repo_self_build.repo_self_test_typecheck_command(), "`"], "")),
+      gunbc.markdown_helpers.li(text: join(["The same harness TYPECHECKED, which `v2-bootstrap` runs when someone starts it: `", gunbc.repo.repo_self_build.repo_self_test_typecheck_command(), "`"], "")),
       gunbc.markdown_helpers.li(text: join(["The source roots every entry is resolved against: `", join(source_root_flags(), " "), "`"], "")),
     ]),
   ]

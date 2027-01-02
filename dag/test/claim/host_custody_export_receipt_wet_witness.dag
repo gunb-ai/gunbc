@@ -129,7 +129,7 @@ fn fx_pairing_row(path: std.types.NonEmptyStr, reader: std.types.NonEmptyStr, pu
     dir_ownership: extdeps.posix.identity.PosixOwnerNames { user: publisher, group: reader },
     dir_mode: production.dir_mode,
     export_receipt: gunbc.fleet.host_credential_custody_roster.CustodyExportReceiptOwed,
-    medium: CustodyDiskBacked,
+    medium: gunbc.fleet.host_credential_custody_roster.CustodyDiskBacked,
   }
 }
 
@@ -150,6 +150,7 @@ test fn the_real_take_accepts_the_production_export_publication() -> Bool {
   let host = match row.host_scope {
     gunbc.fleet.host_credential_custody_roster.CustodyOnlyOnHost { host: h } => h
     gunbc.fleet.host_credential_custody_roster.CustodyAnyRunnerHost => gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+    gunbc.fleet.host_credential_custody_roster.CustodyAnyEnrolledHost => gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
   }
   let material = "paired-custody-material\n"
   let version = "projects/gunbai-secrets/secrets/cursor-api-key-harness/versions/1" as extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity
@@ -159,7 +160,7 @@ test fn the_real_take_accepts_the_production_export_publication() -> Bool {
     placement_settled: true,
     row: row,
     host: host,
-    sm_version: version,
+    sm_version: Present { value: version },
     placed_material: material,
   )
   let published = match planned {

@@ -200,6 +200,7 @@ fn belt_lab_activation_error(instance: gunbc.roadmap.roadmap_dashboard_instance.
               match gunbc.live_deploy.release_pair_activation_exec.exec_observe_instance_activation(unit: row.names.unit_name, expected: expected, port: instance.listen_port as Int) {
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivatedWithRevision { revision: _ } } => Absent
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason } } => Present { value: reason as String }
+                gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason } } => Present { value: reason as String }
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason } } => Present { value: reason as String }
                 gunbc.live_deploy.release_pair_activation_exec.ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.Refused { cause } } => Present { value: cause as String }
                 gunbc.live_deploy.release_pair_activation_exec.ActivationCrossInvocation { cause } => Present { value: cause as String }
@@ -274,45 +275,50 @@ fn belt_observe_once_cli() -> std.process.ProcessExit {
 }
 
 
-fn belt_review_head_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+fn belt_review_head_cli(repo_root: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_review_head_cli", text: node_id, continuation: identity =>
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_head_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
-      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: identity, attempt_key: attempt_key) {
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["belt_review_head_cli: withheld, nothing read, written or spawned: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => {
-          let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key)
+          let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: identity, attempt_key: attempt_key)
           let document = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: map(outcomes, o => gunbc.roadmap.roadmap_belt_actuate.belt_review_outcome_json(o: o))))
           let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
           if !w.success { std.process.exit_failure(reason: join(["belt_review_head_cli: receipt could not be written: ", w.error, "; outcomes were ", document], "")) } else { std.process.ExitSuccess }
         }
       }
   }
+  )
 }
 
-fn belt_review_report_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+fn belt_review_report_cli(repo_root: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_review_report_cli", text: node_id, continuation: identity =>
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_report_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
-      let document = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_review_function.review_report_json(report: gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)))
+      let document = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_review_function.review_report_json(report: gunbc.roadmap.roadmap_belt_actuate.belt_review_report_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key)))
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
       if !w.success { std.process.exit_failure(reason: join(["belt_review_report_cli: receipt could not be written: ", w.error, "; report was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
+  )
 }
 
 fn belt_review_outcome_cli(
   repo_root: String,
-  node_id: gunbc.planning.piece.MintedIdentity,
+  node_id: std.types.NonEmptyStr,
   attempt_key: String,
   criterion_key: String,
   head_sha: String,
   receipt_path: String,
 ) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_review_outcome_cli", text: node_id, continuation: identity =>
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_outcome_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
-      let outcome = gunbc.roadmap.roadmap_belt_actuate.belt_review_outcome_read(instance: instance, node_id: node_id, attempt_key: attempt_key, criterion_key: criterion_key, head_sha: head_sha)
+      let outcome = gunbc.roadmap.roadmap_belt_actuate.belt_review_outcome_read(instance: instance, node_id: identity, attempt_key: attempt_key, criterion_key: criterion_key, head_sha: head_sha)
       let document = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_review_role.review_joined_outcome_json(outcome: outcome))
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
       if !w.success {
@@ -322,6 +328,7 @@ fn belt_review_outcome_cli(
       }
     }
   }
+  )
 }
 
 fn belt_review_resume_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltReviewResumeResult) -> extdeps.languages.json.emit.JsonValue {
@@ -346,17 +353,19 @@ fn belt_review_resume_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltRevi
   }
 }
 
-fn belt_review_resume_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+fn belt_review_resume_cli(repo_root: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_review_resume_cli", text: node_id, continuation: identity =>
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_review_resume_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
       let document = extdeps.languages.json.emit.serialize_json(v: belt_review_resume_result_json(
-        r: gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
+        r: gunbc.roadmap.roadmap_belt_actuate.belt_review_resume_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key),
       ))
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
       if !w.success { std.process.exit_failure(reason: join(["belt_review_resume_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
+  )
 }
 
 
@@ -384,30 +393,34 @@ fn belt_verify_one_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltVerifyO
   }
 }
 
-fn belt_verify_one_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+fn belt_verify_one_cli(repo_root: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_verify_one_cli", text: node_id, continuation: identity =>
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_verify_one_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
       let document = extdeps.languages.json.emit.serialize_json(v: belt_verify_one_result_json(
-        r: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
+        r: gunbc.roadmap.roadmap_belt_actuate.belt_verify_one_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key),
       ))
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
       if !w.success { std.process.exit_failure(reason: join(["belt_verify_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
+  )
 }
 
-fn belt_verify_resume_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+fn belt_verify_resume_cli(repo_root: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_verify_resume_cli", text: node_id, continuation: identity =>
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_verify_resume_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => {
       let document = extdeps.languages.json.emit.serialize_json(v: belt_verify_one_result_json(
-        r: gunbc.roadmap.roadmap_belt_actuate.belt_verify_resume_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key),
+        r: gunbc.roadmap.roadmap_belt_actuate.belt_verify_resume_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key),
       ))
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
       if !w.success { std.process.exit_failure(reason: join(["belt_verify_resume_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
     }
   }
+  )
 }
 
 fn belt_integrate_one_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltIntegrationCoreStep) -> extdeps.languages.json.emit.JsonValue {
@@ -439,21 +452,23 @@ fn belt_integrate_one_result_json(r: gunbc.roadmap.roadmap_belt_actuate.BeltInte
   }
 }
 
-fn belt_integrate_one_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+fn belt_integrate_one_cli(repo_root: String, node_id: std.types.NonEmptyStr, attempt_key: String, receipt_path: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_integrate_one_cli", text: node_id, continuation: identity =>
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_integrate_one_cli: no dashboard instance is rooted at ", w], ""))
     gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
-      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+      match gunbc.roadmap.roadmap_work_gate_read.work_gate_admit_automatic_step(instance: instance, node_id: identity, attempt_key: attempt_key) {
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepWithheld { withheld } => std.process.exit_failure(reason: join(["belt_integrate_one_cli: withheld, nothing read or written: ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], ""))
         gunbc.roadmap.roadmap_work_gate_read.AttemptStepAdmitted { admitted } => {
           let document = extdeps.languages.json.emit.serialize_json(v: belt_integrate_one_result_json(
-            r: gunbc.roadmap.roadmap_belt_actuate.belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key),
+            r: gunbc.roadmap.roadmap_belt_actuate.belt_integrate_candidate_core_for_instance(instance: instance, admitted: admitted, node_id: identity, attempt_key: attempt_key),
           ))
           let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: document)
           if !w.success { std.process.exit_failure(reason: join(["belt_integrate_one_cli: receipt could not be written: ", w.error, "; result was ", document], "")) } else { std.process.ExitSuccess }
         }
       }
   }
+  )
 }
 
 
@@ -529,9 +544,10 @@ fn belt_attempt_obligations_pass_admitted(instance: gunbc.roadmap.roadmap_dashbo
   }
 }
 
-fn belt_attempt_obligations_cli(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> std.process.ProcessExit {
+fn belt_attempt_obligations_cli(node_id: std.types.NonEmptyStr, attempt_key: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_attempt_obligations_cli", text: node_id, continuation: identity =>
   belt_instance_from_env(entry: "belt_attempt_obligations_cli", continuation: instance => {
-    let run_failures = belt_attempt_obligations_pass(instance: instance, node_id: node_id, attempt_key: attempt_key, passes_left: belt_attempt_obligation_pass_bound)
+    let run_failures = gunbc.roadmap.roadmap_belt_tick_cli.belt_attempt_obligations_pass(instance: instance, node_id: identity, attempt_key: attempt_key, passes_left: gunbc.roadmap.roadmap_belt_tick_cli.belt_attempt_obligation_pass_bound)
     let tail = belt_obligations_enqueued_exit(
       context: "after the attempt's obligations",
       enqueues: gunbc.roadmap.roadmap_belt_obligation.belt_record_moved_obligation_kinds |> map(k => gunbc.roadmap.roadmap_belt_actuate.belt_instance_obligation_enqueue(instance: instance, kind: k)),
@@ -539,6 +555,7 @@ fn belt_attempt_obligations_cli(node_id: gunbc.planning.piece.MintedIdentity, at
     let failures = concat(run_failures, match tail { std.process.ExitSuccess => [] as std.types.List<String> std.process.ExitFailure { code: _, reason } => [reason] })
     if count(failures) == 0 { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(failures, "\n")) }
   })
+  )
 }
 
 fn belt_instance_obligation_cli(kind: String) -> std.process.ProcessExit {
@@ -766,24 +783,28 @@ fn belt_operator_step_kind_cli(entry: String, step: String, continuation: fn(gun
   }
 }
 
-fn belt_operator_step_start_cli(repo_root: String, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, step: String, expected_head: String) -> std.process.ProcessExit {
+fn belt_operator_step_start_cli(repo_root: String, node_id: std.types.NonEmptyStr, attempt_key: String, step: String, expected_head: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_operator_step_start_cli", text: node_id, continuation: identity =>
   belt_operator_step_kind_cli(entry: "belt_operator_step_start_cli", step: step, continuation: kind =>
     match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
       gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: w } => std.process.exit_failure(reason: join(["belt_operator_step_start_cli: no dashboard instance is rooted at ", w], ""))
       gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
-        match gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_start_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head) {
+        match gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_start_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key, step: kind, expected_head: expected_head) {
           gunbc.roadmap.roadmap_belt_actuate.OperatorStepStarted { unit: _ } => std.process.ExitSuccess
           gunbc.roadmap.roadmap_belt_actuate.OperatorStepNotStarted { reason } => std.process.exit_failure(reason: join(["belt_operator_step_start_cli: not started: ", reason], ""))
         }
     })
+  )
 }
 
-fn belt_operator_step_run_cli(node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, step: String, expected_head: String) -> std.process.ProcessExit {
+fn belt_operator_step_run_cli(node_id: std.types.NonEmptyStr, attempt_key: String, step: String, expected_head: String) -> std.process.ProcessExit {
+  gunbc.roadmap.roadmap_attempt_key.attempt_subject_from_argument(entry: "belt_operator_step_run_cli", text: node_id, continuation: identity =>
   belt_operator_step_kind_cli(entry: "belt_operator_step_run_cli", step: step, continuation: kind =>
     belt_instance_from_env(entry: "belt_operator_step_run_cli", continuation: instance => {
-      let ran = gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, step: kind, expected_head: expected_head)
+      let ran = gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_for_instance(instance: instance, node_id: identity, attempt_key: attempt_key, step: kind, expected_head: expected_head)
       if gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_succeeded(r: ran) { std.process.ExitSuccess } else { std.process.exit_failure(reason: join(["belt_operator_step_run_cli: ", extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_operator_step_run_json(r: ran))], "")) }
     }))
+  )
 }
 
 fn belt_order_dispatch_cli_response(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> gunbc.cli_wire.CliWireResponse {

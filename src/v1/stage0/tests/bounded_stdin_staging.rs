@@ -1,9 +1,14 @@
 use std::fs;
 use std::io::{self, Cursor, Read};
+#[cfg(target_os = "linux")]
+use std::{
+    io::Write,
+    os::{fd::OwnedFd, unix::net::UnixStream},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
-#[path = "../src/gunbc_file_transport_generated.rs"]
-#[allow(dead_code)]
-mod file_transport;
+use v1_compiler::gunbc_file_transport_generated as file_transport;
 
 #[test]
 fn bounded_staging_consumes_at_most_one_lookahead_and_keeps_only_complete_files() {
@@ -67,11 +72,6 @@ fn deadline_in(seconds: i64) -> i64 {
 #[cfg(target_os = "linux")]
 #[test]
 fn process_staging_reads_a_socket_without_consuming_the_rest_of_the_channel() {
-    use std::io::Write;
-    use std::os::fd::OwnedFd;
-    use std::os::unix::net::UnixStream;
-    use std::process::{Command, Stdio};
-
     const CHILD_PATH: &str = "GUNBC_TEST_STDIN_SOCKET_STAGE";
     if let Some(path) = std::env::var_os(CHILD_PATH) {
         assert_eq!(
@@ -134,12 +134,6 @@ fn an_unlink_error_preserves_the_observed_byte_limit_refusal() {
 #[cfg(target_os = "linux")]
 #[test]
 fn stalled_input_cannot_hold_a_partial_or_exact_length_stage() {
-    use std::io::Write;
-    use std::os::fd::OwnedFd;
-    use std::os::unix::net::UnixStream;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
-
     const MODE: &str = "GUNBC_TEST_STALLED_INPUT";
     if let Some(path) = std::env::var_os(MODE) {
         let error =
@@ -183,27 +177,40 @@ fn stalled_input_cannot_hold_a_partial_or_exact_length_stage() {
 #[cfg(target_os = "linux")]
 #[test]
 fn abandoned_stages_are_recovered_after_the_last_consumer_exits() {
-    use std::io::BufRead;
     use std::path::PathBuf;
-    use std::process::{Command, Stdio};
 
     const MODE: &str = "GUNBC_TEST_STAGE_OWNER";
     const CHECK: &str = "abandoned_stages_are_recovered_after_the_last_consumer_exits";
-    if let Ok(mode) = std::env::var(MODE) {
+    let mode = std::env::var(MODE);
+    let mut tmp = std::env::temp_dir();
+    if mode.is_err() {
+        tmp.push(format!("gunbc-owner-test-{}", std::process::id()));
+        fs::create_dir(&tmp).unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let worker = |mode: &str| {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", CHECK])
+            .env(MODE, mode)
+            .env("TMPDIR", &tmp)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+        command
+    };
+    if let Ok(mode) = mode {
         if mode == "borrow" || mode == "background" {
-            let root = std::env::temp_dir();
-            fs::write(root.join(format!("{mode}-ready")), []).unwrap();
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            while !root.join(format!("stop-{mode}")).exists() && std::time::Instant::now() < end {
-                std::thread::sleep(std::time::Duration::from_millis(10));
+            fs::write(tmp.join(format!("{mode}-ready")), []).unwrap();
+            let end = Instant::now() + Duration::from_secs(20);
+            while !tmp.join(format!("stop-{mode}")).exists() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
             }
-            fs::write(root.join(format!("{mode}-done")), []).unwrap();
+            fs::write(tmp.join(format!("{mode}-done")), []).unwrap();
             return;
         }
         let path = file_transport::gunbc_process_stage("transfer", true).unwrap();
         if mode == "replace" {
             let original = PathBuf::from(&path);
-            let tmp = std::env::temp_dir();
             fs::rename(&original, tmp.join("original")).unwrap();
             fs::create_dir(&original).unwrap();
             fs::set_permissions(&original, fs::Permissions::from_mode(0o700)).unwrap();
@@ -214,8 +221,15 @@ fn abandoned_stages_are_recovered_after_the_last_consumer_exits() {
         }
         if mode == "sweep" {
             file_transport::gunbc_process_stage(&path, false).unwrap();
+            // Releasing through the seed needs the registry used by the runtime.
+            let runtime_stage = v1_compiler::v1_rt::gunbc_process_stage("transfer", true).unwrap();
+            file_transport::gunbc_process_stage(&runtime_stage, false).unwrap();
+            assert!(!std::path::Path::new(&runtime_stage).exists());
             return;
         }
+        // Publish the path before either consumer can signal readiness.
+        // The test harness can prefix lines on stdout when tests run serially.
+        fs::write(tmp.join("stage"), &path).unwrap();
         let request = PathBuf::from(&path).join("request");
         fs::write(&request, [0, 255]).unwrap();
         let mut children = Vec::new();
@@ -225,48 +239,26 @@ fn abandoned_stages_are_recovered_after_the_last_consumer_exits() {
             } else {
                 Stdio::null()
             };
-            children.push(
-                Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", CHECK])
-                    .env(MODE, role)
-                    .stdin(stdin)
-                    .stdout(Stdio::null())
-                    .spawn()
-                    .unwrap(),
-            );
+            children.push(worker(role).stdin(stdin).spawn().unwrap());
         }
-        println!("STAGE={path}");
         for mut child in children {
             child.wait().unwrap();
         }
         return;
     }
-    let tmp = std::env::temp_dir().join(format!("gunbc-owner-test-{}", std::process::id()));
-    fs::create_dir(&tmp).unwrap();
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
-    let worker = |mode: &str| {
-        let mut command = Command::new(std::env::current_exe().unwrap());
-        command
-            .args(["--exact", CHECK, "--nocapture"])
-            .env(MODE, mode)
-            .env("TMPDIR", &tmp);
-        command
-    };
     assert!(worker("replace").status().unwrap().success());
     let replaced = PathBuf::from(fs::read_to_string(tmp.join("replacement")).unwrap());
-    let mut owner = worker("hold")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut output = io::BufReader::new(owner.stdout.take().unwrap());
-    let stage = loop {
-        let mut line = String::new();
-        assert_ne!(output.read_line(&mut line).unwrap(), 0);
-        if let Some(path) = line.trim_end().strip_prefix("STAGE=") {
-            break PathBuf::from(path);
+    let mut owner = worker("hold").spawn().unwrap();
+    let wait_file = |name: &str| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !tmp.join(name).exists() {
+            assert!(Instant::now() < end, "{name} was never observed");
+            std::thread::sleep(Duration::from_millis(10));
         }
     };
+    wait_file("borrow-ready");
+    wait_file("background-ready");
+    let stage = PathBuf::from(fs::read_to_string(tmp.join("stage")).unwrap());
     let pool = stage.parent().unwrap();
     let foreign = pool.join("stage-99-99");
     fs::create_dir(&foreign).unwrap();
@@ -278,15 +270,6 @@ fn abandoned_stages_are_recovered_after_the_last_consumer_exits() {
     assert!(worker("sweep").status().unwrap().success());
     assert!(stage.join("request").exists());
     // Both children outlive the allocating process. Only one has the staged stdin.
-    let wait_file = |name: &str| {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !tmp.join(name).exists() {
-            assert!(std::time::Instant::now() < end, "{name} was never observed");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    };
-    wait_file("borrow-ready");
-    wait_file("background-ready");
     owner.kill().unwrap();
     owner.wait().unwrap();
     assert!(worker("sweep").status().unwrap().success());
@@ -300,7 +283,7 @@ fn abandoned_stages_are_recovered_after_the_last_consumer_exits() {
         if !stage.exists() {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!tmp.join("background-done").exists());
     assert!(worker("sweep").status().unwrap().success());

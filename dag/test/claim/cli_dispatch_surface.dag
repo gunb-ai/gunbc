@@ -267,3 +267,22 @@ test fn ordinary_runs_keep_main_and_the_order_of_named_functions() -> Bool {
     && gunbc.cli_dispatch_surface.cli_run_route(native: false, dry_run: true, functions: ["a", "b", "a"]) ==
       gunbc.cli_dispatch_surface.CliRunFunctions { names: ["a", "b", "a"] }
 }
+
+test fn source_root_is_declared_exactly_once_for_compile() -> Bool {
+  let names = gunbc.cli_dispatch_surface.gunbc_cli_qualified_option_names()
+  (names |> filter(n => n == "compile.source-root") |> count) == 1
+}
+
+test fn source_dir_is_declared_zero_times_across_every_verb() -> Bool {
+  gunbc.cli_dispatch_surface.gunbc_cli_qualified_option_names()
+    |> all(n => !ends_with(s: n, suffix: ".source-dir"))
+}
+
+test fn compile_binds_source_roots_not_source_dir() -> Bool {
+  let rows = gunbc.cli_dispatch_surface.gunbc_cli_subcommands() |> filter(sub => sub.verb == "compile")
+  (rows |> count) == 1
+    && (rows |> all(sub => {
+      let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
+      (fields |> any(f => f == "source_roots")) && (fields |> all(f => f != "source_dir"))
+    }))
+}

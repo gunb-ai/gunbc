@@ -176,3 +176,33 @@ test fn an_unpaired_surrogate_refuses_rather_than_vanishing() -> Bool {
     && !parses(text: "\"\\uD83D\\u0041\"")
     && !parses(text: "\"\\uD83D\\n\"")
 }
+
+fn numbered_rows(n: Int, rows: std.types.List<String>) -> std.types.List<String> {
+  if n == 0 { rows } else {
+    let row = join(["\{\"id\": ", to_string(n), ", \"label\": \"item ", to_string(n), "\", \"tags\": [\"one\", \"two\", \"a\\\"b\"], \"active\": true}"], "")
+    numbered_rows(n: n - 1, rows: std.algebra.list_push(xs: rows, item: row))
+  }
+}
+
+test fn a_large_array_preserves_member_order_escapes_and_separators() -> Bool {
+  let rows = numbered_rows(n: 160, rows: [])
+  round_trips(text: join(["[", join(rows, ", "), "]"], ""))
+}
+
+test fn escaped_keys_participate_in_duplicate_counts() -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: "\{ \"a\": null, \"\\u0061\": 1, \"b\": true, \"a\": 2 }") {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "a") == extdeps.languages.json.parse.JsonMemberDuplicated { count: 3 }
+      && extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "b") == extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: true } }
+      && extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "c") == extdeps.languages.json.parse.JsonMemberAbsent
+  }
+}
+
+test fn an_escaped_final_quote_cannot_terminate_a_string() -> Bool {
+  let missing = concat("\"abc", "\\\"")
+  !parses(text: missing)
+    && extdeps.languages.json.grammar.json_text_parse_string(s: missing, i: 0) == extdeps.languages.json.grammar.JsonTextParseFail { end: missing.length() }
+    && parsed_string_of(text: concat(missing, "\"")) == "abc\""
+    && parsed_string_of(text: "\"abc\\\\\"") == "abc\\"
+}

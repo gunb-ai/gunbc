@@ -62,14 +62,14 @@ test fn the_worker_account_holds_no_root_equivalent_group() -> Bool {
     && (gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_user.uid != 0)
 }
 
-test fn the_dedicated_worker_attempt_directories_are_shared_with_the_worker() -> Bool {
+test fn the_dedicated_worker_attempt_roots_belong_to_the_service_alone() -> Bool {
   let lab = test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance()
   let group = gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name as String
   declared_owner_group(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_directory(instance: lab)) == group
     && declared_owner_group(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_directory(instance: lab)) == group
     && declared_owner_group(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_directory(instance: lab)) == group
-    && declared_mode_octal(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_directory(instance: lab)) == gunbc.managed_directory.declared_directory_mode_octal(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid)
-    && declared_mode_octal(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_directory(instance: lab)) == gunbc.managed_directory.declared_directory_mode_octal(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid)
+    && test.claim.roadmap.worker_dedicated_account_witness.declared_mode_octal(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_directory(instance: lab)) == gunbc.managed_directory.declared_directory_mode_octal(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid)
+    && test.claim.roadmap.worker_dedicated_account_witness.declared_mode_octal(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_directory(instance: lab)) == gunbc.managed_directory.declared_directory_mode_octal(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid)
 }
 
 test fn the_provider_credential_directory_is_the_attempt_home_and_admits_only_the_group() -> Bool {
@@ -600,7 +600,7 @@ test fn the_dedicated_existing_subtree_is_covered_by_the_declared_migration() ->
     && all(steps, c => any(c.arguments, a => a == "-not") && any(c.arguments, a => a == "l"))
     && all(steps, c => string_contains(
       s: join(c.arguments, separator: "\0"),
-      pattern: concat(concat("-maxdepth\0", to_string(dashboard_git_worker_subtree_walk_depth)), "\0")
+      pattern: concat(concat("-maxdepth\0", to_string(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth)), "\0")
     ))
     && length(
       gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_subtree_migration(

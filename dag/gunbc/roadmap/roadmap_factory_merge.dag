@@ -60,10 +60,6 @@ type FactoryMergeAfterAnswer
   | AskAgainNextPass { reason: String }
   | MergeSendRefused { rule: String }
 
-fn factory_merge_required_check_name() -> std.types.NonEmptyStr {
-  gunbc.required_ci_contract_epoch.required_ci_context_name
-}
-
 fn factory_merge_guarded_check_name() -> std.optional.Optional<std.types.NonEmptyStr> {
   match gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile().heal {
     std.optional.Present { value: heal_policy } => std.optional.Present { value: heal_policy.job_display_name }
@@ -121,6 +117,7 @@ fn factory_merge_src_v1_path(path: String) -> Bool {
 
 fn factory_merge_rulings_path(path: String) -> Bool {
   if path == "dag/gunbc/design_ruling.dag" { true }
+  else if starts_with(s: path, prefix: "dag/gunbc/design_ruling/") { true }
   else if starts_with(s: path, prefix: "dag/gunbc/planning/") { true }
   else { starts_with(s: path, prefix: "dag/gunbc/plans/") }
 }
@@ -201,31 +198,33 @@ fn factory_merge_check_state_at_head(name: std.types.NonEmptyStr, head_sha: std.
   else { gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported }
 }
 
-fn factory_merge_required_answer(state: gunbc.roadmap.roadmap_factory_merge.MergeCheckState) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
-  match state {
-    gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess => gunbc.roadmap.roadmap_factory_merge.StepPassed
-    gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning => gunbc.roadmap.roadmap_factory_merge.StepWaits { reason: "required check running" }
-    gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported => gunbc.roadmap.roadmap_factory_merge.StepWaits { reason: "check not reported" }
-    gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed => gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "required check failed" }
-    gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable => gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "required check unreadable" }
+fn factory_merge_heal_runs_for(changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading) -> Bool {
+  match changed {
+    gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsUnreadable => true
+    gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsAt { head_sha: _, files: changed_files, named_count: _ } => any(changed_files, file =>
+      gunbc.heal_workflow.heal_runs_for_path(path: file.path) ||
+        match file.previous {
+          std.optional.Present { value: previous_path } => gunbc.heal_workflow.heal_runs_for_path(path: previous_path)
+          std.optional.Absent => false
+        })
   }
 }
 
-fn factory_merge_guarded_answer(state: gunbc.roadmap.roadmap_factory_merge.MergeCheckState) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
+fn factory_merge_guarded_answer(expected: Bool, state: gunbc.roadmap.roadmap_factory_merge.MergeCheckState) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
   match state {
     gunbc.roadmap.roadmap_factory_merge.MergeCheckSuccess => gunbc.roadmap.roadmap_factory_merge.StepPassed
-    gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported => gunbc.roadmap.roadmap_factory_merge.StepPassed
+    gunbc.roadmap.roadmap_factory_merge.MergeCheckNotReported => if expected { gunbc.roadmap.roadmap_factory_merge.StepWaits { reason: "heal check not reported" } } else { gunbc.roadmap.roadmap_factory_merge.StepPassed }
     gunbc.roadmap.roadmap_factory_merge.MergeCheckRunning => gunbc.roadmap.roadmap_factory_merge.StepWaits { reason: "heal check running" }
     gunbc.roadmap.roadmap_factory_merge.MergeCheckFailed => gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "heal check failed" }
     gunbc.roadmap.roadmap_factory_merge.MergeCheckUnreadable => gunbc.roadmap.roadmap_factory_merge.StepRefuses { rule: "heal check unreadable" }
   }
 }
 
-fn factory_merge_guarded_step(checks: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeCheckReading>, head_sha: std.types.CommitSha) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
+fn factory_merge_guarded_step(changed: gunbc.roadmap.roadmap_factory_merge.MergeChangedPathsReading, checks: std.types.List<gunbc.roadmap.roadmap_factory_merge.MergeCheckReading>, head_sha: std.types.CommitSha) -> gunbc.roadmap.roadmap_factory_merge.FactoryMergeStepAnswer {
   match gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_check_name() {
     std.optional.Absent => gunbc.roadmap.roadmap_factory_merge.StepPassed
     std.optional.Present { value: guarded_name } =>
-      gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_answer(state: gunbc.roadmap.roadmap_factory_merge.factory_merge_check_state_at_head(name: guarded_name, head_sha: head_sha, checks: checks))
+      gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_answer(expected: gunbc.roadmap.roadmap_factory_merge.factory_merge_heal_runs_for(changed: changed), state: gunbc.roadmap.roadmap_factory_merge.factory_merge_check_state_at_head(name: guarded_name, head_sha: head_sha, checks: checks))
   }
 }
 
@@ -248,8 +247,7 @@ fn factory_merge_decision(inputs: gunbc.roadmap.roadmap_factory_merge.FactoryMer
     gunbc.roadmap.roadmap_factory_merge.factory_merge_review_answer(review: inputs.review, head_sha: inputs.head_sha),
     gunbc.roadmap.roadmap_factory_merge.factory_merge_mergeability_answer(mergeability: inputs.mergeability, head_sha: inputs.head_sha),
     gunbc.roadmap.roadmap_factory_merge.factory_merge_changed_answer(changed: inputs.changed, head_sha: inputs.head_sha),
-    gunbc.roadmap.roadmap_factory_merge.factory_merge_required_answer(state: gunbc.roadmap.roadmap_factory_merge.factory_merge_check_state_at_head(name: gunbc.roadmap.roadmap_factory_merge.factory_merge_required_check_name(), head_sha: inputs.head_sha, checks: inputs.checks)),
-    gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_step(checks: inputs.checks, head_sha: inputs.head_sha)
+    gunbc.roadmap.roadmap_factory_merge.factory_merge_guarded_step(changed: inputs.changed, checks: inputs.checks, head_sha: inputs.head_sha)
   ], init: gunbc.roadmap.roadmap_factory_merge.StepPassed, f: fn(acc, step) {
     gunbc.roadmap.roadmap_factory_merge.factory_merge_next_or_acc(acc: acc, next: step)
   }) {

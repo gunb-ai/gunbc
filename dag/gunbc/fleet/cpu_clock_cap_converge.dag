@@ -1,0 +1,393 @@
+module gunbc.fleet.cpu_clock_cap_converge
+
+
+type EffectiveClock
+  = ClockWanted { ceiling: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch, notes: std.types.List<std.types.NonEmptyStr> }
+  | NoClockAnswer
+  | NoClockOnRecord { cause: String }
+  | NoPlanForHost { cause: String }
+
+data a_higher_clock_waits_for: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.planning.piece.fleet_operating_envelope_selection", decl_name: "fleet_operating_envelope_selection")
+
+fn clock_within_record(fits: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch, held: std.measure.Hertz) -> EffectiveClock {
+  let notes = [gunbc.fleet.power_rule_figures.processor_flat_share.taken_from]
+  if std.measure.hertz_count(h: fits) <= std.measure.hertz_count(h: held) {
+    ClockWanted { ceiling: fits, boost: boost, notes: notes }
+  } else {
+    ClockWanted { ceiling: held, boost: boost, notes: concat(notes, [join([
+      "circuit, supply and cooler allow ", mhz_text(h: fits), "; a clock above the ", mhz_text(h: held), " on record waits for ", std.decl_ref.declaration_ref_display_key(ref: a_higher_clock_waits_for),
+    ], "") as std.types.NonEmptyStr]) }
+  }
+}
+
+fn effective_clock(point: gunbc.fleet.circuit_power_plan.HostPoint, on_record: std.measure.Hertz?) -> EffectiveClock {
+  match point {
+    gunbc.fleet.circuit_power_plan.PointRefused { cause: c } => NoPlanForHost { cause: c }
+    gunbc.fleet.circuit_power_plan.HostNotInThePlan => match on_record {
+      std.optional.Absent => NoClockAnswer
+      std.optional.Present { value: held } => ClockWanted { ceiling: held, boost: gunbc.fleet.power_rule_parts.NoBoostSwitch, notes: [] }
+    }
+    gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: _ } => match on_record {
+      std.optional.Absent => NoClockOnRecord { cause: join(["the plan allows ", mhz_text(h: m.processor.clock), ", and no clock is on record for this host, so this may be a raise; that waits for ", std.decl_ref.declaration_ref_display_key(ref: a_higher_clock_waits_for)], "") }
+      std.optional.Present { value: held } => clock_within_record(fits: m.processor.clock, boost: m.processor.processor.boost, held: held)
+    }
+  }
+}
+
+type ClockSetting
+  = SetClock { clock: std.measure.Hertz, notes: std.types.List<String> }
+  | NoClockToSet { cause: String }
+
+fn clock_to_set(steps: extdeps.linux.cpufreq.CpufreqSteps, asked: std.measure.Hertz) -> ClockSetting {
+  match extdeps.linux.cpufreq.step_at_or_below(steps: steps, asked: asked) {
+    extdeps.linux.cpufreq.NoStepAtOrBelow { asked: a } => NoClockToSet { cause: join(["no step at or below ", mhz_text(h: a), " is offered by every core group of this CPU"], "") }
+    extdeps.linux.cpufreq.StepAsAsked { clock: c } => SetClock { clock: c, notes: [] }
+    extdeps.linux.cpufreq.StepBelowAsked { clock: c, asked: a } => SetClock { clock: c, notes: [join(["the plan asked for ", mhz_text(h: a), ", which is not a step of every core group; used the next lower step, ", mhz_text(h: c)], "")] }
+  }
+}
+
+data boost_off_lines: std.types.List<std.types.NonEmptyStr> = [
+  concat("B=", extdeps.linux.cpufreq.cpufreq_boost_path()) as std.types.NonEmptyStr,
+  "if [ -e \"$B\" ]; then" as std.types.NonEmptyStr,
+  "  echo 0 > \"$B\"" as std.types.NonEmptyStr,
+  "  [ \"$(cat \"$B\")\" = 0 ] || { echo \"boost did not turn off\"; exit 1; }" as std.types.NonEmptyStr,
+  "fi" as std.types.NonEmptyStr,
+]
+
+fn clock_khz(clock: std.measure.Hertz) -> String { std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: clock) / 1000) }
+
+fn clock_cap_script(clock: std.measure.Hertz) -> String {
+  join([
+    "#!/bin/sh\n# Written by gunbc.fleet.cpu_clock_cap_converge; change the policy, not this file.\nset -eu\nCAP_KHZ=", clock_khz(clock: clock), "\n",
+    join(map(concat(boost_off_lines, gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_script_body), l => l as String), "\n"), "\n",
+  ], "")
+}
+
+fn clock_cap_files(clock: std.measure.Hertz) -> gunbc.fleet.host_boot_script_step.BootScriptFiles {
+  gunbc.fleet.host_boot_script_step.BootScriptFiles {
+    script: gunbc.fleet.host_boot_script_step.root_script_file(subject: "the CPU clock cap script" as std.types.NonEmptyStr, path: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_script_path, content: clock_cap_script(clock: clock)),
+    unit: gunbc.fleet.host_boot_script_step.boot_unit_file(
+      subject: "the unit that restores the CPU clock cap at boot" as std.types.NonEmptyStr,
+      path: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_path,
+      unit: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_for(description: "Cap the CPU clock (gunbc.fleet.cpu_clock_cap_converge)" as std.types.NonEmptyStr),
+    ),
+    unit_name: gunbc.fleet.cpu_freq_cap_boot_state.cpu_freq_cap_unit_name,
+  }
+}
+
+type ClockLegs { values: gunbc.host_command_binding.HostLeg, entries: gunbc.host_command_binding.HostLeg }
+
+type ClockChange {
+  boot: gunbc.host.host_boot_id.HostBootId
+  stands_at: String
+  clock: std.measure.Hertz
+  boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch
+  is_a_raise: Bool
+  files: String
+}
+
+type ClockChangeAnswer
+  = ClockChangeApproved { escalation: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr }
+  | ClockChangeNotApproved { cause: String }
+
+type ClockCapLegs {
+  read_before: fn() -> ClockLegs
+  against_a_raise: fn() -> std.types.List<String>
+  approve: fn(ClockChange) -> ClockChangeAnswer
+  boot_script: fn(std.measure.Hertz) -> gunbc.fleet.host_boot_script_step.BootScriptLegs
+  read_after: fn() -> ClockLegs
+}
+
+type ClockCapOutcome
+  = ClockCapInPlace { clock: std.measure.Hertz, policies: std.nat.Nat, boot: gunbc.host.host_boot_id.HostBootId }
+  | ClockCapApplied { clock: std.measure.Hertz, policies: std.nat.Nat, boot: gunbc.host.host_boot_id.HostBootId }
+  | ClockLeftAlone { standing: String }
+  | ClockCapRefused { stage: std.types.NonEmptyStr, cause: String }
+  | ClockCapUnconfirmed { stage: std.types.NonEmptyStr, cause: String }
+
+type ClockCapRun {
+  outcome: ClockCapOutcome
+  notes: std.types.List<String>
+}
+
+fn mhz_text(h: std.measure.Hertz) -> String { join([std.nat.nat_to_decimal_string(value: std.measure.hertz_count(h: h) / 1000000), " MHz"], "") }
+
+fn boost_text(b: extdeps.linux.cpufreq.CpufreqBoost) -> String {
+  match b {
+    extdeps.linux.cpufreq.BoostNotSupported => "no boost control"
+    extdeps.linux.cpufreq.BoostEnabled => "boost on"
+    extdeps.linux.cpufreq.BoostDisabled => "boost off"
+  }
+}
+
+fn maxima_text(maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, boost: extdeps.linux.cpufreq.CpufreqBoost) -> String {
+  join([
+    std.nat.nat_to_decimal_string(value: maxima.length()), " policies at ",
+    join(std.list.distinct_by_key(map(maxima, m => mhz_text(h: m.maximum)), t => t), ", "), ", ", boost_text(b: boost),
+  ], "")
+}
+
+fn boost_is(boost: extdeps.linux.cpufreq.CpufreqBoost, wanted: gunbc.fleet.power_rule_parts.CpuBoostSwitch) -> Bool {
+  match wanted {
+    gunbc.fleet.power_rule_parts.BoostSwitchedOff => match boost { extdeps.linux.cpufreq.BoostDisabled => true  _ => false }
+    gunbc.fleet.power_rule_parts.NoBoostSwitch => match boost { extdeps.linux.cpufreq.BoostEnabled => false  _ => true }
+  }
+}
+
+fn wanted_boost_text(b: gunbc.fleet.power_rule_parts.CpuBoostSwitch) -> String {
+  match b {
+    gunbc.fleet.power_rule_parts.BoostSwitchedOff => "boost off"
+    gunbc.fleet.power_rule_parts.NoBoostSwitch => "boost not on"
+  }
+}
+
+fn raises(maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, clock: std.measure.Hertz) -> Bool {
+  any(maxima, m => std.measure.hertz_count(h: m.maximum) < std.measure.hertz_count(h: clock))
+}
+
+fn holds(maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, boost: extdeps.linux.cpufreq.CpufreqBoost, clock: std.measure.Hertz, wanted: gunbc.fleet.power_rule_parts.CpuBoostSwitch) -> Bool {
+  maxima.length() > 0
+    && all(maxima, m => std.measure.hertz_count(h: m.maximum) == std.measure.hertz_count(h: clock))
+    && boost_is(boost: boost, wanted: wanted)
+}
+
+fn clock_and_boot_argv() -> std.types.List<String> {
+  concat(
+    extdeps.tools.grep.grep_nonempty_lines_in_tree_argv(
+      file_names: concat(extdeps.linux.cpufreq.cpufreq_read_files, [extdeps.linux.kernel_random.kernel_boot_id_file]),
+      root: extdeps.linux.cpufreq.cpufreq_sysfs_root,
+    ),
+    [extdeps.linux.kernel_random.kernel_boot_id_path],
+  )
+}
+
+fn cpufreq_entries_argv() -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.tools.findutils.find_direct_children_command(root: extdeps.linux.cpufreq.cpufreq_sysfs_root as String))
+}
+
+fn clock_legs(run: fn(std.types.List<String>) -> gunbc.host_command_binding.HostLeg) -> ClockLegs {
+  ClockLegs { values: run(clock_and_boot_argv()), entries: run(cpufreq_entries_argv()) }
+}
+
+fn cpufreq_entry_names(listing: String) -> std.types.List<String> {
+  let directory = concat(extdeps.linux.cpufreq.cpufreq_sysfs_root as String, "/")
+  map(filter(map(split(listing, separator: "\n"), l => std.algebra.trim(s: l)), l => starts_with(s: l, prefix: directory)), l => substring(s: l, start: string_length(s: directory), end: string_length(s: l)))
+}
+
+fn cpufreq_entries_of(leg: gunbc.host_command_binding.HostLeg) -> extdeps.linux.cpufreq.CpufreqEntries {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => extdeps.linux.cpufreq.CpufreqEntriesNotListed { cause: concat("the listing was never sent: ", r) }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => extdeps.linux.cpufreq.CpufreqEntriesNotListed { cause: concat("the listing got no answer: ", c) }
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } =>
+      if x == 0 {
+        extdeps.linux.cpufreq.CpufreqEntriesListed { names: cpufreq_entry_names(listing: o) }
+      } else {
+        extdeps.linux.cpufreq.CpufreqEntriesNotListed { cause: join(["the listing exited ", to_string(x), ": ", e], "") }
+      }
+  }
+}
+
+type ClockReading
+  = ClockRead {
+      boot: gunbc.host.host_boot_id.HostBootId
+      maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>
+      steps: extdeps.linux.cpufreq.CpufreqSteps
+      boost: extdeps.linux.cpufreq.CpufreqBoost
+    }
+  | ClockUnread { cause: String }
+
+fn clock_reading_of(stdout: String, entries: extdeps.linux.cpufreq.CpufreqEntries) -> ClockReading {
+  let boot_prefix = concat(extdeps.linux.kernel_random.kernel_boot_id_path, ":")
+  let lines = split(stdout, separator: "\n")
+  let boots = flat_map(filter(lines, l => starts_with(s: l, prefix: boot_prefix)), l => match gunbc.host.host_boot_id.host_boot_id_of_kernel_text(text: substring(s: l, start: string_length(s: boot_prefix), end: string_length(s: l))) {
+    std.optional.Present { value: b } => [b]
+    std.optional.Absent => [] as std.types.List<gunbc.host.host_boot_id.HostBootId>
+  })
+  match extdeps.linux.cpufreq.cpufreq_reading_of(stdout: join(filter(lines, l => !starts_with(s: l, prefix: boot_prefix)), "\n"), entries: entries) {
+    extdeps.linux.cpufreq.CpufreqUnread { cause: c } => ClockUnread { cause: c }
+    extdeps.linux.cpufreq.CpufreqRead { maxima: ms, steps: s, boost: b } => match boots {
+      std.algebra.Cons { head: id, tail: std.algebra.Empty } => ClockRead { boot: id, maxima: ms, steps: s, boost: b }
+      _ => ClockUnread { cause: "the read does not carry one boot id, so it cannot be tied to a boot" }
+    }
+  }
+}
+
+fn read_clock(legs: ClockLegs) -> ClockReading {
+  match legs.values {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => ClockUnread { cause: concat("the read was never sent: ", r) }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => ClockUnread { cause: concat("the read got no answer: ", c) }
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } =>
+      if x == 0 { clock_reading_of(stdout: o, entries: cpufreq_entries_of(leg: legs.entries)) } else { ClockUnread { cause: join(["the read exited ", to_string(x), ": ", e], "") } }
+  }
+}
+
+fn boot_text(b: gunbc.host.host_boot_id.HostBootId) -> String { b.boot_id as String }
+
+fn refused(stage: String, cause: String, notes: std.types.List<String>) -> ClockCapRun {
+  ClockCapRun { outcome: ClockCapRefused { stage: stage as std.types.NonEmptyStr, cause: cause }, notes: notes }
+}
+
+type ClockStanding { boot: gunbc.host.host_boot_id.HostBootId, maxima: std.types.List<extdeps.linux.cpufreq.CpufreqPolicyMaximum>, boost: extdeps.linux.cpufreq.CpufreqBoost }
+
+type ClockToSet { clock: std.measure.Hertz, boost: gunbc.fleet.power_rule_parts.CpuBoostSwitch }
+
+fn standing_text(s: ClockStanding) -> String { maxima_text(maxima: s.maxima, boost: s.boost) }
+
+fn standing_holds(s: ClockStanding, aim: ClockToSet) -> Bool { holds(maxima: s.maxima, boost: s.boost, clock: aim.clock, wanted: aim.boost) }
+
+fn converge_clock_cap(wanted: EffectiveClock, legs: ClockCapLegs) -> ClockCapRun {
+  let read_before = legs.read_before
+  match read_clock(legs: read_before()) {
+    ClockUnread { cause: c } => refused(stage: "read before writing", cause: c, notes: [])
+    ClockRead { boot: boot, maxima: ms, steps: steps, boost: b } => {
+      let now = ClockStanding { boot: boot, maxima: ms, boost: b }
+      match wanted {
+        NoClockAnswer => ClockCapRun { outcome: ClockLeftAlone { standing: join([standing_text(s: now), ", read on boot ", boot_text(b: boot)], "") }, notes: [] }
+        NoClockOnRecord { cause: c } => refused(stage: "choose a clock", cause: join([c, "; the clock was left at ", standing_text(s: now)], ""), notes: [])
+        NoPlanForHost { cause: c } => refused(stage: "choose a clock", cause: join([c, "; the clock was left at ", standing_text(s: now)], ""), notes: [])
+        ClockWanted { ceiling: asked, boost: wanted_boost, notes: ns } => {
+          let notes = map(ns, n => n as String)
+          match clock_to_set(steps: steps, asked: asked) {
+            NoClockToSet { cause: c } => refused(stage: "choose a clock step", cause: c, notes: notes)
+            SetClock { clock: c, notes: more } =>
+              if boost_cannot_be_switched_off(wanted: wanted_boost, boost: b) {
+                refused(stage: "choose a clock", cause: join(["the clock needs boost off, and this machine has no boost control to turn it off with; the clock was left at ", standing_text(s: now)], ""), notes: notes)
+              } else {
+                admit_clock(aim: ClockToSet { clock: c, boost: wanted_boost }, now: now, notes: concat(notes, more), legs: legs)
+              }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn boost_cannot_be_switched_off(wanted: gunbc.fleet.power_rule_parts.CpuBoostSwitch, boost: extdeps.linux.cpufreq.CpufreqBoost) -> Bool {
+  match wanted {
+    gunbc.fleet.power_rule_parts.NoBoostSwitch => false
+    gunbc.fleet.power_rule_parts.BoostSwitchedOff => match boost { extdeps.linux.cpufreq.BoostNotSupported => true  _ => false }
+  }
+}
+
+fn against_this_change(aim: ClockToSet, now: ClockStanding, legs: ClockCapLegs) -> std.types.List<String> {
+  if raises(maxima: now.maxima, clock: aim.clock) {
+    let against_a_raise = legs.against_a_raise
+    against_a_raise()
+  } else {
+    [] as std.types.List<String>
+  }
+}
+
+fn raise_refused(against: std.types.List<String>, now: ClockStanding, notes: std.types.List<String>) -> ClockCapRun {
+  refused(stage: "check what a higher clock depends on", cause: join([join(against, "; "), "; the clock was left at ", standing_text(s: now)], ""), notes: notes)
+}
+
+fn admit_clock(aim: ClockToSet, now: ClockStanding, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
+  let against = against_this_change(aim: aim, now: now, legs: legs)
+  if against.length() > 0 { raise_refused(against: against, now: now, notes: notes) } else {
+    let boot_script = legs.boot_script
+    let script = boot_script(aim.clock)
+    let standing = script.standing
+    match standing() {
+      gunbc.fleet.host_boot_script_step.BootFilesNotRead { cause: c } => refused(stage: "read the boot files", cause: c, notes: notes)
+      gunbc.fleet.host_boot_script_step.BootFilesInPlace =>
+        if standing_holds(s: now, aim: aim) { ClockCapRun { outcome: ClockCapInPlace { clock: aim.clock, policies: now.maxima.length(), boot: now.boot }, notes: notes } }
+        else { ask_and_apply(aim: aim, now: now, files: "the boot files are in place", script: script, notes: notes, legs: legs) }
+      gunbc.fleet.host_boot_script_step.BootFilesDiffer { what: w } => ask_and_apply(aim: aim, now: now, files: w, script: script, notes: notes, legs: legs)
+    }
+  }
+}
+
+fn ask_and_apply(aim: ClockToSet, now: ClockStanding, files: String, script: gunbc.fleet.host_boot_script_step.BootScriptLegs, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
+  let approve = legs.approve
+  match approve(ClockChange { boot: now.boot, stands_at: standing_text(s: now), clock: aim.clock, boost: aim.boost, is_a_raise: raises(maxima: now.maxima, clock: aim.clock), files: files }) {
+    ClockChangeNotApproved { cause: c } => refused(stage: "ask for approval", cause: join([c, "; the clock was left at ", standing_text(s: now)], ""), notes: notes)
+    ClockChangeApproved { escalation: e, decided_by: by } => apply_the_approved(aim: aim, asked_about: now, script: script, notes: concat(notes, [join(["approved by ", by as String, " as ", e as String], "")]), legs: legs)
+  }
+}
+
+fn apply_the_approved(aim: ClockToSet, asked_about: ClockStanding, script: gunbc.fleet.host_boot_script_step.BootScriptLegs, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
+  let read_before = legs.read_before
+  match read_clock(legs: read_before()) {
+    ClockUnread { cause: c } => refused(stage: "read again after the approval", cause: c, notes: notes)
+    ClockRead { boot: boot, maxima: ms, steps: _, boost: b } => {
+      let now = ClockStanding { boot: boot, maxima: ms, boost: b }
+      if boot_text(b: boot) != boot_text(b: asked_about.boot) || standing_text(s: now) != standing_text(s: asked_about) {
+        refused(stage: "read again after the approval", cause: join(["the approval was for a machine at ", standing_text(s: asked_about), " on boot ", boot_text(b: asked_about.boot), "; it now stands at ", standing_text(s: now), " on boot ", boot_text(b: boot)], ""), notes: notes)
+      } else {
+        let against = against_this_change(aim: aim, now: now, legs: legs)
+        if against.length() > 0 { raise_refused(against: against, now: now, notes: notes) } else { apply_clock(aim: aim, now: now, script: script, notes: notes, legs: legs) }
+      }
+    }
+  }
+}
+
+fn apply_clock(aim: ClockToSet, now: ClockStanding, script: gunbc.fleet.host_boot_script_step.BootScriptLegs, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
+  let in_place = standing_holds(s: now, aim: aim)
+  let left_behind = concat(notes, [script_left_behind(clock: aim.clock)])
+  match gunbc.fleet.host_boot_script_step.boot_script_stop(legs: script, in_place: in_place) {
+    std.optional.Present { value: stop } => ClockCapRun {
+      outcome: if stop.may_have_run { ClockCapUnconfirmed { stage: stop.stage as std.types.NonEmptyStr, cause: join([stop.cause, "; ", read_after_a_stop(legs: legs)], "") } } else { ClockCapRefused { stage: stop.stage as std.types.NonEmptyStr, cause: stop.cause } },
+      notes: if stop.script_written { left_behind } else { notes },
+    }
+    std.optional.Absent => {
+      let done = read_back(aim: aim, boot: now.boot, applied: !in_place, notes: notes, legs: legs)
+      if outcome_holds(o: done.outcome) { done } else { ClockCapRun { outcome: done.outcome, notes: left_behind } }
+    }
+  }
+}
+
+fn read_after_a_stop(legs: ClockCapLegs) -> String {
+  let read_after = legs.read_after
+  match read_clock(legs: read_after()) {
+    ClockUnread { cause: c } => concat("the clock could not be read after it: ", c)
+    ClockRead { boot: boot, maxima: ms, steps: _, boost: b } => join(["after it the clock stands at ", maxima_text(maxima: ms, boost: b), " on boot ", boot_text(b: boot)], "")
+  }
+}
+
+fn script_left_behind(clock: std.measure.Hertz) -> String {
+  join(["the script on the host now asks for ", mhz_text(h: clock), "; if its unit is already enabled, the next boot applies that clock and nothing reads it back"], "")
+}
+
+fn read_back(aim: ClockToSet, boot: gunbc.host.host_boot_id.HostBootId, applied: Bool, notes: std.types.List<String>, legs: ClockCapLegs) -> ClockCapRun {
+  let read_after = legs.read_after
+  match read_clock(legs: read_after()) {
+    ClockUnread { cause: c } => ClockCapRun { outcome: ClockCapUnconfirmed { stage: "read back" as std.types.NonEmptyStr, cause: c }, notes: notes }
+    ClockRead { boot: now, maxima: ms, steps: _, boost: b } =>
+      if boot_text(b: now) != boot_text(b: boot) {
+        ClockCapRun { outcome: ClockCapUnconfirmed { stage: "read back" as std.types.NonEmptyStr, cause: join(["the machine restarted during this run: boot ", boot_text(b: boot), " before, ", boot_text(b: now), " after"], "") }, notes: notes }
+      } else if !holds(maxima: ms, boost: b, clock: aim.clock, wanted: aim.boost) {
+        refused(stage: "read back", cause: join(["wanted every policy at ", mhz_text(h: aim.clock), " with ", wanted_boost_text(b: aim.boost), "; read ", maxima_text(maxima: ms, boost: b)], ""), notes: notes)
+      } else if applied {
+        ClockCapRun { outcome: ClockCapApplied { clock: aim.clock, policies: ms.length(), boot: now }, notes: notes }
+      } else {
+        ClockCapRun { outcome: ClockCapInPlace { clock: aim.clock, policies: ms.length(), boot: now }, notes: notes }
+      }
+  }
+}
+
+fn outcome_holds(o: ClockCapOutcome) -> Bool {
+  match o {
+    ClockCapInPlace { clock: _, policies: _, boot: _ } => true
+    ClockCapApplied { clock: _, policies: _, boot: _ } => true
+    ClockLeftAlone { standing: _ } => true
+    ClockCapRefused { stage: _, cause: _ } => false
+    ClockCapUnconfirmed { stage: _, cause: _ } => false
+  }
+}
+
+fn held_text(clock: std.measure.Hertz, policies: std.nat.Nat, boot: gunbc.host.host_boot_id.HostBootId) -> String {
+  join([std.nat.nat_to_decimal_string(value: policies), " policies at ", mhz_text(h: clock), ", boost not on; read back on boot ", boot_text(b: boot)], "")
+}
+
+fn outcome_text(o: ClockCapOutcome) -> String {
+  match o {
+    ClockCapInPlace { clock: c, policies: n, boot: b } => join(["IN PLACE: ", held_text(clock: c, policies: n, boot: b)], "")
+    ClockCapApplied { clock: c, policies: n, boot: b } => join(["APPLIED: ", held_text(clock: c, policies: n, boot: b)], "")
+    ClockLeftAlone { standing: s } => join(["LEFT ALONE: the policy has no clock for this host; it stands at ", s], "")
+    ClockCapRefused { stage: s, cause: c } => join(["REFUSED at ", s as String, ": ", c], "")
+    ClockCapUnconfirmed { stage: s, cause: c } => join(["UNCONFIRMED at ", s as String, ": ", c], "")
+  }
+}
+
+fn run_text(r: ClockCapRun) -> String { join(concat([outcome_text(o: r.outcome)], r.notes), "\n") }

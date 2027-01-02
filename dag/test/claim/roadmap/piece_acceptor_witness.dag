@@ -1,0 +1,152 @@
+module test.claim.roadmap.piece_acceptor_witness
+
+
+fn piece(id: String, state: String, sequence: Int) -> gunbc.roadmap.piece_snapshot.Item {
+  test.claim.roadmap.operator_return_witness.queued_piece(id: id, needs: [], state: state, verdict: "", sequence: sequence)
+}
+
+fn snapshot(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>) -> gunbc.roadmap.piece_snapshot.Snapshot {
+  test.claim.roadmap.operator_return_witness.context(items: items, more: []).snapshot
+}
+
+fn leased(item: gunbc.roadmap.piece_snapshot.Item, expires: Int) -> gunbc.roadmap.piece_snapshot.Item {
+  let h = item.history
+  gunbc.roadmap.piece_snapshot.Item { piece: item.piece, events: item.events, history: gunbc.roadmap.piece_history.History { state: "judging", saved: h.saved, finish: h.finish, verdict: h.verdict, missing: h.missing, after_merge: h.after_merge,
+    lease: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "expires", n: expires)]) } }
+}
+
+fn ids(xs: std.types.List<gunbc.roadmap.piece_snapshot.Item>) -> String { join(map(xs, i => i.piece.id as String), ",") }
+
+fn chosen(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, now: Int) -> String {
+  match gunbc.roadmap.piece_acceptor.choose(s: snapshot(items: items), now: now) {
+    gunbc.roadmap.piece_acceptor.Rest => "rest"
+    gunbc.roadmap.piece_acceptor.Freeze { items: xs } => concat("freeze ", ids(xs: xs))
+    gunbc.roadmap.piece_acceptor.Finish { items: xs } => concat("finish ", ids(xs: xs))
+    gunbc.roadmap.piece_acceptor.Take { item } => concat("take ", item.piece.id as String)
+    gunbc.roadmap.piece_acceptor.Return { item } => concat("return ", item.piece.id as String)
+  }
+}
+
+fn answered(status: Int, body: String) -> gunbc.roadmap.piece_transaction.Response { gunbc.roadmap.piece_transaction.Response { status: status, body: body } }
+
+fn log_reply(event: extdeps.languages.json.emit.JsonValue, takes: String) -> gunbc.roadmap.piece_transaction.Response {
+  let text = key => gunbc.roadmap.piece_history.text(doc: event, key: key)
+  if text("kind") == "judging" && text("id") == "early" { answered(status: 200, body: "\{\"ok\":true,\"token\":\"t1\"\}") }
+  else if text("kind") == takes && (text("token") == "t1" || text("token") == "") { answered(status: 200, body: "\{\"ok\":true,\"token\":\"\"\}") }
+  else if takes == "stale" { answered(status: 503, body: "stale plan") }
+  else { answered(status: 409, body: concat("refused ", text("kind"))) }
+}
+
+fn ran(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, holding: gunbc.roadmap.piece_acceptor.Held?, now: Int, word: String, takes: String) -> String {
+  let s = snapshot(items: items)
+  match gunbc.roadmap.piece_acceptor.pass(
+    held: holding,
+    transact: fn(ask) { gunbc.roadmap.piece_transaction.answer(snapshot: s, by_recorder: takes != "stale" && takes != "unpushed", response: match ask(s, now) {
+      gunbc.roadmap.piece_transaction.Show => answered(status: 500, body: "show")
+      gunbc.roadmap.piece_transaction.Leave => answered(status: 204, body: "")
+      gunbc.roadmap.piece_transaction.Record { event } => log_reply(event: event, takes: takes)
+    }) },
+    judge: fn(request) { gunbc.roadmap.piece_judgement.verdict(request: request, word: word, tests: [], missing: ["m"], red_at: "") },
+  ) {
+    gunbc.roadmap.piece_acceptor.Rested => "rested"
+    gunbc.roadmap.piece_acceptor.Moved { what } => concat("moved ", what)
+    gunbc.roadmap.piece_acceptor.Judged { held: h } => join(["judged ", h.token, " ", gunbc.roadmap.piece_acceptor.summary(h: h)], "")
+    gunbc.roadmap.piece_acceptor.Kept { held: h, reason } => join(["kept ", to_string(value: h.refusals), " ", reason], "")
+    gunbc.roadmap.piece_acceptor.Dropped { what } => concat("dropped ", what)
+    gunbc.roadmap.piece_acceptor.Refused { reason } => concat("refused ", reason)
+  }
+}
+
+fn verdict_of(word: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "verdict", value: word), gunbc.roadmap.piece_history.list_member(key: "missing", values: ["m"])])
+}
+
+fn held_as(word: String, refusals: Int) -> gunbc.roadmap.piece_acceptor.Held? {
+  Present { value: gunbc.roadmap.piece_acceptor.Held { id: "early", token: "t1", verdict: verdict_of(word: word), refusals: refusals } }
+}
+
+fn waiting(token: String) -> gunbc.roadmap.piece_snapshot.Item {
+  let item = leased(item: piece(id: "early", state: "finished", sequence: 1), expires: 100)
+  let h = item.history
+  gunbc.roadmap.piece_snapshot.Item { piece: item.piece, events: item.events, history: gunbc.roadmap.piece_history.History { state: h.state, saved: h.saved, finish: h.finish, verdict: h.verdict, missing: h.missing, after_merge: h.after_merge,
+    lease: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.integer_member(key: "expires", n: 100), gunbc.roadmap.piece_history.string_member(key: "token", value: token)]) } }
+}
+
+test fn a_claim_without_fixed_requirements_is_fixed_before_anything_is_judged() -> Bool {
+  chosen(items: [piece(id: "early", state: "finished", sequence: 1), piece(id: "claimed", state: "started", sequence: 0)], now: 0) == "freeze claimed"
+    && ran(items: [piece(id: "early", state: "finished", sequence: 1), piece(id: "claimed", state: "started", sequence: 0)], holding: none, now: 0, word: "accept", takes: "backlog") == "moved log caught up"
+}
+
+test fn finished_work_is_queued_before_anything_is_judged() -> Bool {
+  chosen(items: [piece(id: "early", state: "finished", sequence: 1), piece(id: "merged", state: "open", sequence: 0)], now: 0) == "finish merged"
+}
+
+test fn the_newest_finished_piece_is_judged_first() -> Bool {
+  chosen(items: [piece(id: "early", state: "finished", sequence: 1), piece(id: "late", state: "finished", sequence: 2)], now: 0) == "take late" && chosen(items: [], now: 0) == "rest"
+}
+
+test fn a_piece_whose_lease_ended_goes_back_instead_of_being_judged_again() -> Bool {
+  let items = [leased(item: piece(id: "early", state: "finished", sequence: 1), expires: 100), piece(id: "late", state: "finished", sequence: 2)]
+  chosen(items: items, now: 99) == "rest" && chosen(items: items, now: 100) == "return early"
+    && ran(items: [waiting(token: "t1")], holding: none, now: 100, word: "accept", takes: "lapsed") == "moved log caught up"
+}
+
+test fn a_lease_outlasts_the_longest_pass_and_its_recording() -> Bool {
+  gunbc.roadmap.piece_recorder.lease_millis > std.integer.nat_to_int(std.measure.second_count(gunbc.live_deploy.belt_cadence.piece_acceptor_run_bound)) * 1000 + (gunbc.roadmap.piece_acceptor.most_refusals + 1) * std.integer.nat_to_int(std.measure.second_count(gunbc.live_deploy.belt_cadence.piece_acceptor_pause)) * 1000
+}
+
+test fn a_judged_piece_is_held_with_its_lease_until_it_is_recorded() -> Bool {
+  ran(items: [piece(id: "early", state: "finished", sequence: 1)], holding: none, now: 0, word: "reject", takes: "") == "judged t1 early reject m"
+    && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 0), now: 0, word: "", takes: "verdict") == "moved early reject m"
+    && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 0), now: 0, word: "", takes: "") == "kept 1 refused verdict"
+    && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 4), now: 0, word: "", takes: "stale") == "kept 4 stale plan"
+    && ran(items: [waiting(token: "t1")], holding: held_as(word: "reject", refusals: 4), now: 0, word: "", takes: "unpushed") == "kept 4 refused verdict"
+}
+
+test fn a_verdict_whose_lease_ended_or_moved_is_dropped() -> Bool {
+  ran(items: [waiting(token: "t1")], holding: held_as(word: "accept", refusals: 0), now: 100, word: "", takes: "verdict") == "dropped early accept m"
+    && ran(items: [waiting(token: "t2")], holding: held_as(word: "accept", refusals: 0), now: 0, word: "", takes: "verdict") == "dropped early accept m"
+}
+
+test fn a_piece_that_cannot_be_judged_or_recorded_goes_to_the_back() -> Bool {
+  ran(items: [waiting(token: "t1")], holding: held_as(word: "not_judged", refusals: 0), now: 0, word: "", takes: "not_judged") == "moved early not_judged m"
+    && ran(items: [waiting(token: "t1")], holding: held_as(word: "accept", refusals: 5), now: 0, word: "", takes: "not_judged") == "moved early accept m"
+}
+
+test fn work_claimed_meanwhile_is_fixed_and_the_verdict_kept() -> Bool {
+  ran(items: [waiting(token: "t1"), piece(id: "claimed", state: "started", sequence: 0)], holding: held_as(word: "accept", refusals: 2), now: 0, word: "", takes: "backlog") == "kept 2 claimed work had to be fixed first"
+}
+
+test fn a_held_verdict_reads_back_from_its_file() -> Bool {
+  let text = match held_as(word: "accept", refusals: 3) { Present { value: h } => extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_acceptor.held_json(h: h)) Absent => "" }
+  let same = match gunbc.roadmap.piece_acceptor.held_read(text: text) { Present { value: h } => h.id == "early" && h.token == "t1" && h.refusals == 3 && gunbc.roadmap.piece_acceptor.summary(h: h) == "early accept m" Absent => false }
+  same && match gunbc.roadmap.piece_acceptor.held_read(text: "\{\"id\":\"early\"\}") { Present { value: _ } => false Absent => true }
+}
+
+fn put_back_context(token: String, now: Int) -> gunbc.roadmap.piece_recorder.Context {
+  let c = test.claim.roadmap.operator_return_witness.context(items: [waiting(token: "t1"), piece(id: "late", state: "finished", sequence: 2)], more: [])
+  gunbc.roadmap.piece_recorder.Context { layout: c.layout, snapshot: c.snapshot, principal: c.principal, now: now, at: c.at, day: c.day, probe_store: c.probe_store,
+    request: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: token)]) }
+}
+
+fn put_back_place(token: String, now: Int = 0) -> Int { place(d: gunbc.roadmap.piece_recorder.put_back(ctx: put_back_context(token: token, now: now), item: waiting(token: "t1"))) }
+
+fn lapsed_place(token: String, now: Int) -> Int { place(d: gunbc.roadmap.piece_recorder.lapse(ctx: put_back_context(token: token, now: now), item: waiting(token: "t1"))) }
+
+fn place(d: gunbc.roadmap.piece_recorder.Decision) -> Int {
+  match d {
+    gunbc.roadmap.piece_recorder.Refuse { reason: _ } => 0
+    gunbc.roadmap.piece_recorder.Later { reason: _ } => 0
+    gunbc.roadmap.piece_recorder.Append { events, token: _ } => {
+      let h = gunbc.roadmap.piece_history.history(events: events)
+      if h.state == "finished" && count(gunbc.roadmap.piece_history.strings(doc: h.finish, key: "merges")) == 1 { gunbc.roadmap.piece_history.number(doc: h.finish, key: "sequence") } else { 0 - 1 }
+    }
+  }
+}
+
+test fn only_the_lease_holder_puts_a_piece_behind_all_others() -> Bool {
+  put_back_place(token: "t1") == 3 && put_back_place(token: "t1", now: 100) == 0 && put_back_place(token: "t2") == 0
+    && lapsed_place(token: "t1", now: 100) == 3 && lapsed_place(token: "t1", now: 99) == 0 && lapsed_place(token: "t2", now: 100) == 0
+}
+
+test fn an_idle_log_is_left_alone() -> Bool { ran(items: [], holding: none, now: 0, word: "accept", takes: "") == "rested" }

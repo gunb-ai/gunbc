@@ -17,7 +17,7 @@ type StartStanding
   = OnRangerLadder { state: RangerState }
   | ManualHotSwapForcedWithModulePartialPower { seen: std.types.NonEmptyStr }
 
-data lot_e1_218_standing: StartStanding = ManualHotSwapForcedWithModulePartialPower { seen: "S/N 1583323120218, Q300's node pulled low by hand and the 48 V stage up: on 2026-11-15 a 699-2G530-0215-DV5 C1 module (S/N 1582823830042) run without its cooler, then powered down; on 2026-11-16 a 699-2G530-0215-DV9 D1 module (S/N 1583023920032) with its heatsink and a box fan. Each drew a steady 0.33 A at 48 V (about 16 W) with no console output; the carrier's own draw with the override held and no module was never read" }
+data lot_e1_218_standing: StartStanding = ManualHotSwapForcedWithModulePartialPower { seen: "S/N 1583323120218, Q300's node pulled low by hand and the 48 V stage up: on 2026-11-15 a 699-2G530-0215-DV5 C1 module (S/N 1582823830042) run without its cooler, then powered down; on 2026-11-16 a 699-2G530-0215-DV9 D1 module (S/N 1583023920032) with its heatsink and a box fan. Each drew a steady 0.33 A at 48 V (about 16 W) with no observed output and no confirmed console path. The carrier's own draw with the override held and no module was never read" }
 
 fn is_on_ladder(s: StartStanding) -> Bool {
   match s {
@@ -42,4 +42,111 @@ fn lines_first_set_at_run_power() -> std.types.List<extdeps.nvidia.gracebmc_rang
 
 fn line_names(xs: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>) -> std.types.List<String> {
   map(xs, x => extdeps.nvidia.gracebmc_ranger.signal_name(s: x))
+}
+
+type ConsoleObservation
+  = ReceiverUnverified
+  | QuietOnVerifiedPath
+  | Mb1Observed { socket_mask: std.nat.Nat }
+
+type ConsoleFinding
+  = ObservationPathNeeded
+  | NoBannerInWindow
+  | FirmwareSeenWithReferenceMask
+  | FirmwareSeenWithOtherMask
+
+data lot_e1_218_console: product.p4261.ranger_start_sequence.ConsoleObservation = product.p4261.ranger_start_sequence.ReceiverUnverified
+
+fn console_finding(observation: product.p4261.ranger_start_sequence.ConsoleObservation) -> product.p4261.ranger_start_sequence.ConsoleFinding {
+  match observation {
+    product.p4261.ranger_start_sequence.ReceiverUnverified => product.p4261.ranger_start_sequence.ObservationPathNeeded,
+    product.p4261.ranger_start_sequence.QuietOnVerifiedPath => product.p4261.ranger_start_sequence.NoBannerInWindow,
+    product.p4261.ranger_start_sequence.Mb1Observed { socket_mask } =>
+      if socket_mask == extdeps.nvidia.ranger_tray.working_e1_boot.socket_mask {
+        product.p4261.ranger_start_sequence.FirmwareSeenWithReferenceMask
+      } else {
+        product.p4261.ranger_start_sequence.FirmwareSeenWithOtherMask
+      },
+  }
+}
+
+fn reported_run_peak(report: extdeps.nvidia.p4261_k1_chassis.ReportedStandby) -> product.p4261.ranger_start_sequence.RangerState? {
+  if report.run_requested_automatically {
+    if report.run_power_good_seen {
+      std.optional.Present { value: product.p4261.ranger_start_sequence.RangerRunPowerGood }
+    } else {
+      std.optional.Present { value: product.p4261.ranger_start_sequence.RangerRunRequested }
+    }
+  } else { std.optional.Absent }
+}
+
+fn k1_supply_milliwatts(report: extdeps.nvidia.p4261_k1_chassis.ReportedStandby) -> std.nat.Nat {
+  report.input_volts * report.board_input_milliamps
+}
+
+fn fpga_ready_after_enable_about_seconds(report: extdeps.nvidia.p4261_k1_chassis.ReportedStandby) -> std.nat.Nat {
+  report.standby_good_after_enable_about_seconds + report.fpga_ready_after_standby_good_about_seconds
+}
+
+type WaitComparison {
+  signal: extdeps.nvidia.gracebmc_ranger.RangerSignal
+  script_limit_seconds: std.nat.Nat
+  reported_interval_seconds: std.nat.Nat
+  approximate_interval: Bool
+}
+
+fn compare_wait(script: extdeps.nvidia.gracebmc_ranger.Script, awaited: extdeps.nvidia.gracebmc_ranger.RangerSignal, interval: std.nat.Nat, approximate: Bool) -> std.types.List<product.p4261.ranger_start_sequence.WaitComparison> {
+  flat_map(script.actions, action => match action {
+    extdeps.nvidia.gracebmc_ranger.WaitUntil { signal, level, limit, on_miss: _ } =>
+      if extdeps.nvidia.gracebmc_ranger.same_signal(a: signal, b: awaited) && (match level { extdeps.nvidia.gracebmc_ranger.High => true, _ => false }) {
+        match limit {
+          extdeps.nvidia.gracebmc_ranger.LimitSeconds { seconds } => [product.p4261.ranger_start_sequence.WaitComparison {
+            signal: signal, script_limit_seconds: seconds, reported_interval_seconds: interval, approximate_interval: approximate,
+          }],
+          _ => [],
+        }
+      } else { [] },
+    _ => [],
+  })
+}
+
+fn k1_wait_comparisons(report: extdeps.nvidia.p4261_k1_chassis.ReportedStandby) -> std.types.List<product.p4261.ranger_start_sequence.WaitComparison> {
+  concat(
+    product.p4261.ranger_start_sequence.compare_wait(script: extdeps.nvidia.gracebmc_ranger.script_standby,
+      awaited: extdeps.nvidia.gracebmc_ranger.StbyPowerPg, interval: report.standby_failure_without_enable_seconds, approximate: false),
+    product.p4261.ranger_start_sequence.compare_wait(script: extdeps.nvidia.gracebmc_ranger.script_run_power,
+      awaited: extdeps.nvidia.gracebmc_ranger.RunPowerPg, interval: report.run_good_low_about_seconds, approximate: true),
+  )
+}
+
+fn first_boot_lines() -> std.types.List<String> {
+  let boot = extdeps.nvidia.ranger_tray.working_e1_boot
+  let console = boot.observed_via
+  let k1 = extdeps.nvidia.p4261_k1_chassis.k1_standby_report
+  let supply = extdeps.nvidia.ranger_tray.tray_sourcing_report
+  let hmc = product.e4833.unit_b.compare_p2312(session: product.e4833.unit_b.unit_b_session, report: extdeps.nvidia.e4833.other_p2312_report)
+  concat([
+    join(["Working E1 ", boot.module_part as String, " via management cable to controller UART", to_string(console.controller_uart), " at ", to_string(console.baud), " baud, logged by ", console.service as String, "."], ""),
+    join(["First output MB1 ", boot.version as String, " at ", to_string(boot.banner_mb1_ms), " ms on its own clock. ", boot.silicon as String, ", ", boot.boot_mode as String, ". Linux login ", to_string(boot.login_after_power_min_seconds), " to ", to_string(boot.login_after_power_max_seconds), " seconds after power-on."], ""),
+    match product.p4261.ranger_start_sequence.console_finding(observation: product.p4261.ranger_start_sequence.lot_e1_218_console) {
+      product.p4261.ranger_start_sequence.ObservationPathNeeded => "Local E1 receiver unverified. Resolve cable contacts and signalling levels before interpreting silence.",
+      product.p4261.ranger_start_sequence.NoBannerInWindow => "Verified console path with no banner observed during the capture.",
+      product.p4261.ranger_start_sequence.FirmwareSeenWithReferenceMask => "Local MB1 observed with the reference socket mask. Later stages need separate evidence.",
+      product.p4261.ranger_start_sequence.FirmwareSeenWithOtherMask => "Local MB1 observed with a different socket mask. Check module provenance.",
+    },
+    join(["Separate K1 on ", k1.observed_on as String, ". J20 supply ", to_string(product.p4261.ranger_start_sequence.k1_supply_milliwatts(report: k1)), " mW. Hot-swap telemetry ", to_string(k1.hsc_reported_milliwatts), " mW. FPGA ready about ", to_string(product.p4261.ranger_start_sequence.fpga_ready_after_enable_about_seconds(report: k1)), " seconds after enable."], ""),
+    match product.p4261.ranger_start_sequence.reported_run_peak(report: k1) {
+      std.optional.Present { value: peak } => match peak {
+        product.p4261.ranger_start_sequence.RangerRunRequested => "Run requested without observed run good. Module absent and J20 supplied separately. The cause is undetermined.",
+        product.p4261.ranger_start_sequence.RangerRunPowerGood => "Run good observed.",
+        _ => "Unclassified run state.",
+      },
+      std.optional.Absent => "No automatic run request reported.",
+    },
+    join(["Tray acquisition report, search dated ", supply.search_date as String, ". Check that the front IO board, management module, power board and ", to_string(supply.baseboard_cables_included), " baseboard cables are included. Current availability unknown."], ""),
+    product.e4833.unit_b.other_p2312_line(comparison: hmc),
+  ], map(product.p4261.ranger_start_sequence.k1_wait_comparisons(report: k1), w => join([
+    extdeps.nvidia.gracebmc_ranger.signal_name(s: w.signal), " script wait ", to_string(w.script_limit_seconds), " s, reported interval ",
+    if w.approximate_interval { "about " } else { "" }, to_string(w.reported_interval_seconds), " s. Interval boundaries remain unverified.",
+  ], "")))
 }

@@ -404,66 +404,75 @@ data sealed_replay_forged_source: String = "module probe_single_read_sealed_repl
 data sealed_replay_minted_source: String = "module probe_single_read_sealed_replay_minted\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoad, roadmap_acceptance_event_history_loaded }\nfn honest_history() -> RoadmapAcceptanceEventHistoryLoad {\n  roadmap_acceptance_event_history_loaded(events: [])\n}\n"
 
 test fn witness_a_replay_forged_outside_the_carrier_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
       source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sealed_replay_forged_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "SoleConstructorViolation",
-      subject_name: "RoadmapAcceptanceEventHistoryReplay",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    rendered_path: "src/main.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+      class: "SoleConstructorViolation", subject: "RoadmapAcceptanceEventHistoryReplay")])
 }
 
 test fn witness_the_carrier_constructor_mints_the_replay_without_a_violation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
       source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sealed_replay_minted_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "SoleConstructorViolation",
-      subject_name: "RoadmapAcceptanceEventHistoryReplay",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    emitted_file: "src/probe_single_read_sealed_replay_minted.rs",
+    includes: ["roadmap_acceptance_event_history_loaded("],
+    excludes: [])
 }
 
 test data witness_a_mint_through_the_carrier_is_as_clean_as_a_module_that_builds_nothing: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sealed_replay_minted_source)),
-    source_b: sealed_replay_baseline_source,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal())
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: [
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sealed_replay_minted_source)),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        emitted_file: "src/probe_single_read_sealed_replay_minted.rs",
+        includes: ["roadmap_acceptance_event_history_loaded("],
+        excludes: [])),
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sealed_replay_baseline_source)),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        emitted_file: "src/probe_single_read_sealed_replay_baseline.rs",
+        includes: ["honest_history"],
+        excludes: ["roadmap_acceptance_event_history_loaded("]))])
 
 test data witness_the_carrier_fold_costs_no_diagnostic_a_plain_module_avoids: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_fold_from_outside_source)),
-    source_b: carrier_fold_baseline_source,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal())
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row(checks: [
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_fold_from_outside_source)),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        emitted_file: "src/probe_single_read_carrier_fold.rs",
+        includes: ["roadmap_acceptance_event_history_fold("],
+        excludes: [])),
+    gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_fold_baseline_source)),
+      expectation: gunbc.instruments.multi_module_compile_fixture.emitted_text_expected(
+        emitted_file: "src/probe_single_read_carrier_fold_baseline.rs",
+        includes: ["honest_fold"],
+        excludes: ["roadmap_acceptance_event_history_fold("]))])
 
 test data witness_the_history_walk_cannot_be_named_from_another_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_walk_from_outside_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "MissingExport",
-      subject_name: "roadmap_acceptance_event_history_walk",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    rendered_path: "src/main.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+        class: "MissingExport", subject: "roadmap_acceptance_event_history_walk"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+        class: "UnresolvedType", subject: "RoadmapAcceptanceEventHistoryFold"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+        class: "InternalError", subject: "function:roadmap_acceptance_event_history_walk"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+        class: "InternalError", subject: "effect summary incomplete: call to 'roadmap_acceptance_event_history_walk' in…")])
 
 
 
 test data witness_the_carrier_fold_still_resolves_from_another_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carrier_fold_from_outside_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "MissingExport",
-      subject_name: "roadmap_acceptance_event_history_fold",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    emitted_file: "src/probe_single_read_carrier_fold.rs",
+    includes: ["roadmap_acceptance_event_history_fold("],
+    excludes: [])
 
 data sealed_replay_baseline_source: String = "module probe_single_read_sealed_replay_baseline\nimport gunbc.roadmap.roadmap_acceptance_history_carrier { RoadmapAcceptanceEventHistoryLoad }\nfn honest_history() -> Bool {\n  true\n}\n"
 
@@ -521,4 +530,29 @@ test fn witness_the_read_back_carries_the_derived_history_and_retired_set() -> B
     && occurrences(haystack: read_back, needle: snapshot_retired_use) == 1
     && occurrences(haystack: read_back, needle: snapshot_history_use) == 1
     && occurrences(haystack: read_back, needle: snapshot_cleanup_line) == 1
+}
+
+fn sample_nodes(left: Int, acc: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  if left == 0 { acc } else {
+    let id = concat("rn_sample_", to_string(left))
+    let kind = gunbc.roadmap.roadmap_event_log.Progress { note: "sample" as std.types.NonEmptyStr }
+    let a = envelope(identity: id, kind: kind)
+    let b = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+      identity: a.event.identity, author: principal(), parent: Present { value: a.id }, kind: kind, recorded_at: "2026-12-24T00:00:01Z",
+    })
+    let c = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+      identity: a.event.identity, author: principal(), parent: Present { value: b.id }, kind: kind, recorded_at: "2026-12-24T00:00:02Z",
+    })
+    sample_nodes(left: left - 1, acc: concat(acc, if left <= 194 { [a, b, c] } else { [a, b] }))
+  }
+}
+
+test fn projection_of_many_independent_progress_chains() -> Bool {
+  let events = sample_nodes(left: 250, acc: [])
+  let render = render_of(read: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: events })
+  count(events) == 694 && render.retired == no_retired()
+    && match render.history {
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay } => count(replay.events) == 0
+      _ => false
+    }
 }

@@ -1,6 +1,6 @@
 pub mod index;
-pub mod parsed_dag_file;
 
 pub use index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
+    parse_dag_content_checked, parse_module_binding, DagParseRefusal, ModuleBindingOutcome,
+    ModuleBindingRefusal, ParsedModuleBinding,
 };

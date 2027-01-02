@@ -21,13 +21,12 @@ fn tco_reassign_block(target: v1.compiler.artifact.RenderTarget) -> String {
   v1.compiler.emit.shared_tco_reassign(
     ordered_args: tco_fixture_args(),
     param_names: tco_fixture_slots(),
-    spec: v1.compiler.emit_core_support.language_spec(target: target)
+    target: target
   )
 }
 
 fn tco_slot_dests_once_in_order(block: String) -> Bool {
-  string_contains(s: block, pattern: concat(tco_slot_acc(), " = __tco_0;\n", tco_slot_n(), " = __tco_1"))
-    && string_contains(s: block, pattern: "continue")
+  block == concat("(", tco_slot_acc(), ", ", tco_slot_n(), ") = (acc, (n - 1));\ncontinue;")
 }
 
 fn tco_has_both_slot_dests(block: String) -> Bool {

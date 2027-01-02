@@ -1,0 +1,28 @@
+module gunbc.planning.piece.a_requests_cost_is_predicted_before_it_is_sent_and_checked_on_unseen_runs
+
+
+data cost_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.request_cost")
+
+data witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.predicted_request_cost_witness")
+
+data a_requests_cost_is_predicted_before_it_is_sent_and_checked_on_unseen_runs: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "a-requests-cost-is-predicted-before-it-is-sent-and-checked-on-unseen-runs"),
+  identity: gunbc.planning.piece.minted(s: "rn_AG76XYTGPIFTYSBGZJCREIREGP"),
+  owner: gunbc.planning.piece.ModelOwner,
+  name: "A request's cost is predicted before it is sent and holds on runs not fitted to",
+  produces: [
+    gunbc.planning.piece.creates(module_path: witness_module),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.result.what_a_request_costs_is_predicted_before_it_is_sent.closing_module),
+    gunbc.planning.piece.creates(module_path: cost_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.router_turn_rules", decl_name: "move_arbitrage_lines"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.setup_choice", decl_name: "attempt_ms"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.setup_choice", decl_name: "work_joules"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.setup_choice", decl_name: "speed_checks"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.setup_memory", decl_name: "memory_fit"),
+  ],
+  delivers: [gunbc.planning.result.what_a_request_costs_is_predicted_before_it_is_sent.what_a_request_costs_is_predicted_before_it_is_sent.id],
+  needs: [gunbc.planning.piece.each_measured_run_names_what_limited_each_phase_or_leaves_it_unknown.each_measured_run_names_what_limited_each_phase_or_leaves_it_unknown.id, gunbc.planning.piece.kept_conversations_follow_from_what_rereading_them_costs.kept_conversations_follow_from_what_rereading_them_costs.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: witness_module),
+  ],
+}

@@ -30,8 +30,8 @@ fn origin_put_of(key: std.types.NonEmptyStr, verdict: gunbc.cloudflare.r2_staged
   }
 }
 
-fn classify_origin_put(key: std.types.NonEmptyStr, answer: gunbc.cloudflare.r2_staged_transfer.S3TransferAnswer, stderr: String) -> std.delivery.Delivery<OriginPutAnswer, OriginPutUnanswered> {
-  origin_put_of(key: key, verdict: gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutIfAbsent, answer: answer, stderr: stderr))
+fn classify_origin_put(key: std.types.NonEmptyStr, answer: gunbc.cloudflare.r2_staged_transfer.S3TransferAnswer) -> std.delivery.Delivery<OriginPutAnswer, OriginPutUnanswered> {
+  gunbc.cloudflare.r2_origin_object.origin_put_of(key: key, verdict: gunbc.cloudflare.r2_staged_transfer.classify_r2_put(precondition: extdeps.object_storage.PutIfAbsent, answer: answer))
 }
 
 type OriginDirection
@@ -170,8 +170,8 @@ type OriginFetchVerdict
   | OriginFetchAbsent
   | OriginFetchRefused { cause: std.types.NonEmptyStr }
 
-fn classify_origin_fetch(answer: gunbc.cloudflare.r2_staged_transfer.S3TransferAnswer, staged_path: std.types.NonEmptyStr, stderr: String) -> OriginFetchVerdict {
-  match gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: answer, staged_path: staged_path, stderr: stderr) {
+fn classify_origin_fetch(answer: gunbc.cloudflare.r2_staged_transfer.S3TransferAnswer, staged_path: std.types.NonEmptyStr) -> OriginFetchVerdict {
+  match gunbc.cloudflare.r2_staged_transfer.classify_r2_fetch(answer: answer, staged_path: staged_path) {
     gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: p, tag: _ } => OriginFetchStagedAt { staged_path: p }
     gunbc.cloudflare.r2_staged_transfer.R2FetchAbsent => OriginFetchAbsent
     gunbc.cloudflare.r2_staged_transfer.R2FetchRefused { cause: c } => OriginFetchRefused { cause: c }

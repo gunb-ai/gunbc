@@ -18,14 +18,14 @@ data fx_restore_guard: gunbc.serving.strata_parked_tier.StrataRestoreGuard = gun
 }
 
 test fn witness_each_per_card_replica_on_one_host_gets_a_grant_and_a_parked_verdict() -> Bool {
-  let layout = gunbc.serving.serving_layout.srv4_layout
+  let layout = gunbc.serving.serving_layout.serving_per_card_layout(g: test.claim.serving.card_fixtures.srv4.grant, names: gunbc.serving.serving_deployment.machine_names(m: gunbc.serving.serving_deployment.machine_ab7230), class: gunbc.serving.serving_layout.with_slots(class: test.claim.serving.card_fixtures.srv4.class, slots: 1), cards: test.claim.serving.card_fixtures.srv4.cards, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   let grants = gunbc.serving.serving_capacity_anchor.serving_replica_grants(layout, "srv4")
   let verdicts = gunbc.serving.strata_parked_tier.strata_replica_verdicts(layout, fx_parked_budget, fx_host_free_disk, fx_restore_guard)
   let two_grants = count(grants) == 2
   let every_grant_admits = all(grants, g => match g.grant { gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: _ } => true gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: _ } => false gunbc.serving.serving_capacity_anchor.GrantRefused { reason: _ } => false })
   let two_verdicts = count(verdicts) == 2
   let every_verdict_admits = all(verdicts, v => match v.admissibility { gunbc.serving.strata_parked_tier.RungAdmissible { admission_standings: _ } => true gunbc.serving.strata_parked_tier.RungRefused { why: _, reason: _, cites: _ } => false })
-  let second_replica_admits_by_group = match gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: "srv4", group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: gunbc.serving.serving_layout.srv4_card_1.bus)) {
+  let second_replica_admits_by_group = match gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: "srv4", group: test.claim.serving.card_fixtures.group(p: test.claim.serving.card_fixtures.srv4, card: 1)) {
     gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: _ } => true gunbc.serving.serving_capacity_anchor.GrantUnmodeled { obligation: _ } => false gunbc.serving.serving_capacity_anchor.GrantRefused { reason: _ } => false
   }
   let absent_group_grant_refuses = match gunbc.serving.serving_capacity_anchor.serving_replica_grant_for(layout: layout, deployment: "srv4", group: "group-the-layout-does-not-carry" as std.types.NonEmptyStr) {

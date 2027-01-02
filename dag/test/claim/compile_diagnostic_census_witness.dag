@@ -3,76 +3,33 @@ module test.claim.compile_diagnostic_census_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data mislabeled_call_source: String = "module census_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\n"
+data mislabeled_call_source: String = "module census_mislabel\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, b: 20, bb: 3) }\n"
+
+data twice_mislabeled_call_source: String = "module census_mislabel_twice\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, b: 20, bb: 3) }\nfn g() -> Int { sub(a: 1, b: 5, cc: 2) }\n"
 
 data clean_call_source: String = "module census_clean\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, b: 3) }\n"
 
-data twice_mislabeled_call_source: String = "module census_mislabel_twice\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn f() -> Int { sub(a: 10, bb: 3) }\nfn g() -> Int { sub(a: 1, cc: 2) }\n"
-
-data where_refinement_source: String = "module census_advisory_probe\nimport std.types { String, NonEmptyStr }\nfn tighten(s: String) -> NonEmptyStr { s as NonEmptyStr }\n"
 
 test data census_names_the_class_that_fired: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mislabeled_call_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("CallArgumentNameUnknown"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.compile_diagnostic_census_witness.mislabeled_call_source)),
+    rendered_path: "src/census_mislabel.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "bb")],
   )
+
 
 test data census_reports_blocking_severity_as_data: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mislabeled_call_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("CallArgumentNameUnknown"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.compile_diagnostic_census_witness.twice_mislabeled_call_source)),
+    rendered_path: "src/census_mislabel_twice.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "bb"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "cc")],
   )
+
 
 test data census_clean_source_observes_zero_rows: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: clean_call_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.compile_diagnostic_census_witness.clean_call_source)),
+    emitted_file: "src/census_clean.rs",
+    includes: ["fn f"],
+    excludes: [],
   )
-
-test data census_counts_occurrences_not_merely_presence: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mislabeled_call_source)),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("CallArgumentNameUnknown"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-      k: 1,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: twice_mislabeled_call_source)),
-      source_b: mislabeled_call_source,
-      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(
-        selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("CallArgumentNameUnknown"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
-        cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(),
-        k: 1,
-        measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-      ),
-    ),
-  ])
-
-test data census_reports_advisory_severity_as_data: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: where_refinement_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-
-test fn scaffold_trigger_cites_the_concrete_roadmap_row() -> Bool {
-  string_contains(s: std.dissolution.dissolution_description(condition: gunbc.compile_diagnostic_census.compile_diagnostic_census_hand_rust_dissolve_trigger), pattern: "v1-zero-hand-maintained-rust")
-}
-
-test fn scaffold_trigger_is_singular_not_an_open_disjunction() -> Bool {
-  string_contains(s: std.dissolution.dissolution_description(condition: gunbc.compile_diagnostic_census.compile_diagnostic_census_hand_rust_dissolve_trigger), pattern: "TRIGGER, one and checkable")
-    && string_contains(s: std.dissolution.dissolution_description(condition: gunbc.compile_diagnostic_census.compile_diagnostic_census_hand_rust_dissolve_trigger), pattern: "EARLIER REMOVAL IS PERMITTED AND EXPECTED, but it is not the trigger")
-}

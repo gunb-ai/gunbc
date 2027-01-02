@@ -27,10 +27,34 @@ data rust_keywords: Map<String, String> = {
   "div": "/"
 }
 
+type RustSequenceUse
+  = RustSequenceValue
+  | RustImmediateTraversal
+  | RustSortWorkspace
+
+type RustSequenceStorage
+  = RustTargetVector
+  | RustOwnedBuffer
+
+fn rust_sequence_storage(demand: RustSequenceUse) -> RustSequenceStorage {
+  match demand {
+    RustSequenceValue => RustTargetVector
+    RustImmediateTraversal => RustOwnedBuffer
+    RustSortWorkspace => RustOwnedBuffer
+  }
+}
+
+fn rust_sequence_buffer(demand: RustSequenceUse) -> String {
+  match rust_sequence_storage(demand: demand) {
+    RustTargetVector => "Vec"
+    RustOwnedBuffer => "std::vec::Vec"
+  }
+}
+
 data rust_container_templates: Map<String, String> = {
-  "list": "Vec<\{0\}>", "set": "BTreeSet<\{0\}>", "pointwise_power": "BTreeSet<\{0\}>",
+  "list": concat(rust_sequence_buffer(demand: RustSequenceValue), "<\{0\}>"), "set": "BTreeSet<\{0\}>", "pointwise_power": "BTreeSet<\{0\}>",
   "optional": "Option<\{0\}>", "map": "HashMap<\{0\}, \{1\}>",
-  "free_monoid": "Vec<\{0\}>",
+  "free_monoid": concat(rust_sequence_buffer(demand: RustSequenceValue), "<\{0\}>"),
   "boolean_algebra": "bool"
 }
 
@@ -58,13 +82,17 @@ data rust_machine_word_lowering: MachineWordLowering = {
   template: "v1_rt::machine_word_operate_at::<\{v1_rt::machine_word_row_index(\"\{label\}\")\}, \{bits\}>(\{a\}, \{b\})"
 }
 
+fn rust_indexed_iteration(iter: String) -> String {
+  concat(iter, ".enumerate().map(|(i, v)| (i as i64, v))")
+}
+
 data rust_simple_method_specs: List<std.emit_model.SimpleMethodSpec> = [
   { method_name: "count",     template: "(\{recv\}.len() as i64)",                                                                    wraps_result: false },
   { method_name: "join",      template: "\{recv\}.join(&\{arg\})",                                                                    wraps_result: false },
   { method_name: "split",     template: "\{recv\}.split(&\{arg\}).map(|s| s.to_string()).collect::<Vec<_>>()",                         wraps_result: true },
   { method_name: "last",      template: "\{recv\}.last().cloned()",                                                                    wraps_result: false },
   { method_name: "first",     template: "\{recv\}.first().cloned()",                                                                   wraps_result: false },
-  { method_name: "enumerate", template: "\{recv\}.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()",         wraps_result: true },
+  { method_name: "enumerate", template: concat(rust_indexed_iteration(iter: "\{recv\}.iter().cloned()"), ".collect::<Vec<_>>()"),         wraps_result: true },
   { method_name: "chars",     template: "\{recv\}.chars().map(|c| c as i64).collect::<Vec<_>>()",                                      wraps_result: true },
   { method_name: "skip",      template: "v1_rt::list_skip(&\{recv\}, \{arg\})",                                                       wraps_result: true },
   { method_name: "take",      template: "v1_rt::list_take(&\{recv\}, \{arg\})",                                                       wraps_result: true },
@@ -246,6 +274,22 @@ fn rust_refusing_int_operator_helper(op: std.syntax.BinOp) -> String? {
 
 data rust_refusing_int_negation_helper: String = "v1_rt::int_neg"
 
+type RustListExtension
+  = RustSingletonElement { element: String }
+  | RustListOperand { operand: String }
+
+fn rust_list_assembly(head: String, extensions: List<RustListExtension>) -> String {
+  let opens = extensions |> reverse |> map(step => match step {
+    RustSingletonElement { element: _ } => "v1_rt::rc_list_push("
+    RustListOperand { operand: _ } => "v1_rt::concat("
+  })
+  let closes = extensions |> map(step => match step {
+    RustSingletonElement { element: e } => concat(", ", e, ")")
+    RustListOperand { operand: xs } => concat(", ", xs, ")")
+  })
+  concat(join(opens, separator: ""), head, join(closes, separator: ""))
+}
+
 type RustHostBridgeShape {
   primitive: std.primitive_projection.PrimitiveIdentity
   bridge_name: String
@@ -261,78 +305,86 @@ type RustHostSeamBridge {
   wraps_result: Bool
 }
 
+fn host_bridge_shape(primitive: String, bridge_name: String, passes_by_ref: Bool, wraps_result: Bool) -> RustHostBridgeShape {
+  RustHostBridgeShape {
+    primitive: std.primitive_projection.primitive_identity_slug(name: primitive),
+    bridge_name: bridge_name,
+    passes_by_ref: passes_by_ref,
+    wraps_result: wraps_result,
+  }
+}
+
 data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "text_concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "char_at"), bridge_name: "char_at", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "char_at_optional"), bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "string_length"), bridge_name: "string_length", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "substring"), bridge_name: "substring", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "string_contains"), bridge_name: "string_contains", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "chars"), bridge_name: "chars", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "text_of_chars"), bridge_name: "text_of_chars", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "concat_separated"), bridge_name: "concat_separated", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "machine_word_native_operate"), bridge_name: "machine_word_native_operate", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "scan_string_end"), bridge_name: "scan_string_end", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "json_unescape_checked"), bridge_name: "json_unescape_checked", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "code_point"), bridge_name: "code_point", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "lookup"), bridge_name: "lookup", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "get"), bridge_name: "list_get_optional", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "index_by"), bridge_name: "rc_index_by", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge_name: "rc_empty_map", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "set_insert"), bridge_name: "rc_set_insert", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "set_union"), bridge_name: "rc_set_union", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "set_contains"), bridge_name: "set_contains", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_insert"), bridge_name: "rc_map_insert", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_merge"), bridge_name: "rc_map_merge", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "list_concat"), bridge_name: "rc_list_concat", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "filesystem_read"), bridge_name: "filesystem_read", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "list_push"), bridge_name: "rc_list_push", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_get"), bridge_name: "map_get", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_keys"), bridge_name: "map_keys", passes_by_ref: true, wraps_result: true },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "sorted_map_keys"), bridge_name: "sorted_map_keys", passes_by_ref: true, wraps_result: true },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_values"), bridge_name: "map_values", passes_by_ref: true, wraps_result: true },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "parse_int"), bridge_name: "parse_int", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_contains_key"), bridge_name: "map_contains_key", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_has"), bridge_name: "map_has", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "map_is_empty"), bridge_name: "map_is_empty", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "reverse"), bridge_name: "reverse", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "replace"), bridge_name: "replace", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "chars_to_string"), bridge_name: "chars_to_string", passes_by_ref: true, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "record_source_chars_index_lookup"), bridge_name: "record_source_chars_index_lookup", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "record_host_text_chars_conversion"), bridge_name: "record_host_text_chars_conversion", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_is_enabled"), bridge_name: "resolution_silent_pick_is_enabled", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "name_resolution_policy_is_namespace_only"), bridge_name: "name_resolution_policy_is_namespace_only", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "type_ref_hit_ne_bind_measure_active"), bridge_name: "type_ref_hit_ne_bind_measure_active", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_type_lookup_miss"), bridge_name: "resolution_type_lookup_miss", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_pick"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_pick", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_tie"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_tie", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "resolution_silent_pick_record_fn_parent_first_hit"), bridge_name: "resolution_silent_pick_record_fn_parent_first_hit", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "append"), bridge_name: "append", passes_by_ref: false, wraps_result: true },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "contains"), bridge_name: "contains", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "starts_with"), bridge_name: "starts_with", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "ends_with"), bridge_name: "ends_with", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "trim"), bridge_name: "trim", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "atom_identity_hash"), bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "sha256_hex_of_text"), bridge_name: "sha256_hex_of_text", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "hash_combine"), bridge_name: "hash_combine", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "trace_mark"), bridge_name: "trace_mark", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_monotonic_nanos"), bridge_name: "observed_monotonic_nanos", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_thread_cpu_nanos"), bridge_name: "observed_thread_cpu_nanos", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_allocation_available"), bridge_name: "observed_allocation_available", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_allocation_operations"), bridge_name: "observed_allocation_operations", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "observed_allocation_bytes"), bridge_name: "observed_allocation_bytes", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "rc_ptr_eq"), bridge_name: "rc_ptr_eq", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "rc_vec_ptr_eq"), bridge_name: "rc_vec_ptr_eq", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "is_xid_start"), bridge_name: "is_xid_start", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "is_xid_continue"), bridge_name: "is_xid_continue", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "is_emoji_ident"), bridge_name: "is_emoji_ident", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_lexeme"), bridge_name: "symbol_lexeme", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_intern_lexeme"), bridge_name: "symbol_intern_lexeme", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "bytes_octets"), bridge_name: "bytes_octets", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "utf8_encode_bytes"), bridge_name: "utf8_encode_bytes", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "octets_bytes"), bridge_name: "octets_bytes", passes_by_ref: false, wraps_result: false },
-  { primitive: std.primitive_projection.primitive_identity_slug(name: "pure_dag_seam_unreachable"), bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false },
+  host_bridge_shape(primitive: "concat", bridge_name: "concat", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "text_concat", bridge_name: "concat", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "char_at", bridge_name: "char_at", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "char_at_optional", bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "string_length", bridge_name: "string_length", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "substring", bridge_name: "substring", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "string_contains", bridge_name: "string_contains", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "chars", bridge_name: "chars", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "text_of_chars", bridge_name: "text_of_chars", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "concat_separated", bridge_name: "concat_separated", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "machine_word_native_operate", bridge_name: "machine_word_native_operate", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "scan_string_end", bridge_name: "scan_string_end", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "json_unescape_checked", bridge_name: "json_unescape_checked", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "code_point", bridge_name: "code_point", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "lookup", bridge_name: "lookup", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "get", bridge_name: "list_get_optional", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "index_by", bridge_name: "rc_index_by", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "empty_map", bridge_name: "rc_empty_map", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "set_insert", bridge_name: "rc_set_insert", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "set_union", bridge_name: "rc_set_union", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "set_contains", bridge_name: "set_contains", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "map_insert", bridge_name: "rc_map_insert", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "map_merge", bridge_name: "rc_map_merge", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "list_concat", bridge_name: "rc_list_concat", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "filesystem_read", bridge_name: "filesystem_read", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "list_push", bridge_name: "rc_list_push", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "map_get", bridge_name: "map_get", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "map_keys", bridge_name: "map_keys", passes_by_ref: true, wraps_result: true),
+  host_bridge_shape(primitive: "sorted_map_keys", bridge_name: "sorted_map_keys", passes_by_ref: true, wraps_result: true),
+  host_bridge_shape(primitive: "map_values", bridge_name: "map_values", passes_by_ref: true, wraps_result: true),
+  host_bridge_shape(primitive: "parse_int", bridge_name: "parse_int", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "map_contains_key", bridge_name: "map_contains_key", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "map_has", bridge_name: "map_has", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "map_is_empty", bridge_name: "map_is_empty", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "reverse", bridge_name: "reverse", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "replace", bridge_name: "replace", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "chars_to_string", bridge_name: "chars_to_string", passes_by_ref: true, wraps_result: false),
+  host_bridge_shape(primitive: "record_source_chars_index_lookup", bridge_name: "record_source_chars_index_lookup", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "record_host_text_chars_conversion", bridge_name: "record_host_text_chars_conversion", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "resolution_silent_pick_is_enabled", bridge_name: "resolution_silent_pick_is_enabled", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "name_resolution_policy_is_namespace_only", bridge_name: "name_resolution_policy_is_namespace_only", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "resolution_type_lookup_miss", bridge_name: "resolution_type_lookup_miss", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "resolution_silent_pick_record_global_bare_lcp_pick", bridge_name: "resolution_silent_pick_record_global_bare_lcp_pick", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "resolution_silent_pick_record_global_bare_lcp_tie", bridge_name: "resolution_silent_pick_record_global_bare_lcp_tie", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "resolution_silent_pick_record_fn_parent_first_hit", bridge_name: "resolution_silent_pick_record_fn_parent_first_hit", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "append", bridge_name: "append", passes_by_ref: false, wraps_result: true),
+  host_bridge_shape(primitive: "contains", bridge_name: "contains", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "starts_with", bridge_name: "starts_with", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "ends_with", bridge_name: "ends_with", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "trim", bridge_name: "trim", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "atom_identity_hash", bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "sha256_hex_of_text", bridge_name: "sha256_hex_of_text", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "hash_combine", bridge_name: "hash_combine", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "trace_mark", bridge_name: "trace_mark", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "observed_monotonic_nanos", bridge_name: "observed_monotonic_nanos", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "observed_thread_cpu_nanos", bridge_name: "observed_thread_cpu_nanos", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "observed_allocation_available", bridge_name: "observed_allocation_available", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "observed_allocation_operations", bridge_name: "observed_allocation_operations", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "observed_allocation_bytes", bridge_name: "observed_allocation_bytes", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "rc_ptr_eq", bridge_name: "rc_ptr_eq", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "rc_vec_ptr_eq", bridge_name: "rc_vec_ptr_eq", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "is_xid_start", bridge_name: "is_xid_start", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "is_xid_continue", bridge_name: "is_xid_continue", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "is_emoji_ident", bridge_name: "is_emoji_ident", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "symbol_lexeme", bridge_name: "symbol_lexeme", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "symbol_intern_lexeme", bridge_name: "symbol_intern_lexeme", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "bytes_octets", bridge_name: "bytes_octets", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "utf8_encode_bytes", bridge_name: "utf8_encode_bytes", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "octets_bytes", bridge_name: "octets_bytes", passes_by_ref: false, wraps_result: false),
+  host_bridge_shape(primitive: "pure_dag_seam_unreachable", bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false),
 ]
 
 type RustHostSeamBridgeDecision
@@ -614,17 +666,124 @@ fn rust_host_bridge_exists_by_runtime_name(runtime_name: String) -> Bool {
 
 type HigherOrderMethodSpec {
   method_name: String
+  yields: RustSequenceYield?
   inline_template: String
   fn_ref_template: String
   wraps_in_sharing: Bool
 }
 
-data rust_higher_order_methods: List<HigherOrderMethodSpec> = [
-  { method_name: "filter", inline_template: "\{ let mut __result = Vec::new(); for \{param\} in \{iter\} \{ if \{body\} \{ __result.push(\{param\}); \} \} __result \}", fn_ref_template: "\{iter\}.filter(|__item| (\{arg\})((*__item).clone())).collect::<Vec<_>>()", wraps_in_sharing: true },
-  { method_name: "any", inline_template: "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}", fn_ref_template: "\{iter\}.any(\{arg\})", wraps_in_sharing: false },
-  { method_name: "all", inline_template: "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}", fn_ref_template: "\{iter\}.all(\{arg\})", wraps_in_sharing: false },
-  { method_name: "flat_map", inline_template: "\{ let mut __result = Vec::new(); for \{param\} in \{iter\} \{ __result.extend(\{inner_iter\}); \} __result \}", fn_ref_template: "\{iter\}.flat_map(\{arg\}).collect::<Vec<_>>()", wraps_in_sharing: true }
+type RustSequenceYield
+  = RustMappedValue
+  | RustMatchingInput
+  | RustInnerValues
+
+type RustSequenceRetention
+  = RustKeepSequence
+  | RustKeepFirst
+  | RustKeepCount
+
+fn rust_scalar_retention(method: String) -> std.optional.Optional<RustSequenceRetention> {
+  if method == "first" { std.optional.Present { value: RustKeepFirst } }
+  else if method == "count" { std.optional.Present { value: RustKeepCount } }
+  else { std.optional.Absent }
+}
+
+fn rust_retain_value(retention: RustSequenceRetention, value: String) -> String {
+  match retention {
+    RustKeepSequence => concat("__result.push(", value, ");")
+    RustKeepFirst => concat("__result = __result.or(std::option::Option::Some(", value, "));")
+    RustKeepCount => concat("let _ = ", value, "; __result += 1;")
+  }
+}
+
+type RustElementDemand
+  = RustNeedsValue
+  | RustNeedsReference
+  | RustCanInspect
+
+type RustTraversalPlan {
+  input: RustElementDemand
+  adapter: String?
+}
+
+fn rust_traversal_plan(spec: HigherOrderMethodSpec, demand: RustSequenceUse, properties: std.computation.ExpressionProperties) -> RustTraversalPlan {
+  match spec.yields {
+    std.optional.Absent => RustTraversalPlan { input: RustNeedsValue, adapter: none }
+    std.optional.Present { value: yields } =>
+      let input = if yields != RustMatchingInput && std.computation.can_inspect_input(properties: properties) {
+        RustCanInspect
+      } else { RustNeedsValue }
+      let adapter = if demand == RustImmediateTraversal && spec.wraps_in_sharing && std.computation.can_skip_or_reorder(properties: properties) {
+        std.optional.Present { value: rust_inline_adapter(yields: yields) }
+      } else { std.optional.Absent }
+      RustTraversalPlan { input, adapter }
+  }
+}
+
+fn rust_inline_adapter(yields: RustSequenceYield) -> String {
+  match yields {
+    RustMappedValue => "\{iter\}.map(|\{param\}| \{body\})"
+    RustMatchingInput => "\{iter\}.filter_map(|\{param\}| if \{body\} \{ std::option::Option::Some(\{param\}) \} else \{ std::option::Option::None \})"
+    RustInnerValues => "\{iter\}.map(|\{param\}| \{body\}).flat_map(v1_rt::take_owned)"
+  }
+}
+
+fn rust_collect_sequence(iter: String) -> String {
+  concat(iter, ".collect::<\{buffer\}<_>>()")
+}
+
+fn rust_transform_spec(method: String, yields: RustSequenceYield, retention: RustSequenceRetention) -> HigherOrderMethodSpec {
+  let init = match retention {
+    RustKeepSequence => "\{buffer\}::new()"
+    RustKeepFirst => "std::option::Option::None"
+    RustKeepCount => "0i64"
+  }
+  let step = match yields {
+    RustMappedValue => rust_retain_value(retention: retention, value: "\{body\}")
+    RustMatchingInput => concat("if \{body\} \{ ", rust_retain_value(retention: retention, value: "\{param\}"), " \}")
+    RustInnerValues => concat("for __item in \{inner_iter\} \{ ", rust_retain_value(retention: retention, value: "__item"), " \}")
+  }
+  let adapter = match yields {
+    RustMappedValue => ".map(\{arg\})"
+    RustMatchingInput => ".filter(|__item| (\{arg\})((*__item).clone()))"
+    RustInnerValues => ".map(\{arg\}).flat_map(v1_rt::take_owned)"
+  }
+  let iter = concat("\{iter\}", adapter)
+  let result = match retention {
+    RustKeepSequence => rust_collect_sequence(iter: iter)
+    RustKeepFirst => concat(iter, ".fold(std::option::Option::None, |acc, item| acc.or(std::option::Option::Some(item)))")
+    RustKeepCount => concat("(", iter, ".count() as i64)")
+  }
+  HigherOrderMethodSpec {
+    method_name: method,
+    yields: std.optional.Present { value: yields },
+    inline_template: concat("\{ let mut __result = ", init, "; for \{param\} in \{iter\} \{ ", step, " \} __result \}"),
+    fn_ref_template: result,
+    wraps_in_sharing: retention == RustKeepSequence,
+  }
+}
+
+fn rust_sequence_transform(method: String, retention: RustSequenceRetention) -> std.optional.Optional<HigherOrderMethodSpec> {
+  if method == "map" {
+    std.optional.Present { value: rust_transform_spec(method: method, yields: RustMappedValue, retention: retention) }
+  } else if method == "filter" {
+    std.optional.Present { value: rust_transform_spec(method: method, yields: RustMatchingInput, retention: retention) }
+  } else if method == "flat_map" {
+    std.optional.Present { value: rust_transform_spec(method: method, yields: RustInnerValues, retention: retention) }
+  } else { std.optional.Absent }
+}
+
+data rust_predicate_methods: List<HigherOrderMethodSpec> = [
+  { method_name: "any", yields: std.optional.Absent, inline_template: "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}", fn_ref_template: "\{iter\}.any(\{arg\})", wraps_in_sharing: false },
+  { method_name: "all", yields: std.optional.Absent, inline_template: "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}", fn_ref_template: "\{iter\}.all(\{arg\})", wraps_in_sharing: false },
 ]
+
+fn rust_higher_order_method(method: String) -> std.optional.Optional<HigherOrderMethodSpec> {
+  match rust_sequence_transform(method: method, retention: RustKeepSequence) {
+    std.optional.Present { value: spec } => std.optional.Present { value: spec }
+    std.optional.Absent => rust_predicate_methods |> filter(s => s.method_name == method) |> first
+  }
+}
 
 fn rust_qualified_module_mod_basename(qualified_module: String) -> String {
   qualified_module |> split(delimiter: ".") |> join(separator: "_")

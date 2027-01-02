@@ -92,6 +92,7 @@ test fn witness_blocked_child_fold_reaches_no_actuation() -> Bool {
     graph: graph_child_contracted(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -171,6 +172,7 @@ test fn witness_timer_fold_in_manual_ready_starts_nothing() -> Bool {
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(outcomes) == 1
     && all(outcomes, o => no_actuation_outcome(o: o))
@@ -207,6 +209,7 @@ test fn witness_unobserved_revision_refuses_ui_and_backend_with_one_reason() -> 
     graph: graph(),
     merged: [],
     workdir: "/nonexistent/launch-admission-witness",
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   match action_of(a: ui) {
     Absent => false
@@ -435,7 +438,20 @@ fn labels_distinct(labels: std.types.List<String>) -> Bool {
 
 test fn witness_refusal_labels_are_distinct_and_total() -> Bool {
   let labels = map(gunbc.roadmap.roadmap_launch_admission.launch_refusal_exemplars(), r => gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: r))
-  count(labels) == 19 && labels_distinct(labels: labels)
+  let expected = [
+    "no_instance", "disabled", "deployment_transition_inhibited", "deployed_revision_unobserved",
+    "revision_not_landed_on_main", "authority_refused", "node_not_found", "not_ready",
+    "observe_refused", "already_live", "waiting_for_operator", "worker_already_live",
+    "review_awaited", "goal_audit_awaited", "review_retry_owed", "held_until",
+    "session_multiplicity_conflict", "no_capacity", "cause_not_permitted_by_mode",
+    "operator_order_refused", "gate_not_evaluated", "no_placement_grant", "node_retired",
+    "claim_still_open", "claim_stands_no_attempt", "claim_state_unreadable",
+    "stale_session", "session_liveness_unobserved", "lineage_complete", "belt_owed_step",
+  ]
+  count(labels) == 30
+    && test.claim.roadmap.roadmap_launch_admission_witness.labels_distinct(labels: labels)
+    && all(expected, l => any(xs: labels, x => x == l))
+    && all(labels, l => any(xs: expected, x => x == l))
 }
 
 test fn witness_contract_text_carries_gate_order_and_digest_is_hex16() -> Bool {
@@ -496,6 +512,14 @@ fn decision_withheld_as(d: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision
   }
 }
 
+fn answer_start_initial(m: gunbc.roadmap.roadmap_belt.DispatchMember) -> gunbc.roadmap.roadmap_belt_actuate.BeltStartAnswer {
+  gunbc.roadmap.roadmap_belt_actuate.StartPermitted {
+    decision: gunbc.roadmap.roadmap_attempt_continuation.StartInitial {
+      reason: "witness: the tick asked this item, and no attempt or claim stands for it",
+    },
+  }
+}
+
 fn nth(ds: std.types.List<gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision>, n: Int) -> gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecision? {
   ds.skip(n: n).first()
 }
@@ -506,6 +530,7 @@ test fn witness_three_candidates_one_slot_all_reach_admission() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(ds) == 3
     && (match nth(ds: ds, n: 0) { Present { value: d } => decision_admits_node(d: d, id: parent_key()) Absent => false })
@@ -526,6 +551,7 @@ test fn witness_three_candidates_manual_ready_all_reach_cause_gate() -> Bool {
     standing: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_standing(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, revision: test.claim.roadmap.roadmap_launch_admission_fixture.launch_fixture_revision_observed(), live: [], max_concurrent: 1),
     graph: rlm_three_graph(),
     merged: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
   count(ds) == 3
     && all(ds, d => match d {
@@ -567,6 +593,7 @@ fn timer_pass_over_canary(standing: gunbc.roadmap.roadmap_launch_admission.Launc
     graph: graph(),
     merged: [],
     tmux_live: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )
 }
 
@@ -665,6 +692,7 @@ test fn witness_page_post_timer_bind_one_identity() -> Bool {
     standing: standing,
     graph: graph(),
     merged: [],
+    start_answer: m => test.claim.roadmap.roadmap_launch_admission_witness.answer_start_initial(m: m),
   )).first() {
     Present { value: gunbc.roadmap.roadmap_belt_actuate.BeltLaunchDecided { member: _, launch } } => Present { value: launch }
     _ => none
@@ -861,4 +889,16 @@ test fn witness_identity_withheld_by_instance_and_transition_gates_in_order() ->
   )
   withheld_matches_row(identity: observe_only.identity, row: observe_only.ledger.instance, label: "disabled")
     && withheld_matches_row(identity: inhibited.identity, row: inhibited.ledger.transition, label: "deployment_transition_inhibited")
+}
+
+test fn nothing_to_start_cause_labels_are_written_by_hand() -> Bool {
+  gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.ReviewRefused }, detail: "d" }) == "waiting_for_operator"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WorkerAlreadyLive { attempt_key: "a" }, detail: "d" }) == "worker_already_live"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.ReviewAwaited { attempt_key: "a" }, detail: "d" }) == "review_awaited"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.GoalAuditAwaited { attempt_key: "a" }, detail: "d" }) == "goal_audit_awaited"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.ReviewRetryOwed { attempt_key: "a" }, detail: "d" }) == "review_retry_owed"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.HeldUntil { attempt_key: "a", redeliver_at: 1767225600 }, detail: "d" }) == "held_until"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.LineageComplete, detail: "d" }) == "lineage_complete"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.BeltOwedStep { attempt_key: "a", awaited: "the verifier, whose run is owed" }, detail: "d" }) == "belt_owed_step"
+    && gunbc.roadmap.roadmap_launch_admission.launch_refusal_label(r: gunbc.roadmap.roadmap_launch_admission.LaunchAlreadyLive { session_name: "s" }) == "already_live"
 }

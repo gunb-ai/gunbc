@@ -151,6 +151,8 @@ fn exec_reactivation_judgment(activation: PairActivationRun) -> ReactivationJudg
       JudgmentEstablished { revision: revision }
     ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: reason } } =>
       JudgmentAwaitReadiness { reason: reason }
+    ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: reason } } =>
+      JudgmentAwaitReadiness { reason: reason }
     ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationUndetermined { reason: reason } } =>
       JudgmentRestartAuthorized { reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason) as std.types.NonEmptyStr }
     ActivationVerdictRun { verdict: Refused { cause: cause } } =>
@@ -692,9 +694,9 @@ fn exec_switch_then_rename_at(
           } else if !boundary_rename(boundary: boundary, from: from, to: to) {
             match recheck {
               gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: _ } =>
-                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, leaving the receipt bound to the selected release — declared disposition of this route (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused and the previously selected release A remains selected and startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
+                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, leaving the receipt bound to the selected release — declared disposition of this route (gunbc.design_ruling.deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused and the previously selected release A remains selected and startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
               gunbc.live_deploy.release_pair_activation.SelectorEstablishedAbsent { path: _ } =>
-                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, and no release was selected before this activation — declared disposition of this route (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused, there was no predecessor to fall back on, so nothing is selected and nothing is startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
+                PlacementContinuationRefused { cause: "the selector rename was refused, the selector was not moved, and no release was selected before this activation — declared disposition of this route (gunbc.design_ruling.deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10): the subject is left refused: B's activation is refused, there was no predecessor to fall back on, so nothing is selected and nothing is startable, and the next tick retries this same step forward; no rollback is performed; this site becomes a consumer of roadmap node convergence-failure-disposition-is-policy when that node lands" as std.types.NonEmptyStr }
               gunbc.live_deploy.release_pair_activation.SelectorUnreadable { cause: cause } =>
                 PlacementContinuationRefused { cause: concat("the selector rename was refused, the selector was not moved, and the selector could not be re-read to say whether anything was selected before this activation (fail-closed): ", cause) as std.types.NonEmptyStr }
             }
@@ -886,6 +888,8 @@ fn exec_restart_then_observe_at(
           ActivationPending { reason: why, restarted: true }
         ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationPendingReadiness { reason: why } } =>
           ActivationPending { reason: why, restarted: true }
+        ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.ActivationLaunching { reason: why } } =>
+          ActivationPending { reason: why, restarted: true }
         ActivationVerdictRun { verdict: Refused { cause: cause } } => ContinuationRefused { cause: cause }
         ActivationCrossInvocation { cause: cause } => ContinuationRefused { cause: cause }
         ActivationUnobservable { cause: cause } =>
@@ -1017,6 +1021,13 @@ fn exec_observe_instance_activation(unit: std.types.NonEmptyStr, expected: gunbc
   exec_observe_instance_activation_reporting(unit: unit, expected: expected, port: std.optional.Present { value: port })
 }
 
+fn exec_release_pair_launcher_image() -> std.optional.Optional<String> {
+  match exec_capture_text(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: gunbc.live_deploy.release_pair_launcher_cli.release_pair_launcher_interpreter_path as String)) {
+    std.optional.Present { value: t } => if t.trim().is_empty() { std.optional.Absent } else { std.optional.Present { value: t.trim() } }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
 fn exec_observe_instance_activation_reporting(unit: std.types.NonEmptyStr, expected: gunbc.live_deploy.release_pair_activation.InstanceActivationTarget, port: Int?) -> PairActivationRun {
   let before = exec_observe_unit_run(unit: unit)
   match before.observation {
@@ -1081,7 +1092,7 @@ fn exec_observe_instance_activation_reporting(unit: std.types.NonEmptyStr, expec
             match gunbc.live_deploy.release_pair_activation.release_pair_process_observation(pid: pid, exe: exe_reading, cwd: cwd_reading, exe_digest: digest_reading, reported_revision: reported) {
               gunbc.live_deploy.release_pair_activation.MintRefused { cause: cause } => ActivationUnobservable { cause: cause }
               gunbc.live_deploy.release_pair_activation.ObservedMinted { observation: observed } =>
-                ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.instance_activation_verdict(expected: expected, observed: observed) }
+                ActivationVerdictRun { verdict: gunbc.live_deploy.release_pair_activation.instance_activation_verdict_over_launcher(expected: expected, observed: observed, launcher: exec_release_pair_launcher_image()) }
             }
           }
       }

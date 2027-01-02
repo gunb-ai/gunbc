@@ -22,6 +22,24 @@ type ProducedDeclRenderRows {
   block_close: std.types.List<ConcreteSyntaxToken>
   block_evaluation_mode: BlockEvaluationMode
   function_type_realizations: std.types.List<FunctionTypeRealizationRow>
+  host_seam_stop_body: std.types.List<v2.std.compilers.target_model.HostSeamStopSegment>
+}
+
+type HostSeamStopSegment
+  = HostSeamStopFixedText { text: String }
+  | HostSeamStopQualifiedPath
+
+fn host_seam_stop_body_text(segments: std.types.List<v2.std.compilers.target_model.HostSeamStopSegment>, declaration: std.decl_ref.DeclarationRef) -> String {
+  std.algebra.fold_list(
+    xs: segments,
+    empty: "",
+    cons: fn(acc, segment) {
+      concat(acc, match segment {
+        v2.std.compilers.target_model.HostSeamStopFixedText { text: t } => t
+        v2.std.compilers.target_model.HostSeamStopQualifiedPath => concat(concat((declaration.module_path as String), "."), (declaration.decl_name as String))
+      })
+    }
+  )
 }
 
 type FunctionTypePosition
@@ -6246,23 +6264,44 @@ fn target_primitive_realization_lookup_step(
   }
 }
 
-fn target_primitive_realization_lookup(
-  primitives: TargetPrimitiveRealizations,
-  primitive: std.decl_ref.DeclarationRef,
-  at: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<TargetPrimitiveRealization> {
+fn target_primitive_realization_fold(
+  primitives: v2.std.compilers.target_model.TargetPrimitiveRealizations,
+  primitive: std.decl_ref.DeclarationRef
+) -> v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.compilers.target_model.TargetPrimitiveRealization> {
   match primitives {
-    PrimitiveRealizationsUnwired => v2.std.diagnostic.outcome_rejected(target_primitive_realizations_unwired_diagnostic(at: at))
+    PrimitiveRealizationsUnwired => v2.std.passing_candidate_fold.NoPassingCandidate
     PrimitiveRealizationsWired { rows: rows } =>
-      match fold(
+      fold(
         rows,
         init: v2.std.passing_candidate_fold.NoPassingCandidate,
-        f: fn(acc, row) { target_primitive_realization_lookup_step(acc: acc, row: row, primitive: primitive) }
-      ) {
-        v2.std.passing_candidate_fold.NoPassingCandidate => v2.std.diagnostic.outcome_rejected(target_primitive_realization_missing_diagnostic(at: at))
-        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } => v2.std.diagnostic.Accepted { value: row, diagnostics: v2.std.diagnostic.None }
-        v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.diagnostic.outcome_rejected(target_primitive_realization_ambiguous_diagnostic(at: at))
-      }
+        f: fn(acc, row) { v2.std.compilers.target_model.target_primitive_realization_lookup_step(acc: acc, row: row, primitive: primitive) }
+      )
+  }
+}
+
+fn target_seam_realization_answer(
+  target: v2.std.compilers.target_model.TargetModel,
+  primitive: std.primitive_projection.PrimitiveIdentity
+) -> v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.compilers.target_model.TargetPrimitiveRealization> {
+  v2.std.compilers.target_model.target_primitive_realization_fold(
+    primitives: target.primitive_realizations,
+    primitive: v2.std.primitive_contract_ref.primitive_contract_declaration_ref_from_identity(identity: primitive)
+  )
+}
+
+fn target_primitive_realization_lookup(
+  primitives: v2.std.compilers.target_model.TargetPrimitiveRealizations,
+  primitive: std.decl_ref.DeclarationRef,
+  at: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetPrimitiveRealization> {
+  match v2.std.compilers.target_model.target_primitive_realization_fold(primitives: primitives, primitive: primitive) {
+    v2.std.passing_candidate_fold.NoPassingCandidate =>
+      (match primitives {
+        PrimitiveRealizationsUnwired => v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_primitive_realizations_unwired_diagnostic(at: at))
+        PrimitiveRealizationsWired { rows: _ } => v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_primitive_realization_missing_diagnostic(at: at))
+      })
+    v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } => v2.std.diagnostic.Accepted { value: row, diagnostics: v2.std.diagnostic.None }
+    v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_primitive_realization_ambiguous_diagnostic(at: at))
   }
 }
 
@@ -14976,7 +15015,13 @@ fn target_arrow_scope_operand_binding(
       v2.std.diagnostic.bind_outcome(
         o: target_transform_positional_operand_binding_atom(child: operand),
         f: fn(binding) {
-          target_value_expr_arrow_body_scope_binding(arrow: arrow, body: body, binding: binding, target: target)
+          v2.std.compilers.target_model.target_arrow_scope_atom_binding(
+            arrow: arrow,
+            body: body,
+            atom: operand,
+            binding: binding,
+            target: target
+          )
         }
       )
   }
@@ -15223,9 +15268,83 @@ fn target_value_expr_branch_bool_gate(
 
 data target_value_expr_int_literal_predicate_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: target_value_expr_is_int_literal_atom and target_value_expr_int_literal_magnitude_node_optional duplicate dag_node_is_int_literal_atom / dag_int_literal_magnitude_node_optional in extdeps/languages/dag.dag — std/compilers cannot import extdeps (layer DAG); DISSOLVES WHEN int-literal atom predicates live in std as single authority both compiler and extdeps import.")
 
+fn target_value_expr_int_literal_child_magnitude_node_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        match edge {
+          v2.std.node.Edge { label: v2.std.node.Authored { name: field }, target: magnitude } =>
+            if field == ^integer_literal_magnitude_field {
+              std.optional.optional_present(value: magnitude)
+            } else {
+              std.optional.optional_absent()
+            }
+          v2.std.node.Edge { label: v2.std.node.StructuralLabel { label: _ }, target: _ } => std.optional.optional_absent()
+          v2.std.node.Edge { label: v2.std.node.Positional, target: _ } => std.optional.optional_absent()
+        }
+    }
+  })
+}
+
+fn target_value_expr_int_literal_child_magnitude_is_there(node: v2.std.node.Node) -> Bool {
+  match v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_node_optional(node: node) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn target_value_expr_literal_child_field_is_there(node: v2.std.node.Node, field: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_find_first(xs: node.children, predicate: fn(edge) {
+    match edge.label {
+      v2.std.node.Authored { name: name } => name == field
+      _ => false
+    }
+  }) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn target_value_expr_float_literal_child_lexeme_is_there(node: v2.std.node.Node) -> Bool {
+  v2.std.compilers.target_model.target_value_expr_literal_child_field_is_there(node: node, field: ^float_literal_lexeme_field)
+}
+
+fn target_value_expr_string_literal_child_payload_is_there(node: v2.std.node.Node) -> Bool {
+  v2.std.compilers.target_model.target_value_expr_literal_child_field_is_there(node: node, field: ^string_literal_value_field)
+}
+
+fn target_value_expr_atom_carries_its_own_value(node: v2.std.node.Node) -> Bool {
+  match v2.std.type_binder.type_binder_atom_identity_optional(n: node) {
+    std.optional.Present { value: id } =>
+      (id == ^dag_token_int_literal && v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_is_there(node: node))
+        || (id == ^dag_token_float_literal && v2.std.compilers.target_model.target_value_expr_float_literal_child_lexeme_is_there(node: node))
+        || (id == ^dag_token_string_literal && v2.std.compilers.target_model.target_value_expr_string_literal_child_payload_is_there(node: node))
+        || (id == ^dag_token_caret && v2.std.compilers.target_model.target_value_expr_literal_child_field_is_there(node: node, field: ^symbol_literal_name_field))
+    std.optional.Absent => false
+  }
+}
+
+fn target_arrow_scope_atom_binding(
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  atom: v2.std.node.Node,
+  binding: v2.std.node.Symbol,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  if v2.std.compilers.target_model.target_value_expr_atom_carries_its_own_value(node: atom) {
+    v2.std.diagnostic.outcome_rejected(
+      v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_body_scope_binding_invalid, node: body)
+    )
+  } else {
+    v2.std.compilers.target_model.target_value_expr_arrow_body_scope_binding(arrow: arrow, body: body, binding: binding, target: target)
+  }
+}
+
 fn target_value_expr_is_int_literal_atom(node: v2.std.node.Node) -> Bool {
   match node.kind {
-    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^dag_token_int_literal
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      (id == ^dag_token_int_literal) && v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_is_there(node: node)
     v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
     v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
     v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
@@ -15235,23 +15354,8 @@ fn target_value_expr_is_int_literal_atom(node: v2.std.node.Node) -> Bool {
 }
 
 fn target_value_expr_int_literal_magnitude_node_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  if target_value_expr_is_int_literal_atom(node: node) {
-    fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
-      match acc {
-        std.optional.Present { value: _ } => acc
-        std.optional.Absent =>
-          match edge {
-            v2.std.node.Edge { label: v2.std.node.Authored { name: field }, target: magnitude } =>
-              if field == ^integer_literal_magnitude_field {
-                std.optional.optional_present(value: magnitude)
-              } else {
-                std.optional.optional_absent()
-              }
-            v2.std.node.Edge { label: v2.std.node.StructuralLabel { label: _ }, target: _ } => std.optional.optional_absent()
-            v2.std.node.Edge { label: v2.std.node.Positional, target: _ } => std.optional.optional_absent()
-          }
-      }
-    })
+  if v2.std.compilers.target_model.target_value_expr_is_int_literal_atom(node: node) {
+    v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_node_optional(node: node)
   } else {
     std.optional.optional_absent()
   }
@@ -15326,9 +15430,10 @@ fn target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
   target: TargetModel,
   source_bool_form: TargetBoolLiteralShape
 ) -> v2.std.diagnostic.Outcome<TargetValueExpression> {
-  match target_value_expr_arrow_body_scope_binding(
+  match v2.std.compilers.target_model.target_arrow_scope_atom_binding(
     arrow: arrow,
     body: body,
+    atom: atom,
     binding: id,
     target: target
   ) {
@@ -16130,7 +16235,30 @@ fn target_project_bind_tail(
     std.optional.Present { value: tail } =>
       match tail.kind {
         v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-          v2.std.diagnostic.outcome_accepted(target_value_expression_binding_ref(binding: id))
+          match v2.std.compilers.target_model.target_value_expr_project_atom_in_arrow_scope(
+            arrow: arrow,
+            node: tail,
+            target: target,
+            source_bool_form: source_bool_form
+          ) {
+            v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
+              if v.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral {
+                v2.std.diagnostic.outcome_rejected(
+                  v2.std.compilers.target_model.target_value_expr_diagnostic(
+                    reason: ^target_value_expr_reason_body_scope_binding_invalid,
+                    node: tail
+                  )
+                )
+              } else {
+                v2.std.diagnostic.outcome_accepted(v)
+              }
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
+              if v2.std.compilers.target_model.target_value_expr_atom_carries_its_own_value(node: tail) {
+                v2.std.diagnostic.Rejected { diagnostics: d }
+              } else {
+                v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: id))
+              }
+          }
         v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
           match tail_return {
             std.optional.Present { value: position } =>

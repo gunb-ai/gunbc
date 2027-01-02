@@ -93,14 +93,14 @@ fn context(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, more: std.t
 
 fn heads(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, more: std.types.List<gunbc.roadmap.piece_snapshot.Pull> = []) -> std.types.List<String> {
   let ctx = context(items: items, more: more)
-  map(filter(items, i => gunbc.roadmap.piece_recorder.queue_head(ctx: ctx, item: i)), i => i.piece.id as String)
+  map(filter(items, i => gunbc.roadmap.piece_recorder.queue_head(s: ctx.snapshot, item: i)), i => i.piece.id as String)
 }
 
 test fn a_corrected_piece_is_judged_before_the_finished_work_it_paused() -> Bool {
   let below = queued_piece(id: "below", needs: ["middle"], state: "finished", verdict: "", sequence: 2)
   let middle = queued_piece(id: "middle", needs: ["corrected"], state: "open", verdict: "", sequence: 0)
-  heads(items: [queued_piece(id: "corrected", needs: [], state: "finished", verdict: "reject", sequence: 3), middle, below]) == ["corrected"]
-    && heads(items: [queued_piece(id: "corrected", needs: [], state: "finished", verdict: "", sequence: 3), middle, below]) == ["below"]
+  heads(items: [queued_piece(id: "corrected", needs: [], state: "finished", verdict: "reject", sequence: 1), middle, below]) == ["corrected"]
+    && heads(items: [queued_piece(id: "corrected", needs: [], state: "finished", verdict: "", sequence: 1), middle, below]) == ["below"]
     && count(heads(items: [queued_piece(id: "corrected", needs: [], state: "started", verdict: "reject", sequence: 1), middle, below])) == 0
 }
 
@@ -121,16 +121,16 @@ test fn a_queued_piece_finishes_again_only_when_its_delivery_changed() -> Bool {
 }
 
 test fn work_that_cannot_be_judged_yet_never_holds_the_queue() -> Bool {
-  let early = queued_piece(id: "early", needs: [], state: "finished", verdict: "", sequence: 1)
-  let late = queued_piece(id: "late", needs: [], state: "finished", verdict: "", sequence: 2)
+  let early = queued_piece(id: "early", needs: [], state: "finished", verdict: "", sequence: 2)
+  let late = queued_piece(id: "late", needs: [], state: "finished", verdict: "", sequence: 1)
   heads(items: [early, late]) == ["early"]
     && heads(items: [early, late], more: [naming(item: early, merged: 0)]) == ["late"]
     && heads(items: [early, late], more: [naming(item: early, merged: 90)]) == ["late"]
 }
 
 test fn a_judgement_in_progress_keeps_its_place() -> Bool {
-  let returned_now = queued_piece(id: "returned", needs: [], state: "finished", verdict: "", sequence: 1)
-  heads(items: [returned_now, queued_piece(id: "running", needs: [], state: "judging", verdict: "", sequence: 2)]) == ["running"]
+  let newer = queued_piece(id: "newer", needs: [], state: "finished", verdict: "", sequence: 2)
+  heads(items: [newer, queued_piece(id: "running", needs: [], state: "judging", verdict: "", sequence: 1)]) == ["running"]
 }
 
 test fn a_new_judgement_ends_the_one_it_overtook() -> Bool {
@@ -138,6 +138,7 @@ test fn a_new_judgement_ends_the_one_it_overtook() -> Bool {
   let next = queued_piece(id: "next", needs: [], state: "finished", verdict: "", sequence: 2)
   match gunbc.roadmap.piece_recorder.lease(ctx: context(items: [overtaken, next], more: [naming(item: overtaken, merged: 0)]), item: next) {
     gunbc.roadmap.piece_recorder.Refuse { reason: _ } => false
+    gunbc.roadmap.piece_recorder.Later { reason: _ } => false
     gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => count(written) == 2 && match written.first() {
       Absent => false
       Present { value: e } => {
@@ -146,4 +147,23 @@ test fn a_new_judgement_ends_the_one_it_overtook() -> Bool {
       }
     }
   }
+}
+
+fn sent_back(items: std.types.List<gunbc.roadmap.piece_snapshot.Item>, id: String) -> std.types.List<gunbc.roadmap.piece_snapshot.Item> {
+  map(items, i => if (i.piece.id as String) != id { i } else {
+    match gunbc.roadmap.piece_recorder.to_the_back(ctx: context(items: items, more: []), item: i) {
+      gunbc.roadmap.piece_recorder.Append { events: written, token: _ } => fold(written, init: i, f: (acc, e) => gunbc.roadmap.piece_snapshot.Item { piece: acc.piece, events: acc.events, history: gunbc.roadmap.piece_history.step(h: acc.history, kind: e.event.kind) })
+      gunbc.roadmap.piece_recorder.Refuse { reason: _ } => i
+      gunbc.roadmap.piece_recorder.Later { reason: _ } => i
+    }
+  })
+}
+
+test fn a_returned_piece_waits_for_every_piece_returned_less_often() -> Bool {
+  let start = [queued_piece(id: "old", needs: [], state: "finished", verdict: "", sequence: 1), queued_piece(id: "middle", needs: [], state: "finished", verdict: "", sequence: 2), queued_piece(id: "new", needs: [], state: "finished", verdict: "", sequence: 3)]
+  let once = sent_back(items: start, id: "new")
+  let twice = sent_back(items: once, id: "middle")
+  let all_back = sent_back(items: twice, id: "old")
+  heads(items: start) == ["new"] && heads(items: once) == ["middle"] && heads(items: twice) == ["old"]
+    && heads(items: all_back) == ["old"] && heads(items: sent_back(items: all_back, id: "old")) == ["middle"]
 }

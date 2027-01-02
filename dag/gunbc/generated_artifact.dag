@@ -13,6 +13,7 @@ type GeneratedArtifact
   | BranchRunGrantBrokerWorkflowYamlArtifact
   | GitignoreArtifact
   | GitattributesArtifact
+  | CargoWorkspaceArtifact
   | CargoConfigArtifact
   | DesignArtifact
   | DocsArtifact { projection: DocsProjection }
@@ -21,9 +22,6 @@ type GeneratedArtifact
   | ReleaseBinsConsumerCheckScriptArtifact
   | GeneratedArtifactMergeDriverArtifact
   | RunnerDeployArtifact
-  | Stage0CrateLayoutGeneratedDagArtifact
-  | Stage0CratePartitionGeneratedDagArtifact
-  | Stage0ExecutableAssemblyGeneratedDagArtifact
   | Stage0LinkedPartitionCratesArtifact
   | V1InterpreterDispatchGeneratedRsArtifact
   | EvaluationBudgetConsequenceGeneratedRsArtifact
@@ -71,21 +69,6 @@ fn docs_projection_name(projection: DocsProjection) -> String {
   }
 }
 
-type RepoConsumer
-  = GitProtocol
-  | CargoToolchain
-  | GithubActionsWorkflow
-  | ProjectDocumentation
-  | HostReconciler
-  | CompilerRunInput
-  | CrossLanguageClientTest
-  | XcodeProjectGenerator
-  | SwiftCompiler
-
-type CommitPolicy
-  = CommitRequired { consumer: RepoConsumer }
-  | NotCommitted
-
 data runner_host_sudoers_artifact_name: String = "gunbc-ghrunner.sudoers"
 
 type ArtifactLocation {
@@ -105,6 +88,7 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     BranchRunGrantBrokerWorkflowYamlArtifact => ArtifactLocation { directory: ".github/workflows", name: "branch-run-grant-broker.yml" }
     GitignoreArtifact => ArtifactLocation { directory: ".", name: ".gitignore" }
     GitattributesArtifact => ArtifactLocation { directory: ".", name: ".gitattributes" }
+    CargoWorkspaceArtifact => ArtifactLocation { directory: ".", name: "Cargo.toml" }
     CargoConfigArtifact => ArtifactLocation { directory: ".cargo", name: "config.toml" }
     DesignArtifact => ArtifactLocation { directory: ".", name: "DESIGN.md" }
     DocsArtifact { projection } => ArtifactLocation { directory: docs_projection_directory, name: docs_projection_name(projection: projection) }
@@ -131,9 +115,6 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     RoadmapAuthoritySupersededScenarioRevocationArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-superseded", name: "02-revocation.json" }
     RoadmapAuthoritySupersededScenarioRetiredArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-superseded", name: "03-retired.json" }
     RoadmapAuthorityAbsentNodeAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-absent-node", name: "01-acceptance.json" }
-    Stage0CrateLayoutGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_crate_layout_generated.dag" }
-    Stage0CratePartitionGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_crate_partition_generated.dag" }
-    Stage0ExecutableAssemblyGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_executable_assembly_generated.dag" }
     Stage0LinkedPartitionCratesArtifact => ArtifactLocation { directory: "src/v1/stage0", name: "linked_partition_crates.generated.txt" }
     V1InterpreterDispatchGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "v1_interpreter_dispatch_generated.rs" }
     EvaluationBudgetConsequenceGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "evaluation_budget_consequence_generated.rs" }
@@ -168,68 +149,6 @@ fn artifact_path(a: GeneratedArtifact) -> String {
   if l.directory == "." { l.name } else { concat(concat(l.directory, "/"), l.name) }
 }
 
-fn artifact_commit_policy(a: GeneratedArtifact) -> CommitPolicy {
-  match a {
-    GitignoreArtifact => CommitRequired { consumer: GitProtocol }
-    GitattributesArtifact => CommitRequired { consumer: GitProtocol }
-    CargoConfigArtifact => CommitRequired { consumer: CargoToolchain }
-    GithooksPrePushArtifact => CommitRequired { consumer: GitProtocol }
-    GithooksPreCommitArtifact => CommitRequired { consumer: GitProtocol }
-    ReleaseBinsConsumerCheckScriptArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    GeneratedArtifactMergeDriverArtifact => CommitRequired { consumer: GitProtocol }
-    WitnessFloorYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    FleetConvergeYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    MicrovmShakedownYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    InstrumentDispatchYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    HealWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    DriftWatchWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    GunbAiPagesWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    BranchRunGrantBrokerWorkflowYamlArtifact => CommitRequired { consumer: GithubActionsWorkflow }
-    DesignArtifact => CommitRequired { consumer: ProjectDocumentation }
-    DocsArtifact { projection: _ } => NotCommitted
-    RunnerDeployArtifact => NotCommitted
-    CouponCadQueryProgramArtifact => NotCommitted
-    WholeCorpusCompileMeasuredRootDemandsArtifact => CommitRequired { consumer: CompilerRunInput }
-    ApprovalDeviceVectorsArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    ApproveIosProjectYmlArtifact => CommitRequired { consumer: XcodeProjectGenerator }
-    ApproveIosProtocolSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosWireSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosProtocolVectorTestsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosEnrolmentMachineSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosOperationErrorsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosEnrolmentMachineTestsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    ApproveIosOperationErrorsTestsSwiftArtifact => CommitRequired { consumer: SwiftCompiler }
-    RoadmapAuthorityAcceptedScenarioAcceptanceArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthoritySupersededScenarioAcceptanceArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthoritySupersededScenarioRevocationArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthoritySupersededScenarioRetiredArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    RoadmapAuthorityAbsentNodeAcceptanceArtifact => CommitRequired { consumer: CrossLanguageClientTest }
-    Stage0CrateLayoutGeneratedDagArtifact => CommitRequired { consumer: GitProtocol }
-    Stage0CratePartitionGeneratedDagArtifact => CommitRequired { consumer: GitProtocol }
-    Stage0ExecutableAssemblyGeneratedDagArtifact => CommitRequired { consumer: GitProtocol }
-    Stage0LinkedPartitionCratesArtifact => CommitRequired { consumer: GitProtocol }
-    V1InterpreterDispatchGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    EvaluationBudgetConsequenceGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    ReleaseLocusSeedConstantsGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    FileTransportRealizationGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    NativeRouteSeedBoundaryGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    CitationSiteRosterSeedProjectionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    SourceLayoutSeedProjectionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    RemoteClientAdmissionGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    InstrumentRegistryGeneratedRsArtifact => CommitRequired { consumer: GitProtocol }
-    Fci1BoundedExecutionContextArtifact => CommitRequired { consumer: HostReconciler }
-    AutoinstallUserDataArtifact { spec: _ } => NotCommitted
-    RunnerHostSudoersArtifact { host: _ } => CommitRequired { consumer: HostReconciler }
-  }
-}
-
-fn artifact_is_committed(a: GeneratedArtifact) -> Bool {
-  match artifact_commit_policy(a: a) {
-    CommitRequired { consumer: _ } => true
-    NotCommitted => false
-  }
-}
-
 fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
   match a {
     DesignArtifact => true
@@ -244,15 +163,13 @@ fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
     BranchRunGrantBrokerWorkflowYamlArtifact => false
     GitignoreArtifact => false
     GitattributesArtifact => false
+    CargoWorkspaceArtifact => false
     CargoConfigArtifact => false
     GithooksPrePushArtifact => false
     GithooksPreCommitArtifact => false
     ReleaseBinsConsumerCheckScriptArtifact => false
     GeneratedArtifactMergeDriverArtifact => false
     RunnerDeployArtifact => false
-    Stage0CrateLayoutGeneratedDagArtifact => false
-    Stage0CratePartitionGeneratedDagArtifact => false
-    Stage0ExecutableAssemblyGeneratedDagArtifact => false
     Stage0LinkedPartitionCratesArtifact => false
     V1InterpreterDispatchGeneratedRsArtifact => false
     EvaluationBudgetConsequenceGeneratedRsArtifact => false
@@ -283,23 +200,6 @@ fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
     RoadmapAuthoritySupersededScenarioRevocationArtifact => false
     RoadmapAuthoritySupersededScenarioRetiredArtifact => false
     RoadmapAuthorityAbsentNodeAcceptanceArtifact => false
-  }
-}
-
-fn artifact_is_commit_required_project_documentation(a: GeneratedArtifact) -> Bool {
-  match artifact_commit_policy(a: a) {
-    CommitRequired { consumer } => match consumer {
-      ProjectDocumentation => true
-      GitProtocol => false
-      CargoToolchain => false
-      GithubActionsWorkflow => false
-      HostReconciler => false
-      CompilerRunInput => false
-      CrossLanguageClientTest => false
-      XcodeProjectGenerator => false
-      SwiftCompiler => false
-    }
-    NotCommitted => false
   }
 }
 

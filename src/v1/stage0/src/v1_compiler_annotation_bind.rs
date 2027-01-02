@@ -2,7 +2,6 @@
 // Source module: v1.compiler.annotation_bind
 
 pub use crate::std_occurrence_identity::{OccurrenceIndexEntry, OccurrenceTransport};
-use crate::std_source_annotation::AnnotationScope::*;
 pub use crate::std_source_annotation::{
     AnnotationRegion, AnnotationScope, KeyedAnnotationRow, NormalizedAnnotationCapture,
     SourceAnnotationGraph, UnboundAnnotationCapture,
@@ -10,8 +9,6 @@ pub use crate::std_source_annotation::{
 pub use crate::v1_compiler_parse::ParsedSourceExtents;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -42,10 +39,7 @@ pub fn zero_padded(n: i64, width: i64) -> String {
         if (v1_rt::string_length(&digits) >= width.clone()) {
             digits.clone()
         } else {
-            zero_padded_with(
-                v1_rt::concat("0".to_string(), digits.clone()),
-                width.clone(),
-            )
+            zero_padded_with(["0", (digits).as_str()].concat(), width.clone())
         }
     }
 }
@@ -53,18 +47,14 @@ pub fn zero_padded(n: i64, width: i64) -> String {
 pub fn zero_padded_with(mut __tco_loop_digits: String, mut __tco_loop_width: i64) -> String {
     {
         loop {
-            #[allow(unused_mut)]
-            let mut digits = __tco_loop_digits;
-            #[allow(unused_mut)]
-            let mut width = __tco_loop_width;
+            let digits = __tco_loop_digits;
+            let width = __tco_loop_width;
             if (v1_rt::string_length(&digits) >= width.clone()) {
                 break digits.clone();
             } else {
                 {
-                    let __tco_0 = v1_rt::concat("0".to_string(), digits);
-                    let __tco_1 = width;
-                    __tco_loop_digits = __tco_0;
-                    __tco_loop_width = __tco_1;
+                    (__tco_loop_digits, __tco_loop_width) =
+                        (["0", (digits).as_str()].concat(), width);
                     continue;
                 }
             }
@@ -73,18 +63,17 @@ pub fn zero_padded_with(mut __tco_loop_digits: String, mut __tco_loop_width: i64
 }
 
 pub fn swept_region_key(r: Rc<SweptRegion>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            zero_padded(r.extent.start.clone(), 12),
-            zero_padded(v1_rt::int_sub(999999999999, r.extent.end.clone()), 12),
-        ),
-        zero_padded(r.depth.clone(), 12),
-    )
+    [
+        (zero_padded(r.extent.start.clone(), 12)).as_str(),
+        (zero_padded(v1_rt::int_sub(999999999999, r.extent.end.clone()), 12)).as_str(),
+        (zero_padded(r.depth.clone(), 12)).as_str(),
+    ]
+    .concat()
 }
 
 pub fn swept_region_order(regions: Rc<Vec<Rc<SweptRegion>>>) -> Rc<Vec<Rc<SweptRegion>>> {
     Rc::new({
-        let mut __keyed: Vec<_> = regions
+        let mut __keyed: std::vec::Vec<_> = regions
             .iter()
             .cloned()
             .map(|__e: Rc<SweptRegion>| {
@@ -103,21 +92,19 @@ pub fn close_regions_ending_by(
 ) -> Rc<Vec<Rc<SweptRegion>>> {
     {
         loop {
-            #[allow(unused_mut)]
-            let mut open = __tco_loop_open;
-            #[allow(unused_mut)]
-            let mut at = __tco_loop_at;
+            let open = __tco_loop_open;
+            let at = __tco_loop_at;
             match open.clone().last().cloned() {
                 Some(top) => {
                     if (top.extent.end.clone() <= at.clone()) {
                         {
-                            let __tco_0 = Rc::new(v1_rt::list_take(
-                                &open,
-                                v1_rt::int_sub((open.len() as i64), 1),
-                            ));
-                            let __tco_1 = at;
-                            __tco_loop_open = __tco_0;
-                            __tco_loop_at = __tco_1;
+                            (__tco_loop_open, __tco_loop_at) = (
+                                Rc::new(v1_rt::list_take(
+                                    &open,
+                                    v1_rt::int_sub((open.len() as i64), 1),
+                                )),
+                                at,
+                            );
                             continue;
                         }
                     } else {
@@ -140,27 +127,23 @@ pub fn region_sweep_step(acc: Rc<RegionSweepAcc>, region: Rc<SweptRegion>) -> Rc
             std::option::Option::None => Rc::new(AnnotationScope::FileScope),
         };
         {
-            let __rb_0_0 = v1_rt::rc_list_push(open.clone(), region.clone());
-            let __rb_1_0 = v1_rt::rc_list_push(
-                acc.regions.clone(),
-                Rc::new(crate::std_source_annotation::AnnotationRegion {
-                    scope: region.scope.clone(),
-                    extent: region.extent.clone(),
-                    parent: parent.clone(),
-                }),
+            let (__rb_next, mut __rb_h) = (
+                RegionSweepAcc {
+                    open: v1_rt::rc_list_push(open.clone(), region.clone()),
+                    regions: v1_rt::rc_list_push(
+                        acc.regions.clone(),
+                        Rc::new(crate::std_source_annotation::AnnotationRegion {
+                            scope: region.scope.clone(),
+                            extent: region.extent.clone(),
+                            parent: parent.clone(),
+                        }),
+                    ),
+                },
+                acc,
             );
-            let mut __rb_h = acc;
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.open = __rb_0_0;
-                    __rb_r.regions = __rb_1_0;
-                }
-                None => {
-                    __rb_h = Rc::new(RegionSweepAcc {
-                        open: __rb_0_0,
-                        regions: __rb_1_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
@@ -198,19 +181,23 @@ pub fn annotation_regions(
                 }
             },
         );
-        let erased = Rc::new({
-            let mut __result = Vec::new();
-            for scope in extents.erased_scopes.clone().iter().cloned() {
-                __result.push(Rc::new(SweptRegion {
-                    scope: Rc::new(AnnotationScope::ErasedSourceRegion {
+        let erased = Rc::new(
+            extents
+                .erased_scopes
+                .clone()
+                .iter()
+                .cloned()
+                .map(|scope| {
+                    Rc::new(SweptRegion {
+                        scope: Rc::new(AnnotationScope::ErasedSourceRegion {
+                            extent: scope.extent.clone(),
+                        }),
                         extent: scope.extent.clone(),
-                    }),
-                    extent: scope.extent.clone(),
-                    depth: erased_region_depth(),
-                }));
-            }
-            __result
-        });
+                        depth: erased_region_depth(),
+                    })
+                })
+                .collect::<Vec<_>>(),
+        );
         let swept = swept_region_order(v1_rt::concat(occurrences.clone(), erased.clone()))
             .iter()
             .cloned()
@@ -270,7 +257,7 @@ pub fn region_key_index(
             },
         );
         let ordered = Rc::new({
-            let mut __keyed: Vec<_> = regions
+            let mut __keyed: std::vec::Vec<_> = regions
                 .iter()
                 .cloned()
                 .map(|__e: Rc<AnnotationRegion>| {
@@ -301,10 +288,12 @@ pub fn region_key_index(
                     step_of: v1_rt::rc_map_insert(
                         acc.step_of.clone(),
                         region.scope.clone(),
-                        v1_rt::concat(
-                            v1_rt::concat((ordinal.clone()).to_string(), ":".to_string()),
-                            region_label(region.scope.clone(), names.clone()),
-                        ),
+                        [
+                            ((ordinal.clone()).to_string()).as_str(),
+                            ":",
+                            (region_label(region.scope.clone(), names.clone())).as_str(),
+                        ]
+                        .concat(),
                     ),
                 })
             },
@@ -347,20 +336,18 @@ pub fn region_structural_key(
                             std::option::Option::None => "?".to_string(),
                         };
                         match v1_rt::map_get(&index.parent_of.clone(), key.clone()) {
-                            Some(parent) => v1_rt::concat(
-                                v1_rt::concat(
-                                    region_structural_key(
-                                        index.clone(),
-                                        parent.clone(),
-                                        v1_rt::int_sub(depth.clone(), 1),
-                                    ),
-                                    "/".to_string(),
-                                ),
-                                step.clone(),
-                            ),
-                            std::option::Option::None => {
-                                v1_rt::concat("/?".to_string(), step.clone())
-                            }
+                            Some(parent) => [
+                                (region_structural_key(
+                                    index.clone(),
+                                    parent.clone(),
+                                    v1_rt::int_sub(depth.clone(), 1),
+                                ))
+                                .as_str(),
+                                "/",
+                                (step).as_str(),
+                            ]
+                            .concat(),
+                            std::option::Option::None => ["/?", (step).as_str()].concat(),
                         }
                     }
                 }
@@ -389,33 +376,32 @@ pub fn keyed_annotation_rows(
         let regions = annotation_regions(transport.clone(), extents);
         let index = region_key_index(transport.clone(), regions.clone());
         let depth = v1_rt::int_add((regions.clone().len() as i64), 1);
-        Rc::new({
-            let mut __result = Vec::new();
-            for row in crate::std_source_annotation::source_annotation_graph_rows(graph)
+        Rc::new(
+            crate::std_source_annotation::source_annotation_graph_rows(graph)
                 .iter()
                 .cloned()
-            {
-                __result.push(Rc::new(crate::std_source_annotation::KeyedAnnotationRow {
-                    scope_key: region_structural_key(
-                        index.clone(),
-                        row.gap.scope.clone(),
-                        depth.clone(),
-                    ),
-                    before_key: optional_region_key(
-                        index.clone(),
-                        row.gap.before.clone(),
-                        depth.clone(),
-                    ),
-                    after_key: optional_region_key(
-                        index.clone(),
-                        row.gap.after.clone(),
-                        depth.clone(),
-                    ),
-                    text: row.text.clone(),
-                }));
-            }
-            __result
-        })
+                .map(|row| {
+                    Rc::new(crate::std_source_annotation::KeyedAnnotationRow {
+                        scope_key: region_structural_key(
+                            index.clone(),
+                            row.gap.scope.clone(),
+                            depth.clone(),
+                        ),
+                        before_key: optional_region_key(
+                            index.clone(),
+                            row.gap.before.clone(),
+                            depth.clone(),
+                        ),
+                        after_key: optional_region_key(
+                            index.clone(),
+                            row.gap.after.clone(),
+                            depth.clone(),
+                        ),
+                        text: row.text.clone(),
+                    })
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -433,16 +419,18 @@ pub fn keyed_annotation_regions(
         let regions = annotation_regions(transport.clone(), extents);
         let index = region_key_index(transport.clone(), regions.clone());
         let depth = v1_rt::int_add((regions.clone().len() as i64), 1);
-        Rc::new({
-            let mut __result = Vec::new();
-            for r in regions.iter().cloned() {
-                __result.push(Rc::new(KeyedAnnotationRegion {
-                    key: region_structural_key(index.clone(), r.scope.clone(), depth.clone()),
-                    extent: r.extent.clone(),
-                }));
-            }
-            __result
-        })
+        Rc::new(
+            regions
+                .iter()
+                .cloned()
+                .map(|r| {
+                    Rc::new(KeyedAnnotationRegion {
+                        key: region_structural_key(index.clone(), r.scope.clone(), depth.clone()),
+                        extent: r.extent.clone(),
+                    })
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -466,13 +454,13 @@ pub fn bind_annotations(
     captures: Rc<Vec<Rc<UnboundAnnotationCapture>>>,
 ) -> Rc<SourceAnnotationGraph> {
     crate::std_source_annotation::attach_annotations(
-        Rc::new({
-            let mut __result = Vec::new();
-            for capture in captures.iter().cloned() {
-                __result.push(normalize_dag_annotation(capture.clone()));
-            }
-            __result
-        }),
+        Rc::new(
+            captures
+                .iter()
+                .cloned()
+                .map(|capture| normalize_dag_annotation(capture.clone()))
+                .collect::<Vec<_>>(),
+        ),
         annotation_regions(transport, extents),
     )
 }

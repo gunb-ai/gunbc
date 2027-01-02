@@ -25,7 +25,7 @@ fn user_session_answer_text(a: UserSessionAnswer) -> String {
 }
 
 type RunnerUserSessionConvergeReceipt {
-  host: String,
+  host: product.host_identity.HostIdentity,
   probed_at: std.types.Timestamp,
   enable_linger: UserSessionLingerEnable,
   linger: extdeps.systemd.loginctl.LoginctlLingerReading,
@@ -63,6 +63,7 @@ fn runner_user_session_converge_receipt_read_command(run: extdeps.github.workflo
 data runner_user_session_receipt_header_prefix: String = "runner_user_session_converge host="
 data runner_user_session_receipt_job_user_prefix: String = " job_user="
 data runner_user_session_receipt_header_separator: String = " "
+data runner_user_session_receipt_host_word_prefix: String = "host="
 data runner_user_session_receipt_probed_at_prefix: String = "probed_at="
 data runner_user_session_receipt_enable_linger_prefix: String = "enable_linger="
 data runner_user_session_receipt_enable_linger_ok: String = "ok"
@@ -107,7 +108,7 @@ fn runner_user_session_receipt_linger_line(reading: extdeps.systemd.loginctl.Log
 fn runner_user_session_converge_receipt_document_text(receipt: RunnerUserSessionConvergeReceipt, job_user: String) -> String {
   join(
     [
-      runner_user_session_receipt_header_line(host: receipt.host, job_user: job_user, probed_at: receipt.probed_at),
+      gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_header_line(host: receipt.host as String, job_user: job_user, probed_at: receipt.probed_at),
       "\n",
       runner_user_session_receipt_enable_linger_line(enable: receipt.enable_linger),
       "\n",
@@ -120,14 +121,6 @@ fn runner_user_session_converge_receipt_document_text(receipt: RunnerUserSession
   )
 }
 
-fn receipt_sole(xs: std.types.List<String>, prefix: String) -> std.optional.Optional<String> {
-  match std.list.sole_where(xs: xs, keep: l => starts_with(s: l, prefix: prefix)) {
-    std.list.SoleMatchOne { value: l } => std.optional.Present { value: l }
-    std.list.SoleMatchNone => std.optional.Absent
-    std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
-  }
-}
-
 fn receipt_after(line: String, prefix: String) -> String {
   if starts_with(s: line, prefix: prefix) {
     substring(s: line, start: string_length(s: prefix), end: string_length(s: line))
@@ -136,46 +129,100 @@ fn receipt_after(line: String, prefix: String) -> String {
   }
 }
 
-fn parse_runner_user_session_converge_receipt(text: String) -> std.optional.Optional<RunnerUserSessionConvergeReceipt> {
+type RunnerUserSessionConvergeReceiptParse
+  = ConvergeReceiptSupplied { receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceipt }
+  | ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceiptParseRefusal }
+
+type RunnerUserSessionConvergeReceiptParseRefusal
+  = HeaderLineAbsent
+  | HeaderLineRepeated
+  | EnableLingerLineAbsent
+  | EnableLingerLineRepeated
+  | LingerLineAbsent
+  | LingerLineRepeated
+  | BusLineAbsent
+  | BusLineRepeated
+  | ProbedAtWordAbsent
+  | ProbedAtWordRepeated
+  | HostWordRepeated
+  | HostIdentityUnresolved { refusal: gunbc.hostname_allocation.ObservedHostIdentityRefusal }
+
+fn runner_user_session_converge_receipt_parse_refusal_reason(cause: gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceiptParseRefusal) -> String {
+  match cause {
+    gunbc.runner.runner_user_session_receipt.HeaderLineAbsent => "the converge receipt carries no 'runner_user_session_converge host=' header line"
+    gunbc.runner.runner_user_session_receipt.HeaderLineRepeated => "the converge receipt carries its header line more than once"
+    gunbc.runner.runner_user_session_receipt.EnableLingerLineAbsent => "the converge receipt carries no enable_linger= line"
+    gunbc.runner.runner_user_session_receipt.EnableLingerLineRepeated => "the converge receipt carries its enable_linger= line more than once"
+    gunbc.runner.runner_user_session_receipt.LingerLineAbsent => "the converge receipt carries no linger= line"
+    gunbc.runner.runner_user_session_receipt.LingerLineRepeated => "the converge receipt carries its linger= line more than once"
+    gunbc.runner.runner_user_session_receipt.BusLineAbsent => "the converge receipt carries no user_manager= line"
+    gunbc.runner.runner_user_session_receipt.BusLineRepeated => "the converge receipt carries its user_manager= line more than once"
+    gunbc.runner.runner_user_session_receipt.ProbedAtWordAbsent => "the converge receipt header carries no probed_at= word"
+    gunbc.runner.runner_user_session_receipt.ProbedAtWordRepeated => "the converge receipt header carries its probed_at= word more than once"
+    gunbc.runner.runner_user_session_receipt.HostWordRepeated => "the converge receipt header names its host more than once"
+    gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: r } => gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: r)
+  }
+}
+
+fn header_names_its_host_again(after: String) -> Bool {
+  match std.list.sole_where(
+    xs: split(s: after, delimiter: " "),
+    keep: w => starts_with(s: w, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_host_word_prefix)
+  ) {
+    std.list.SoleMatchNone => false
+    std.list.SoleMatchOne { value: _ } => true
+    std.list.SoleMatchRepeated { occurrences: _ } => true
+  }
+}
+
+fn parse_runner_user_session_converge_receipt(text: String) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceiptParse {
   let lines = split(s: text, delimiter: "\n")
-  let header = receipt_sole(xs: lines, prefix: runner_user_session_receipt_header_prefix)
-  let enable_line = receipt_sole(xs: lines, prefix: runner_user_session_receipt_enable_linger_prefix)
-  let linger_line = receipt_sole(xs: lines, prefix: runner_user_session_receipt_linger_prefix)
-  let bus_line = receipt_sole(xs: lines, prefix: runner_user_session_receipt_bus_prefix)
+  let header = std.list.sole_where(xs: lines, keep: l => starts_with(s: l, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_header_prefix))
+  let enable_line = std.list.sole_where(xs: lines, keep: l => starts_with(s: l, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_enable_linger_prefix))
+  let linger_line = std.list.sole_where(xs: lines, keep: l => starts_with(s: l, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_linger_prefix))
+  let bus_line = std.list.sole_where(xs: lines, keep: l => starts_with(s: l, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_bus_prefix))
   match header {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: h } =>
+    std.list.SoleMatchNone => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HeaderLineAbsent }
+    std.list.SoleMatchRepeated { occurrences: _ } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HeaderLineRepeated }
+    std.list.SoleMatchOne { value: h } =>
       match enable_line {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: e } =>
+        std.list.SoleMatchNone => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.EnableLingerLineAbsent }
+        std.list.SoleMatchRepeated { occurrences: _ } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.EnableLingerLineRepeated }
+        std.list.SoleMatchOne { value: e } =>
           match linger_line {
-            std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: g } =>
+            std.list.SoleMatchNone => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.LingerLineAbsent }
+            std.list.SoleMatchRepeated { occurrences: _ } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.LingerLineRepeated }
+            std.list.SoleMatchOne { value: g } =>
               match bus_line {
-                std.optional.Absent => std.optional.Absent
-                std.optional.Present { value: b } =>
-                  let after = receipt_after(line: h, prefix: runner_user_session_receipt_header_prefix)
+                std.list.SoleMatchNone => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.BusLineAbsent }
+                std.list.SoleMatchRepeated { occurrences: _ } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.BusLineRepeated }
+                std.list.SoleMatchOne { value: b } =>
+                  let after = gunbc.runner.runner_user_session_receipt.receipt_after(line: h, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_header_prefix)
                   let words = split(s: after, delimiter: " ")
-                  match words.first() {
-                    std.optional.Absent => std.optional.Absent
-                    std.optional.Present { value: w } =>
-                      match receipt_sole(xs: words, prefix: runner_user_session_receipt_probed_at_prefix) {
-                        std.optional.Absent => std.optional.Absent
-                        std.optional.Present { value: t } =>
-                          if string_length(s: std.algebra.trim(s: w)) == 0 {
-                            std.optional.Absent
-                          } else {
-                            std.optional.Present {
-                              value: RunnerUserSessionConvergeReceipt {
-                                host: std.algebra.trim(s: w),
-                                probed_at: receipt_after(line: t, prefix: runner_user_session_receipt_probed_at_prefix),
-                                enable_linger: parse_user_session_linger_enable(rest: receipt_after(line: e, prefix: runner_user_session_receipt_enable_linger_prefix)),
-                                linger: parse_loginctl_linger_reading(rest: receipt_after(line: g, prefix: runner_user_session_receipt_linger_prefix)),
-                                bus: parse_user_session_answer(rest: receipt_after(line: b, prefix: runner_user_session_receipt_bus_prefix)),
-                              },
-                            }
+                  match gunbc.runner.runner_user_session_receipt.header_names_its_host_again(after: after) {
+                    true => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostWordRepeated }
+                    false =>
+                      match std.list.sole_where(xs: words, keep: l => starts_with(s: l, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_probed_at_prefix)) {
+                    std.list.SoleMatchNone => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.ProbedAtWordAbsent }
+                    std.list.SoleMatchRepeated { occurrences: _ } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.ProbedAtWordRepeated }
+                    std.list.SoleMatchOne { value: t } =>
+                      match gunbc.hostname_allocation.observed_host_identity(observed: match words.first() {
+                        std.optional.Absent => ""
+                        std.optional.Present { value: w } => w
+                      }) {
+                        gunbc.hostname_allocation.ObservedHostIdentityResolved { host: host } =>
+                          gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied {
+                            receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceipt {
+                              host: host,
+                              probed_at: gunbc.runner.runner_user_session_receipt.receipt_after(line: t, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_probed_at_prefix),
+                              enable_linger: gunbc.runner.runner_user_session_receipt.parse_user_session_linger_enable(rest: gunbc.runner.runner_user_session_receipt.receipt_after(line: e, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_enable_linger_prefix)),
+                              linger: gunbc.runner.runner_user_session_receipt.parse_loginctl_linger_reading(rest: gunbc.runner.runner_user_session_receipt.receipt_after(line: g, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_linger_prefix)),
+                              bus: gunbc.runner.runner_user_session_receipt.parse_user_session_answer(rest: gunbc.runner.runner_user_session_receipt.receipt_after(line: b, prefix: gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_bus_prefix)),
+                            },
                           }
+                        gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: r } => gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: gunbc.runner.runner_user_session_receipt.HostIdentityUnresolved { refusal: r } }
                       }
+                  }
                   }
               }
           }
@@ -217,10 +264,10 @@ type RunnerUserSessionReceiptInput
   | ReceiptUnreadable { why: String }
   | ReceiptAbsent
 
-fn runner_user_session_receipt_input_of_text(text: String, read_at: std.types.Timestamp) -> RunnerUserSessionReceiptInput {
-  match parse_runner_user_session_converge_receipt(text: text) {
-    std.optional.Present { value: r } => ReceiptSupplied { value: r, read_at: read_at }
-    std.optional.Absent => ReceiptUnreadable { why: "the bytes read from the converge receipt artifact did not parse: the document must carry a 'runner_user_session_converge host=' header with its probed_at= word and the enable_linger=, linger= and user_manager= reading lines" }
+fn runner_user_session_receipt_input_of_text(text: String, read_at: std.types.Timestamp) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
+  match gunbc.runner.runner_user_session_receipt.parse_runner_user_session_converge_receipt(text: text) {
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptSupplied { receipt: r } => gunbc.runner.runner_user_session_receipt.ReceiptSupplied { value: r, read_at: read_at }
+    gunbc.runner.runner_user_session_receipt.ConvergeReceiptRefused { cause: c } => gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_parse_refusal_reason(cause: c) }
   }
 }
 
@@ -241,7 +288,7 @@ fn runner_user_session_converge_receipt_failure(receipt: RunnerUserSessionConver
 }
 
 fn runner_user_session_converge_receipt_names_host(receipt: RunnerUserSessionConvergeReceipt, host: product.host_identity.HostIdentity) -> Bool {
-  receipt.host == (host as String)
+  receipt.host == host
 }
 
 data runner_user_session_converge_receipt_max_age: std.measure.Second = std.measure.second(count: 259200)

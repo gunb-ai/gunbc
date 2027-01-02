@@ -22,7 +22,7 @@ fn mg(id: Int, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion) -
     path: std.optional.Present { value: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) },
     head_sha: sha_r as std.types.CommitSha,
     head_branch: std.optional.Present { value: "gh-readonly-queue/main/pr-1-deadbeef" },
-    event: "merge_group",
+    event: "workflow_dispatch",
     status: extdeps.github.workflow_runs.Completed,
     conclusion: std.optional.Present { value: conclusion },
     workflow_id: 900001,
@@ -58,14 +58,14 @@ test fn a_merge_queue_success_on_a_landed_revision_is_accepted_as_that_revision(
 
 test fn a_failed_merge_queue_run_refuses_the_revision() -> Bool {
   match admit(runs: answered(rs: [mg(id: 12, conclusion: extdeps.github.workflow_runs.Failure)]), epoch: epoch_match(), standing: landed()) {
-    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationRequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunsNotSuccess { revision: _, run_ids: _ } } } => true
+    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationRequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiManualRunsNotSuccess { revision: _, run_ids: _ } } } => true
     _ => false
   }
 }
 
 test fn a_revision_with_no_merge_queue_run_refuses() -> Bool {
   match admit(runs: answered(rs: []), epoch: epoch_match(), standing: landed()) {
-    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationRequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunAbsent { revision: _ } } } => true
+    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationRequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiManualRunAbsent { revision: _ } } } => true
     _ => false
   }
 }
@@ -101,7 +101,7 @@ test fn a_containment_reading_of_another_revision_refuses() -> Bool {
 
 test fn an_unread_run_list_refuses_with_its_exchange_cause() -> Bool {
   match admit(runs: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "connection reset" as std.types.NonEmptyStr }) }), epoch: epoch_match(), standing: landed()) {
-    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationMergeGroupRunsUnread { refusal: extdeps.transports.rest.RestExchangeUnreached { cause: _ } } } => true
+    gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationManualRunsUnread { refusal: extdeps.transports.rest.RestExchangeUnreached { cause: _ } } } => true
     _ => false
   }
 }

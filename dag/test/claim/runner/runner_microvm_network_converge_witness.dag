@@ -48,6 +48,29 @@ fn clean_slot(i: std.nat.Nat) -> gunbc.runner.runner_microvm_network_converge.Sl
   }
 }
 
+fn srv2_slot(i: std.nat.Nat) -> gunbc.runner.runner_microvm_network_converge.SlotReading {
+  gunbc.runner.runner_microvm_network_converge.SlotReading {
+    slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: i },
+    tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Disabled,
+    addr: gunbc.runner.runner_microvm_network_converge.SlotProbeRead { text: test.claim.runner.runner_microvm_network_converge_witness.slot_addr_stdout(i: i) },
+    route: gunbc.runner.runner_microvm_network_converge.SlotProbeRead { text: test.claim.runner.runner_microvm_network_converge_witness.slot_route_stdout(i: i) },
+  }
+}
+
+fn srv2_host() -> gunbc.runner.runner_microvm_network_converge.HostReading {
+  gunbc.runner.runner_microvm_network_converge.HostReading {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    generation: "run-3" as gunbc.runner.runner_microvm_network.ConvergeGeneration,
+    ip_forward: gunbc.runner.runner_microvm_network_converge.IpForwardOn,
+    ruleset_digest: std.optional.Present { value: test.claim.runner.runner_microvm_network_converge_witness.converged_digest },
+    auto_assignment: test.claim.runner.runner_microvm_network_converge_witness.kernel_absent(),
+    nft_ct_helper_statements: test.claim.runner.runner_microvm_network_converge_witness.counted(n: 0),
+    xtables_ct_helper_targets: test.claim.runner.runner_microvm_network_converge_witness.counted(n: 0),
+    userspace_helpers: test.claim.runner.runner_microvm_network_converge_witness.counted(n: 0),
+    expectations: test.claim.runner.runner_microvm_network_converge_witness.counted(n: 0),
+  }
+}
+
 fn outcome_label(o: gunbc.runner.runner_microvm_network_converge.ConvergeOutcome) -> String {
   match o {
     gunbc.runner.runner_microvm_network_converge.ConvergedNetwork { receipt: _ } => "converged"
@@ -227,12 +250,16 @@ test fn an_absent_helper_sysctl_names_its_kernel_or_is_unread() -> Bool {
     gunbc.runner.runner_microvm_network.AutoAssignmentAbsentFromKernel { kernel_release: k } => (k as String) == "6.8.0-138-generic"
     _ => false
   }
+    && match gunbc.runner.runner_microvm_network_converge.absent_from_kernel_or_unread(kernel_release: "6.8.0-138-generic", kernel_read: false) {
+      gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason } => (reason as String) == "nf_conntrack_helper is absent, but uname -r did not answer, so the absence names no kernel"
+      _ => false
+    }
     && match gunbc.runner.runner_microvm_network_converge.absent_from_kernel_or_unread(kernel_release: "", kernel_read: false) {
-      gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: _ } => true
+      gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason } => (reason as String) == "nf_conntrack_helper is absent, but uname -r did not answer, so the absence names no kernel"
       _ => false
     }
     && match gunbc.runner.runner_microvm_network_converge.absent_from_kernel_or_unread(kernel_release: "", kernel_read: true) {
-      gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: _ } => true
+      gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason } => (reason as String) == "nf_conntrack_helper is absent, but uname -r printed no release, so the absence names no kernel"
       _ => false
     }
 }
@@ -258,22 +285,44 @@ test fn the_receipt_round_trips_into_a_converged_slot_network() -> Bool {
 }
 
 test fn a_receipt_that_does_not_describe_this_host_is_refused() -> Bool {
-  match gunbc.runner.runner_microvm_network_converge.converge_outcome(slots: [clean_slot(i: 1)], h: clean_host()) {
+  match gunbc.runner.runner_microvm_network_converge.converge_outcome(slots: [test.claim.runner.runner_microvm_network_converge_witness.clean_slot(i: 1)], h: test.claim.runner.runner_microvm_network_converge_witness.clean_host()) {
     gunbc.runner.runner_microvm_network_converge.ConvergeRefused { refusal: _ } => false
     gunbc.runner.runner_microvm_network_converge.ConvergedNetwork { receipt: c } => {
-      let wire = gunbc.runner.runner_microvm_network_converge.receipt_text(o: gunbc.runner.runner_microvm_network_converge.converge_outcome(slots: [clean_slot(i: 1)], h: clean_host()))
-      match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: wire, candidates: [slot(i: 2)]) {
-        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: _ } => true
-        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: _ } => false
+      let wire = gunbc.runner.runner_microvm_network_converge.receipt_text(o: gunbc.runner.runner_microvm_network_converge.converge_outcome(slots: [test.claim.runner.runner_microvm_network_converge_witness.clean_slot(i: 1)], h: test.claim.runner.runner_microvm_network_converge_witness.clean_host()))
+      let stranger_wire = join(split(s: wire, delimiter: "host=host-dc8318"), "host=host-c7e1f9")
+      let stranger_refused = match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: stranger_wire, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, population: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 1)]) {
+        gunbc.runner.runner_microvm_network_receipt_store.StoredNetworkReceiptUnreadable { reason } => reason == "network receipt names another host"
+        _ => false
       }
-        && match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: "gunbc.converged_slot_network.v1\nhost=srv1\n", candidates: [slot(i: 1)]) {
-          gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: _ } => true
-          gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: _ } => false
-        }
-        && match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: "some other file\n", candidates: [slot(i: 1)]) {
-          gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: _ } => true
-          gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed { receipt: _ } => false
-        }
+      let twin_accepted = match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: wire, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, population: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 1)]) {
+        gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt: r } => (r.host as String) == (c.host as String)
+          && (r.generation as String) == (c.generation as String)
+        _ => false
+      }
+      let foreign_slot_refused = match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: wire, candidates: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 2)]) {
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => (cause as String) == "a slot line named a slot this host does not own, or disagreed with the address this fleet derives for it"
+        _ => false
+      }
+      let other_file_refused = match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: "some other file\n", candidates: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 1)]) {
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => (cause as String) == "the first line is not this receipt's schema"
+        _ => false
+      }
+      let srv2_own_wire = gunbc.runner.runner_microvm_network_converge.receipt_text(o: gunbc.runner.runner_microvm_network_converge.converge_outcome(slots: [test.claim.runner.runner_microvm_network_converge_witness.srv2_slot(i: 1)], h: test.claim.runner.runner_microvm_network_converge_witness.srv2_host()))
+      let srv2_own_slot = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, slot_index: 1 }
+      let srv2_own_accepted = match gunbc.runner.runner_microvm_network_receipt_store.parse_host_network_receipt_over(text: srv2_own_wire, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, population: [srv2_own_slot]) {
+        gunbc.runner.runner_microvm_network_receipt_store.NetworkReceiptPresent { receipt: r } => (r.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
+          && length(r.slots) == 1
+          && (match r.slots.first() {
+               std.optional.Present { value: only } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: only.subject.slot, b: srv2_own_slot)
+               std.optional.Absent => false
+             })
+        _ => false
+      }
+      let truncated_refused = match gunbc.runner.runner_microvm_network.parse_converged_slot_network(text: "gunbc.converged_slot_network.v1\nhost=host-dc8318\n", candidates: [test.claim.runner.runner_microvm_network_converge_witness.slot(i: 1)]) {
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause } => (cause as String) == "no generation= line"
+        _ => false
+      }
+      stranger_refused && twin_accepted && foreign_slot_refused && other_file_refused && truncated_refused && srv2_own_accepted
     }
   }
 }

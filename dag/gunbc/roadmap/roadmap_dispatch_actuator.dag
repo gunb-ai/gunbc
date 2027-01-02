@@ -994,6 +994,13 @@ fn dispatch_brief_fields_for_environment(
   )
 }
 
+fn dispatch_brief_leaf_line_for_item(node: gunbc.roadmap.roadmap_model.RoadmapNode) -> String {
+  match gunbc.roadmap.roadmap_decomposition.roadmap_start_grain_for_item(node: node.node) {
+    gunbc.roadmap.roadmap_decomposition.StartGrainNamed { grain: _, label } => join(["\nLeaf: ", label, "\n"], "")
+    gunbc.roadmap.roadmap_decomposition.StartGrainRefused { reason: _ } => ""
+  }
+}
+
 fn fill_dispatch_brief(template: String, fields: DispatchBriefFields) -> String {
   template
     .replace(from: "<node_id>", to: fields.node_id)
@@ -1015,6 +1022,8 @@ fn filled_dispatch_brief_for_node(instance: gunbc.roadmap.roadmap_dashboard_inst
 fn dispatch_brief_with_orientation(fields: DispatchBriefFields) -> String {
   join([
     gunbc.design_argument.source_prose_guidance,
+    "\n",
+    gunbc.design_argument.modeled_cause_guidance,
     "\n",
     gunbc.design_argument.plan_check_guidance,
     "\n",
@@ -1527,21 +1536,23 @@ fn dispatch_attempt_worker_git_entry_migration(
 ) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) {
     WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
+    WorkerDedicatedAccount =>
+      let private_git_dir = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: attempt_worktree)
+      [
       extdeps.tools.gnu_coreutils.install_directory_owned_argv_command(
         mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid),
         owner: instance.directory_owner.user,
         group: group,
-        path: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: attempt_worktree),
+        path: private_git_dir,
       ),
       gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_chgrp_command(
-        target: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: attempt_worktree),
+        target: private_git_dir,
         group: group,
         owner: instance.directory_owner.user as String,
         pruned: [],
       ),
       gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_chmod_command(
-        target: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: attempt_worktree),
+        target: private_git_dir,
         pruned: [],
         files_group_writable: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_entry_writes_files_in_place(),
         sticky: false,
@@ -1996,6 +2007,7 @@ fn dispatch_spawn_commands_for_launch(
   session_uuid: String,
   resolution: gunbc.roadmap.roadmap_alignment.AlignmentResolution,
   run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun,
+  opens_claim: Bool,
 ) -> DispatchSpawnPlan {
   let attempt = gunbc.dispatch_attempt_launch.prepared_attempt(prepared: prepared)
   let instance = attempt.instance
@@ -2003,7 +2015,7 @@ fn dispatch_spawn_commands_for_launch(
   let attempt_key = attempt.attempt_key
   let provider = prepared_attempt_provider(prepared: prepared)
   match dispatch_worker_run_admitted(run: run, provider: provider) {
-    std.optional.Absent => dispatch_spawn_commands_for_admitted_run(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: run)
+    std.optional.Absent => dispatch_spawn_commands_for_admitted_run(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: run, opens_claim: opens_claim)
     std.optional.Present { value: why } => DispatchSpawnRefused { step: "resume-provider" as std.types.NonEmptyStr, detail: why }
   }
 }
@@ -2028,6 +2040,7 @@ fn dispatch_spawn_commands_for_admitted_run(
   session_uuid: String,
   resolution: gunbc.roadmap.roadmap_alignment.AlignmentResolution,
   run: gunbc.roadmap.dispatch_worker_run_argv.DispatchWorkerRun,
+  opens_claim: Bool,
 ) -> DispatchSpawnPlan {
   let attempt = gunbc.dispatch_attempt_launch.prepared_attempt(prepared: prepared)
   let instance = attempt.instance
@@ -2058,7 +2071,12 @@ fn dispatch_spawn_commands_for_admitted_run(
     node: node,
     environment: instance.execution_environment,
   )
-  let brief = dispatch_brief_with_orientation(fields: fields)
+  let oriented = dispatch_brief_with_orientation(fields: fields)
+  let brief = if opens_claim {
+    concat(oriented, gunbc.roadmap.roadmap_dispatch_actuator.dispatch_brief_leaf_line_for_item(node: node))
+  } else {
+    oriented
+  }
   let session_name = dispatch_tmux_session_name(node_id: node.identity)
   let worktree_path = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worktree_path_for_instance(
     instance: instance,

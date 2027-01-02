@@ -1,0 +1,425 @@
+module test.claim.tailscale_join_run_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data dan: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_6ce85c
+data srv1: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+data srv2: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+
+data key_path: String = "/etc/gunbc-tailscale/fleet-auth.key"
+data probe_that_found_no_key: String = "/etc\n/etc/gunbc-tailscale\n"
+data marked_as_misaddressed: String = "addressed to another machine"
+data asks_for_a_login: String = "{\"BackendState\":\"NeedsLogin\"}"
+
+fn tailnet_name(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: host) {
+    Present { value: name } => name as String
+    Absent => ""
+  }
+}
+
+fn status_member(host: product.host_identity.HostIdentity, id: String) -> String {
+  join(["{\"ID\":\"", id, "\",\"DNSName\":\"", tailnet_name(host: host), ".\",\"TailscaleIPs\":[\"100.64.0.9\"],\"Tags\":[\"tag:ci\",\"tag:serving\"]}"], "")
+}
+
+fn status_of_a_joined_dan() -> String {
+  join(["{\"BackendState\":\"Running\",\"Self\":", status_member(host: dan, id: "nDAN"), "}"], "")
+}
+
+fn status_of_an_observer(peer: String) -> String {
+  join(["{\"BackendState\":\"Running\",\"Self\":{\"ID\":\"nOBSERVER\",\"DNSName\":\"srv1.tailnet.test.\"},\"Peer\":{", peer, "}}"], "")
+}
+
+fn status_of_an_observer_that_lists_dan() -> String {
+  status_of_an_observer(peer: concat("\"k\":", status_member(host: dan, id: "nDAN")))
+}
+
+fn wire_of(resolution: gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution) -> String {
+  match resolution {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } => gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => "unresolved"
+  }
+}
+
+fn administrator_wire(host: product.host_identity.HostIdentity) -> String {
+  wire_of(resolution: gunbc.runner.runner_host_file_converge.administrator_ssh_target(host: host))
+}
+
+fn printed(exit_code: Int, text: String) -> gunbc.typed_argv_exec.TypedArgvExecOutcome {
+  gunbc.typed_argv_exec.TypedArgvExecConverged {
+    result: extdeps.ssh.session.SshSessionExecResult { exit_code: exit_code, success: exit_code == 0, stdout: text, stderr: "", wall_deadline_seconds: Absent },
+  }
+}
+
+fn has_word(argv: std.types.List<String>, word: String) -> Bool {
+  any(argv, w => w == word)
+}
+
+fn subject_answer(argv: std.types.List<String>, status: String) -> gunbc.typed_argv_exec.TypedArgvExecOutcome {
+  if has_word(argv: argv, word: "status") {
+    printed(exit_code: 0, text: status)
+  } else if has_word(argv: argv, word: "cat") {
+    printed(exit_code: 0, text: "6f0c1d7e-5b1a-4c55-9a3e-2f6f0d9b7a11\n")
+  } else {
+    printed(exit_code: 0, text: "Status: install ok installed\n")
+  }
+}
+
+fn observer_answer(argv: std.types.List<String>, status: String) -> gunbc.typed_argv_exec.TypedArgvExecOutcome {
+  if has_word(argv: argv, word: "status") {
+    printed(exit_code: 0, text: status)
+  } else if has_word(argv: argv, word: "ping") {
+    printed(exit_code: 0, text: "pong from dan (100.64.0.9) via DERP(nyc) in 30ms\n")
+  } else {
+    printed(exit_code: 0, text: concat("100.64.0.9 STREAM ", tailnet_name(host: dan)))
+  }
+}
+
+type FakeFleet {
+  subject: product.host_identity.HostIdentity
+  observer: product.host_identity.HostIdentity
+  subject_status: String
+  observer_status: String
+  lock_exit: Int
+  keys: FakeKeys
+}
+
+type FakeKeys {
+  credential: gunbc.tailscale_join_key.JoinKeyCredential
+  earlier: gunbc.tailscale_join_key.UnusedJoinKeys
+  making: gunbc.tailscale_join_key.JoinKeyMaking
+}
+
+fn keys_that_work() -> FakeKeys {
+  FakeKeys {
+    credential: gunbc.tailscale_join_key.JoinKeyCredentialOpen { token: "token-of-the-run" as Secret },
+    earlier: gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: 0 },
+    making: gunbc.tailscale_join_key.JoinKeyMade { key_id: "kRUN", material: "key-of-the-run" as Secret },
+  }
+}
+
+fn elevated_answer(argv: std.types.List<String>, lock_exit: Int) -> gunbc.fleet.host_credential_custody_converge.ElevatedLeg {
+  match argv.first() {
+    Present { value: program } =>
+      gunbc.fleet.host_credential_custody_converge.ElevatedLegRan {
+        exit_code: if program == "flock" { lock_exit } else { 0 },
+        stdout: if program == "find" { probe_that_found_no_key } else { "" },
+        stderr: "",
+      }
+    Absent => gunbc.fleet.host_credential_custody_converge.ElevatedLegRefused { reason: "empty argv" }
+  }
+}
+
+fn legs_of(fleet: FakeFleet) -> gunbc.tailscale_join_converge.TailscaleJoinLegs {
+  let subject_wire = administrator_wire(host: fleet.subject)
+  let observer_wire = administrator_wire(host: fleet.observer)
+  let wire = target => gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: target) as String
+  let is_subject = subject => subject.host == fleet.subject && wire(subject.target) == subject_wire
+  gunbc.tailscale_join_converge.TailscaleJoinLegs {
+    read: fn(target, argv) {
+      let addressed = wire(target)
+      if addressed == subject_wire {
+        subject_answer(argv: argv, status: fleet.subject_status)
+      } else if addressed == observer_wire {
+        observer_answer(argv: argv, status: fleet.observer_status)
+      } else {
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: marked_as_misaddressed }
+      }
+    },
+    elevated: fn(subject, argv) {
+      if is_subject(subject) {
+        elevated_answer(argv: argv, lock_exit: fleet.lock_exit)
+      } else {
+        gunbc.fleet.host_credential_custody_converge.ElevatedLegRefused { reason: marked_as_misaddressed }
+      }
+    },
+    open_credential: fn() { fleet.keys.credential },
+    remove_unused_keys: fn(token, host) {
+      if host == fleet.subject && (token as String) == "token-of-the-run" {
+        fleet.keys.earlier
+      } else {
+        gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: marked_as_misaddressed }
+      }
+    },
+    make_key: fn(token, host) {
+      if host == fleet.subject && (token as String) == "token-of-the-run" {
+        fleet.keys.making
+      } else {
+        gunbc.tailscale_join_key.JoinKeyNotMade { cause: marked_as_misaddressed }
+      }
+    },
+    install: fn(subject) { if is_subject(subject) { Absent } else { Present { value: marked_as_misaddressed } } },
+    place_key: fn(subject, material) {
+      if is_subject(subject) && material == "key-of-the-run" {
+        Present { value: gunbc.tailscale_join_converge.PlacementPlaced { action: "created" } }
+      } else {
+        Present { value: gunbc.tailscale_join_converge.PlacementRefused { cause: marked_as_misaddressed } }
+      }
+    },
+    pinned_key: fn(target) { if wire(target) == subject_wire { Present { value: "SHA256:dan" } } else { Absent } },
+  }
+}
+
+fn dan_with(subject_status: String, observer_status: String, lock_exit: Int) -> FakeFleet {
+  FakeFleet { subject: dan, observer: srv1, subject_status: subject_status, observer_status: observer_status, lock_exit: lock_exit, keys: keys_that_work() }
+}
+
+fn dan_that_must_join(keys: FakeKeys) -> FakeFleet {
+  FakeFleet { subject: dan, observer: srv1, subject_status: asks_for_a_login, observer_status: status_of_an_observer(peer: ""), lock_exit: 0, keys: keys }
+}
+
+fn run_for(host: product.host_identity.HostIdentity, fleet: FakeFleet) -> gunbc.tailscale_join_converge.TailscaleJoinRun {
+  gunbc.tailscale_join_converge.tailscale_join_host(
+    host: host,
+    observers: [srv1, srv2, dan],
+    legs: legs_of(fleet: fleet),
+  )
+}
+
+fn receipt_of(host: product.host_identity.HostIdentity, fleet: FakeFleet) -> String {
+  gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run_for(host: host, fleet: fleet))
+}
+
+test fn a_joined_dan_is_read_back_on_dan_and_from_srv1() -> Bool {
+  let run = run_for(host: dan, fleet: dan_with(subject_status: status_of_a_joined_dan(), observer_status: status_of_an_observer_that_lists_dan(), lock_exit: 0))
+  let receipt = gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run)
+  gunbc.tailscale_join_converge.tailscale_join_run_settled(run: run)
+    && std.algebra.string_contains(s: receipt, pattern: "tailscale_join host=host-6ce85c outcome=noop ")
+    && std.algebra.string_contains(s: receipt, pattern: " ssh_host_key=SHA256:dan observer=host-dc8318 path=relayed")
+    && std.algebra.string_contains(s: receipt, pattern: "key_copy=gone")
+    && std.algebra.string_contains(s: receipt, pattern: "unused_keys=not_asked")
+}
+
+test fn every_step_of_a_join_reaches_dan_before_the_readback_refuses() -> Bool {
+  let receipt = receipt_of(host: dan, fleet: dan_with(subject_status: asks_for_a_login, observer_status: status_of_an_observer(peer: ""), lock_exit: 0))
+  std.algebra.string_contains(s: receipt, pattern: "host=host-6ce85c outcome=refused device=not_read cause=Tailscale on the machine is not Running but NeedsLogin")
+    && std.algebra.string_contains(s: receipt, pattern: "key_copy=gone")
+}
+
+fn receipt_with(keys: FakeKeys) -> String {
+  receipt_of(host: dan, fleet: dan_that_must_join(keys: keys))
+}
+
+test fn a_join_without_the_credential_is_refused_before_it_changes_anything() -> Bool {
+  let works = keys_that_work()
+  let receipt = receipt_with(keys: FakeKeys {
+    credential: gunbc.tailscale_join_key.JoinKeyCredentialNotOpened { cause: "the credential has been revoked" },
+    earlier: works.earlier,
+    making: gunbc.tailscale_join_key.JoinKeyNotMade { cause: "the run went on" },
+  })
+  std.algebra.string_contains(s: receipt, pattern: "cause=the credential that makes join keys was refused: the credential has been revoked")
+    && std.algebra.string_contains(s: receipt, pattern: "unused_keys=not_read")
+    && !std.algebra.string_contains(s: receipt, pattern: "the run went on")
+}
+
+test fn a_key_of_an_earlier_run_that_stays_usable_stops_the_next_run() -> Bool {
+  let works = keys_that_work()
+  let receipt = receipt_with(keys: FakeKeys {
+    credential: works.credential,
+    earlier: gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: "keys made for this machine that can still be used: 1" },
+    making: gunbc.tailscale_join_key.JoinKeyNotMade { cause: "the run went on" },
+  })
+  std.algebra.string_contains(s: receipt, pattern: "cause=a join key made for this machine may still be usable: keys made for this machine that can still be used: 1")
+    && std.algebra.string_contains(s: receipt, pattern: "unused_keys=open")
+    && !std.algebra.string_contains(s: receipt, pattern: "the run went on")
+}
+
+test fn a_key_that_could_not_be_made_is_not_placed() -> Bool {
+  let works = keys_that_work()
+  let receipt = receipt_with(keys: FakeKeys {
+    credential: works.credential,
+    earlier: works.earlier,
+    making: gunbc.tailscale_join_key.JoinKeyNotMade { cause: "no join key was made: status 403" },
+  })
+  std.algebra.string_contains(s: receipt, pattern: "outcome=refused device=not_read cause=no join key was made: status 403")
+    && std.algebra.string_contains(s: receipt, pattern: "unused_keys=gone removed=0")
+}
+
+test fn a_run_that_named_srv2_would_not_pass_as_dan() -> Bool {
+  let fleet = dan_with(subject_status: status_of_a_joined_dan(), observer_status: status_of_an_observer_that_lists_dan(), lock_exit: 0)
+  let run = run_for(host: srv2, fleet: fleet)
+  !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: run)
+    && std.algebra.string_contains(s: gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run), pattern: marked_as_misaddressed)
+}
+
+test fn a_join_command_that_still_runs_stops_the_next_run_before_the_key() -> Bool {
+  let receipt = receipt_of(host: dan, fleet: dan_with(subject_status: asks_for_a_login, observer_status: status_of_an_observer(peer: ""), lock_exit: 75))
+  std.algebra.string_contains(s: receipt, pattern: "the join command of an earlier run is still running on the machine")
+    && std.algebra.string_contains(s: receipt, pattern: "cause=this path was not looked at")
+}
+
+test fn a_device_left_by_a_cut_off_join_stops_the_next_join() -> Bool {
+  let receipt = receipt_of(host: dan, fleet: dan_with(subject_status: asks_for_a_login, observer_status: status_of_an_observer_that_lists_dan(), lock_exit: 0))
+  std.algebra.string_contains(s: receipt, pattern: "cause=the tailnet already has a device under this machine's name while the machine asks for a login")
+}
+
+test fn the_dispatch_must_name_an_enrolled_subject() -> Bool {
+  let named = gunbc.tailscale_join_converge.tailscale_join_named_host(reading: gunbc.actions_run_binding.ActionsVariablePresent { value: dan as String })
+  let unknown = gunbc.tailscale_join_converge.tailscale_join_named_host(reading: gunbc.actions_run_binding.ActionsVariablePresent { value: "host-unknown" })
+  let empty = gunbc.tailscale_join_converge.tailscale_join_named_host(reading: gunbc.actions_run_binding.actions_variable_reading(name: "FLEET_CONVERGE_SUBJECT_HOST", value: Present { value: "" }))
+  match named {
+    gunbc.tailscale_join_converge.JoinHostSelected { host: host } => host == dan
+    _ => false
+  } && match unknown {
+    gunbc.tailscale_join_converge.JoinHostUnrostered { supplied: supplied } => supplied == "host-unknown"
+    _ => false
+  } && match empty {
+    gunbc.tailscale_join_converge.JoinHostUnnamed { cause: cause } => std.algebra.string_contains(s: cause, pattern: "FLEET_CONVERGE_SUBJECT_HOST is set but empty")
+    _ => false
+  }
+}
+
+fn observer_for(subject: product.host_identity.HostIdentity, candidates: std.types.List<product.host_identity.HostIdentity>) -> String {
+  match gunbc.tailscale_join_converge.tailscale_join_observer_of(subject: subject, candidates: candidates) {
+    Present { value: observer } => observer.host as String
+    Absent => "none"
+  }
+}
+
+test fn the_observer_is_the_first_enrolled_machine_that_is_not_the_subject() -> Bool {
+  let enrolled = gunbc.tailscale_join_converge.tailscale_join_population()
+  observer_for(subject: dan, candidates: enrolled) == (srv1 as String)
+    && observer_for(subject: srv1, candidates: enrolled) == (srv2 as String)
+    && observer_for(subject: srv1, candidates: [srv1]) == "none"
+}
+
+test fn a_join_without_an_observer_is_not_independently_established() -> Bool {
+  let run = gunbc.tailscale_join_converge.tailscale_join_host(
+    host: dan,
+    observers: [dan],
+    legs: legs_of(fleet: dan_with(subject_status: status_of_a_joined_dan(), observer_status: status_of_an_observer_that_lists_dan(), lock_exit: 0)),
+  )
+  !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: run)
+    && std.algebra.string_contains(s: gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run), pattern: "host=host-6ce85c outcome=not_independently_established key=never_read")
+}
+
+fn nothing_left() -> gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+  gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+    running: gunbc.tailscale_join_converge.NoJoinCommandRuns,
+    key_copy: gunbc.tailscale_join_converge.tailscale_join_key_copy_of(
+      readings: map(gunbc.tailscale_join_converge.tailscale_join_key_paths(), p => gunbc.fleet.host_credential_custody_converge.CustodyRetired { path: p }),
+    ),
+    key_access: gunbc.tailscale_join_converge.KeyAccessOpen { token: "fixture" as Secret, earlier_keys: gunbc.tailscale_join_key.UnusedJoinKeysGone { removed: 0 } },
+    package: extdeps.package_managers.dpkg.DpkgPackageUnknown,
+    status: gunbc.tailscale_join_converge.StatusBinaryAbsent,
+    listing: gunbc.tailscale_join_converge.ListingRead { under_the_name: [], unread_entries: 0 },
+  }
+}
+
+fn with_package(status: String) -> gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+  let clean = nothing_left()
+  gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+    running: clean.running,
+    key_copy: clean.key_copy,
+    key_access: clean.key_access,
+    package: extdeps.package_managers.dpkg.DpkgPackageNotInstalled { status: status },
+    status: clean.status,
+    listing: clean.listing,
+  }
+}
+
+fn with_listing(
+  status: gunbc.tailscale_join_converge.TailscaleStatusReading,
+  listing: gunbc.tailscale_join_converge.TailscaleJoinListing,
+) -> gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+  let clean = nothing_left()
+  gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+    running: clean.running,
+    key_copy: clean.key_copy,
+    key_access: clean.key_access,
+    package: clean.package,
+    status: status,
+    listing: listing,
+  }
+}
+
+fn with_key_access(key_access: gunbc.tailscale_join_converge.TailscaleJoinKeyAccess) -> gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+  let clean = nothing_left()
+  gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+    running: clean.running,
+    key_copy: clean.key_copy,
+    key_access: key_access,
+    package: clean.package,
+    status: clean.status,
+    listing: clean.listing,
+  }
+}
+
+fn with_running_and_key(
+  running: gunbc.tailscale_join_converge.TailscaleJoinRunningCommand,
+  key_copy: gunbc.tailscale_join_converge.TailscaleJoinKeyCopy,
+) -> gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+  let clean = nothing_left()
+  gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+    running: running,
+    key_copy: key_copy,
+    key_access: clean.key_access,
+    package: clean.package,
+    status: clean.status,
+    listing: clean.listing,
+  }
+}
+
+fn a_device_under_the_name() -> gunbc.tailscale_join_converge.TailscaleJoinListing {
+  gunbc.tailscale_join_converge.ListingRead {
+    under_the_name: [
+      extdeps.tailscale.status_node.TailscaleStatusNode { id: "nEARLIER", dns_name: "dan.tailnet.test.", addresses: ["100.64.0.9"], tags: ["tag:ci"], key_expiry: Absent },
+    ],
+    unread_entries: 0,
+  }
+}
+
+fn left_with(residue: gunbc.tailscale_join_converge.TailscaleJoinResidue) -> gunbc.tailscale_join_converge.TailscaleJoinLeftover {
+  let clean = nothing_left()
+  match residue {
+    gunbc.tailscale_join_converge.ResidueRunningCommand => with_running_and_key(running: gunbc.tailscale_join_converge.JoinCommandStillRuns, key_copy: clean.key_copy)
+    gunbc.tailscale_join_converge.ResidueKeyCopy =>
+      with_running_and_key(running: clean.running, key_copy: gunbc.tailscale_join_converge.KeyCopyOpen { paths: [gunbc.tailscale_join_converge.TailscaleJoinOpenKeyPath { path: key_path, cause: "the copy is still present after removal" }] })
+    gunbc.tailscale_join_converge.ResidueUnusedKey => 
+      with_key_access(key_access: gunbc.tailscale_join_converge.KeyAccessOpen { token: "fixture" as Secret, earlier_keys: gunbc.tailscale_join_key.UnusedJoinKeysOpen { cause: "keys made for this machine that can still be used: 1" } })
+    gunbc.tailscale_join_converge.ResiduePackage => with_package(status: "Status: install ok half-configured")
+    gunbc.tailscale_join_converge.ResidueDevice => with_listing(status: clean.status, listing: a_device_under_the_name())
+  }
+}
+
+fn refusal_of(left: gunbc.tailscale_join_converge.TailscaleJoinLeftover) -> String {
+  match gunbc.tailscale_join_converge.tailscale_join_leftover_refusal(left: left) {
+    Present { value: cause } => cause
+    Absent => "none"
+  }
+}
+
+test fn whatever_a_cut_off_step_can_leave_stops_the_next_run() -> Bool {
+  let steps = gunbc.tailscale_join_converge.tailscale_join_steps
+  refusal_of(left: nothing_left()) == "none"
+    && all(steps, step => count(gunbc.tailscale_join_converge.tailscale_join_residues_of(step: step)) > 0)
+    && all(steps, step => all(gunbc.tailscale_join_converge.tailscale_join_residues_of(step: step), residue => refusal_of(left: left_with(residue: residue)) != "none"))
+}
+
+test fn a_lock_that_could_not_be_asked_is_not_free() -> Bool {
+  let unread = gunbc.tailscale_join_converge.tailscale_join_running_command_of(
+    leg: gunbc.fleet.host_credential_custody_converge.ElevatedLegRan { exit_code: 1, stdout: "", stderr: "" },
+  )
+  refusal_of(left: with_running_and_key(running: unread, key_copy: nothing_left().key_copy))
+    == "whether an earlier join command still runs on the machine is unread: lock probe exit=1"
+}
+
+test fn a_removed_package_is_not_a_half_installed_one() -> Bool {
+  refusal_of(left: with_package(status: "Status: deinstall ok config-files")) == "none"
+    && refusal_of(left: with_package(status: "Status: unknown ok not-installed")) == "none"
+    && refusal_of(left: with_package(status: "Status: install reinstreq half-installed")) != "none"
+}
+
+test fn a_device_under_the_name_stops_only_a_machine_that_asks_for_a_login() -> Bool {
+  let joined = gunbc.tailscale_join_converge.StatusParsed { state: extdeps.tailscale.join.JoinStateJoinedWithRequiredTag { self_tags: ["tag:ci"] } }
+  let asks = gunbc.tailscale_join_converge.StatusParsed { state: extdeps.tailscale.join.JoinStateNeedsLogin }
+  refusal_of(left: with_listing(status: joined, listing: a_device_under_the_name())) == "none"
+    && refusal_of(left: with_listing(status: asks, listing: a_device_under_the_name())) != "none"
+    && refusal_of(left: with_listing(status: asks, listing: gunbc.tailscale_join_converge.ListingUnread { cause: "status leg exit=1" })) != "none"
+    && refusal_of(left: with_listing(status: asks, listing: gunbc.tailscale_join_converge.ListingRead { under_the_name: [], unread_entries: 1 })) != "none"
+}
+
+test fn the_join_command_runs_under_the_lock_the_next_run_asks_for() -> Bool {
+  gunbc.tailscale_join_converge.tailscale_join_locked_words(command: ["tailscale", "up"])
+    == ["flock", "--exclusive", "--nonblock", "--no-fork", "--conflict-exit-code", "75", "/run/gunbc-tailscale-join.lock", "tailscale", "up"]
+}

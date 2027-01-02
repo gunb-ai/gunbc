@@ -1,96 +1,96 @@
 module v2.test.claim.manual.target_carriers_fidelity
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data target_carriers_probe_text: String = "fn add(x:Int, y:Int) -> Int { x + y }"
 
 fn dag_target_advertises_declared_loss() -> Bool {
-  match decode_fidelity_from_target(target: dag_target_model()) {
-    Accepted { value: fidelity, diagnostics: _ } =>
+  match v2.compiler.target_carriers.decode_fidelity_from_target(target: v2.extdeps.languages.dag.dag_target_model()) {
+    v2.std.diagnostic.Accepted { value: fidelity, diagnostics: _ } =>
       match fidelity {
-        Lossy => true
-        Lossless => false
+        extdeps.communication.medium.Lossy => true
+        extdeps.communication.medium.Lossless => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn rust_target_advertises_lossless() -> Bool {
-  match decode_fidelity_from_target(target: rust_target_model_staging()) {
-    Accepted { value: fidelity, diagnostics: _ } =>
+  match v2.compiler.target_carriers.decode_fidelity_from_target(target: v2.extdeps.languages.rust.rust_target_model_staging()) {
+    v2.std.diagnostic.Accepted { value: fidelity, diagnostics: _ } =>
       match fidelity {
-        Lossless => true
-        Lossy => false
+        extdeps.communication.medium.Lossless => true
+        extdeps.communication.medium.Lossy => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn dag_emit_medium_matches_compose_up() -> Bool {
-  match target_source_medium(
+  match v2.compiler.target_carriers.target_source_medium(
     text: target_carriers_probe_text,
-    target: dag_target_model()
+    target: v2.extdeps.languages.dag.dag_target_model()
   ) {
-    Accepted { value: medium, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
       match medium.fidelity {
-        Lossy => medium.carried == target_carriers_probe_text
-        Lossless => false
+        extdeps.communication.medium.Lossy => medium.carried == v2.test.claim.manual.target_carriers_fidelity.target_carriers_probe_text
+        extdeps.communication.medium.Lossless => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn dag_serialize_source_advertises_declared_loss() -> Bool {
-  match target_serialize_source_from_model(
-    target: dag_target_model(),
-    emitted: dag_fixture_emitted_add_fn
+  match v2.compiler.target_serialize.target_serialize_source_from_model(
+    target: v2.extdeps.languages.dag.dag_target_model(),
+    emitted: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn
   ) {
-    Accepted { value: medium, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
       match medium.fidelity {
-        Lossy => true
-        Lossless => false
+        extdeps.communication.medium.Lossy => true
+        extdeps.communication.medium.Lossless => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn red_dag_emit_mis_tags_lossless() -> Bool {
-  match target_serialize_source_from_model(
-    target: dag_target_model(),
-    emitted: dag_fixture_emitted_add_fn
+  match v2.compiler.target_serialize.target_serialize_source_from_model(
+    target: v2.extdeps.languages.dag.dag_target_model(),
+    emitted: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn
   ) {
-    Accepted { value: medium, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
       match medium.fidelity {
-        Lossless => true
-        Lossy => false
+        extdeps.communication.medium.Lossless => true
+        extdeps.communication.medium.Lossy => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn perturbed_quotient_fidelity_is_lossless() -> Bool {
-  match decode_fidelity_from_target(
-    target: dag_target_model_lossless_fidelity_quotient()
+  match v2.compiler.target_carriers.decode_fidelity_from_target(
+    target: v2.extdeps.languages.dag.dag_target_model_lossless_fidelity_quotient()
   ) {
-    Accepted { value: fidelity, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: fidelity, diagnostics: _ } =>
       match fidelity {
-        Lossless => true
-        Lossy => false
+        extdeps.communication.medium.Lossless => true
+        extdeps.communication.medium.Lossy => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn perturbed_quotient_fidelity_red_if_still_lossy() -> Bool {
-  match decode_fidelity_from_target(
-    target: dag_target_model_lossless_fidelity_quotient()
+  match v2.compiler.target_carriers.decode_fidelity_from_target(
+    target: v2.extdeps.languages.dag.dag_target_model_lossless_fidelity_quotient()
   ) {
-    Accepted { value: fidelity, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: fidelity, diagnostics: _ } =>
       match fidelity {
-        Lossy => true
-        Lossless => false
+        extdeps.communication.medium.Lossy => true
+        extdeps.communication.medium.Lossless => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

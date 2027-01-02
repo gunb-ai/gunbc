@@ -10,6 +10,11 @@ data dispatch_owner: std.types.NonEmptyStr = "run-2c-0001"
 
 data expected_serial: std.types.NonEmptyStr = "25466Q801557"
 
+data view_id_model: String = "WD Green SN350 1TB 2G0C"
+
+fn view_id_serial_of(sn: String) -> String =
+  test.fixture.installer_udev_answer.composed_namespace_serial(model: view_id_model, sn: sn)
+
 data reading_instant: std.types.EpochMs = 1793232000000
 data window: std.types.Milliseconds = 2592000000
 
@@ -54,6 +59,7 @@ fn reported_disk(host: product.host_identity.HostIdentity, read_at: std.types.Ep
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: std.optional.Present { value: expected_serial },
     reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: view_id_serial_of(sn: expected_serial as String) }, id_serial_short: std.optional.Present { value: expected_serial as String }, id_model: std.optional.Present { value: view_id_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -66,6 +72,7 @@ fn model_only_disk(host: product.host_identity.HostIdentity, read_at: std.types.
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: std.optional.Absent,
     reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    installer_view: std.optional.Absent,
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv14-inband-recovery/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -386,6 +393,7 @@ fn dispatch(
         journal: journal,
         hold: hold,
         reading: reading,
+        architecture: extdeps.toolchain.types.X86_64,
         decided_at: decided_at,
         window: window,
         contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -419,6 +427,7 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
         journal: gunbc.host.network_install.JournalSlotAbsent,
         hold: gunbc.host.network_install.HoldFree,
         reading: reported_disk(host: install_unit, read_at: reading_instant),
+        architecture: extdeps.toolchain.types.X86_64,
         decided_at: 1793300001000,
         window: window,
         contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -427,6 +436,47 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
       )
       }
     }
+  }
+}
+
+test fn w_the_admitted_dispatch_serial_is_the_reported_sn_not_the_installers_view() -> Bool {
+  match dispatch_with_os(os_observation: (gunbc.host.network_install.InstalledOsNotObserved)) {
+    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: serial, model: _, decided_at: _, binding: _ } =>
+      (serial as String) == (expected_serial as String)
+        && (serial as String) != view_id_serial_of(sn: expected_serial as String)
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
+  }
+}
+
+fn reported_disk_whose_answer_spells_the_model_otherwise(answer_model: String) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: install_unit,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Present { value: expected_serial },
+    reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: view_id_serial_of(sn: expected_serial as String) }, id_serial_short: std.optional.Present { value: expected_serial as String }, id_model: std.optional.Present { value: answer_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+    read_at: reading_instant,
+  }
+}
+
+test fn w_the_admitted_dispatch_model_is_the_reported_model_not_the_installers_id_model() -> Bool {
+  match dispatch(
+    journal: gunbc.host.network_install.JournalSlotAbsent,
+    hold: gunbc.host.network_install.HoldFree,
+    binding: staged_binding(),
+    population: population_of(host: install_unit),
+    reading: reported_disk_whose_answer_spells_the_model_otherwise(answer_model: "WD_Green_SN350_1TB_2G0C"),
+    decided_at: 1793300001000
+  ) {
+    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: model, decided_at: _, binding: _ } =>
+      match model {
+        std.optional.Absent => false
+        std.optional.Present { value: text } =>
+          (text as String) == "WD Green SN350 1TB 2G0C" && (text as String) != "WD_Green_SN350_1TB_2G0C"
+      }
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
   }
 }
 
@@ -673,7 +723,8 @@ test fn w_a_never_read_disk_withholds_the_install() -> Bool {
     reading: (gunbc.provisioning.install_target_disk.NotRead { host: install_unit, why: "no OS to read, Redfish /Storage answered Members: []" as std.types.NonEmptyStr }),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.TargetDiskNeverRead { host: _, why: _ } } } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }
@@ -687,7 +738,8 @@ test fn w_a_model_only_reading_names_no_disk_to_erase() -> Bool {
     reading: model_only_disk(host: install_unit, read_at: reading_instant),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.DiskAdmissionWithheld { cause: gunbc.provisioning.install_target_disk.TargetDiskSerialNotReported { host: _, source: _, reported: _ } } } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }
@@ -703,13 +755,26 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
       device: "nvme0n1" as std.types.NonEmptyStr,
       reported_serial: (std.optional.Present { value: "REPLACEMENT-DISK-0001" as std.types.NonEmptyStr }),
       reported_model: (std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr }),
+      installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        id_serial: std.optional.Present { value: view_id_serial_of(sn: "REPLACEMENT-DISK-0001") },
+        id_serial_short: std.optional.Present { value: "REPLACEMENT-DISK-0001" },
+        id_model: std.optional.Present { value: view_id_model },
+        udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
+      ) },
       source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
-      captured_in: "artifacts/bmc/srv15-inband-recovery-2026-11-20/host_identity.txt" as std.types.NonEmptyStr,
+      captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
       read_at: reading_instant,
     }),
     decided_at: 1793300001000
   ) {
-    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: cause } => match cause {
+      gunbc.host.network_install.TargetDiskIsNotTheDispatchedOne { host: h, expected: expected, reported: reported } =>
+        h == install_unit
+          && expected == expected_serial
+          && (reported as String) == "REPLACEMENT-DISK-0001"
+      _ => false
+    }
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }
@@ -815,11 +880,13 @@ test fn w_an_unread_install_records_no_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: false,
     binding_withdrawn_verified: true,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: h } => h == install_unit
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
   }
 }
 
@@ -831,9 +898,11 @@ test fn w_a_binding_still_served_records_no_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: false,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: h, path: _ } => h == install_unit
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
   }
@@ -847,12 +916,44 @@ test fn w_a_verified_install_and_withdrawal_records_the_completion() -> Bool {
     install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
     install_read_back: true,
     binding_withdrawn_verified: true,
+    folder_not_removed: std.optional.Absent,
     binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
   ) {
     gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
       (gunbc.host.network_install.network_install_journal_payload(completion: completion) as String) == "1793300000000"
     gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
     gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
+  }
+}
+
+test fn w_the_journal_payload_reads_back_as_the_instant_it_carried() -> Bool {
+  match gunbc.host.network_install.admit_network_install_completion(
+    host: install_unit,
+    serial: expected_serial,
+    completed_at: 1793300000000,
+    install_receipt: "artifacts/pxe/srv15-install-2026-11-20/receipt.txt" as std.types.NonEmptyStr,
+    install_read_back: true,
+    binding_withdrawn_verified: true,
+    folder_not_removed: std.optional.Absent,
+    binding_path: "/srv/tftp/grub/grub.cfg-01-9c-6b-00-e7-ca-63" as std.types.NonEmptyStr
+  ) {
+    gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
+      (gunbc.host.network_install.network_install_journal_instant_text(completed_at: 1793300000000) as String)
+        == (gunbc.host.network_install.network_install_journal_payload(completion: completion) as String)
+        && match gunbc.host.network_install.network_install_journal_reading(
+          payload: std.optional.Present {
+            value: gunbc.host.network_install.network_install_journal_payload(completion: completion)
+          }
+        ) {
+          gunbc.host.network_install.JournalSlotCompleted { completed_at: read_back } => read_back == 1793300000000
+          gunbc.host.network_install.JournalSlotAbsent => false
+          gunbc.host.network_install.JournalSlotUnreadable { detail: _ } => false
+          gunbc.host.network_install.JournalSlotMalformed { payload: _ } => false
+        }
+    gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => false
+    gunbc.host.network_install.NetworkInstallCompletionRefusedFolderNotRemoved { host: _, detail: _ } => false
   }
 }
 
@@ -925,11 +1026,11 @@ test fn w_host_021171_is_refused_by_the_committed_inputs_for_want_of_a_standing(
   }
 }
 
-test fn w_a_binding_whose_write_failed_plans_no_boot_step() -> Bool {
+test fn w_a_withheld_binding_plans_no_boot_step() -> Bool {
   match dispatch(
     journal: gunbc.host.network_install.JournalSlotAbsent,
     hold: gunbc.host.network_install.HoldFree,
-    binding: (gunbc.host.network_install.BindingWriteFailed {
+    binding: (gunbc.host.network_install.BindingWithheld {
       client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
       reason: "the edge refused the write" as std.types.NonEmptyStr,
     }),
@@ -938,6 +1039,26 @@ test fn w_a_binding_whose_write_failed_plans_no_boot_step() -> Bool {
     decided_at: 1793300001000
   ) {
     gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => true
+    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
+  }
+}
+
+test fn w_an_undecided_edge_binding_answer_plans_no_boot_step() -> Bool {
+  match dispatch(
+    journal: gunbc.host.network_install.JournalSlotAbsent,
+    hold: gunbc.host.network_install.HoldFree,
+    binding: (gunbc.host.network_install.BindingServingUndecided {
+      client: "9c:6b:00:e7:ca:63" as std.types.NonEmptyStr,
+      reason: "the served install paths could not be read: find exit=23" as std.types.NonEmptyStr,
+    }),
+    population: population_of(host: install_unit),
+    reading: reported_disk(host: install_unit, read_at: reading_instant),
+    decided_at: 1793300001000
+  ) {
+    gunbc.host.network_install.NetworkInstallDispatchRefused {
+      cause: gunbc.host.network_install.EdgeBindingServingUndecided { host: h, client: _, reason: _ }
+    } => h == install_unit
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: _, model: _, decided_at: _, binding: _ } => false
   }
 }
@@ -1041,7 +1162,7 @@ fn withheld_boot_receipt(readback: String) -> gunbc.host.network_install.Network
   gunbc.host.network_install.NetworkInstallRunReceipt {
     host: install_unit,
     serial: expected_serial,
-    model: std.optional.Absent,
+    model: gunbc.host.network_install.TargetModelNotReported,
     decided_at: 1793300001000,
     binding_path: "srv15_host_nic_mac",
     boot_issued: false,
@@ -1073,6 +1194,7 @@ test fn w_the_issued_control_is_the_only_arm_that_lets_the_install_proceed() -> 
       last_observed: extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true },
     },
     gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: gunbc.machine_intake.oob_boot_handoff.OobHandoffPowerControlUnavailable },
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffFansNotReady { cause: "designed" },
   ]
   let issued = gunbc.machine_intake.oob_boot_handoff.BootControlIssued {
     selected: selected,
@@ -1145,11 +1267,42 @@ test fn w_a_withheld_boot_still_writes_a_receipt_carrying_the_controllers_words(
 test fn w_bobo_s_derived_request_binds_his_nic_exactly_once() -> Bool {
   let admissions = map(
     gunbc.host.network_install.network_install_requests_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
-    r => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: r, decided_at: reading_instant + window)
+    r => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(
+      request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+        client: r.client,
+        target_disk: reported_disk(host: gunbc.fleet.fleet_host_identity.operator_host_021171, read_at: reading_instant + window),
+        disk_admission_window: r.disk_admission_window,
+        architecture: r.architecture,
+      },
+      decided_at: reading_instant + window
+    )
   )
   length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_withheld(admissions: admissions)) == 0 &&
     length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_gate_causes(admissions: admissions)) == 0 &&
     length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_bindings(admissions: admissions)) == 1
+}
+
+test fn w_bobo_s_committed_disk_without_the_installers_view_withholds_his_binding() -> Bool {
+  match gunbc.host.network_install.network_install_request_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: r, decided_at: reading_instant + window) {
+        gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } => match standing {
+          gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } =>
+            match refusals {
+              std.algebra.FreeSemigroup { head: head, tail: _ } => match head {
+                gunbc.fleet.site_pxe_edge_converge.InstallDiskIdentityWithheld { host: _, cause: cause } => match cause {
+                  gunbc.provisioning.install_target_disk.InstallerReadingNotTaken { host: _, device: d, read_to_do: _ } => (d as String) == "nvme0n1"
+                  _ => false
+                }
+                _ => false
+              }
+            }
+          _ => false
+        }
+        _ => false
+      }
+  }
 }
 
 test fn w_an_installed_host_is_protected_by_more_than_an_absent_row() -> Bool {
@@ -1201,6 +1354,11 @@ fn run_user_data() -> extdeps.languages.yaml.types.YamlValue {
       extdeps.languages.yaml.types.kv(key: "authorized-keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")])),
       extdeps.languages.yaml.types.kv(key: "allow-pw", value: extdeps.languages.yaml.types.yaml_bool(b: false)),
     ])),
+    extdeps.languages.yaml.types.kv(key: "storage", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "layout", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "direct")), extdeps.languages.yaml.types.kv(key: "match", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "serial", value: extdeps.languages.yaml.types.yaml_string(s: "SN123456789"))]))]))])),
+    extdeps.languages.yaml.types.kv(key: "user-data", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "users", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "ubuntu")),
+      extdeps.languages.yaml.types.kv(key: "ssh_authorized_keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")])),
+    ])]))]) ),
   ]))])
 }
 
@@ -1246,17 +1404,27 @@ fn run_readings() -> gunbc.provisioning.network_install_receipt.NetworkInstallRe
   }
 }
 
-fn run_ports() -> gunbc.host.network_install.NetworkInstallRunPorts {
+fn run_ports_answering(
+  commit_answer: gunbc.host.network_install.NetworkInstallJournalCommitAnswer,
+  withdrawal: gunbc.host.network_install.NetworkInstallWithdrawal,
+) -> gunbc.host.network_install.NetworkInstallRunPorts {
   gunbc.host.network_install.NetworkInstallRunPorts {
     read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
     read_hold: _ => gunbc.host.network_install.HoldFree,
     acquire_hold: _ => gunbc.host.network_install.HoldUnreadable { detail: "UNEXPECTED-HOLD" },
     stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED-STAGE" as std.types.NonEmptyStr, path: "UNEXPECTED-STAGE" as std.types.NonEmptyStr },
-    withdraw_binding: _ => true,
+    withdraw_binding: _ => withdrawal,
     observe_install: _ => run_readings(),
-    commit_completion: _ => true,
+    commit_completion: _ => commit_answer,
     release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
   }
+}
+
+fn run_ports() -> gunbc.host.network_install.NetworkInstallRunPorts {
+  run_ports_answering(
+    commit_answer: gunbc.host.network_install.JournalCommitted,
+    withdrawal: gunbc.host.network_install.BindingWithdrawnVerified
+  )
 }
 
 fn run_host_board() -> std.optional.Optional<extdeps.board_authority.BoardAuthorityRef> {
@@ -1339,13 +1507,14 @@ fn run_gate_call(
 }
 
 fn run_gate(
+  ports: gunbc.host.network_install.NetworkInstallRunPorts,
   intended_override: std.optional.Optional<extdeps.bmc.endpoint.BmcControllerEndpoint>,
   run_host: product.host_identity.HostIdentity,
   attempt_override: std.optional.Optional<gunbc.machine_intake.subject.UnitKey>,
   capability_row_override: std.optional.Optional<extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow>,
 ) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallRunCarried> {
   match run_gate_call(
-    ports: run_ports(),
+    ports: ports,
     intended_override: intended_override,
     run_host: run_host,
     attempt_override: attempt_override,
@@ -1441,68 +1610,398 @@ fn run_fence_absent(carried: std.optional.Optional<gunbc.host.network_install.Ne
 }
 
 test fn w_the_run_refuses_a_wrong_endpoint_before_any_hold_or_stage() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
+  match run_refusal_of(carried: run_gate(ports: run_ports(), intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "but the unit is bound to")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+        && run_fence_absent(carried: run_gate(ports: run_ports(), intended_override: std.optional.Present { value: foreign_controller }, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
   }
 }
 
 test fn w_the_run_refuses_evidence_bound_to_another_host_before_any_hold_or_stage() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
+  match run_refusal_of(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "the secured-controller evidence is bound to host")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+        && run_fence_absent(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: foreign_run_host, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
   }
 }
 
 test fn w_the_run_refuses_an_attempt_unit_other_than_the_evidence_unit_before_any_hold_or_stage() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent)) {
+  match run_refusal_of(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "the install attempt names unit")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent))
+        && run_fence_absent(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Present { value: mismatched_run_unit }, capability_row_override: std.optional.Absent))
   }
 }
 
 test fn w_the_run_reaches_the_hold_when_everything_before_it_is_right() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
+  match run_refusal_of(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+        && run_fence_absent(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Absent))
+  }
+}
+
+data hold_store_read_refusal_detail: std.types.NonEmptyStr = "the slot file is not readable (EACCES)"
+
+fn hold_store_that_would_not_answer() -> gunbc.host.network_install.NetworkInstallHoldReading {
+  gunbc.host.network_install_store.network_install_store_hold_acquire_answer(
+    outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable {
+      slot_key: "unit/ALTRAD8UD1L2T-000451" as std.types.NonEmptyStr,
+      cause: std.durable_compare_and_set.CasSlotObservationRefused {
+        cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: hold_store_read_refusal_detail },
+      },
+    },
+  )
+}
+
+fn run_ports_answering_hold(
+  first_reading: gunbc.host.network_install.NetworkInstallHoldReading,
+  acquisition_answer: gunbc.host.network_install.NetworkInstallHoldReading,
+) -> gunbc.host.network_install.NetworkInstallRunPorts {
+  gunbc.host.network_install.NetworkInstallRunPorts {
+    read_journal: _ => gunbc.host.network_install.JournalSlotAbsent,
+    read_hold: _ => first_reading,
+    acquire_hold: _ => acquisition_answer,
+    stage_binding: _ => gunbc.host.network_install.BindingStagedAndReadBack { client: "UNEXPECTED-STAGE" as std.types.NonEmptyStr, path: "UNEXPECTED-STAGE" as std.types.NonEmptyStr },
+    withdraw_binding: _ => gunbc.host.network_install.BindingWithdrawnVerified,
+    observe_install: _ => run_readings(),
+    commit_completion: _ => gunbc.host.network_install.JournalCommitted,
+    release_hold: (_, _, _) => gunbc.host.network_install.HoldReleased,
+  }
+}
+
+test fn w_a_hold_store_that_would_not_answer_refuses_the_run_and_its_words_reach_the_receipt() -> Bool {
+  let carried = run_gate(
+    ports: run_ports_answering_hold(
+      first_reading: gunbc.host.network_install.HoldFree,
+      acquisition_answer: hold_store_that_would_not_answer(),
+    ),
+    intended_override: std.optional.Absent,
+    run_host: install_unit,
+    attempt_override: std.optional.Absent,
+    capability_row_override: std.optional.Absent,
+  )
+  match run_refusal_of(carried: carried) {
+    std.optional.Absent => false
+    std.optional.Present { value: text } =>
+      std.algebra.string_contains(s: text, pattern: "the hold store would not answer")
+        && std.algebra.string_contains(s: text, pattern: hold_store_read_refusal_detail as String)
+        && ! std.algebra.string_contains(s: text, pattern: "is free, so this run holds nothing")
+        && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-STAGE")
+        && run_fence_absent(carried: carried)
   }
 }
 
 test fn w_the_run_refuses_a_capability_row_of_the_wrong_firmware_family() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row })) {
+  match run_refusal_of(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row })) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "but the bound route observed")
-        && std.algebra.string_contains(s: text, pattern: "Ami MegaRAC")
+        && std.algebra.string_contains(s: text, pattern: "AMI MegaRAC")
         && std.algebra.string_contains(s: text, pattern: "OpenBMC")
         && std.algebra.string_contains(s: text, pattern: "3.22.00")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row }))
+        && run_fence_absent(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_family_capability_row }))
   }
 }
 
 test fn w_the_run_refuses_a_capability_row_of_the_wrong_firmware_version() -> Bool {
-  match run_refusal_of(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row })) {
+  match run_refusal_of(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row })) {
     std.optional.Absent => false
     std.optional.Present { value: text } =>
       std.algebra.string_contains(s: text, pattern: "but the bound route observed")
         && std.algebra.string_contains(s: text, pattern: "9.99.99")
         && std.algebra.string_contains(s: text, pattern: "3.22.00")
         && ! std.algebra.string_contains(s: text, pattern: "UNEXPECTED-HOLD")
-        && run_fence_absent(carried: run_gate(intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row }))
+        && run_fence_absent(carried: run_gate(ports: run_ports(), intended_override: std.optional.Absent, run_host: install_unit, attempt_override: std.optional.Absent, capability_row_override: std.optional.Present { value: wrong_version_capability_row }))
   }
+}
+
+test fn two_unusable_disk_identities_are_reported_apart() -> Bool {
+  let empty = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable {
+      host: install_unit,
+      source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+      cause: extdeps.storage.device_identification.DeviceIdentificationEmpty,
+    }
+  )
+  let whitespace = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable {
+      host: install_unit,
+      source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+      cause: extdeps.storage.device_identification.DeviceIdentificationEdgeWhitespace,
+    }
+  )
+  std.algebra.string_contains(s: empty, pattern: "the spelling is empty")
+    && std.algebra.string_contains(s: whitespace, pattern: "whitespace at either edge")
+    && empty != whitespace
+}
+
+test fn a_refused_installer_view_reports_the_refusal_reason() -> Bool {
+  let empty = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewRefused {
+      host: install_unit,
+      cause: extdeps.storage.installer_disk_serial.ReadingIdSerialEmpty { device: "nvme0n1" as std.types.NonEmptyStr },
+    }
+  )
+  let differs = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewRefused {
+      host: install_unit,
+      cause: extdeps.storage.installer_disk_serial.ReadingUdevVersionDiffersFromImage {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        host_udev_version: "255.4-1ubuntu8.6",
+        image_udev_version: "255.4-1ubuntu8.10",
+      },
+    }
+  )
+  std.algebra.string_contains(s: empty, pattern: "was refused")
+    && std.algebra.string_contains(s: empty, pattern: "ID_SERIAL was empty in the udev answer for nvme0n1")
+    && std.algebra.string_contains(s: differs, pattern: "was refused")
+    && std.algebra.string_contains(s: differs, pattern: "255.4-1ubuntu8.6")
+    && std.algebra.string_contains(s: differs, pattern: "255.4-1ubuntu8.10")
+    && empty != differs
+}
+
+test fn a_view_of_another_disk_names_the_disk_the_sn_and_the_short() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewIsNotThisDisk {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      reported_sn: "20152C807439",
+      id_serial_short: std.optional.Present { value: "999999999999" },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "the installer's udev answer for nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "is another disk's")
+    && std.algebra.string_contains(s: text, pattern: "the recorded SN is 20152C807439")
+    && std.algebra.string_contains(s: text, pattern: "ID_SERIAL_SHORT is 999999999999")
+    && !std.algebra.string_contains(s: text, pattern: "sda")
+}
+
+test fn a_view_without_a_short_serial_says_the_identity_could_not_be_established() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewIsNotThisDisk {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      reported_sn: "20152C807439",
+      id_serial_short: std.optional.Absent,
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "the installer's udev answer for nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "does not establish which disk it is")
+    && std.algebra.string_contains(s: text, pattern: "the recorded SN is 20152C807439")
+    && std.algebra.string_contains(s: text, pattern: "carries no ID_SERIAL_SHORT")
+    && !std.algebra.string_contains(s: text, pattern: "is another disk's")
+}
+
+test fn an_unread_installer_view_names_the_quoted_version_command() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerReadingNotTaken {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      read_to_do: gunbc.provisioning.install_target_disk.installer_view_udev_read_to_do(device: "nvme0n1" as std.types.NonEmptyStr),
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "udevadm info --query=property --name=/dev/nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: join(["dpkg-query -W -f='", "$", "{", "Version", "}' udev"], ""))
+}
+
+test fn an_unknown_architecture_names_the_architecture() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerImageUdevVersionUnknown {
+      host: install_unit,
+      architecture: extdeps.toolchain.types.Riscv64,
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "no Noble 24.04.3 live-server udev version is on record for architecture")
+    && std.algebra.string_contains(s: text, pattern: "Riscv64")
+}
+
+test fn an_unadmitted_arrival_subject_names_why_the_door_refused() -> Bool {
+  let unknown = gunbc.host.network_install.network_install_boot_subject_cause_text(
+    cause: gunbc.host.install_boot_subject.ArrivalNotAdmitted {
+      subject: install_unit,
+      cause: gunbc.machine_intake.arrival_subject.ArrivalSubjectUnknown { wire: "021171" },
+    }
+  )
+  let outside = gunbc.host.network_install.network_install_boot_subject_cause_text(
+    cause: gunbc.host.install_boot_subject.ArrivalNotAdmitted {
+      subject: install_unit,
+      cause: gunbc.machine_intake.arrival_subject.ArrivalSubjectOutsideGrant { wire: "021171" },
+    }
+  )
+  std.algebra.string_contains(s: unknown, pattern: "in no committed population row")
+    && std.algebra.string_contains(s: outside, pattern: "no standing grant covers")
+    && unknown != outside
+}
+
+test fn a_refused_write_controller_names_the_row_that_refused() -> Bool {
+  let text = gunbc.host.network_install.network_install_boot_subject_cause_text(
+    cause: gunbc.host.install_boot_subject.WriteControllerRefused {
+      subject: install_unit,
+      cause: gunbc.machine_intake.bmc_write_controller.ControllerRowIsAnotherHost {
+        host: install_unit,
+        row_host: gunbc.fleet.fleet_host_identity.operator_host_183527,
+      },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "is committed to ")
+    && std.algebra.string_contains(s: text, pattern: "refuses a boot-device write")
+}
+
+test fn two_unadmitted_boot_handoffs_are_reported_apart() -> Bool {
+  let unobserved = gunbc.host.network_install.network_install_boot_verdict(
+    outcome: gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted {
+      admission: gunbc.machine_intake.oob_boot_handoff.OobHandoffRouteUnobserved,
+    }
+  )
+  let unavailable = gunbc.host.network_install.network_install_boot_verdict(
+    outcome: gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted {
+      admission: gunbc.machine_intake.oob_boot_handoff.OobHandoffBootSourceOverrideUnavailable,
+    }
+  )
+  match unobserved {
+    gunbc.host.network_install.InstallBootWithheld { reason: first, readback: _ } => match unavailable {
+      gunbc.host.network_install.InstallBootWithheld { reason: second, readback: _ } =>
+        std.algebra.string_contains(s: first, pattern: "no boot-control route was observed")
+          && std.algebra.string_contains(s: second, pattern: "offers no boot-source override")
+          && first != second
+      gunbc.host.network_install.InstallBootProceeds { selected: _ } => false
+    }
+    gunbc.host.network_install.InstallBootProceeds { selected: _ } => false
+  }
+}
+
+test fn an_answer_refused_installer_view_reports_what_was_wrong_with_the_answer() -> Bool {
+  let mixed = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerPropertyStandsTwice {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        property: "ID_SERIAL" as std.types.NonEmptyStr,
+      },
+    }
+  )
+  let foreign = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerDeviceNameDiffers {
+        asked: "nvme0n1" as std.types.NonEmptyStr,
+        answered: "sdb" as std.types.NonEmptyStr,
+      },
+    }
+  )
+  std.algebra.string_contains(s: mixed, pattern: "states ID_SERIAL more than once")
+    && std.algebra.string_contains(s: foreign, pattern: "names DEVNAME sdb")
+    && std.algebra.string_contains(s: foreign, pattern: "nvme0n1")
+    && mixed != foreign
+}
+
+test fn an_answer_about_a_partition_names_the_device_and_the_type_it_found() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1p1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerDeviceTypeNotDisk {
+        device: "nvme0n1p1" as std.types.NonEmptyStr,
+        device_type: "partition",
+      },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "nvme0n1p1")
+    && std.algebra.string_contains(s: text, pattern: "describes DEVTYPE partition")
+    && std.algebra.string_contains(s: text, pattern: "not a whole disk")
+}
+
+test fn an_answer_without_a_device_type_says_a_whole_disk_cannot_be_shown() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerDeviceTypeMissing {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+      },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "records no DEVTYPE")
+    && std.algebra.string_contains(s: text, pattern: "whole disk")
+}
+
+test fn an_answer_with_the_version_line_among_the_properties_names_the_version() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerUdevVersionLineNotLast {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        version: "255.4-1ubuntu8.6",
+      },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "carries the udev package version 255.4-1ubuntu8.6")
+    && std.algebra.string_contains(s: text, pattern: "before the properties end")
+}
+
+test fn an_unusable_installer_id_model_names_the_spelling_it_rejected() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewIdModelUnusable {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      stated: "WDC%SDBQNTY",
+      cause: extdeps.storage.device_identification.DeviceIdentificationCharacterOutsideTheRepertoire,
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "WDC%SDBQNTY")
+    && std.algebra.string_contains(s: text, pattern: "cannot be used in a match")
+    && std.algebra.string_contains(s: text, pattern: "character outside the device repertoire")
+}
+
+test fn a_receipt_of_a_target_without_a_reported_model_prints_that_it_was_not_reported() -> Bool {
+  let receipt = withheld_boot_receipt(readback: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override)
+  let lines = gunbc.host.network_install.network_install_receipt_lines(receipt: receipt)
+  let with_model = gunbc.host.network_install.network_install_receipt_lines(receipt: gunbc.host.network_install.NetworkInstallRunReceipt {
+    host: install_unit,
+    serial: expected_serial,
+    model: gunbc.host.network_install.TargetModelReported { model: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    decided_at: 1793300001000,
+    binding_path: "srv15_host_nic_mac",
+    boot_issued: false,
+    boot_readback: "no override",
+    install_read_back: false,
+    install_evidence: "none",
+    binding_withdrawn: true,
+    completion_recorded: false,
+    refused: true,
+    refusal: "boot withheld by the controller",
+  })
+  std.algebra.length(xs: filter(lines, line => line == "target_model=<not reported>")) == 1
+    && std.algebra.length(xs: filter(lines, line => std.algebra.string_contains(s: line, pattern: "serial-only pin"))) == 0
+    && std.algebra.length(xs: filter(with_model, line => line == "target_model=WD Green SN350 1TB 2G0C")) == 1
+}
+
+test fn a_refused_receipt_prints_that_no_model_is_recorded_because_the_install_was_refused() -> Bool {
+  let lines = gunbc.host.network_install.network_install_receipt_lines(
+    receipt: gunbc.host.network_install.network_install_refused_receipt(
+      host: install_unit,
+      serial: expected_serial,
+      decided_at: 1793300001000,
+      refusal: "the target disk is not the one this run dispatched",
+    )
+  )
+  std.algebra.length(xs: filter(lines, line => line == "target_model=<not recorded, the install was refused>")) == 1
+    && std.algebra.length(xs: filter(lines, line => line == "target_model=<not reported>")) == 0
 }

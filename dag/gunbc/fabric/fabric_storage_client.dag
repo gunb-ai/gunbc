@@ -22,10 +22,10 @@ type ServedReply
   = ServedAnswered { body: String }
   | ServedFault { fault: std.fabric_storage.FabricStorageFault }
 
-fn served_reply_from(exit_code: Int, stdout: String, stderr: String) -> ServedReply {
+fn served_reply_from(exit_code: Int, stdout: String) -> ServedReply {
   match extdeps.tools.curl.curl_exit_outcome(code: exit_code) {
     extdeps.tools.curl.CurlTransferCompleted => served_reply_from_status(stdout: stdout)
-    other => ServedFault { fault: std.fabric_storage.FabricStoreUnreachable { detail: join([extdeps.tools.curl.curl_exit_outcome_name(outcome: other), ": ", stderr], "") as std.types.NonEmptyStr } }
+    other => gunbc.fabric.fabric_storage_client.ServedFault { fault: std.fabric_storage.FabricStoreUnreachable { detail: extdeps.tools.curl.curl_exit_outcome_name(outcome: other) as std.types.NonEmptyStr } }
   }
 }
 
@@ -36,7 +36,12 @@ fn served_reply_from_status(stdout: String) -> ServedReply {
     extdeps.tools.curl.CurlWroteNoHttpStatus { cause: c } => ServedFault { fault: std.fabric_storage.FabricReplyUndecodable { detail: c } }
     extdeps.tools.curl.CurlWroteHttpStatus { status: st } =>
       if (st as Int) == 200 { ServedAnswered { body: body } }
-      else { ServedFault { fault: std.fabric_storage.FabricReplyUndecodable { detail: join(["HTTP ", to_string(st as Int), ": ", body], "") as std.types.NonEmptyStr } } }
+      else {
+        match gunbc.fabric.fabric_storage_protocol.fabric_door_client_word(status: st as Int, body: body) {
+          std.optional.Present { value: word } => gunbc.fabric.fabric_storage_client.ServedFault { fault: std.fabric_storage.FabricReplyUndecodable { detail: word as std.types.NonEmptyStr } }
+          std.optional.Absent => gunbc.fabric.fabric_storage_client.ServedFault { fault: std.fabric_storage.FabricReplyUndecodable { detail: join(["HTTP ", to_string(st as Int)], "") as std.types.NonEmptyStr } }
+        }
+      }
   }
 }
 
@@ -47,7 +52,7 @@ fn served_post_raw(endpoint: std.types.NonEmptyStr, operation: String, request: 
     connect_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_connect_bound),
     max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_request_bound),
   )
-  served_reply_from(exit_code: r.exit_code, stdout: r.body, stderr: r.stderr)
+  gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: r.exit_code, stdout: r.body)
 }
 
 fn door_post(socket: std.types.NonEmptyStr, route_prefix: std.types.NonEmptyStr, operation: String, request: String) -> ServedReply {
@@ -67,7 +72,7 @@ fn door_post_raw(socket: std.types.NonEmptyStr, route_prefix: std.types.NonEmpty
     connect_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_connect_bound),
     max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_request_bound),
   )
-  served_reply_from(exit_code: r.exit_code, stdout: r.body, stderr: r.stderr)
+  gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: r.exit_code, stdout: r.body)
 }
 
 fn expectation_request_words(expected: std.fabric_storage.FabricHeadExpectation) -> String {

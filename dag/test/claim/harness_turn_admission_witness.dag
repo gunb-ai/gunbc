@@ -282,3 +282,10 @@ test fn matching_buy_currency_is_admitted_and_a_mismatch_refuses() -> Bool {
   (selected_offer_key(sel: t_select_for_admission(admission: matched)) as String) == "offer-wait"
     && (selected_offer_key(sel: t_select_for_admission(admission: mismatched)) as String) == "none"
 }
+
+test fn both_turn_classes_enter_admission_by_their_own_objective() -> Bool {
+  let interactive = gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.InteractiveQualitySensitive)
+  let tolerant = gunbc.harness.harness_cli.harness_cli_admission(class: gunbc.serving.turn_admission.BatchQualityTolerant)
+  interactive.objective == product.fabric.demand.latency_sensitive_objective
+    && tolerant.objective == product.fabric.demand.debt_payoff_objective
+}

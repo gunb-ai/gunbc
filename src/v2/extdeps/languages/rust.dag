@@ -982,6 +982,7 @@ fn rust_add_block_close() -> std.types.List<v2.std.compilers.target_model.Concre
 
 data rust_produced_decl_render_rows: v2.std.compilers.target_model.ProducedDeclRenderRows = v2.std.compilers.target_model.ProducedDeclRenderRows {
   signature: [
+    v2.std.compilers.target_model.ProducedSignatureFixed { token_class: ^rust_token_kw_pub },
     v2.std.compilers.target_model.ProducedSignatureFixed { token_class: ^rust_token_kw_fn },
     v2.std.compilers.target_model.ProducedSignatureDeclName { token_class: ^rust_token_ident },
     v2.std.compilers.target_model.ProducedSignatureTypeParams {
@@ -1006,7 +1007,12 @@ data rust_produced_decl_render_rows: v2.std.compilers.target_model.ProducedDeclR
   type_ref_token_class: ^rust_token_ident,
   block_close: [v2.std.compilers.target_model.FixedToken { token_class: ^rust_token_rbrace }],
   block_evaluation_mode: v2.std.compilers.target_model.ValueProducing,
-  function_type_realizations: rust_function_type_realization_rows
+  function_type_realizations: rust_function_type_realization_rows,
+  host_seam_stop_body: [
+    v2.std.compilers.target_model.HostSeamStopFixedText { text: "panic!(\"" },
+    v2.std.compilers.target_model.HostSeamStopQualifiedPath,
+    v2.std.compilers.target_model.HostSeamStopFixedText { text: " has no realization in this target\")" }
+  ]
 }
 
 data rust_fn_trait_sugar: v2.std.compilers.target_model.FunctionTypeSugarRows = v2.std.compilers.target_model.FunctionTypeSugarRows {
@@ -1657,7 +1663,7 @@ fn rust_target_model_bundle_core() -> v2.std.node.Node {
 }
 
 fn rust_visibility_public_lex_rule() -> v2.std.compilers.lexing.LexRule {
-  rust_lex_rule(token_class: ^rust_token_kw_pub, text: "pub ")
+  v2.extdeps.languages.rust.rust_lex_rule(token_class: ^rust_token_kw_pub, text: extdeps.languages.rust.emit.rust_visibility)
 }
 
 fn rust_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
@@ -1673,15 +1679,8 @@ fn rust_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
   let ms = std.algebra.map_insert(mc, ^rust_target_atom_type_spelling_string, "String")
   let m3 = std.algebra.map_insert(ms, ^rust_collection_surface_btree_set, "std::collections::BTreeSet")
   let m4 = std.algebra.map_insert(m3, ^rust_collection_surface_hash_set, "std::collections::HashSet")
-  let m5 = std.algebra.map_insert(m4, ^rust_collection_surface_vec, "Vec")
+  let m5 = std.algebra.map_insert(m4, ^rust_collection_surface_vec, extdeps.languages.rust.emit.rust_sequence_buffer(demand: extdeps.languages.rust.emit.RustSequenceValue))
   std.algebra.map_insert(m5, ^target_collection_set_carrier, "Set")
-}
-
-fn rust_production_lex_rules_with(extra: std.types.List<v2.std.compilers.lexing.LexRule>) -> v2.std.compilers.lexing.LexRuleSet {
-  v2.std.compilers.lexing.LexRuleSet {
-    rules: std.algebra.list_append(left: rust_production_lex_rules().rules, right: extra),
-    modes: []
-  }
 }
 
 fn rust_emit_host_runtime_primitive_type_node() -> v2.std.node.Node {
@@ -1952,7 +1951,10 @@ fn rust_staging_lex_rules() -> v2.std.compilers.lexing.LexRuleSet {
   v2.std.compilers.lexing.LexRuleSet {
     rules: std.algebra.list_append(
       left: rust_fn_add_lex_rules().rules,
-      right: rust_staging_match_additional_lex_rules()
+      right: std.algebra.list_append(
+        left: v2.extdeps.languages.rust.rust_staging_match_additional_lex_rules(),
+        right: [v2.extdeps.languages.rust.rust_visibility_public_lex_rule()]
+      )
     ),
     modes: []
   }
@@ -2022,7 +2024,10 @@ fn rust_production_lex_rules() -> v2.std.compilers.lexing.LexRuleSet {
         left: rust_fn_add_lex_rules().rules,
         right: rust_value_expression_family_lex_rules()
       ),
-      right: rust_match_form_lex_rules()
+      right: std.algebra.list_append(
+        left: v2.extdeps.languages.rust.rust_match_form_lex_rules(),
+        right: [v2.extdeps.languages.rust.rust_visibility_public_lex_rule()]
+      )
     ),
     modes: []
   }
@@ -2219,6 +2224,39 @@ fn rust_decl_shared_field_productions() -> std.types.List<v2.std.grammar.FormalP
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_field_list),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_rbrace)
       ]
+    ),
+    v2.std.grammar.grammar_formal_production(
+      lhs: ^rust_decl_pub_field,
+      rhs: [
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_pub),
+        v2.std.grammar.grammar_formal_terminal_free(identity: ^rust_token_ident),
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_colon),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_type_expr)
+      ]
+    ),
+    v2.std.grammar.grammar_formal_production(
+      lhs: ^rust_decl_pub_field_list,
+      rhs: [
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field_list_suffix)
+      ]
+    ),
+    v2.std.grammar.grammar_formal_production(
+      lhs: ^rust_decl_pub_field_list_suffix,
+      rhs: [
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_comma),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field_list_suffix)
+      ]
+    ),
+    v2.std.grammar.grammar_formal_production(lhs: ^rust_decl_pub_field_list_suffix, rhs: []),
+    v2.std.grammar.grammar_formal_production(
+      lhs: ^rust_decl_pub_field_block,
+      rhs: [
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_lbrace),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field_list),
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_rbrace)
+      ]
     )
   ]
 }
@@ -2300,6 +2338,7 @@ fn rust_enum_general_decl_top_productions() -> std.types.List<v2.std.grammar.For
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_header_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_import_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_derive_attr),
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_pub),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_enum),
         v2.std.grammar.grammar_formal_terminal_free(identity: ^rust_token_ident),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_variant_block)
@@ -2311,6 +2350,7 @@ fn rust_enum_general_decl_top_productions() -> std.types.List<v2.std.grammar.For
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_header_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_import_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_derive_attr),
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_pub),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_enum),
         v2.std.grammar.grammar_formal_terminal_free(identity: ^rust_token_ident),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_generic_params),
@@ -2359,6 +2399,7 @@ fn rust_decl_general_lex_rules() -> v2.std.compilers.lexing.LexRuleSet {
       rust_decl_derive_lex_rule(token_class: ^rust_token_derive_struct_copy, text: extdeps.languages.rust.emit.rust_struct_derives_copy),
       rust_decl_derive_lex_rule(token_class: ^rust_token_derive_enum, text: extdeps.languages.rust.emit.rust_enum_derives),
       rust_decl_derive_lex_rule(token_class: ^rust_token_derive_enum_copy, text: extdeps.languages.rust.emit.rust_enum_derives_copy),
+      v2.extdeps.languages.rust.rust_visibility_public_lex_rule(),
       rust_lex_rule(token_class: ^rust_token_kw_struct, text: "struct "),
       rust_lex_rule(token_class: ^rust_token_kw_enum, text: "enum "),
       rust_lex_rule(token_class: ^rust_token_generic_lt, text: "<"),
@@ -2410,7 +2451,8 @@ fn rust_semantic_decl_lex_rows() -> std.types.List<v2.std.node.Node> {
     v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_comma, text: ", "),
     v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_rbrace, text: " }"),
     v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_kw_impl, text: " impl "),
-    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_kw_pub_const, text: "pub const "),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_kw_pub_const, text: concat(extdeps.languages.rust.emit.rust_visibility, "const ")),
+    v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_kw_pub, text: extdeps.languages.rust.emit.rust_visibility),
     v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_str_ref_type, text: "&str"),
     v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_equals, text: " = "),
     v2.std.compilers.semantic_decl_emission.semantic_decl_lex_literal_row(token_class: ^rust_token_semicolon, text: ";"),
@@ -2440,6 +2482,29 @@ fn rust_semantic_decl_binding_spelling_rows() -> std.types.List<v2.std.node.Node
   ]
 }
 
+fn rust_string_literal_escape_pairs() -> std.types.List<v2.std.compilers.target_model.EmitSpellingEscape> {
+  v2.extdeps.languages.rust.spelling_escape_pairs_from(pairs: extdeps.languages.string_literal.cooked_string_literal_escape_pairs())
+}
+
+fn spelling_escape_pairs_from(pairs: std.types.List<extdeps.languages.string_literal.StringEscapePair>) -> std.types.List<v2.std.compilers.target_model.EmitSpellingEscape> {
+  match pairs {
+    std.algebra.Empty => std.algebra.Empty
+    std.algebra.Cons { head: h, tail: t } => std.algebra.Cons {
+      head: v2.std.compilers.target_model.EmitSpellingEscape { from: std.coercion.unicode_scalar_unfold(s: h.from), to: std.coercion.unicode_scalar_unfold(s: h.to) },
+      tail: v2.extdeps.languages.rust.spelling_escape_pairs_from(pairs: t)
+    }
+  }
+}
+
+fn rust_string_literal_emit_spelling_quote() -> v2.std.compilers.target_model.TokenClassEmitTransform {
+  v2.std.compilers.target_model.EmitSpellingQuote {
+    prefix: "",
+    open: "\"",
+    close: "\"",
+    escapes: v2.extdeps.languages.rust.rust_string_literal_escape_pairs()
+  }
+}
+
 fn rust_semantic_decl_serialize_profile_bundle_node() -> v2.std.node.Node {
   v2.std.compilers.semantic_decl_emission.semantic_decl_serialize_profile_bundle(
     lex_rows: rust_semantic_decl_lex_rows(),
@@ -2447,16 +2512,7 @@ fn rust_semantic_decl_serialize_profile_bundle_node() -> v2.std.node.Node {
     emit_transform_rows: [
       v2.std.compilers.semantic_decl_emission.TargetSemanticDeclEmitTransformRow {
         token_class: ^rust_token_str_lit,
-        transform: v2.std.compilers.target_model.EmitSpellingQuote {
-        prefix: "",
-        open: "\"",
-        close: "\"",
-          escapes: [
-            v2.std.compilers.target_model.EmitSpellingEscape { from: "\\", to: "\\\\" },
-            v2.std.compilers.target_model.EmitSpellingEscape { from: "\"", to: "\\\"" },
-            v2.std.compilers.target_model.EmitSpellingEscape { from: "\r", to: "\\r" }
-          ]
-        }
+        transform: v2.extdeps.languages.rust.rust_string_literal_emit_spelling_quote()
       }
     ]
   )
@@ -2585,9 +2641,10 @@ fn rust_struct_general_decl_top_productions() -> std.types.List<v2.std.grammar.F
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_header_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_import_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_derive_attr),
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_pub),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_struct),
         v2.std.grammar.grammar_formal_terminal_free(identity: ^rust_token_ident),
-        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_field_block)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field_block)
       ]
     ),
     v2.std.grammar.grammar_formal_production(
@@ -2596,9 +2653,10 @@ fn rust_struct_general_decl_top_productions() -> std.types.List<v2.std.grammar.F
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_header_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_import_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_derive_attr),
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_pub),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_struct),
         v2.std.grammar.grammar_formal_terminal_free(identity: ^rust_token_ident),
-        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_field_block),
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field_block),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_impl),
         v2.std.grammar.grammar_formal_terminal_free(identity: ^rust_token_ident),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_lbrace),
@@ -2639,10 +2697,11 @@ fn rust_struct_general_decl_top_productions() -> std.types.List<v2.std.grammar.F
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_header_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_import_list),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_derive_attr),
+        v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_pub),
         v2.std.grammar.grammar_formal_terminal(identity: ^rust_token_kw_struct),
         v2.std.grammar.grammar_formal_terminal_free(identity: ^rust_token_ident),
         v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_generic_params),
-        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_field_block)
+        v2.std.grammar.grammar_formal_nonterminal_occurrence(identity: ^rust_decl_pub_field_block)
       ]
     )
   ]
@@ -4342,7 +4401,7 @@ fn rust_sg2_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
   let m12b = std.algebra.map_insert(m12, ^target_carrier_use_site_verdict, "UseSiteVerdict")
   let m13 = std.algebra.map_insert(m12b, ^rust_collection_surface_btree_set, "std::collections::BTreeSet")
   let m14 = std.algebra.map_insert(m13, ^rust_collection_surface_hash_set, "std::collections::HashSet")
-  let m15 = std.algebra.map_insert(m14, ^rust_collection_surface_vec, "Vec")
+  let m15 = std.algebra.map_insert(m14, ^rust_collection_surface_vec, extdeps.languages.rust.emit.rust_sequence_buffer(demand: extdeps.languages.rust.emit.RustSequenceValue))
   let m16 = std.algebra.map_insert(m15, ^target_collection_set_carrier, "Set")
   let m18 = std.algebra.map_insert(m16, ^rust_target_atom_type_spelling_string, "String")
   let m19 = std.algebra.map_insert(m18, ^rust_sg_rc_ctor_rc_new, "Rc::new")

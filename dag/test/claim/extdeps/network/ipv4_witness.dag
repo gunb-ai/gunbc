@@ -1,0 +1,100 @@
+module test.claim.extdeps.network.ipv4_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn cidr(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4InterfaceAddress> {
+  match extdeps.network.ipv4.parse_ipv4_interface_address(text: text) {
+    extdeps.network.ipv4.Ipv4CidrParsed { value: v } => std.optional.Present { value: v }
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => std.optional.Absent
+  }
+}
+
+fn addr(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4Address> {
+  match extdeps.network.ipv4.parse_ipv4_address(text: text) {
+    extdeps.network.ipv4.Ipv4Parsed { address: a } => std.optional.Present { value: a }
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => std.optional.Absent
+  }
+}
+
+fn iv(text: String) -> std.optional.Optional<extdeps.network.ipv4.Ipv4Interval> {
+  match cidr(text: text) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: a } => std.optional.Present { value: extdeps.network.ipv4.ipv4_interval_of(a: a) }
+  }
+}
+
+test fn the_whole_space_is_the_interval_of_a_default_route() -> Bool {
+  match iv(text: "0.0.0.0/0") { std.optional.Absent => false  std.optional.Present { value: i } => i.start == 0 && i.end == 4294967295 }
+}
+
+test fn a_slash_24_covers_two_hundred_and_fifty_six_addresses() -> Bool {
+  match iv(text: "10.57.165.0/24") { std.optional.Absent => false  std.optional.Present { value: i } => i.start == 171549952 && i.end == 171550207 }
+}
+
+test fn a_slash_25_covers_the_upper_half_of_a_slash_24() -> Bool {
+  match iv(text: "10.57.165.128/25") { std.optional.Absent => false  std.optional.Present { value: i } => i.start == 171550080 && i.end == 171550207 }
+}
+
+test fn a_slash_31_covers_exactly_two_addresses() -> Bool {
+  match iv(text: "10.0.0.0/31") { std.optional.Absent => false  std.optional.Present { value: i } => i.start == 167772160 && i.end == 167772161 }
+}
+
+test fn a_slash_32_covers_exactly_one_address() -> Bool {
+  match iv(text: "192.168.1.5/32") { std.optional.Absent => false  std.optional.Present { value: i } => i.start == 3232235781 && i.end == 3232235781 }
+}
+
+test fn the_host_interval_of_an_address_is_a_single_point() -> Bool {
+  match addr(text: "192.168.1.5") { std.optional.Absent => false  std.optional.Present { value: a } => {
+    let i = extdeps.network.ipv4.ipv4_host_interval(a: a)
+    i.start == 3232235781 && i.end == 3232235781
+  } }
+}
+
+test fn a_spanning_interval_overlaps_a_narrow_one_both_ways() -> Bool {
+  match extdeps.network.ipv4.ipv4_interval(start: 171507712, end: 171612415) { std.optional.Absent => false  std.optional.Present { value: wide } =>
+    match iv(text: "10.57.165.0/24") { std.optional.Absent => false  std.optional.Present { value: narrow } =>
+      extdeps.network.ipv4.ipv4_intervals_overlap(a: wide, b: narrow) && extdeps.network.ipv4.ipv4_intervals_overlap(a: narrow, b: wide)
+    } }
+}
+
+test fn two_disjoint_intervals_do_not_overlap() -> Bool {
+  match iv(text: "10.57.165.0/24") { std.optional.Absent => false  std.optional.Present { value: a } =>
+    match iv(text: "10.57.166.0/24") { std.optional.Absent => false  std.optional.Present { value: b } =>
+      !extdeps.network.ipv4.ipv4_intervals_overlap(a: a, b: b)
+    } }
+}
+
+test fn containment_holds_only_from_the_wider_interval() -> Bool {
+  match iv(text: "10.57.165.0/24") { std.optional.Absent => false  std.optional.Present { value: wide } =>
+    match iv(text: "10.57.165.128/25") { std.optional.Absent => false  std.optional.Present { value: narrow } =>
+      extdeps.network.ipv4.ipv4_interval_contains(outer: wide, inner: narrow) && !extdeps.network.ipv4.ipv4_interval_contains(outer: narrow, inner: wide)
+    } }
+}
+
+test fn containment_needs_both_ends_inside_not_a_mere_overlap() -> Bool {
+  match iv(text: "10.57.165.0/24") { std.optional.Absent => false  std.optional.Present { value: outer } =>
+    match extdeps.network.ipv4.ipv4_interval(start: 171507712, end: 171612415) { std.optional.Absent => false  std.optional.Present { value: spanning } =>
+      !extdeps.network.ipv4.ipv4_interval_contains(outer: outer, inner: spanning)
+    } }
+}
+
+test fn the_checked_constructor_accepts_a_whole_space_interval() -> Bool {
+  match extdeps.network.ipv4.ipv4_interval(start: 0, end: 4294967295) { std.optional.Absent => false  std.optional.Present { value: i } => i.start == 0 && i.end == 4294967295 }
+}
+
+test fn the_checked_constructor_refuses_a_reversed_interval() -> Bool {
+  match extdeps.network.ipv4.ipv4_interval(start: 100, end: 99) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+test fn the_checked_constructor_refuses_an_out_of_range_end() -> Bool {
+  match extdeps.network.ipv4.ipv4_interval(start: 0, end: 4294967296) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+test fn the_checked_constructor_refuses_an_out_of_range_start() -> Bool {
+  match extdeps.network.ipv4.ipv4_interval(start: 4294967296, end: 4294967296) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}
+
+test fn the_checked_constructor_refuses_a_negative_start() -> Bool {
+  match extdeps.network.ipv4.ipv4_interval(start: 0 - 1, end: 10) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+}

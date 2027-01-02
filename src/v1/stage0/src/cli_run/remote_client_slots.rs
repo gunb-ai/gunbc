@@ -48,7 +48,6 @@ use crate::remote_client_admission_generated::{
 };
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub(crate) const SLOT_DIR_ENV: &str = "GUNBC_REMOTE_CLIENT_SLOT_DIR";
@@ -336,13 +335,6 @@ fn take_units(dir: &Path, budget: u64, n: u64) -> std::io::Result<Vec<File>> {
 
 fn mib(units: u64) -> u128 {
     u128::from(units) * u128::from(REMOTE_CLIENT_MEMORY_UNIT_KIB) / 1024
-}
-
-fn now_nanos() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
 }
 
 /// Block until `charge` holds the footprint of `mode`, against a budget of `budget` units in `dir`.
@@ -685,7 +677,7 @@ pub fn run_bootstrap_dag_operation(
         }
     };
     let terminal = match super::run_named_function(&ctx, &qualified_declaration, &public_operands) {
-        Ok(value) => super::classify_exit(&value, &ctx),
+        Ok(value) => super::classify_exit(&value),
         Err(super::NamedFunctionRefusal::FunctionAbsent) => {
             std::mem::forget(ctx);
             std::mem::forget(graph);
@@ -983,6 +975,11 @@ fn check_remote_identity() -> Result<(), RemoteClientUnavailable> {
     Ok(())
 }
 
+/// One invocation's operands cross into the client as one `targets` argument joined by this line
+/// break (`gunbc.compute.remote_build_client` `remote_build_operator_cli_target_separator`); the
+/// client splits them and decides what they mean for the operation.
+pub(super) const REMOTE_TARGET_SEPARATOR: &str = "\n";
+
 /// A cold binary slice binds the process to its export directory. Resolve it once, and hold its
 /// one memory charge until the last operand has finished.
 pub(super) fn try_remote_dag_operations<'a>(
@@ -1102,13 +1099,13 @@ fn send_remote_operand(
     ctx: &crate::v1_interpreter::InterpContext,
     declaration: &str,
     operation: &str,
-    target: &str,
+    targets: &str,
     host: &str,
     receipt_path: &Path,
 ) -> Result<i32, RemoteClientUnavailable> {
     let operands = [
         ("operation".to_string(), operation.to_string()),
-        ("target".to_string(), target.to_string()),
+        ("targets".to_string(), targets.to_string()),
         ("identity_file".to_string(), String::new()),
         ("host".to_string(), host.to_string()),
         ("isolation".to_string(), String::new()),
@@ -1130,18 +1127,15 @@ fn send_remote_operand(
             println!();
         }
     }
-    match super::classify_exit(&value, ctx) {
-        super::ExitClass::Success => Ok(0),
-        super::ExitClass::Failure { code, reason } => {
-            if let Some(text) = reason.filter(|text| !text.is_empty()) {
-                eprintln!("{text}");
-            }
-            Ok(crate::std_process::failure_exit_status(code.into()) as i32)
-        }
-        super::ExitClass::NotProcessExit { type_name } => {
-            Err(RemoteClientUnavailable::ClientNotProcessExit { type_name })
-        }
+    let terminal = super::classify_exit(&value);
+    if let super::ExitClass::NotProcessExit { type_name } = terminal {
+        return Err(RemoteClientUnavailable::ClientNotProcessExit { type_name });
     }
+    let (status, reason) = super::exit_status_for_class(terminal, declaration);
+    if let Some(text) = reason.filter(|text| !text.is_empty()) {
+        eprintln!("{text}");
+    }
+    Ok(status)
 }
 
 #[cfg(test)]
@@ -1216,8 +1210,8 @@ mod bootstrap_operation_launcher_tests {
 
     #[test]
     fn concurrent_threads_receive_distinct_paths_and_each_path_carries_process_identity() {
-        let root =
-            std::env::temp_dir().join(format!("gunbc-bootstrap-path-test-{}", std::process::id()));
+        let dir = crate::cli_run::test_directory();
+        let root = dir.join("receipts");
         let root_text = root.to_string_lossy().into_owned();
         let left = std::thread::spawn({
             let root_text = root_text.clone();
@@ -1241,7 +1235,6 @@ mod bootstrap_operation_launcher_tests {
             left.with_extension("artifact"),
             right.with_extension("artifact")
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1265,23 +1258,13 @@ mod bootstrap_operation_launcher_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli_run::{test_directory, PrivateProbeRoot};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
 
     const CHEAP: RemoteClientLoadMode = RemoteClientLoadMode::StoredProgramLoad;
     const EXPENSIVE: RemoteClientLoadMode = RemoteClientLoadMode::InProcessResolve;
 
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!(
-            "gunbc-memory-admission-test-{name}-{}-{}",
-            std::process::id(),
-            now_nanos()
-        ));
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    /// A host with plenty of memory above its headroom: only the budget can bind.
     fn roomy() -> Result<HostMemory, String> {
         Ok(HostMemory {
             installed_kib: 1 << 40,
@@ -1355,7 +1338,7 @@ mod tests {
 
     #[test]
     fn under_the_budget_n_cheap_clients_are_admitted_at_once() {
-        let d = scratch("cheap");
+        let d = test_directory();
         let n = 4;
         let budget = n * CHEAP.footprint_units();
         let waiters: Vec<Waiter> = (0..n)
@@ -1379,7 +1362,7 @@ mod tests {
 
     #[test]
     fn an_expensive_client_waits_while_the_budget_is_short_and_a_released_charge_admits_it() {
-        let d = scratch("expensive");
+        let d = test_directory();
         let budget = CHEAP.footprint_units() + EXPENSIVE.footprint_units() - 1;
         let cheap = now_charge(&d, CHEAP, budget);
         let expensive = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
@@ -1400,10 +1383,10 @@ mod tests {
 
     #[test]
     fn a_request_over_the_whole_budget_refuses_and_holds_no_waiter_behind_it() {
-        let d = scratch("over");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units() - 1;
         let (tx, rx) = mpsc::channel();
-        let dir = d.clone();
+        let dir = d.to_path_buf();
         std::thread::spawn(move || {
             let _ = tx.send(charge(
                 &dir,
@@ -1437,7 +1420,7 @@ mod tests {
 
     #[test]
     fn an_older_expensive_waiter_is_not_starved_by_younger_cheap_ones() {
-        let d = scratch("fifo");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units();
         let first = now_charge(&d, CHEAP, budget);
         let expensive = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
@@ -1458,7 +1441,7 @@ mod tests {
 
     #[test]
     fn waiters_are_admitted_in_the_order_they_arrived() {
-        let d = scratch("order");
+        let d = test_directory();
         let budget = CHEAP.footprint_units();
         let mut holder = now_charge(&d, CHEAP, budget);
         let waiters: Vec<Waiter> = (0..3)
@@ -1487,7 +1470,7 @@ mod tests {
 
     #[test]
     fn an_older_waiter_held_by_the_headroom_is_not_overtaken_by_a_younger_one() {
-        let d = scratch("headroom-order");
+        let d = test_directory();
         let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
         let headroom =
             crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
@@ -1521,32 +1504,6 @@ mod tests {
         drop(younger);
     }
 
-    /// Run `body` in a child of this test binary, so the process-wide workspace-root binding it
-    /// makes is that child's alone.
-    fn in_child_process(test: &str, body: impl FnOnce()) {
-        const CHILD: &str = "GUNBC_REMOTE_CLIENT_SLOTS_TEST_CHILD";
-        if std::env::var_os(CHILD).is_some() {
-            body();
-            return;
-        }
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([test, "--exact", "--nocapture", "--test-threads=1"])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "the child running {test} failed:\n{}\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(
-            String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed"),
-            "the child must run {test} itself, not match nothing and pass:\n{}",
-            String::from_utf8_lossy(&out.stdout)
-        );
-    }
-
     fn git(repo: &Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
             .arg("-C")
@@ -1569,11 +1526,11 @@ mod tests {
     /// A one-module repository whose entry reads a `data` row, so an evaluation leaves a cached row
     /// behind it.
     fn one_module_slice() -> (
-        PathBuf,
+        PrivateProbeRoot,
         super::super::resolved_program_store::BinarySourceSlice,
     ) {
         use super::super::resolved_program_store::{BinarySourceRevision, BinarySourceSlice};
-        let repo = scratch("slice-repo");
+        let repo = test_directory();
         git(&repo, &["init", "-q"]);
         std::fs::create_dir_all(repo.join("dag")).unwrap();
         std::fs::write(
@@ -1604,77 +1561,77 @@ mod tests {
 
     #[test]
     fn a_later_operand_refused_leaves_no_charge_and_no_operand_sees_anothers_state() {
-        in_child_process(
-            "cli_run::remote_client_slots::tests::a_later_operand_refused_leaves_no_charge_and_no_operand_sees_anothers_state",
-            || {
-                let d = scratch("batch");
-                let site = scratch_site(&d);
-                let (repo, slice) = one_module_slice();
-                let targets: Vec<String> = ["first", "second", "third"]
-                    .iter()
-                    .map(|t| t.to_string())
-                    .collect();
-                let mut seen: Vec<(String, usize, u64)> = Vec::new();
-                let mut loads = 0;
-                let answer = run_charged_batch(
-                    &targets,
-                    &site,
-                    CHEAP,
-                    |before_resolve| {
-                        loads += 1;
-                        let (graph, ctx, _) = super::super::load_entry_from_binary_slice(
-                            &repo,
-                            &slice,
-                            &["dag".to_string()],
-                            "dag/carried.dag",
-                            &["carried.main".to_string()],
-                            crate::v1_interpreter::ExecutionMode::Hermetic,
-                            None,
-                            before_resolve,
-                        )
-                        .map_err(|cause| RemoteClientUnavailable::ClientLoadRefused {
+        crate::cli_run::in_fresh_process(|| {
+            let d = test_directory();
+            let site = scratch_site(&d);
+            let (repo, slice) = one_module_slice();
+            let targets: Vec<String> = ["first", "second", "third"]
+                .iter()
+                .map(|t| t.to_string())
+                .collect();
+            let mut seen: Vec<(String, usize, u64)> = Vec::new();
+            let mut loads = 0;
+            let answer = run_charged_batch(
+                &targets,
+                &site,
+                CHEAP,
+                |before_resolve| {
+                    loads += 1;
+                    let (graph, ctx, _) = super::super::load_entry_from_binary_slice(
+                        &repo,
+                        &slice,
+                        &["dag".to_string()],
+                        "dag/carried.dag",
+                        &["carried.main".to_string()],
+                        crate::v1_interpreter::ExecutionMode::Hermetic,
+                        None,
+                        before_resolve,
+                    )
+                    .map_err(|cause| {
+                        RemoteClientUnavailable::ClientLoadRefused {
                             detail: cause.to_string(),
-                        })?;
-                        std::mem::forget(graph);
-                        Ok(ctx)
-                    },
-                    || Ok(()),
-                    |ctx, target| {
-                        seen.push((
-                            target.to_string(),
-                            ctx.cached_data_rows(),
-                            charged_units(&d).unwrap(),
-                        ));
-                        super::super::run_named_function(ctx, "carried.main", &[]).map_err(
-                            |err| RemoteClientUnavailable::ClientRunRefused {
-                                detail: format!("{err:?}"),
-                            },
-                        )?;
-                        assert!(
-                            ctx.cached_data_rows() > 0,
-                            "the operand's evaluation cached the data row it read"
-                        );
-                        if target == "third" {
-                            Err(RemoteClientUnavailable::ClientRunRefused {
-                                detail: "refused at the third operand".to_string(),
-                            })
-                        } else {
-                            Ok(0)
                         }
-                    },
-                );
-                assert_eq!(
-                    answer,
-                    Err((
-                        "third",
+                    })?;
+                    std::mem::forget(graph);
+                    Ok(ctx)
+                },
+                || Ok(()),
+                |ctx, target| {
+                    seen.push((
+                        target.to_string(),
+                        ctx.cached_data_rows(),
+                        charged_units(&d).unwrap(),
+                    ));
+                    super::super::run_named_function(ctx, "carried.main", &[]).map_err(|err| {
                         RemoteClientUnavailable::ClientRunRefused {
-                            detail: "refused at the third operand".to_string()
+                            detail: format!("{err:?}"),
                         }
-                    ))
-                );
-                assert_eq!(loads, 1, "three operands are one load");
-                let resolve = EXPENSIVE.footprint_units();
-                assert_eq!(
+                    })?;
+                    assert!(
+                        ctx.cached_data_rows() > 0,
+                        "the operand's evaluation cached the data row it read"
+                    );
+                    if target == "third" {
+                        Err(RemoteClientUnavailable::ClientRunRefused {
+                            detail: "refused at the third operand".to_string(),
+                        })
+                    } else {
+                        Ok(0)
+                    }
+                },
+            );
+            assert_eq!(
+                answer,
+                Err((
+                    "third",
+                    RemoteClientUnavailable::ClientRunRefused {
+                        detail: "refused at the third operand".to_string()
+                    }
+                ))
+            );
+            assert_eq!(loads, 1, "three operands are one load");
+            let resolve = EXPENSIVE.footprint_units();
+            assert_eq!(
                     seen,
                     vec![
                         ("first".to_string(), 0, resolve),
@@ -1683,35 +1640,37 @@ mod tests {
                     ],
                     "each operand starts from no cached state, and the one load is charged once, as the resolve it was"
                 );
-                assert_eq!(
-                    charged_units(&d).unwrap(),
-                    0,
-                    "the refused request left no charge behind"
-                );
-                assert_eq!(older_live_waiters(&d, WaitPlace { ticket: u64::MAX }), Ok(0));
-                let refused_load = run_charged_batch(
-                    &targets,
-                    &site,
-                    CHEAP,
-                    |_| {
-                        Err(RemoteClientUnavailable::ClientLoadRefused {
-                            detail: "no program".to_string(),
-                        })
-                    },
-                    || Ok(()),
-                    |_, _| Ok(0),
-                );
-                assert!(matches!(
-                    refused_load,
-                    Err(("first", RemoteClientUnavailable::ClientLoadRefused { .. }))
-                ));
-                assert_eq!(
-                    charged_units(&d).unwrap(),
-                    0,
-                    "a refused load leaves no charge behind"
-                );
-            },
-        );
+            assert_eq!(
+                charged_units(&d).unwrap(),
+                0,
+                "the refused request left no charge behind"
+            );
+            assert_eq!(
+                older_live_waiters(&d, WaitPlace { ticket: u64::MAX }),
+                Ok(0)
+            );
+            let refused_load = run_charged_batch(
+                &targets,
+                &site,
+                CHEAP,
+                |_| {
+                    Err(RemoteClientUnavailable::ClientLoadRefused {
+                        detail: "no program".to_string(),
+                    })
+                },
+                || Ok(()),
+                |_, _| Ok(0),
+            );
+            assert!(matches!(
+                refused_load,
+                Err(("first", RemoteClientUnavailable::ClientLoadRefused { .. }))
+            ));
+            assert_eq!(
+                charged_units(&d).unwrap(),
+                0,
+                "a refused load leaves no charge behind"
+            );
+        });
     }
 
     fn load_refusal(asked: &mut u32, answer: Result<(), String>) -> String {
@@ -1724,7 +1683,7 @@ mod tests {
             roots: vec![("dag".to_string(), zero)],
             closure: "fixture".to_string(),
         };
-        let repo = scratch("no-repo");
+        let repo = test_directory();
         let loaded = super::super::load_entry_from_binary_slice(
             &repo,
             &slice,
@@ -1764,7 +1723,7 @@ mod tests {
 
     #[test]
     fn a_charge_that_covers_a_later_label_is_reused_and_a_larger_one_extends_it() {
-        let d = scratch("labels");
+        let d = test_directory();
         let budget = 4 * EXPENSIVE.footprint_units();
         let first = now_charge(&d, CHEAP, budget);
         let again = charge(&d, first, CHEAP, budget, &roomy, "t", |_| {}).unwrap();
@@ -1785,7 +1744,7 @@ mod tests {
 
     #[test]
     fn clients_upgrading_a_full_budget_to_resolves_do_not_deadlock() {
-        let d = scratch("upgrade");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units();
         assert_eq!(
             budget,
@@ -1796,7 +1755,7 @@ mod tests {
         let younger = now_charge(&d, CHEAP, budget);
         let upgrade = |held: ClientCharge| {
             let (tx, rx) = mpsc::channel();
-            let dir = d.clone();
+            let dir = d.to_path_buf();
             std::thread::spawn(move || {
                 let grown = charge(&dir, held, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
                 let _ = tx.send(grown);
@@ -1815,7 +1774,7 @@ mod tests {
 
     #[test]
     fn the_headroom_layer_holds_a_client_that_fits_the_budget() {
-        let d = scratch("headroom");
+        let d = test_directory();
         let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
         let headroom =
             crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
@@ -1855,7 +1814,7 @@ mod tests {
 
     #[test]
     fn a_waiting_marker_whose_holder_is_gone_is_not_counted() {
-        let d = scratch("wait");
+        let d = test_directory();
         let gone = WaitPlace { ticket: 1 };
         std::fs::write(d.join(wait_name(gone, 6)), b"").unwrap();
         let mine = WaitPlace { ticket: 9 };
@@ -1869,7 +1828,7 @@ mod tests {
 
     #[test]
     fn a_slot_count_clients_held_wait_file_is_not_a_waiter_ahead() {
-        let d = scratch("old-wait");
+        let d = test_directory();
         let old = open_lock(&d.join("wait-120-1798411698747165750.lock")).unwrap();
         old.try_lock().unwrap();
         assert_eq!(
@@ -1894,7 +1853,7 @@ mod tests {
             "ticket-0000000000000000012x-6.lock",
             "ticket-00000000000000000120.lock",
         ] {
-            let d = scratch("bad-ticket");
+            let d = test_directory();
             std::fs::write(d.join(bad), b"").unwrap();
             let refused = older_live_waiters(&d, WaitPlace { ticket: 121 })
                 .expect_err(&format!("{bad} must refuse, not be guessed"));
@@ -1959,7 +1918,7 @@ mod tests {
 
     #[test]
     fn a_younger_client_is_not_admitted_into_memory_an_older_waiter_is_waiting_for() {
-        let d = scratch("headroom-interleave");
+        let d = test_directory();
         let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
         let headroom =
             crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
@@ -1968,7 +1927,7 @@ mod tests {
         let c = CHEAP.footprint_units();
         // The host's available memory falls as admitted clients take their footprint.
         let free = Arc::new(AtomicU64::new(headroom + units(e - 1)));
-        let (reading, dir) = (Arc::clone(&free), d.clone());
+        let (reading, dir) = (Arc::clone(&free), d.to_path_buf());
         let memory: Arc<dyn Fn() -> Result<HostMemory, String> + Send + Sync> =
             Arc::new(move || {
                 Ok(HostMemory {
@@ -1997,13 +1956,13 @@ mod tests {
 
     #[test]
     fn a_growing_charge_keeps_its_units_until_it_holds_the_admission_lock() {
-        let d = scratch("grow-race");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units();
         let held = now_charge(&d, CHEAP, budget);
         let admit = open_lock(&d.join(ADMIT_LOCK)).unwrap();
         admit.lock().unwrap();
         let (tx, rx) = mpsc::channel();
-        let dir = d.clone();
+        let dir = d.to_path_buf();
         std::thread::spawn(move || {
             let grown = charge(&dir, held, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
             let _ = tx.send(grown);
@@ -2028,7 +1987,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_admission_directory_refuses_rather_than_counting_as_empty() {
-        let d = scratch("unreadable");
+        let d = test_directory();
         let not_a_dir = d.join("units");
         std::fs::write(&not_a_dir, b"").unwrap();
         for refused in [
@@ -2045,12 +2004,12 @@ mod tests {
 
     #[test]
     fn a_unit_or_ticket_that_cannot_be_opened_refuses_rather_than_being_skipped() {
-        let d = scratch("unopenable-unit");
+        let d = test_directory();
         let unit = unit_path(&d, 3);
         std::fs::create_dir(&unit).unwrap();
         let refused = charged_units(&d).expect_err("a unit that cannot be opened is not free");
         assert!(refused.contains(&unit.display().to_string()), "{refused}");
-        let d = scratch("unopenable-ticket");
+        let d = test_directory();
         let ticket = d.join(wait_name(WaitPlace { ticket: 2 }, 6));
         std::fs::create_dir(&ticket).unwrap();
         let refused = older_live_waiters(&d, WaitPlace { ticket: 9 })

@@ -48,7 +48,7 @@ data population_unread_obligation: std.types.NonEmptyStr = "no pass on this host
 data ratio_unread_obligation: std.types.NonEmptyStr = "no serving pass on this host has reported prefix-cache hits and misses over a named interval; the ratio is the measurement that says whether the cache was adequate at all, and its absence is a read obligation rather than a fine" as std.types.NonEmptyStr
 
 data h11_pass_population_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "the four concurrent agents come from the serving pass whose printed counters the operator's report of 2026-11-21 relayed from this host; no launch record in either repository produced that pass, so the counters are the relay's and not an instrument's -- read the live units' ExecStart and the engine's own counters before quoting this as a read (gunbc.serving.serving_replica_profile::srv_strata_profile_unread)" as std.types.NonEmptyStr,
+  read_obligation: "the four concurrent agents come from the serving pass whose printed counters the operator's report of 2026-11-21 relayed from this host; no launch record in either repository produced that pass, so the counters are the relay's and not an instrument's -- read the live units' ExecStart and the engine's own counters before quoting this as a read (gunbc.serving.serving_replica_profile::planned_card_profile)" as std.types.NonEmptyStr,
 }
 
 data h11_pass_ratio_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
@@ -145,27 +145,24 @@ fn host_first_engine_memory(host: product.host_identity.HostIdentity) -> std.opt
   }
 }
 
-fn per_card_configuration(host: product.host_identity.HostIdentity, id: String, figures: gunbc.serving.serving_replica_profile.ReplicaFigures) -> ReplicaConfiguration {
+fn per_card_configuration(plan: gunbc.serving.serving_layout.CardPlan, figures: gunbc.serving.serving_replica_profile.ReplicaFigures) -> ReplicaConfiguration {
+  let replicas = gunbc.serving.serving_replica_profile.plan_profiles(plan: plan)
   ReplicaConfiguration {
-    host: host,
-    id: id as std.types.NonEmptyStr,
-    label: "one Qwen4-35B-A3B Compact replica per RTX 2000 Ada card, weights and KV on the card" as std.types.NonEmptyStr,
-    description: "Independent strata-q4-lite replicas, one per card and one slot each, with no host conversation cache and no expert tier in host RAM (STRATA_Q4_NO_PACK=1 keeps the KV on the card at the fleet context)" as std.types.NonEmptyStr,
-    replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: host),
-    replica_count: gunbc.serving.serving_replica_profile.replicas_on_host(host: host).length(),
+    host: plan.grant.host,
+    id: join([gunbc.serving.serving_deployment.machine_names(m: plan.machine).deployment as String, "-", gunbc.serving.served_layers.served_weights_wire(weights: plan.setup.serves.weights), "-per-card"], "") as std.types.NonEmptyStr,
+    label: join(["one ", plan.setup.model as String, " replica per ", plan.class.name as String, " card, weights and conversation memory on the card"], "") as std.types.NonEmptyStr,
+    description: "Independent strata-q4-lite replicas, one per card, with no host conversation cache and no expert tier in host RAM (STRATA_Q4_NO_PACK=1 keeps the KV on the card at the fleet context)" as std.types.NonEmptyStr,
+    replicas: replicas,
+    replica_count: replicas.length(),
     warm_ladder: [] as std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>,
     expert_artifact: std.optional.Absent,
-    engine_memory: host_first_engine_memory(host: host),
+    engine_memory: first(flat_map(replicas, r => match r.engine_memory { std.optional.Present { value: m } => [m], std.optional.Absent => [] })),
     figures: figures,
     concurrent_agents: PopulationUnread { obligation: population_unread_obligation },
     prefix_cache_ratio: RatioUnread { obligation: ratio_unread_obligation },
     provenance: "composed from the host's own rows: its per-card roster rows, the card class profile they are laid out under, and the engine memory the layout derives" as std.types.NonEmptyStr,
   }
 }
-
-data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: "srv3-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv3_qwen4_card_figures)
-
-data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "srv4-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv4_qwen4_card_figures)
 
 data h11_four_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
   host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
@@ -199,15 +196,13 @@ data h11_two_engines_configuration: ReplicaConfiguration = ReplicaConfiguration 
   provenance: "never served on two engines; composed from h11's own engine rows with half of them running" as std.types.NonEmptyStr,
 }
 
-data replica_configuration_field: std.types.List<ReplicaConfiguration> = [
+data replica_configuration_field: std.types.List<ReplicaConfiguration> = concat([
   srv1_pair_l1_l2_configuration,
   srv1_pair_l1_only_configuration,
   srv1_tp2_l1_l2_configuration,
-  srv3_per_card_configuration,
-  srv4_per_card_configuration,
   h11_four_engines_configuration,
   h11_two_engines_configuration,
-]
+], map(gunbc.serving.serving_layout.card_plans, p => per_card_configuration(plan: p, figures: gunbc.serving.serving_replica_profile.benchmarked_figures(setup: p.setup))))
 
 fn host_configurations(host: product.host_identity.HostIdentity) -> std.types.List<ReplicaConfiguration> {
   filter(replica_configuration_field, c => product.host_identity.host_identity_eq(a: c.host, b: host))

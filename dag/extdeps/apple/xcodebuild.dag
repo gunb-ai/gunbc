@@ -1,0 +1,30 @@
+module extdeps.apple.xcodebuild
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "developer.apple.com/documentation/xcode/running-tests-and-interpreting-results"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.apple.xcodebuild",
+      decl_name: "xcodebuild_simulator_test_command",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn xcodebuild_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "xcodebuild")
+
+fn xcodebuild_simulator_test_command(project_path: String, scheme: String, simulator_udid: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: xcodebuild_program(),
+    arguments: ["test", "-project", project_path, "-scheme", scheme, "-destination", concat("platform=iOS Simulator,id=", simulator_udid)]
+  )
+}

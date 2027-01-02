@@ -1,123 +1,86 @@
-// THE FIXTURE-BOUNDARY RED FOR THE INGESTION-TIME DECLARATION INDEX.
-//
-// gunbc.design_argument::guarantee_ladder asks BEFORE the check is written whether the forbidden state is authorable
-// anywhere the check can run, and says the FIXTURE boundary decides it, not the CORPUS
-// boundary. That is why this file exists. On the live tree all three arms are green: every
-// top-level lens carries `construction_justification`, every import member resolves, every
-// in-namespace citation resolves. A check green over the corpus with no authorable red would
-// be a decoration — permanently green, carrying no information, worse than absent because
-// cited as coverage.
-//
-// It is not one; this file is the receipt. `run_dag_parse_sweep` takes a directory of
-// AUTHORED SOURCE, so a fixture hands the index any module text and reads back a typed,
-// located refusal. Every arm plants its own violation and requires the exact refusal, beside
-// a positive control that must stay clean.
-//
-// THE ONE PREMISE THAT IS MEASURED RATHER THAN INFERRED: v1's own `MissingExport` covers Arm 1
-// only inside a COMPILE CLOSURE. `orphan_import_claim_is_refused_here_and_nowhere_else` holds
-// both directions: the same false claim in a module the resolver sees (v1 refuses; the index
-// agrees) and in a module no closure reaches (v1 is never asked, so silent; the index refuses
-// alone). Without both arms the exhibited cost would be an inference about the compiler, not
-// an observation.
+// Exercise gunbc.design_argument::guarantee_ladder at the fixture boundary.
+// A failing case needs a real indexed claim and a control the index accepts.
+// The compiler can report MissingExport only in a closure it resolves.
+// The index must find the same bad import even in an orphan module.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
+use v1_compiler::citation_site_roster_seed_projection_generated::CitationSiteRow;
 use v1_compiler::cli_run::declaration_index::{
-    citation_debt_findings_against, citation_debt_findings_named, cited_symbol_findings_against,
-    corpus_findings, index_findings, index_get, index_population,
-    next_rung_trigger_citation_findings_against, planted_control_findings_against,
-    DeclarationIndex, DeclarationIntegrityKind, ModuleDeclarationRecord,
+    corpus_findings, index_findings, index_get, index_population, DeclarationIndex,
+    DeclarationIntegrityFinding, DeclarationIntegrityKind, ModuleDeclarationRecord, RosterCheck,
 };
 use v1_compiler::cli_run::{
-    compile_dag_multi_module_fixture, run_dag_parse_sweep, MultiModuleCompileFixtureOutcome,
+    compile_dag_multi_module_fixture, local_emit_compile_probe_root, run_dag_parse_sweep,
+    MultiModuleCompileFixtureOutcome, PrivateProbeRoot,
 };
 
-/// A scratch tree of our own, cleaned on the way IN so a run is deterministic whatever the
-/// previous one left behind.
-fn scratch_root(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gunbc_decl_index_{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("probe_root")).expect("scratch tree");
-    dir
+fn author(tree: &PrivateProbeRoot, basename: &str, source: &str) {
+    std::fs::write(tree.path().join("probe_root").join(basename), source).expect("fixture source");
 }
 
-/// Author one `.dag` file into the fixture root.
-fn author(dir: &Path, basename: &str, source: &str) {
-    std::fs::write(dir.join("probe_root").join(basename), source).expect("fixture source");
-}
-
-/// The index's findings over an authored fixture tree. Panics on a parse refusal, because
-/// a fixture that does not parse is testing the parser rather than the index.
-fn findings_over(dir: &Path) -> Vec<(DeclarationIntegrityKind, String)> {
-    match run_dag_parse_sweep(dir, &["probe_root"]) {
-        Ok(sweep) => index_findings(&sweep.index)
-            .into_iter()
-            .map(|f| (f.kind, f.message))
-            .collect(),
-        Err(errors) => panic!("fixture must parse; sweep refused: {errors:?}"),
+// Keep a tree only when the test needs to add a file or compile a subset.
+fn fixture_tree(files: &[(&str, &str)]) -> PrivateProbeRoot {
+    let tree = local_emit_compile_probe_root().expect("private fixture tree");
+    std::fs::create_dir(tree.path().join("probe_root")).expect("fixture directory");
+    for &(name, source) in files {
+        author(&tree, name, source);
     }
+    tree
 }
 
-// ── PLANT WELL-FORMEDNESS: the precondition every planted red owes before its verdict ──
-//
-// WHY THESE EXIST — a finding, not tidiness. Two fixture defects in this file produced EXACTLY
-// the observation a broken guard produces:
-//
-//   wrong module header      -> import target absent -> claim SKIPPED  -> no finding
-//   single-variant coproduct -> parse question       -> not admitted   -> no finding
-//
-// A MALFORMED PLANT AND A BROKEN GUARD ARE INDISTINGUISHABLE AT THE ASSERTION. "No finding" is
-// a three-way ambiguity — fixture malformed, plant never reached, guard broken — and repair
-// pressure points at the production predicate, which is how a correct guard nearly got "fixed"
-// to satisfy a bad fixture: the design doc's not-applicable-versus-malformed conflation from the
-// fixture side; SKIPPED and ADMITTED differ and the assertion could not see it.
-//
-// Remedy: a positive control ON THE PLANT, asserted BEFORE the guard's verdict, so the guard's
-// answer is the only remaining variable.
+fn read_index(tree: &PrivateProbeRoot) -> DeclarationIndex {
+    run_dag_parse_sweep(tree.path(), &["probe_root"])
+        .expect("fixture must parse")
+        .index
+}
 
-/// The plant is in the index at the identity the fixture intended — i.e. it parsed AND
-/// declared the module path the rest of the test names.
+fn fixture_index(files: &[(&str, &str)]) -> DeclarationIndex {
+    read_index(&fixture_tree(files))
+}
+
+#[track_caller]
+fn only_finding(
+    mut issues: Vec<DeclarationIntegrityFinding>,
+    kind: DeclarationIntegrityKind,
+) -> DeclarationIntegrityFinding {
+    assert_eq!(
+        issues.len(),
+        1,
+        "expected one {kind:?} finding, got {issues:?}"
+    );
+    let finding = issues.pop().unwrap();
+    assert_eq!(finding.kind, kind, "{finding:?}");
+    finding
+}
+
+// A missing target or an unindexed citation can make an admission check
+// pass without ever asking the index to resolve the planted reference.
 fn plant<'a>(index: &'a DeclarationIndex, module_path: &str) -> &'a ModuleDeclarationRecord {
-    index_get(index, module_path).unwrap_or_else(|| {
-        panic!(
-            "PLANT MALFORMED: no module `{module_path}` in the index. The fixture did not \
-             parse, or its `module` header names something else — this is not a verdict \
-             about the guard."
-        )
-    })
+    index_get(index, module_path)
+        .unwrap_or_else(|| panic!("fixture did not index module {module_path}"))
 }
 
-/// The plant declares the name the fixture is about, so a later "resolves" is a real answer.
 fn plant_declares(index: &DeclarationIndex, module_path: &str, name: &str) {
     let record = plant(index, module_path);
     assert!(
         record.declared.contains(name) || record.variants.contains(name),
-        "PLANT MALFORMED: `{module_path}` was authored to declare `{name}` and the index does \
-         not see it (declared: {:?}, variants: {:?}) — not a verdict about the guard",
+        "fixture {module_path} did not declare {name}, got {:?} and {:?}",
         record.declared,
         record.variants
     );
 }
 
-/// The import claim REACHED the admit/refuse decision rather than being skipped because its
-/// target is absent from the index. This is the one that hid a fixture bug behind a zero.
 fn plant_import_target_resolves(index: &DeclarationIndex, importer: &str, target: &str) {
     let record = plant(index, importer);
     assert!(
         record.imports.iter().any(|c| c.target == target),
-        "PLANT MALFORMED: `{importer}` was authored to import from `{target}` and no such \
-         claim is indexed — not a verdict about the guard"
+        "fixture {importer} did not import {target}"
     );
-    assert!(
-        index_get(index, target).is_some(),
-        "PLANT NEVER REACHED: `{importer}` imports `{target}`, which is absent from the \
-         index, so the claim is SKIPPED rather than judged. A guard that never ran and a \
-         guard that found nothing are different states."
-    );
+    plant(index, target);
 }
 
-/// The citation is indexed at the identity the fixture intended.
 fn plant_cites(index: &DeclarationIndex, citer: &str, cited_module: &str, cited_decl: &str) {
     let record = plant(index, citer);
     assert!(
@@ -125,250 +88,143 @@ fn plant_cites(index: &DeclarationIndex, citer: &str, cited_module: &str, cited_
             .cited
             .iter()
             .any(|c| c.module_path == cited_module && c.decl_name == cited_decl),
-        "PLANT MALFORMED: `{citer}` was authored to cite `{cited_module}` `{cited_decl}` and \
-         the extractor did not index it (cited: {:?}) — not a verdict about the guard",
+        "fixture {citer} did not cite {cited_module} {cited_decl}, got {:?}",
         record.cited
     );
 }
 
-/// The authority module every fixture below imports from and cites into.
-const AUTHORITY: &str = "module probe.authority\n\ndata real_declaration: Bool = true\n";
+const AUTHORITY: (&str, &str) = (
+    "authority.dag",
+    "module probe.authority\n\ndata real_declaration: Bool = true\n",
+);
 
-// ARM 1 — import-member claim integrity, with its located refusal.
+fn import_index(authority: (&str, &str), target: &str, members: &str) -> DeclarationIndex {
+    let claimant=format!("module probe.claimant\n\nimport {target} {{ {members} }}\n\ndata claimant_present: Bool = true\n");
+    let index = fixture_index(&[authority, ("claimant.dag", &claimant)]);
+    plant_import_target_resolves(&index, "probe.claimant", target);
+    index
+}
+
+#[track_caller]
+fn check_absent_import(index: &DeclarationIndex, member: &str, target: &str) {
+    let finding = only_finding(
+        index_findings(index, &[]),
+        DeclarationIntegrityKind::ImportMemberAbsent,
+    );
+    assert_eq!(finding.rel_path, "probe_root/claimant.dag");
+    assert!(finding.offset.is_some(), "{finding:?}");
+    assert!(
+        finding.message.contains(&format!("`{member}`")) && finding.message.contains(target),
+        "{finding:?}"
+    );
+}
+
 #[test]
 fn import_member_absent_is_refused_and_located() {
-    let dir = scratch_root("import_member");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "claimant.dag",
-        "module probe.claimant\n\nimport probe.authority { no_such_declaration }\n\n\
-         data claimant_present: Bool = true\n",
-    );
-    let found = findings_over(&dir);
-    assert_eq!(
-        found.len(),
-        1,
-        "exactly the planted claim must refuse, got {found:?}"
-    );
-    assert_eq!(found[0].0, DeclarationIntegrityKind::ImportMemberAbsent);
-    assert!(
-        found[0].1.contains("no_such_declaration") && found[0].1.contains("probe.authority"),
-        "the refusal must name the member and the module it claimed it from: {}",
-        found[0].1
-    );
+    let index = import_index(AUTHORITY, "probe.authority", "no_such_declaration");
+    check_absent_import(&index, "no_such_declaration", "probe.authority");
 }
 
-// ARM 1's positive control: the SAME shape with a real member must stay clean, so the arm
-// is discriminating rather than allergic to imports.
 #[test]
 fn import_member_present_stays_clean() {
-    let dir = scratch_root("import_member_control");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "claimant.dag",
-        "module probe.claimant\n\nimport probe.authority { real_declaration }\n\n\
-         data claimant_present: Bool = true\n",
-    );
-    assert_eq!(findings_over(&dir), Vec::new());
+    let index = import_index(AUTHORITY, "probe.authority", "real_declaration");
+    assert!(index_findings(&index, &[]).is_empty());
 }
 
-// ARM 1's DECLARED HOLE, NARROWED TO `std.types`, HELD OPEN THERE AND HELD COUNTABLE.
-//
-// `v1.03_resolve` `get_exported_names` appends every `kernel_type_set` key to the export surface
-// of `std.types` alone (`module_exports_kernel_spellings`), the module that declares that set.
-// So `import std.types { Int }` is admitted though `std.types` declares no `Int`, and the index
-// must admit it too or refuse source the seed accepts. What the index MAY do is refuse to hide
-// it: the planted claim produces NO finding (the seed's rule, mirrored) and a count of exactly
-// one. A bare `continue` would satisfy the first assertion and zero the second — the
-// absorbing-fallback shape gunbc.design_argument::fail_closed names.
+// Only std.types admits an undeclared kernel name. Count each use of that
+// exception so a real export with the same name cannot inflate the count.
 #[test]
 fn kernel_named_import_member_is_admitted_but_counted() {
-    let dir = scratch_root("kernel_named");
-    author(
-        &dir,
-        "types.dag",
-        "module std.types\n\ndata real_declaration: Bool = true\n",
+    let index = import_index(
+        (
+            "types.dag",
+            "module std.types\n\ndata real_declaration: Bool = true\n",
+        ),
+        "std.types",
+        "Int",
     );
-    author(
-        &dir,
-        "claimant.dag",
-        "module probe.claimant\n\nimport std.types { Int }\n\n\
-         data claimant_present: Bool = true\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    // PRECONDITION: the claim reached the decision rather than being skipped as target-absent.
-    plant_import_target_resolves(&sweep.index, "probe.claimant", "std.types");
-    assert_eq!(
-        index_findings(&sweep.index)
-            .into_iter()
-            .map(|f| (f.kind, f.message))
-            .collect::<Vec<_>>(),
-        Vec::new(),
-        "the seed compiler admits a kernel-named member from std.types; the index must not \
-         refuse source the compiler accepts"
-    );
-    assert_eq!(
-        index_population(&sweep.index).import_members_kernel_named,
-        1,
-        "admitted is not the same as unobserved: the escape must be counted, or its \
-         frequency is zero by construction and the class never ranks for repair"
-    );
+    assert!(index_findings(&index, &[]).is_empty());
+    assert_eq!(index_population(&index).import_members_kernel_named, 1);
 }
 
-// THE RED THE NARROWING EXISTS FOR, on the corpus specimen. `std.logic` declares no `Bool` and
-// imports none; the seed now refuses `import std.logic { Bool }` with `MissingExport`, so the
-// index reports it as an ordinary absent member and does NOT count it as the kernel escape.
-// Before the narrowing this produced no finding and a count of one, and the Rust emitter turned
-// the admitted clause into `use crate::std_logic::Bool` (E0432).
 #[test]
 fn kernel_named_import_member_outside_std_types_is_refused() {
-    let dir = scratch_root("kernel_named_foreign");
-    author(
-        &dir,
-        "logic.dag",
-        "module std.logic\n\ntype Classical = True | False\n",
+    let index = import_index(
+        (
+            "logic.dag",
+            "module std.logic\n\ntype Classical = True | False\n",
+        ),
+        "std.logic",
+        "Bool",
     );
-    author(
-        &dir,
-        "claimant.dag",
-        "module probe.claimant\n\nimport std.logic { Bool }\n\n\
-         data claimant_present: Bool = true\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    plant_import_target_resolves(&sweep.index, "probe.claimant", "std.logic");
-    let found = index_findings(&sweep.index)
-        .into_iter()
-        .map(|f| (f.kind, f.message))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        found.len(),
-        1,
-        "exactly the planted claim must refuse, got {found:?}"
-    );
-    assert_eq!(found[0].0, DeclarationIntegrityKind::ImportMemberAbsent);
-    assert!(
-        found[0].1.contains("`Bool`") && found[0].1.contains("std.logic"),
-        "the refusal must name the member and the module it claimed it from: {}",
-        found[0].1
-    );
-    assert_eq!(
-        index_population(&sweep.index).import_members_kernel_named,
-        0,
-        "a refused member is not the kernel escape and must not be counted as one"
-    );
+    check_absent_import(&index, "Bool", "std.logic");
+    assert_eq!(index_population(&index).import_members_kernel_named, 0);
 }
 
-// THE POSITIVE CONTROL FOR THE COUNT ITSELF. A real member must not inflate it, or the
-// counter would be measuring imports rather than the escape.
 #[test]
 fn a_declared_member_does_not_count_as_kernel_named() {
-    let dir = scratch_root("kernel_named_control");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "claimant.dag",
-        "module probe.claimant\n\nimport probe.authority { real_declaration }\n\n\
-         data claimant_present: Bool = true\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    assert_eq!(
-        index_population(&sweep.index).import_members_kernel_named,
-        0
-    );
+    let index = import_index(AUTHORITY, "probe.authority", "real_declaration");
+    assert_eq!(index_population(&index).import_members_kernel_named, 0);
 }
 
-// KERNEL-NAMED AND DECLARED ARE INDEPENDENT AXES, AND THE COUNTER MUST SPLIT THEM.
-//
-// `kernel_type_set` has eight keys; over `std.types` FIVE are genuinely declared (`Bool`,
-// `Secret`, `Json`, `Unit`, `Bytes`) and THREE exist only as string keys of the map (`Int`,
-// `String`, `Float`). So `import std.types { Unit }` is TRUE and `import std.types { Int }` is
-// FALSE; a counter rendering them identically reports "this name appears in kernel_type_set",
-// which needs no census.
-//
-// The predicate splits them by ORDER — `!import_surface_has` before the kernel set — and this
-// test asserts it: one `std.types` that declares `Unit` for real and not `Int`, both imported,
-// and the counter must answer 1 not 2. Reversing the conjuncts turns this one red.
 #[test]
 fn kernel_named_counter_splits_declared_from_undeclared() {
-    let dir = scratch_root("kernel_named_split");
-    author(
-        &dir,
-        "types.dag",
-        "module std.types\n\ntype Unit = OnlyInhabitant | OtherInhabitant\n",
+    let index = import_index(
+        (
+            "types.dag",
+            "module std.types\n\ntype Unit = OnlyInhabitant | OtherInhabitant\n",
+        ),
+        "std.types",
+        "Unit, Int",
     );
-    author(
-        &dir,
-        "claimant.dag",
-        "module probe.claimant\n\nimport std.types { Unit, Int }\n\n\
-         data claimant_present: Bool = true\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    // PRECONDITION: the plant is well-formed and the claim REACHED the decision. Otherwise a
-    // wrong module header makes the claim target-absent, the counter reads 0, and the failure
-    // is indistinguishable from a broken predicate — which is what happened.
-    plant_declares(&sweep.index, "std.types", "Unit");
-    plant_import_target_resolves(&sweep.index, "probe.claimant", "std.types");
+    plant_declares(&index, "std.types", "Unit");
+    assert!(index_findings(&index, &[]).is_empty());
     assert_eq!(
-        index_findings(&sweep.index)
-            .into_iter()
-            .map(|f| (f.kind, f.message))
-            .collect::<Vec<_>>(),
-        Vec::new(),
-        "both members are admitted by the seed compiler; neither may be a finding"
-    );
-    assert_eq!(
-        index_population(&sweep.index).import_members_kernel_named,
+        index_population(&index).import_members_kernel_named,
         1,
-        "the TRUE claim of a `Unit` std.types really declares must not be counted as an \
-         escape; only the FALSE `Int` one is"
+        "only Int needs the exception"
     );
 }
 
-// THE DISCRIMINATING PAIR BEHIND THE EXHIBITED COST.
-//
-// Both modules make the identical false claim; they differ in whether any compile closure
-// reaches them — what v1's `MissingExport` is a function of, since `resolve_modules` sees only
-// the modules it is handed. The index is a function of what is AUTHORED, so it answers for both.
+// Only the compiled closure produces MissingExport. The index must judge the orphan too.
 #[test]
 fn orphan_import_claim_is_refused_here_and_nowhere_else() {
-    let dir = scratch_root("orphan");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "in_closure.dag",
-        "module probe.in_closure\n\nimport probe.authority { no_such_declaration }\n\n\
-         data in_closure_present: Bool = true\n",
-    );
-    author(
-        &dir,
-        "orphan.dag",
-        "module probe.orphan\n\nimport probe.authority { no_such_declaration }\n\n\
-         data orphan_present: Bool = true\n",
-    );
+    let tree = fixture_tree(&[
+        AUTHORITY,
+        (
+            "in_closure.dag",
+            "module probe.in_closure\n\nimport probe.authority { no_such_declaration }\n\n\
+             data in_closure_present: Bool = true\n",
+        ),
+        (
+            "orphan.dag",
+            "module probe.orphan\n\nimport probe.authority { no_such_declaration }\n\n\
+             data orphan_present: Bool = true\n",
+        ),
+    ]);
 
     // (a) The index answers for BOTH, because both are authored.
-    let found = findings_over(&dir);
+    let found = index_findings(&read_index(&tree), &[]);
     assert_eq!(found.len(), 2, "both claims must refuse, got {found:?}");
     assert!(found
         .iter()
-        .all(|(kind, _)| *kind == DeclarationIntegrityKind::ImportMemberAbsent));
+        .all(|f| f.kind == DeclarationIntegrityKind::ImportMemberAbsent));
     assert!(
-        found.iter().any(|(_, m)| m.contains("probe.orphan")),
+        found.iter().any(|f| f.message.contains("probe.orphan")),
         "the orphan's claim must be among them: {found:?}"
     );
 
     // (b) The compiler's own resolve answers ONLY for the closure it is handed — not a defect
     // in `MissingExport` but what a closure-scoped check IS, and why an unreached module's
     // claims are covered by nothing else in the repository.
-    let closure_diagnostics = missing_export_names(&dir, &["authority.dag", "in_closure.dag"]);
+    let closure_diagnostics =
+        missing_export_names(tree.path(), &["authority.dag", "in_closure.dag"]);
     assert_eq!(
         closure_diagnostics,
         vec!["no_such_declaration".to_string()],
         "inside a closure the compiler already refuses; the index agrees with it"
     );
-    let without_orphan = missing_export_names(&dir, &["authority.dag"]);
+    let without_orphan = missing_export_names(tree.path(), &["authority.dag"]);
     assert!(
         without_orphan.is_empty(),
         "a closure that does not contain the orphan says nothing about it: {without_orphan:?}"
@@ -414,64 +270,51 @@ fn missing_export_names(dir: &Path, basenames: &[&str]) -> Vec<String> {
 // carry is gunbc.design_argument::single_authority's stale-citation class, and it refuses here.
 #[test]
 fn stale_citation_is_refused() {
-    let dir = scratch_root("citation");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data citation: DeclarationRef = DeclarationRef {\n  \
-         module_path: \"probe.authority\",\n  decl_name: \"deleted_declaration\",\n  \
-         field: WholeDeclaration\n}\n",
+    let index = fixture_index(&[
+        AUTHORITY,
+        (
+            "citer.dag",
+            "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+             data citation: DeclarationRef = DeclarationRef {\n  \
+             module_path: \"probe.authority\",\n  decl_name: \"deleted_declaration\",\n  \
+             field: WholeDeclaration\n}\n",
+        ),
+    ]);
+    let finding = only_finding(
+        index_findings(&index, &[]),
+        DeclarationIntegrityKind::CitedDeclarationAbsent,
     );
-    let found = findings_over(&dir);
-    assert_eq!(found.len(), 1, "exactly the stale citation, got {found:?}");
-    assert_eq!(found[0].0, DeclarationIntegrityKind::CitedDeclarationAbsent);
-    assert!(found[0].1.contains("deleted_declaration"), "{}", found[0].1);
+    assert!(
+        finding.message.contains("deleted_declaration"),
+        "{finding:?}"
+    );
 }
 
-// ARM 2's THIRD RED, AND IT HAD NO FIXTURE UNTIL 2026-08-26. `CitedFieldAbsent` was the one
-// refusal arm of the cited-symbol wall with no controlled fixture: its only evidence was a
-// PLANTED_CONTROL_CITATIONS row whose citation was authored inside
-// `v2.lens.cited_symbol_resolution`. Deleting that lens deleted the citation, the row stopped
-// reproducing, and nothing would execute against the arm — the gunbc.design_argument::guarantee_ladder (dissolution on climb) failure of deleting
-// evidence with the machinery it outlived. Measured: before this test the string
-// `CitedFieldAbsent` did not occur in this file.
-//
-// A controlled fixture is the STRONGER replacement: the planted row asserted one hand-authored
-// corpus citation still refuses; this authors both input and expected population, the oracle
-// gunbc.design_argument::fail_closed asks for.
-//
-// THE PAIR IS THE POINT: `absent_field` must refuse and `present_field` must NOT, in one
-// fixture. A wall refusing every `NamedField` citation would satisfy the red alone.
+// A real field must pass beside the missing one on the same declaration.
 #[test]
 fn citation_to_an_absent_field_is_refused_and_a_present_field_is_not() {
-    let dir = scratch_root("citation_field");
-    author(
-        &dir,
-        "authority.dag",
-        "module probe.authority\n\ndata real_declaration: Bool = true\n\n\
-         type Carrier {\n  present_field: Bool\n}\n",
+    let index = fixture_index(&[
+        (
+            "authority.dag",
+            "module probe.authority\n\ndata real_declaration: Bool = true\n\n\
+             type Carrier {\n  present_field: Bool\n}\n",
+        ),
+        (
+            "citer.dag",
+            "module probe.citer\n\nimport std.decl_ref { DeclarationRef, NamedField }\n\n\
+             data absent_field_citation: DeclarationRef = DeclarationRef {\n  \
+             module_path: \"probe.authority\",\n  decl_name: \"Carrier\",\n  \
+             field: NamedField { field_name: \"no_such_field\" }\n}\n\n\
+             data present_field_citation: DeclarationRef = DeclarationRef {\n  \
+             module_path: \"probe.authority\",\n  decl_name: \"Carrier\",\n  \
+             field: NamedField { field_name: \"present_field\" }\n}\n",
+        ),
+    ]);
+    let finding = only_finding(
+        index_findings(&index, &[]),
+        DeclarationIntegrityKind::CitedFieldAbsent,
     );
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, NamedField }\n\n\
-         data absent_field_citation: DeclarationRef = DeclarationRef {\n  \
-         module_path: \"probe.authority\",\n  decl_name: \"Carrier\",\n  \
-         field: NamedField { field_name: \"no_such_field\" }\n}\n\n\
-         data present_field_citation: DeclarationRef = DeclarationRef {\n  \
-         module_path: \"probe.authority\",\n  decl_name: \"Carrier\",\n  \
-         field: NamedField { field_name: \"present_field\" }\n}\n",
-    );
-    let found = findings_over(&dir);
-    assert_eq!(
-        found.len(),
-        1,
-        "the absent field refuses; the present one does not, got {found:?}"
-    );
-    assert_eq!(found[0].0, DeclarationIntegrityKind::CitedFieldAbsent);
-    assert!(found[0].1.contains("no_such_field"), "{}", found[0].1);
+    assert!(finding.message.contains("no_such_field"), "{finding:?}");
 }
 
 // ARM 2's second red: a citation whose MODULE is gone. It refuses because some swept
@@ -479,32 +322,28 @@ fn citation_to_an_absent_field_is_refused_and_a_present_field_is_not() {
 // `.dag` module from a citation naming hand-Rust, which no `.dag` namespace covers.
 #[test]
 fn citation_to_a_deleted_module_is_refused_and_a_foreign_namespace_is_not() {
-    let dir = scratch_root("citation_module");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data deleted_module_citation: DeclarationRef = DeclarationRef {\n  \
-         module_path: \"probe.deleted\",\n  decl_name: \"anything\",\n  \
-         field: WholeDeclaration\n}\n\n\
-         data foreign_namespace_citation: DeclarationRef = DeclarationRef {\n  \
-         module_path: \"v1_compiler.cli_run\",\n  decl_name: \"run_dag_parse_sweep\",\n  \
-         field: WholeDeclaration\n}\n",
+    let index = fixture_index(&[
+        AUTHORITY,
+        (
+            "citer.dag",
+            "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+             data deleted_module_citation: DeclarationRef = DeclarationRef {\n  \
+             module_path: \"probe.deleted\",\n  decl_name: \"anything\",\n  \
+             field: WholeDeclaration\n}\n\n\
+             data foreign_namespace_citation: DeclarationRef = DeclarationRef {\n  \
+             module_path: \"v1_compiler.cli_run\",\n  decl_name: \"run_dag_parse_sweep\",\n  \
+             field: WholeDeclaration\n}\n",
+        ),
+    ]);
+    let finding = only_finding(
+        index_findings(&index, &[]),
+        DeclarationIntegrityKind::CitedModuleAbsent,
     );
-    let found = findings_over(&dir);
-    assert_eq!(
-        found.len(),
-        1,
-        "the deleted `probe.` module refuses; the hand-Rust citation does not, got {found:?}"
-    );
-    assert_eq!(found[0].0, DeclarationIntegrityKind::CitedModuleAbsent);
-    assert!(found[0].1.contains("probe.deleted"), "{}", found[0].1);
+    assert!(finding.message.contains("probe.deleted"), "{finding:?}");
 
     // AND THE ONE THAT IS NOT REFUSED IS COUNTED, never silently dropped: a green that
     // cannot say what it did not cover is the instrument failure gunbc.design_argument::fail_closed names.
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let population = index_population(&sweep.index);
+    let population = index_population(&index);
     assert_eq!(population.citations, 2);
     assert_eq!(population.citations_outside_index, 1);
 }
@@ -515,32 +354,32 @@ fn citation_to_a_deleted_module_is_refused_and_a_foreign_namespace_is_not() {
 // or one that mistakes deliberately-false fixture text for authority demand, cannot pass.
 #[test]
 fn cited_authority_without_an_import_edge_is_named_until_an_edge_reaches_it() {
-    let dir = scratch_root("cited_authority_reachability");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data citation: DeclarationRef = DeclarationRef {\n  \
-         module_path: \"probe.authority\",\n  decl_name: \"real_declaration\",\n  \
-         field: WholeDeclaration\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let tree = fixture_tree(&[
+        AUTHORITY,
+        (
+            "citer.dag",
+            "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+             data citation: DeclarationRef = DeclarationRef {\n  \
+             module_path: \"probe.authority\",\n  decl_name: \"real_declaration\",\n  \
+             field: WholeDeclaration\n}\n",
+        ),
+    ]);
+    let index = read_index(&tree);
     assert_eq!(
-        index_population(&sweep.index).cited_authorities_without_import_edges,
+        index_population(&index).cited_authorities_without_import_edges,
         vec!["probe.authority"],
         "the retained population carries its identity, not only one counted specimen"
     );
 
     author(
-        &dir,
+        &tree,
         "consumer.dag",
         "module probe.consumer\n\nimport probe.authority { real_declaration }\n\n\
          data consumes_authority: Bool = real_declaration\n",
     );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let index = read_index(&tree);
     assert_eq!(
-        index_population(&sweep.index).cited_authorities_without_import_edges,
+        index_population(&index).cited_authorities_without_import_edges,
         Vec::<String>::new(),
         "one real import edge reaches and therefore removes the authority from the remainder"
     );
@@ -548,27 +387,15 @@ fn cited_authority_without_an_import_edge_is_named_until_an_edge_reaches_it() {
 
 #[test]
 fn retained_authorities_partition_by_a_call_to_the_cited_declaration() {
-    let dir = scratch_root("cited_authority_call_partition");
-    author(
-        &dir,
-        "invoked.dag",
-        "module probe.invoked\n\nfn probe_call() -> Bool { true }\n",
-    );
-    author(
-        &dir,
-        "data_only.dag",
-        "module probe.data_only\n\ndata authority: Bool = true\n",
-    );
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+    let index = fixture_index(&[
+        ("invoked.dag", "module probe.invoked\n\nfn probe_call() -> Bool { true }\n"),
+        ("data_only.dag", "module probe.data_only\n\ndata authority: Bool = true\n"),
+        ("citer.dag", "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
          data called_ref: DeclarationRef = DeclarationRef { module_path: \"probe.invoked\", decl_name: \"probe_call\", field: WholeDeclaration }\n\n\
          data data_ref: DeclarationRef = DeclarationRef { module_path: \"probe.data_only\", decl_name: \"authority\", field: WholeDeclaration }\n\n\
-         fn invokes() -> Bool { probe_call() }\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let population = index_population(&sweep.index);
+         fn invokes() -> Bool { probe_call() }\n"),
+    ]);
+    let population = index_population(&index);
     assert_eq!(
         population.cited_and_called_without_import_edges,
         vec!["probe.invoked"]
@@ -581,19 +408,15 @@ fn retained_authorities_partition_by_a_call_to_the_cited_declaration() {
 
 #[test]
 fn fixture_citation_does_not_claim_authority_reachability() {
-    let dir = scratch_root("fixture_citation_reachability");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer_fixture.dag",
-        "module probe.test.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+    let index = fixture_index(&[
+        AUTHORITY,
+        ("citer_fixture.dag", "module probe.test.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
          data citation: DeclarationRef = DeclarationRef {\n  \
          module_path: \"probe.authority\",\n  decl_name: \"real_declaration\",\n  \
-         field: WholeDeclaration\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+         field: WholeDeclaration\n}\n"),
+    ]);
     assert_eq!(
-        index_population(&sweep.index).cited_authorities_without_import_edges,
+        index_population(&index).cited_authorities_without_import_edges,
         Vec::<String>::new(),
         "fixture text is evidence input, not a claim that its target is a live authority"
     );
@@ -601,26 +424,24 @@ fn fixture_citation_does_not_claim_authority_reachability() {
 
 #[test]
 fn fixture_import_does_not_fabricate_production_authority_reachability() {
-    let dir = scratch_root("fixture_import_reachability");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data citation: DeclarationRef = DeclarationRef {\n  \
-         module_path: \"probe.authority\",\n  decl_name: \"real_declaration\",\n  \
-         field: WholeDeclaration\n}\n",
-    );
-    author(
-        &dir,
-        "consumer_fixture.dag",
-        "module probe.test.consumer\n\nimport probe.authority { real_declaration }\n\n\
-         data fixture_consumes_authority: Bool = real_declaration\n",
-    );
+    let index = fixture_index(&[
+        AUTHORITY,
+        (
+            "citer.dag",
+            "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+             data citation: DeclarationRef = DeclarationRef {\n  \
+             module_path: \"probe.authority\",\n  decl_name: \"real_declaration\",\n  \
+             field: WholeDeclaration\n}\n",
+        ),
+        (
+            "consumer_fixture.dag",
+            "module probe.test.consumer\n\nimport probe.authority { real_declaration }\n\n\
+             data fixture_consumes_authority: Bool = real_declaration\n",
+        ),
+    ]);
 
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
     assert_eq!(
-        index_population(&sweep.index).cited_authorities_without_import_edges,
+        index_population(&index).cited_authorities_without_import_edges,
         vec!["probe.authority"],
         "a fixture import is evidence input, not production reachability"
     );
@@ -659,19 +480,17 @@ fn orphan_entry_compile_has_a_controlled_red_and_clean_control() {
 // red MUST be authorable somewhere or the check is a decoration. It is authorable here.
 #[test]
 fn lens_without_construction_justification_is_refused() {
-    let dir = scratch_root("authorship");
-    author(
-        &dir,
+    let index = fixture_index(&[(
         "lens.dag",
         "module v2.lens.probe_fixture_lens\n\ndata some_other_declaration: Bool = true\n",
+    )]);
+    let finding = only_finding(
+        index_findings(&index, &[]),
+        DeclarationIntegrityKind::LensAuthorshipAbsent,
     );
-    let found = findings_over(&dir);
-    assert_eq!(found.len(), 1, "the unjustified lens, got {found:?}");
-    assert_eq!(found[0].0, DeclarationIntegrityKind::LensAuthorshipAbsent);
     assert!(
-        found[0].1.contains("v2.lens.probe_fixture_lens"),
-        "{}",
-        found[0].1
+        finding.message.contains("v2.lens.probe_fixture_lens"),
+        "{finding:?}"
     );
 }
 
@@ -680,76 +499,71 @@ fn lens_without_construction_justification_is_refused() {
 // fact and not of the module's name.
 #[test]
 fn lens_with_construction_justification_stays_clean() {
-    let dir = scratch_root("authorship_control");
-    author(
-        &dir,
+    let index = fixture_index(&[(
         "lens.dag",
         "module v2.lens.probe_fixture_lens\n\ndata construction_justification: Bool = true\n",
-    );
-    assert_eq!(findings_over(&dir), Vec::new());
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    )]);
+    assert!(index_findings(&index, &[]).is_empty());
     assert_eq!(
-        index_population(&sweep.index).lens_modules,
+        index_population(&index).lens_modules,
         1,
         "the green must name a nonzero denominator, or it covered nothing"
     );
 }
 
-// THE DEBT CONTRACT'S OWN DISCRIMINATING PAIR, AND WHY IT LIVES BEHIND A ROSTER PARAMETER.
-//
-// `review 55817` found that folding the debt arm into `index_findings` gave every fixture here
-// 42 findings it did not plant — the production roster joined against a tree of `probe.*`
-// modules where all 42 rows are trivially absent — falsifying the gunbc.design_argument::guarantee_ladder evidence in place: the
-// planted-red and positive-control assertions could not pass.
-//
-// The repair splits the arm into `corpus_findings` (denominator: this repository) and gives the
-// join an explicit roster, so the contract's OWN red is authorable here for the first time.
-// Both directions are planted, since a one-sided assertion cannot tell a working contract from
-// an arm that never fires.
+fn whole_citation(citer: &str, carrier: &str, target: &str, decl: &str) -> String {
+    format!(
+        "module {citer}\n\nimport std.decl_ref {{ DeclarationRef, WholeDeclaration }}\n\n\
+        data {carrier}: DeclarationRef = DeclarationRef {{\n  module_path: \"{target}\",\n  \
+        decl_name: \"{decl}\",\n  field: WholeDeclaration,\n}}\n"
+    )
+}
+
+// Passing the production roster here would mark unrelated rows as spent.
+fn debt_findings(
+    index: &DeclarationIndex,
+    roster: &[CitationSiteRow],
+) -> Vec<DeclarationIntegrityFinding> {
+    index_findings(
+        index,
+        &[(roster, RosterCheck::Debt("PRE_EXISTING_CITATION_DEBT"))],
+    )
+}
+
+const DEBT_ROSTER: [CitationSiteRow; 1] = [(
+    "probe.citer",
+    "probe_citation",
+    "probe.authority",
+    "no_such_declaration",
+    "",
+)];
+
 #[test]
 fn a_debt_row_whose_citation_still_refuses_is_live() {
-    let dir = scratch_root("debt_live");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data probe_citation: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.authority\",\n\
-         \u{20}\u{20}decl_name: \"no_such_declaration\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    // PRECONDITION: the citation was extracted at all. A citation the extractor missed is
-    // indistinguishable from one the roster suppressed.
-    plant_cites(
-        &sweep.index,
-        "probe.citer",
-        "probe.authority",
-        "no_such_declaration",
-    );
-    let roster = [(
+    let source = whole_citation(
         "probe.citer",
         "probe_citation",
         "probe.authority",
         "no_such_declaration",
-        "",
-    )];
-    assert_eq!(
-        citation_debt_findings_against(&sweep.index, &roster),
-        Vec::new(),
-        "the citation still refuses, so the row is live and must not be reported as spent"
     );
-    // And while the row stands, the citation itself is suppressed rather than double-counted.
+    let index = fixture_index(&[AUTHORITY, ("citer.dag", &source)]);
+    // PRECONDITION: the citation was extracted at all. A citation the extractor missed is
+    // indistinguishable from one the roster suppressed.
+    plant_cites(
+        &index,
+        "probe.citer",
+        "probe.authority",
+        "no_such_declaration",
+    );
     assert_eq!(
-        cited_symbol_findings_against(&sweep.index, &roster),
+        debt_findings(&index, &DEBT_ROSTER),
         Vec::new(),
-        "an enrolled debt row suppresses its own citation's finding"
+        "the row is live and suppresses its own citation"
     );
     // The SAME tree with an EMPTY roster must refuse, or the suppression above is not
     // suppression — it is the wall failing to judge the citation at all.
     assert_eq!(
-        cited_symbol_findings_against(&sweep.index, &[]).len(),
+        index_findings(&index, &[]).len(),
         1,
         "unenrolled, the citation must refuse; otherwise the enrolled case proves nothing"
     );
@@ -757,203 +571,159 @@ fn a_debt_row_whose_citation_still_refuses_is_live() {
 
 #[test]
 fn a_debt_row_whose_citation_stopped_refusing_is_spent_and_refuses() {
-    let dir = scratch_root("debt_spent");
-    author(&dir, "authority.dag", AUTHORITY);
+    let index = fixture_index(&[AUTHORITY]);
     // Nothing cites the roster's target, so the row is spent.
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let roster = [(
-        "probe.citer",
-        "probe_citation",
-        "probe.authority",
-        "no_such_declaration",
-        "",
-    )];
-    let spent = citation_debt_findings_against(&sweep.index, &roster);
-    assert_eq!(spent.len(), 1, "the spent row must refuse, got {spent:?}");
-    assert_eq!(
-        spent[0].kind,
-        DeclarationIntegrityKind::CitationDebtRowStale
+    let issue = only_finding(
+        debt_findings(&index, &DEBT_ROSTER),
+        DeclarationIntegrityKind::CitationDebtRowStale,
     );
-    assert!(
-        spent[0].message.contains("no_such_declaration"),
-        "the refusal must name the spent row: {}",
-        spent[0].message
-    );
+    assert!(issue.message.contains("no_such_declaration"), "{issue:?}");
 }
 
-// THE REGRESSION CONTROL FOR THE SPLIT ITSELF. The arm must be absent from `index_findings`
-// and present in `corpus_findings`, or the review's failure returns silently.
+// The empty roster accepts the fixture. The live roster has unrelated rows
+// that must appear spent on this small tree.
 #[test]
 fn the_debt_arm_is_corpus_scoped_not_index_scoped() {
-    let dir = scratch_root("debt_scope");
-    author(&dir, "authority.dag", AUTHORITY);
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let index = fixture_index(&[AUTHORITY]);
     assert_eq!(
-        index_findings(&sweep.index),
+        index_findings(&index, &[]),
         Vec::new(),
         "the production debt roster must not reach a fixture tree through index_findings"
     );
     assert!(
-        !corpus_findings(&sweep.index).is_empty(),
+        !corpus_findings(&index).is_empty(),
         "corpus_findings carries the debt arm, so the production roster is spent over a \
          fixture tree — which is exactly why the arm may not live in index_findings"
     );
 }
 
-// THE CLASS, NOT THE INSTANCE.
-//
-// `review 55817` found ONE arm reading a module-scope roster from inside itself; asking the
-// other four found a worse second: `cited_symbol_findings` SUPPRESSED citations against the
-// same constant. A spurious refusal is loud; a spurious SUPPRESSION is a citation the wall
-// quietly declines to judge, so that arm could have stopped enrolling an entire class with
-// every fixture here still green.
-//
-// Both rosters are parameters now, defaulting to EMPTY rather than the production constant, so
-// `index_findings` judges every citation in whatever tree it is handed. This test controls that
-// default: a fixture citation the production roster happens to name must still be judged by
-// `index_findings`, because the production roster is not a fact about a fixture tree. It reds
-// if either default is pointed back at the constant.
+// A fixture has no implicit exemptions from the live corpus.
 #[test]
 fn the_production_roster_does_not_reach_an_arbitrary_tree() {
-    let dir = scratch_root("roster_default");
-    // `std.bytes` `builtin_function_registry` is a real row of PRE_EXISTING_CITATION_DEBT.
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data probe_citation: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.absent\",\n\
-         \u{20}\u{20}decl_name: \"builtin_function_registry\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
+    let source = whole_citation(
+        "probe.citer",
+        "probe_citation",
+        "probe.absent",
+        "builtin_function_registry",
     );
-    author(
-        &dir,
-        "absent.dag",
-        "module probe.absent\n\ndata other: Bool = true\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let found = index_findings(&sweep.index);
-    assert_eq!(
-        found.len(),
-        1,
-        "index_findings must judge this citation on its own tree, got {found:?}"
-    );
-    assert_eq!(
-        found[0].kind,
-        DeclarationIntegrityKind::CitedDeclarationAbsent
+    let index = fixture_index(&[
+        ("citer.dag", &source),
+        (
+            "absent.dag",
+            "module probe.absent\n\ndata other: Bool = true\n",
+        ),
+    ]);
+    only_finding(
+        index_findings(&index, &[]),
+        DeclarationIntegrityKind::CitedDeclarationAbsent,
     );
 }
 
-// THE SEAM THE REPAIR ITSELF CREATED.
-//
-// Both rosters now enter from exactly one place, `corpus_findings` — the right shape, and it
-// makes the WIRING a fact needing its own evidence: unreachable-from-`index_findings` is proven
-// by construction, but reachable-from-`corpus_findings` is otherwise an assertion about a call
-// site. Without this test the suppression arm would be evidenced at the fixture boundary and
-// silently disableable at the only seam that matters — pass `&[]` there instead of the
-// production roster and nothing fails.
-//
-// The pair is authorable because a fixture may reproduce a production SITE. `std.encoding`
-// citing `std.bytes` `builtin_function_registry` is a real row of
-// `PRE_EXISTING_CITATION_DEBT`, so a fixture declaring `std.bytes` WITHOUT that declaration
-// and citing it FROM A MODULE CALLING ITSELF `std.encoding` must be refused by `index_findings`
-// (empty roster: judge everything) and suppressed by `corpus_findings` (production roster:
-// enrolled). Two answers over ONE tree prove the wiring rather than the fold.
-//
-// THE CITING MODULE IS PART OF THE FIXTURE NOW: a row exempts a SITE, so naming the target
-// alone no longer reaches the production roster. The companion test below plants the same
-// target from a different citer and requires it to REFUSE.
-#[test]
-fn corpus_findings_is_wired_to_the_production_suppression_roster() {
-    let dir = scratch_root("seam_suppression");
-    author(
-        &dir,
-        "bytes.dag",
-        "module std.bytes\n\ndata something_else: Bool = true\n",
+#[track_caller]
+fn assert_production_suppression(index: &DeclarationIndex) {
+    let missing = |findings: Vec<DeclarationIntegrityFinding>| {
+        findings
+            .into_iter()
+            .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
+            .collect::<Vec<_>>()
+    };
+    let unenrolled = missing(index_findings(index, &[]));
+    assert_eq!(
+        unenrolled.len(),
+        1,
+        "expected one missing declaration without the roster, got {unenrolled:?}"
     );
-    author(
-        &dir,
-        "citer.dag",
-        "module std.encoding\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data utf8_decode_bytes_host_realization_marker: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"std.bytes\",\n\
-         \u{20}\u{20}decl_name: \"builtin_function_registry\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
+    let enrolled = missing(corpus_findings(index));
+    assert!(
+        enrolled.is_empty(),
+        "the production roster must cover the planted citation, got {enrolled:?}"
     );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    // PRECONDITION: the citation is indexed at the exact identity the production roster names,
-    // and the cited module is present and does NOT declare it. Otherwise "suppressed" below
-    // could be a citation nobody extracted.
+}
+
+// This reproduces the exact std.encoding exemption. The empty roster must
+// report the citation which the live roster suppresses. A second caller
+// that names the same target still needs its own exemption.
+fn registry_citations(enrolled: &str, extra: &[(&str, &str)]) -> DeclarationIndex {
+    let source = whole_citation(
+        "std.encoding",
+        "utf8_decode_bytes_host_realization_marker",
+        "std.bytes",
+        "builtin_function_registry",
+    );
+    let tree = fixture_tree(&[
+        (
+            "bytes.dag",
+            "module std.bytes\n\ndata something_else: Bool = true\n",
+        ),
+        (enrolled, &source),
+    ]);
+    for &(basename, contents) in extra {
+        author(&tree, basename, contents);
+    }
+    let index = read_index(&tree);
     plant_cites(
-        &sweep.index,
+        &index,
         "std.encoding",
         "std.bytes",
         "builtin_function_registry",
     );
     assert!(
-        !plant(&sweep.index, "std.bytes")
+        !plant(&index, "std.bytes")
             .declared
             .contains("builtin_function_registry"),
         "PLANT MALFORMED: std.bytes must NOT declare the cited name, or there is nothing to \
          refuse and nothing to suppress"
     );
 
-    let unenrolled: Vec<_> = index_findings(&sweep.index)
-        .into_iter()
-        .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
-        .collect();
-    assert_eq!(
-        unenrolled.len(),
-        1,
-        "with no roster the citation must be judged and refused, got {unenrolled:?}"
-    );
-
-    let enrolled: Vec<_> = corpus_findings(&sweep.index)
-        .into_iter()
-        .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
-        .collect();
-    assert_eq!(
-        enrolled,
-        Vec::new(),
-        "corpus_findings must pass the PRODUCTION roster to the citation arm, which enrolls \
-         this exact identity; passing an empty roster here would leave the suppression arm \
-         perfectly tested at the fixture boundary and silently disabled at the one seam that \
-         matters"
-    );
+    index
 }
 
-// THE PLANTED-CONTROL ARM READS THE SAME TRIGGER THE DEBT ARM DOES, IN THE OPPOSITE DIRECTION —
-// the only reason it is a second carrier rather than a flag on the first. Both directions are
-// planted; a one-sided assertion cannot tell a working arm from one that never fires.
 #[test]
-fn a_planted_control_that_still_refuses_is_healthy() {
-    let dir = scratch_root("control_healthy");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data probe_citation: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.authority\",\n\
-         \u{20}\u{20}decl_name: \"deliberately_absent_RED\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    plant_cites(
-        &sweep.index,
-        "probe.citer",
-        "probe.authority",
-        "deliberately_absent_RED",
-    );
-    let roster = [(
+fn corpus_findings_is_wired_to_the_production_suppression_roster() {
+    assert_production_suppression(&registry_citations("citer.dag", &[]));
+}
+
+const CONTROL_ROSTER: [CitationSiteRow; 1] = [(
+    "probe.citer",
+    "probe_citation",
+    "probe.authority",
+    "deliberately_absent_RED",
+    "",
+)];
+
+// Use the same resolving citation to check the two different verdicts.
+// The planted control has lost its force. The next-rung trigger has fired.
+fn control_index(authority: (&str, &str)) -> DeclarationIndex {
+    let source = whole_citation(
         "probe.citer",
         "probe_citation",
         "probe.authority",
         "deliberately_absent_RED",
-        "",
-    )];
+    );
+    let index = fixture_index(&[authority, ("citer.dag", &source)]);
+    plant_cites(
+        &index,
+        "probe.citer",
+        "probe.authority",
+        "deliberately_absent_RED",
+    );
+    index
+}
+
+fn resolved_control_index() -> DeclarationIndex {
+    let index = control_index((
+        "authority.dag",
+        "module probe.authority\n\ndata deliberately_absent_RED: Bool = true\n",
+    ));
+    plant_declares(&index, "probe.authority", "deliberately_absent_RED");
+    index
+}
+
+#[test]
+fn a_planted_control_that_still_refuses_is_healthy() {
+    let index = control_index(AUTHORITY);
     assert_eq!(
-        planted_control_findings_against(&sweep.index, &roster),
+        index_findings(&index, &[(&CONTROL_ROSTER, RosterCheck::Control)]),
         Vec::new(),
         "a control that still refuses is doing its job and must not be reported"
     );
@@ -961,185 +731,77 @@ fn a_planted_control_that_still_refuses_is_healthy() {
 
 #[test]
 fn a_planted_control_that_resolves_has_lost_its_power_and_refuses() {
-    let dir = scratch_root("control_lost");
-    // The control's target now EXISTS, so the citation resolves and the control is spent.
-    author(
-        &dir,
-        "authority.dag",
-        "module probe.authority\n\ndata deliberately_absent_RED: Bool = true\n",
-    );
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data probe_citation: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.authority\",\n\
-         \u{20}\u{20}decl_name: \"deliberately_absent_RED\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    // PRECONDITION: the target really is declared now, or "resolves" is a fixture accident.
-    plant_declares(&sweep.index, "probe.authority", "deliberately_absent_RED");
-    plant_cites(
-        &sweep.index,
-        "probe.citer",
-        "probe.authority",
-        "deliberately_absent_RED",
-    );
-    let roster = [(
-        "probe.citer",
-        "probe_citation",
-        "probe.authority",
-        "deliberately_absent_RED",
-        "",
-    )];
-    let lost = planted_control_findings_against(&sweep.index, &roster);
-    assert_eq!(lost.len(), 1, "the spent control must refuse, got {lost:?}");
-    assert_eq!(
-        lost[0].kind,
-        DeclarationIntegrityKind::PlantedControlNoLongerRefuses
+    let index = resolved_control_index();
+    only_finding(
+        index_findings(&index, &[(&CONTROL_ROSTER, RosterCheck::Control)]),
+        DeclarationIntegrityKind::PlantedControlNoLongerRefuses,
     );
 }
 
-// PRODUCTION NEXT_RUNG_TRIGGER_CITATIONS suppression seam — #10718 enrolled these
-// sites on PLANTED_CONTROL; resolving them is the stamp firing, so they live on
-// NEXT_RUNG_TRIGGER_CITATIONS. corpus_findings still must not report
-// CitedDeclarationAbsent at the grounding site identity.
+// Exercise a real trigger site through the corpus entry point.
 #[test]
 fn corpus_findings_suppresses_outside_modeled_guarantee_trigger_citation_site() {
-    let dir = scratch_root("omg_planted_suppression");
-    author(
-        &dir,
-        "grounding.dag",
-        "module v2.lens.grounding\n\n\
-         import std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data grounding_name_only_residual_boundary: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"v2.lens.grounding\",\n\
-         \u{20}\u{20}decl_name: \"confirm_judge_should_ground\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
+    let source = whole_citation(
+        "v2.lens.grounding",
+        "grounding_name_only_residual_boundary",
+        "v2.lens.grounding",
+        "confirm_judge_should_ground",
     );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let index = fixture_index(&[("grounding.dag", &source)]);
     plant_cites(
-        &sweep.index,
+        &index,
         "v2.lens.grounding",
         "v2.lens.grounding",
         "confirm_judge_should_ground",
     );
     assert!(
-        !plant(&sweep.index, "v2.lens.grounding")
+        !plant(&index, "v2.lens.grounding")
             .declared
             .contains("confirm_judge_should_ground"),
         "PLANT MALFORMED: confirm_judge_should_ground must stay absent or there is nothing to refuse"
     );
 
-    let unenrolled: Vec<_> = index_findings(&sweep.index)
-        .into_iter()
-        .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
-        .collect();
-    assert_eq!(
-        unenrolled.len(),
-        1,
-        "with no roster the OutsideModeledGuarantee citation must be judged and refused, got {unenrolled:?}"
-    );
-
-    let enrolled: Vec<_> = corpus_findings(&sweep.index)
-        .into_iter()
-        .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
-        .collect();
-    assert_eq!(
-        enrolled,
-        Vec::new(),
-        "corpus_findings must pass PRODUCTION NEXT_RUNG_TRIGGER_CITATIONS, which enrolls \
-         v2.lens.grounding / grounding_name_only_residual_boundary citing confirm_judge_should_ground"
-    );
+    assert_production_suppression(&index);
 }
 
 #[test]
 fn a_next_rung_trigger_that_resolves_is_the_stamp_firing_not_a_lost_control() {
-    let dir = scratch_root("trigger_resolved");
-    author(
-        &dir,
-        "authority.dag",
-        "module probe.authority\n\ndata deliberately_absent_RED: Bool = true\n",
-    );
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data probe_citation: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.authority\",\n\
-         \u{20}\u{20}decl_name: \"deliberately_absent_RED\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    plant_declares(&sweep.index, "probe.authority", "deliberately_absent_RED");
-    plant_cites(
-        &sweep.index,
-        "probe.citer",
-        "probe.authority",
-        "deliberately_absent_RED",
-    );
-    let roster = [(
-        "probe.citer",
-        "probe_citation",
-        "probe.authority",
-        "deliberately_absent_RED",
-        "",
-    )];
-    let fired = next_rung_trigger_citation_findings_against(&sweep.index, &roster);
-    assert_eq!(
-        fired.len(),
-        1,
-        "the spent trigger must refuse, got {fired:?}"
-    );
-    assert_eq!(
-        fired[0].kind,
-        DeclarationIntegrityKind::NextRungTriggerCitationResolved
+    let index = resolved_control_index();
+    let fired = only_finding(
+        index_findings(&index, &[(&CONTROL_ROSTER, RosterCheck::Trigger)]),
+        DeclarationIntegrityKind::NextRungTriggerCitationResolved,
     );
     assert!(
-        fired[0].message.contains("stamp's climb has fired"),
+        fired.message.contains("stamp's climb has fired"),
         "must not reuse the planted-control lost-power sentence, got {}",
-        fired[0].message
+        fired.message
     );
     assert!(
-        !fired[0].message.contains("lost its discriminating power"),
+        !fired.message.contains("lost its discriminating power"),
         "meaning fork: a successful climb reported as a lost control, got {}",
-        fired[0].message
+        fired.message
     );
 }
 
-// THE DESYNCHRONIZATION IS ASSERTED HERE RATHER THAN OBSERVED IN A REPORT.
-//
-// The first corpus run reported two CONTRADICTORY findings about ONE citation:
-// `extdeps.tcgplayer.store` `UpdateSkuPrice` was unenrolled debt to the suppression arm AND its
-// roster row was spent to the staleness arm. Cause: the citation carries
-// `field: NamedField { "price" }`, the row an empty field, so the arms matched different
-// identities. Both locally correct, both wrong.
-//
-// NEITHER ARM CAN DETECT THAT ALONE, so the only observable is the two answers disagreeing
-// together — caught by a human reading two report lines, which is not a mechanism. This test
-// makes it a wall: plant the exact identity mismatch and require BOTH findings, then repair the
-// row and require NEITHER.
+// Omitting the field once left a real citation unlisted and the exemption for it spent.
 #[test]
 fn a_roster_row_on_the_wrong_identity_desynchronizes_both_arms() {
-    let dir = scratch_root("desync");
-    author(
-        &dir,
-        "authority.dag",
-        "module probe.authority\n\ndata real_declaration: Bool = true\n",
-    );
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, NamedField }\n\n\
-         data probe_citation: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.authority\",\n\
-         \u{20}\u{20}decl_name: \"absent_declaration\",\n\
-         \u{20}\u{20}field: NamedField { field_name: \"price\" },\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let index = fixture_index(&[
+        (
+            "authority.dag",
+            "module probe.authority\n\ndata real_declaration: Bool = true\n",
+        ),
+        (
+            "citer.dag",
+            "module probe.citer\n\nimport std.decl_ref { DeclarationRef, NamedField }\n\n\
+             data probe_citation: DeclarationRef = DeclarationRef {\n\
+             \u{20}\u{20}module_path: \"probe.authority\",\n\
+             \u{20}\u{20}decl_name: \"absent_declaration\",\n\
+             \u{20}\u{20}field: NamedField { field_name: \"price\" },\n}\n",
+        ),
+    ]);
     plant_cites(
-        &sweep.index,
+        &index,
         "probe.citer",
         "probe.authority",
         "absent_declaration",
@@ -1153,29 +815,26 @@ fn a_roster_row_on_the_wrong_identity_desynchronizes_both_arms() {
         "absent_declaration",
         "",
     )];
-    let unsuppressed = cited_symbol_findings_against(&sweep.index, &mismatched);
-    let spent = citation_debt_findings_against(&sweep.index, &mismatched);
+    let both = debt_findings(&index, &mismatched);
     assert_eq!(
-        unsuppressed.len(),
-        1,
-        "arm 1 must still refuse the citation, because the row does not name its identity: \
-         {unsuppressed:?}"
+        both.len(),
+        2,
+        "the citation is unlisted and the wrong row is spent {both:?}"
     );
     assert_eq!(
-        spent.len(),
-        1,
-        "arm 2 must call the row spent, because no live citation carries the row's identity: \
-         {spent:?}"
+        both[0].kind,
+        DeclarationIntegrityKind::CitedDeclarationAbsent
     );
+    assert_eq!(both[1].kind, DeclarationIntegrityKind::CitationDebtRowStale);
+
+    // Looking up the citation once must still report every spent row.
+    let repeated = debt_findings(&index, &[mismatched[0]; 2]);
     assert_eq!(
-        spent[0].kind,
-        DeclarationIntegrityKind::CitationDebtRowStale,
-        "the two findings together are the desynchronization signal: one says this citation is \
-         unenrolled, the other says its enrollment is obsolete, about the same citation in the \
-         same run"
+        repeated,
+        [both[0].clone(), both[1].clone(), both[1].clone()]
     );
 
-    // THE REPAIR: the row on the citation's real identity silences both arms at once.
+    // At the correct identity both findings disappear.
     let matched = [(
         "probe.citer",
         "probe_citation",
@@ -1184,96 +843,69 @@ fn a_roster_row_on_the_wrong_identity_desynchronizes_both_arms() {
         "price",
     )];
     assert_eq!(
-        cited_symbol_findings_against(&sweep.index, &matched),
+        debt_findings(&index, &matched),
         Vec::new(),
-        "enrolled at the right identity, the citation is suppressed"
-    );
-    assert_eq!(
-        citation_debt_findings_against(&sweep.index, &matched),
-        Vec::new(),
-        "and the row is live, not spent — both arms agree only when the identity matches"
+        "the corrected row suppresses the citation and stays live"
     );
 }
 
-// ARM 8 — a fixture carrier's citations are JUDGED, and the exemption is per citation.
-//
-// The removed form skipped every citation in a module `module_is_fixture_carrier` answered true
-// for. These three tests show carrier identity no longer suppresses anything by itself: a
-// refusing citation inside a witness module is an ordinary finding, an enumerated exemption
-// suppresses exactly its own identity, and an exemption whose citation resolves refuses as
-// spent. Without the third the roster could rot into things that used to be false — the same
-// inverse arm the debt roster carries.
-
+// A fixture carrier is still responsible for each citation it makes.
 #[test]
 fn a_refusing_citation_inside_a_fixture_carrier_is_judged() {
-    let dir = scratch_root("fixture_citation_judged");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "witness_fixture.dag",
-        "module probe.test.witness\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+    let index = fixture_index(&[
+        AUTHORITY,
+        ("witness_fixture.dag", "module probe.test.witness\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
          data cite: DeclarationRef = DeclarationRef {\n\u{20}\u{20}module_path: \
          \"probe.authority\",\n\u{20}\u{20}decl_name: \"no_such_declaration\",\n\u{20}\u{20}\
-         field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+         field: WholeDeclaration,\n}\n"),
+    ]);
     // PRECONDITION 1: the module really is classified as a fixture carrier, or this test
     // proves nothing about the class it is named for.
-    let record = plant(&sweep.index, "probe.test.witness");
+    let record = plant(&index, "probe.test.witness");
     assert!(
         record.is_fixture_carrier,
         "PLANT MALFORMED: `probe.test.witness` must be a fixture carrier for this arm to bite"
     );
     // PRECONDITION 2: the citation was extracted.
     plant_cites(
-        &sweep.index,
+        &index,
         "probe.test.witness",
         "probe.authority",
         "no_such_declaration",
     );
     // THE VERDICT: unexempted, a fixture carrier's refusing citation is an ordinary finding.
-    let findings = cited_symbol_findings_against(&sweep.index, &[]);
-    assert_eq!(
-        findings.len(),
-        1,
-        "a refusing citation in a fixture carrier must be judged, got {findings:?}"
-    );
-    assert_eq!(
-        findings[0].kind,
-        DeclarationIntegrityKind::CitedDeclarationAbsent
+    only_finding(
+        index_findings(&index, &[]),
+        DeclarationIntegrityKind::CitedDeclarationAbsent,
     );
 }
 
 #[test]
 fn a_fixture_citation_exemption_suppresses_only_its_own_identity() {
-    let dir = scratch_root("fixture_citation_exempt");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "witness_fixture.dag",
-        "module probe.test.witness\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+    let index = fixture_index(&[
+        AUTHORITY,
+        ("witness_fixture.dag", "module probe.test.witness\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
          data planted: DeclarationRef = DeclarationRef {\n\u{20}\u{20}module_path: \
          \"probe.authority\",\n\u{20}\u{20}decl_name: \"deliberately_absent\",\n\u{20}\u{20}\
          field: WholeDeclaration,\n}\n\ndata stale: DeclarationRef = DeclarationRef {\n\
          \u{20}\u{20}module_path: \"probe.authority\",\n\u{20}\u{20}decl_name: \
-         \"accidentally_absent\",\n\u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+         \"accidentally_absent\",\n\u{20}\u{20}field: WholeDeclaration,\n}\n"),
+    ]);
     plant_cites(
-        &sweep.index,
+        &index,
         "probe.test.witness",
         "probe.authority",
         "deliberately_absent",
     );
     plant_cites(
-        &sweep.index,
+        &index,
         "probe.test.witness",
         "probe.authority",
         "accidentally_absent",
     );
     // Both refuse with no roster — the denominator this test measures against.
     assert_eq!(
-        cited_symbol_findings_against(&sweep.index, &[]).len(),
+        index_findings(&index, &[]).len(),
         2,
         "both planted citations must refuse unenrolled"
     );
@@ -1286,42 +918,32 @@ fn a_fixture_citation_exemption_suppresses_only_its_own_identity() {
         "deliberately_absent",
         "",
     )];
-    let findings = cited_symbol_findings_against(&sweep.index, &roster);
-    assert_eq!(
-        findings.len(),
-        1,
-        "exempting one citation must not shield its sibling, got {findings:?}"
+    let issue = only_finding(
+        debt_findings(&index, &roster),
+        DeclarationIntegrityKind::CitedDeclarationAbsent,
     );
-    assert!(
-        findings[0].message.contains("accidentally_absent"),
-        "the surviving finding must be the UNEXEMPTED one, got {:?}",
-        findings[0].message
-    );
+    assert!(issue.message.contains("accidentally_absent"), "{issue:?}");
 }
 
 #[test]
 fn a_fixture_exemption_whose_citation_resolves_is_spent_and_refuses() {
-    let dir = scratch_root("fixture_exempt_spent");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "witness_fixture.dag",
-        "module probe.test.witness\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+    let index = fixture_index(&[
+        AUTHORITY,
+        ("witness_fixture.dag", "module probe.test.witness\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
          data cite: DeclarationRef = DeclarationRef {\n\u{20}\u{20}module_path: \
          \"probe.authority\",\n\u{20}\u{20}decl_name: \"real_declaration\",\n\u{20}\u{20}\
-         field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+         field: WholeDeclaration,\n}\n"),
+    ]);
     // PRECONDITION: the citation RESOLVES — `real_declaration` is declared by AUTHORITY. A
     // roster row over a resolving citation is exactly a spent row.
     plant_cites(
-        &sweep.index,
+        &index,
         "probe.test.witness",
         "probe.authority",
         "real_declaration",
     );
     assert_eq!(
-        cited_symbol_findings_against(&sweep.index, &[]),
+        index_findings(&index, &[]),
         Vec::new(),
         "PLANT MALFORMED: `real_declaration` must resolve for this to be a SPENT row"
     );
@@ -1332,128 +954,61 @@ fn a_fixture_exemption_whose_citation_resolves_is_spent_and_refuses() {
         "real_declaration",
         "",
     )];
-    let spent = citation_debt_findings_named(&sweep.index, &roster, "FIXTURE_CARRIER_EXEMPTIONS");
-    assert_eq!(
-        spent.len(),
-        1,
-        "an exemption over a resolving citation must refuse as spent, got {spent:?}"
-    );
-    assert_eq!(
-        spent[0].kind,
-        DeclarationIntegrityKind::CitationDebtRowStale
+    let issue = only_finding(
+        index_findings(
+            &index,
+            &[(&roster, RosterCheck::Debt("FIXTURE_CARRIER_EXEMPTIONS"))],
+        ),
+        DeclarationIntegrityKind::CitationDebtRowStale,
     );
     assert!(
-        spent[0].message.contains("FIXTURE_CARRIER_EXEMPTIONS"),
-        "the diagnostic must name the roster holding the row, got {:?}",
-        spent[0].message
+        issue.message.contains("FIXTURE_CARRIER_EXEMPTIONS"),
+        "{issue:?}"
     );
 }
 
-// THE CLASS THIS CHANGE CLOSES, AND THE ONLY TEST THAT DISTINGUISHES SITE GRAIN FROM TARGET
-// GRAIN.
-//
-// Every roster row used to name a TARGET — `(module, decl, field)` — so one row suppressed
-// every citation of that target, corpus-wide, as long as it stood. On the live tree the 70 rows
-// covered 75 refusing sites and six targets were cited from more than one module
-// (`gunbc.host.host_effect` `host_effect_apply` from three, `std.bytes` `builtin_function_registry`
-// from three). So a patch could author a BRAND NEW dangling citation to any enrolled target,
-// from any module, and the wall would silently decline to judge it — citation rot admitted by
-// the mechanism built to refuse it, decidable from the patch alone.
-//
-// The fixture reproduces one production row exactly (`std.encoding` -> `std.bytes`
-// `builtin_function_registry`) and plants a SECOND citation of the same target from
-// `probe.newcomer`. Under the production roster the enrolled site is suppressed and the new one
-// must refuse. Revert the roster to target grain and this test goes green with zero findings —
-// the state it exists to forbid.
+// The live roster must exempt the existing site and refuse a second caller.
 #[test]
 fn a_new_citation_of_an_enrolled_target_from_another_module_still_refuses() {
-    let dir = scratch_root("site_grain_newcomer");
-    author(
-        &dir,
-        "bytes.dag",
-        "module std.bytes\n\ndata something_else: Bool = true\n",
-    );
-    author(
-        &dir,
-        "enrolled.dag",
-        "module std.encoding\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data utf8_decode_bytes_host_realization_marker: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"std.bytes\",\n\
-         \u{20}\u{20}decl_name: \"builtin_function_registry\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    author(
-        &dir,
-        "newcomer.dag",
-        "module probe.newcomer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data fresh_citation: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"std.bytes\",\n\
-         \u{20}\u{20}decl_name: \"builtin_function_registry\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    // PRECONDITIONS: both citations are indexed and the target is absent — otherwise "one
-    // finding" below could be a citation nobody extracted rather than a wall that fired.
-    plant_cites(
-        &sweep.index,
-        "std.encoding",
+    let newcomer = whole_citation(
+        "probe.newcomer",
+        "fresh_citation",
         "std.bytes",
         "builtin_function_registry",
     );
+    let index = registry_citations("enrolled.dag", &[("newcomer.dag", &newcomer)]);
     plant_cites(
-        &sweep.index,
+        &index,
         "probe.newcomer",
         "std.bytes",
         "builtin_function_registry",
     );
     assert_eq!(
-        cited_symbol_findings_against(&sweep.index, &[]).len(),
+        index_findings(&index, &[]).len(),
         2,
         "unenrolled, both citations must refuse; otherwise the enrolled case proves nothing"
     );
 
-    let found: Vec<_> = corpus_findings(&sweep.index)
+    let missing = corpus_findings(&index)
         .into_iter()
         .filter(|f| f.kind == DeclarationIntegrityKind::CitedDeclarationAbsent)
         .collect();
-    assert_eq!(
-        found.len(),
-        1,
-        "the enrolled SITE is suppressed and the new one is not, got {found:?}"
-    );
-    assert!(
-        found[0].message.contains("probe.newcomer"),
-        "the surviving finding must be the UNENROLLED citer, got {:?}",
-        found[0].message
-    );
+    let issue = only_finding(missing, DeclarationIntegrityKind::CitedDeclarationAbsent);
+    assert!(issue.message.contains("probe.newcomer"), "{issue:?}");
 }
 
-// THE SAME DISTINCTION AT THE ARM BOUNDARY, so the site grain is not an accident of one
-// production row. A roster row exempting `probe.citer` may not shield an identical citation
-// authored in `probe.other`.
+// A second module must still answer for a citation of the same target.
 #[test]
 fn a_roster_row_exempts_its_own_citer_and_no_other() {
-    let dir = scratch_root("site_grain_arm");
-    author(&dir, "authority.dag", AUTHORITY);
+    let tree = fixture_tree(&[AUTHORITY]);
     for (basename, module) in [("citer.dag", "probe.citer"), ("other.dag", "probe.other")] {
-        let source = format!(
-            "module {module}\n\nimport std.decl_ref {{ DeclarationRef, WholeDeclaration }}\n\ndata cite: DeclarationRef = DeclarationRef {{\n  module_path: \"probe.authority\",\n  decl_name: \"no_such_declaration\",\n  field: WholeDeclaration,\n}}\n"
-        );
-        author(&dir, basename, &source);
+        let source = whole_citation(module, "cite", "probe.authority", "no_such_declaration");
+        author(&tree, basename, &source);
     }
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    plant_cites(
-        &sweep.index,
-        "probe.citer",
-        "probe.authority",
-        "no_such_declaration",
-    );
-    plant_cites(
-        &sweep.index,
-        "probe.other",
-        "probe.authority",
-        "no_such_declaration",
-    );
+    let index = read_index(&tree);
+    for module in ["probe.citer", "probe.other"] {
+        plant_cites(&index, module, "probe.authority", "no_such_declaration");
+    }
     let roster = [(
         "probe.citer",
         "cite",
@@ -1461,60 +1016,34 @@ fn a_roster_row_exempts_its_own_citer_and_no_other() {
         "no_such_declaration",
         "",
     )];
-    let findings = cited_symbol_findings_against(&sweep.index, &roster);
-    assert_eq!(
-        findings.len(),
-        1,
-        "the row exempts one site, not the target, got {findings:?}"
+    let issue = only_finding(
+        debt_findings(&index, &roster),
+        DeclarationIntegrityKind::CitedDeclarationAbsent,
     );
-    assert!(
-        findings[0].message.contains("probe.other"),
-        "the surviving finding must be the unenrolled citer, got {:?}",
-        findings[0].message
-    );
-    // And the row is LIVE, not spent — its own citation still refuses.
-    assert_eq!(
-        citation_debt_findings_against(&sweep.index, &roster),
-        Vec::new(),
-        "the staleness arm must key on the same site the suppression arm does"
-    );
+    assert!(issue.message.contains("probe.other"), "{issue:?}");
 }
 
-// THE RESIDUE THIS BRANCH FIRST DISCLOSED AND THEN CLOSED (review 56227).
-//
-// The citing MODULE alone was not a site: two citations of one target in one module shared a
-// row, so a new dangling citation authored BESIDE an enrolled one stayed suppressed — the same
-// fail-open the module grain closed, one level in; a disclosed residue is not a closed one when
-// the closing identity is available.
-//
-// It was: `record_from_module` already iterates top-level items to build `declared`, so the
-// enclosing declaration's name costs one string at extraction and is a NAME, not an offset —
-// reachable from the containment tree, not the positional citation gunbc.design_argument::single_authority forbids.
-//
-// The fixture is the reviewer's scenario: one module, one enrolled citation, a second dangling
-// citation of the SAME target in a DIFFERENT declaration. Under the module grain this reports
-// zero findings — the state it exists to forbid.
+// Two declarations in one module may cite the same target independently.
 #[test]
 fn a_second_citation_of_an_enrolled_target_in_another_declaration_still_refuses() {
-    let dir = scratch_root("decl_grain_sibling");
-    author(&dir, "authority.dag", AUTHORITY);
-    author(
-        &dir,
-        "citer.dag",
-        "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
-         data enrolled: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.authority\",\n\
-         \u{20}\u{20}decl_name: \"no_such_declaration\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n\n\
-         data authored_later: DeclarationRef = DeclarationRef {\n\
-         \u{20}\u{20}module_path: \"probe.authority\",\n\
-         \u{20}\u{20}decl_name: \"no_such_declaration\",\n\
-         \u{20}\u{20}field: WholeDeclaration,\n}\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    let index = fixture_index(&[
+        AUTHORITY,
+        (
+            "citer.dag",
+            "module probe.citer\n\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\n\n\
+             data enrolled: DeclarationRef = DeclarationRef {\n\
+             \u{20}\u{20}module_path: \"probe.authority\",\n\
+             \u{20}\u{20}decl_name: \"no_such_declaration\",\n\
+             \u{20}\u{20}field: WholeDeclaration,\n}\n\n\
+             data authored_later: DeclarationRef = DeclarationRef {\n\
+             \u{20}\u{20}module_path: \"probe.authority\",\n\
+             \u{20}\u{20}decl_name: \"no_such_declaration\",\n\
+             \u{20}\u{20}field: WholeDeclaration,\n}\n",
+        ),
+    ]);
     // PRECONDITION: both citations are indexed, and each is attributed to its OWN declaration.
     // Without this, one finding below could be one citation the extractor missed.
-    let record = plant(&sweep.index, "probe.citer");
+    let record = plant(&index, "probe.citer");
     let homes: Vec<&str> = record
         .cited
         .iter()
@@ -1526,7 +1055,7 @@ fn a_second_citation_of_an_enrolled_target_in_another_declaration_still_refuses(
         "PLANT MALFORMED: each citation must be attributed to the declaration that carries it"
     );
     assert_eq!(
-        cited_symbol_findings_against(&sweep.index, &[]).len(),
+        index_findings(&index, &[]).len(),
         2,
         "unenrolled, both citations must refuse"
     );
@@ -1538,37 +1067,20 @@ fn a_second_citation_of_an_enrolled_target_in_another_declaration_still_refuses(
         "no_such_declaration",
         "",
     )];
-    let findings = cited_symbol_findings_against(&sweep.index, &roster);
-    assert_eq!(
-        findings.len(),
-        1,
-        "the sibling citation must still refuse — a row exempts one declaration's citation, not \
-         the module's, got {findings:?}"
-    );
-    assert_eq!(
-        findings[0].kind,
-        DeclarationIntegrityKind::CitedDeclarationAbsent
-    );
-    // And the row is LIVE, not spent, so the staleness arm reads the same declaration-grained
-    // identity the suppression arm does.
-    assert_eq!(
-        citation_debt_findings_against(&sweep.index, &roster),
-        Vec::new(),
-        "both inverse arms must key on the declaration too, or they desynchronize"
+    only_finding(
+        debt_findings(&index, &roster),
+        DeclarationIntegrityKind::CitedDeclarationAbsent,
     );
 }
 
 #[test]
 fn an_import_member_only_counts_as_a_type_read_inside_a_declaration() {
-    let dir = scratch_root("type_occurrence_owner");
-    author(
-        &dir,
+    let index = fixture_index(&[(
         "reader.dag",
         "module probe.reader\n\nimport probe.types { Used, Unused }\n\n\
          fn identity(x: Used) -> Used { x }\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let record = plant(&sweep.index, "probe.reader");
+    )]);
+    let record = plant(&index, "probe.reader");
     assert_eq!(
         record.authored_type_references,
         [("identity".into(), "Used".into())].into()
@@ -1576,17 +1088,28 @@ fn an_import_member_only_counts_as_a_type_read_inside_a_declaration() {
 }
 
 #[test]
+fn a_local_value_shadows_calls_and_values_but_keeps_the_type_read() {
+    let index = fixture_index(&[(
+        "reader.dag",
+        "module probe.reader\n\n\
+         fn local(Tag: fn(Tag) -> Tag) -> Tag { Tag(Tag) }\n",
+    )]);
+    let record = plant(&index, "probe.reader");
+    let read = ("local".into(), "Tag".into());
+    assert!(record.authored_type_references.contains(&read));
+    assert!(!record.called_occurrences.contains(&read));
+    assert!(!record.value_occurrences.contains(&read));
+}
+
+#[test]
 fn nested_calls_and_value_reads_respect_local_binders_and_argument_labels() {
-    let dir = scratch_root("lexical_channels");
-    author(
-        &dir,
+    let index = fixture_index(&[(
         "reader.dag",
         "module probe.reader\n\n\
          fn outer(x: Int) -> Int { take(label: convert(x)) }\n\
          fn local(convert: fn(Int) -> Int) -> Int { convert(x) }\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let record = plant(&sweep.index, "probe.reader");
+    )]);
+    let record = plant(&index, "probe.reader");
     assert_eq!(
         record.called_occurrences,
         [
@@ -1603,17 +1126,14 @@ fn nested_calls_and_value_reads_respect_local_binders_and_argument_labels() {
 
 #[test]
 fn authored_type_reads_include_parameters_and_nested_return_types() {
-    let dir = scratch_root("interface_positions");
-    author(
-        &dir,
+    let index = fixture_index(&[(
         "reader.dag",
         "module probe.reader\n\n\
          fn both(x: Tag) -> Other { x }\n\
          fn produce_tag() -> Tag { value }\n\
          fn factory() -> fn(Tag) -> Other { identity }\n",
-    );
-    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    let record = plant(&sweep.index, "probe.reader");
+    )]);
+    let record = plant(&index, "probe.reader");
     let both = ("both".into(), "Tag".into());
     let output = ("produce_tag".into(), "Tag".into());
     let factory = ("factory".into(), "Tag".into());

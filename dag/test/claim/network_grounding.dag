@@ -1,6 +1,6 @@
 module test.claim.network_grounding
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn ipv4_or_none(text: String) -> extdeps.network.ipv4.Ipv4Address? {
   match extdeps.network.ipv4.parse_ipv4_address(text: text) {
@@ -130,7 +130,7 @@ test fn network_host_by_name_renders_wire() -> Bool {
 
 test fn socket_address_pairs_host_and_port() -> Bool {
   let sa = extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 188)), port: 22)
-  sa.port == 22 && extdeps.network.address.ip_address_is_v4(addr: match sa.host { extdeps.network.endpoint.HostByAddress { address: a } => a  extdeps.network.endpoint.HostByName { name: _ } => extdeps.network.address.ip_v4(addr: extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0)) })
+  sa.port == 22 && extdeps.network.endpoint.render_network_host(host: sa.host) == "192.168.1.188"
 }
 
 fn reach_srv2() -> extdeps.network.endpoint.NetworkHost {
@@ -172,5 +172,5 @@ test fn reach_target_extracts_ultimate_target_across_arms() -> Bool {
   let via_t = extdeps.network.endpoint.render_network_host(host: extdeps.network.reach.reach_target(reach: via))
   let direct_t = extdeps.network.endpoint.render_network_host(host: extdeps.network.reach.reach_target(reach: direct))
   let fabric_t = extdeps.network.endpoint.render_network_host(host: extdeps.network.reach.reach_target(reach: fabric))
-  via_t == direct_t && fabric_t == direct_t
+  via_t == direct_t && fabric_t == direct_t && direct_t == "192.168.1.221"
 }

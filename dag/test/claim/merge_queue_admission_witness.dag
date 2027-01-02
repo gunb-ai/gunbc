@@ -162,8 +162,9 @@ test fn w_RED_an_unrecognized_grouping_strategy_refuses_rather_than_defaulting()
   }
 }
 
-test fn w_the_required_workflow_can_schedule_for_a_composition() -> Bool {
-  gunbc.merge_queue_admission.floor_workflow_admits_merge_group()
+test fn w_a_queued_change_waits_on_no_check_that_cannot_run() -> Bool {
+  gunbc.merge_queue_admission.required_checks_can_run_for_a_queued_change(required: gunbc.repo.repo_ruleset.desired_required_contexts())
+    && !gunbc.merge_queue_admission.required_checks_can_run_for_a_queued_change(required: [gunbc.required_ci_contract_epoch.required_ci_context_name as String])
 }
 
 fn configured_standing() -> extdeps.github.rulesets.MergeQueueStanding {

@@ -1,0 +1,57 @@
+module test.claim.convergence_failure_disposition_witness
+
+
+fn of(restart: gunbc.convergence_failure_disposition.RestartStanding, prior: gunbc.convergence_failure_disposition.PriorStanding) -> gunbc.convergence_failure_disposition.ConvergenceFailureDisposition {
+  gunbc.convergence_failure_disposition.convergence_failure_disposition_of(observation: gunbc.convergence_failure_disposition.RestartabilityObserved {
+    facts: gunbc.convergence_failure_disposition.ConvergenceFailureFacts { restart: restart, prior: prior },
+  })
+}
+
+fn unobserved(d: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition) -> String {
+  match d {
+    gunbc.convergence_failure_disposition.DispositionUnobserved { cause } => cause
+    _ => ""
+  }
+}
+
+data admitted: gunbc.convergence_failure_disposition.RestartStanding = gunbc.convergence_failure_disposition.RestartStartsAdmitted
+data refused: gunbc.convergence_failure_disposition.RestartStanding = gunbc.convergence_failure_disposition.RestartRefused { cause: "the fixed install no longer matches" }
+data restart_unread: gunbc.convergence_failure_disposition.RestartStanding = gunbc.convergence_failure_disposition.RestartUnobservable { cause: "the selector is unreadable" }
+data intact: gunbc.convergence_failure_disposition.PriorStanding = gunbc.convergence_failure_disposition.PriorExactIntact
+data absent: gunbc.convergence_failure_disposition.PriorStanding = gunbc.convergence_failure_disposition.PriorAbsent { cause: "a first install" }
+data damaged: gunbc.convergence_failure_disposition.PriorStanding = gunbc.convergence_failure_disposition.PriorDamaged { cause: "its executable is missing" }
+data prior_unread: gunbc.convergence_failure_disposition.PriorStanding = gunbc.convergence_failure_disposition.PriorUnobservable { cause: "the record could not be read" }
+
+test fn an_operation_that_does_not_observe_restartability_keeps_the_no_rollback_default() -> Bool {
+  gunbc.convergence_failure_disposition.convergence_failure_disposition_of(observation: gunbc.convergence_failure_disposition.RestartabilityUnmodeled) == gunbc.convergence_failure_disposition.LeaveRefused
+}
+
+test fn a_failure_a_restart_survives_stays_inspectable_whatever_the_predecessor() -> Bool {
+  of(restart: admitted, prior: intact) == gunbc.convergence_failure_disposition.LeaveRefused
+    && of(restart: admitted, prior: absent) == gunbc.convergence_failure_disposition.LeaveRefused
+    && of(restart: admitted, prior: damaged) == gunbc.convergence_failure_disposition.LeaveRefused
+    && of(restart: admitted, prior: prior_unread) == gunbc.convergence_failure_disposition.LeaveRefused
+}
+
+test fn a_demonstrated_loss_of_restartability_restores_only_the_exact_intact_predecessor() -> Bool {
+  of(restart: refused, prior: intact) == gunbc.convergence_failure_disposition.RestoreCapturedPrior
+    && of(restart: refused, prior: absent) == gunbc.convergence_failure_disposition.FixForward
+    && of(restart: refused, prior: damaged) == gunbc.convergence_failure_disposition.FixForward
+}
+
+test fn an_unread_fact_never_authorizes_a_restore() -> Bool {
+  std.algebra.string_contains(s: unobserved(d: of(restart: restart_unread, prior: intact)), pattern: "the selector is unreadable")
+    && std.algebra.string_contains(s: unobserved(d: of(restart: restart_unread, prior: absent)), pattern: "the selector is unreadable")
+    && std.algebra.string_contains(s: unobserved(d: of(restart: refused, prior: prior_unread)), pattern: "the record could not be read")
+}
+
+fn text(restart: gunbc.convergence_failure_disposition.RestartStanding, prior: gunbc.convergence_failure_disposition.PriorStanding) -> String {
+  gunbc.convergence_failure_disposition.convergence_failure_derivation_text(facts: gunbc.convergence_failure_disposition.ConvergenceFailureFacts { restart: restart, prior: prior })
+}
+
+test fn the_derivation_text_names_the_facts_it_was_derived_from() -> Bool {
+  text(restart: admitted, prior: absent) == "LeaveRefused (a restart would start an admitted release)"
+    && text(restart: refused, prior: intact) == "RestoreCapturedPrior (a restart would refuse: the fixed install no longer matches; the exact predecessor this move recorded is intact)"
+    && text(restart: refused, prior: damaged) == "FixForward (a restart would refuse: the fixed install no longer matches; the predecessor is damaged: its executable is missing)"
+    && text(restart: restart_unread, prior: intact) == "DispositionUnobserved (what a restart would start cannot be observed: the selector is unreadable)"
+}

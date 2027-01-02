@@ -112,16 +112,16 @@ fn show_file(git: String, worktree: String, commit: String, path: String) -> Str
 }
 
 type CandidateReading
-  = CandidatesRead { candidates: std.types.List<gunbc.compute.test_selection.ClaimCandidate> }
+  = CandidatesRead { candidates: std.types.List<gunbc.compute.test_selection.ClaimCandidate>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile> }
   | CandidateUnreadable { path: String }
 
 fn read_claim_candidates(git: String, worktree: String, commit: String, paths: std.types.List<String>) -> CandidateReading {
   let none_yet: std.types.List<gunbc.compute.test_selection.ClaimCandidate> = []
-  fold(paths, init: CandidatesRead { candidates: none_yet }, f: (acc, path) => match acc {
+  fold(paths, init: CandidatesRead { candidates: none_yet, marked: [] }, f: (acc, path) => match acc {
     CandidateUnreadable { path: p } => CandidateUnreadable { path: p }
-    CandidatesRead { candidates } => match show_file(git: git, worktree: worktree, commit: commit, path: path) {
+    CandidatesRead { candidates, marked } => match show_file(git: git, worktree: worktree, commit: commit, path: path) {
       Absent => CandidateUnreadable { path: path }
-      Present { value: content } => CandidatesRead { candidates: append(candidates, items: [gunbc.compute.test_selection.classify_claim_candidate(path: path, content: content)]) }
+      Present { value: content } => CandidatesRead { candidates: append(candidates, items: [gunbc.compute.test_selection.classify_claim_candidate(path: path, content: content)]), marked: append(marked, items: [gunbc.compute.test_selection.MarkedFile { path: path, names: gunbc.compute.test_selection.names_in_text(content: content) }]) }
     }
   })
 }

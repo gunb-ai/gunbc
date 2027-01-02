@@ -21,25 +21,37 @@ fn binding_words(binding: gunbc.fabric.fabric_storage_client.FabricStorageBindin
   }
 }
 
+fn fabric_writer_identity_unread_word(fault: std.fabric_storage.FabricStorageFault) -> String {
+  match fault {
+    std.fabric_storage.FabricStoreUnreachable { detail: _ } => "store access did not complete"
+    std.fabric_storage.FabricStoreRefused { cause: _ } => "store access was refused"
+    std.fabric_storage.FabricObjectMissing { object: _ } => "object was missing"
+    std.fabric_storage.FabricObjectCorrupt { object: _, detail: _ } => "object was corrupt"
+    std.fabric_storage.FabricReplyUndecodable { detail: _ } => "answer held no reading"
+    std.fabric_storage.FabricHeadNameRefused { name: _ } => "head name was refused"
+    std.fabric_storage.FabricWriterRefused { refusal: _ } => "writer was refused"
+  }
+}
+
 fn identity_words(read: gunbc.fabric.fabric_storage_wire.FabricIdentityRead) -> String {
   match read {
     gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: i } =>
       match i {
-        extdeps.tailscale.identity.TailnetUser { login: l } => join(["present ", l as String], "")
+        extdeps.tailscale.identity.TailnetUser { login: _ } => "present"
         extdeps.tailscale.identity.TailnetIdentityAbsent => "absent"
       }
     gunbc.fabric.fabric_storage_wire.FabricIdentityUnproxied => "unproxied"
-    gunbc.fabric.fabric_storage_wire.FabricIdentityLocalPeer { user: u } => join(["local ", u as String], "")
+    gunbc.fabric.fabric_storage_wire.FabricIdentityLocalPeer { user: _ } => "local"
     gunbc.fabric.fabric_storage_wire.FabricIdentityUnattested => "unattested"
-    gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: f } => join(["unread ", std.fabric_storage.fabric_storage_fault_wire(fault: f)], "")
+    gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: f } => join(["unread ", gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_unread_word(fault: f)], "")
   }
 }
 
 fn ground_words(g: FabricWriterIdentityGround) -> String {
   match g {
-    WriterUserPrincipalObserved { login: l } => join(["user-principal-observed ", l as String], "")
+    gunbc.fabric.fabric_writer_identity_observe.WriterUserPrincipalObserved { login: _ } => "user-principal-observed"
     WriterPrincipalUnavailable { reason: r } => join(["principal-unavailable ", r as String], "")
-    WriterLocalPeerObserved { user: u } => join(["local-peer-observed ", u as String], "")
+    gunbc.fabric.fabric_writer_identity_observe.WriterLocalPeerObserved { user: _ } => "local-peer-observed"
     NotAReadingOfTheDoor { reason: r } => join(["not-a-reading-of-the-door ", r as String], "")
   }
 }
@@ -70,7 +82,7 @@ fn fabric_writer_identity_ground(read: gunbc.fabric.fabric_storage_wire.FabricId
     gunbc.fabric.fabric_storage_wire.FabricIdentityLocalPeer { user: u } => WriterLocalPeerObserved { user: u }
     gunbc.fabric.fabric_storage_wire.FabricIdentityUnattested => NotAReadingOfTheDoor { reason: "the door attested no peer: it was reached on a listener the kernel attests nothing about" as std.types.NonEmptyStr }
     gunbc.fabric.fabric_storage_wire.FabricIdentityUnproxied => NotAReadingOfTheDoor { reason: "this host is the placed host: its writes run against the local files and never reach the served door, so the door's roster is not the wall over them" as std.types.NonEmptyStr }
-    gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: f } => NotAReadingOfTheDoor { reason: join(["the door was not read: ", std.fabric_storage.fabric_storage_fault_wire(fault: f)], "") as std.types.NonEmptyStr }
+    gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: f } => gunbc.fabric.fabric_writer_identity_observe.NotAReadingOfTheDoor { reason: join(["the door was not read: ", gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_unread_word(fault: f)], "") as std.types.NonEmptyStr }
   }
 }
 
@@ -106,6 +118,10 @@ fn local_kernel_hostname() -> String {
   }
 }
 
+fn fabric_writer_identity_receipt_write_failure_exit() -> std.process.ProcessExit {
+  std.process.exit_failure(reason: "fabric_writer_identity_observe: the receipt could not be written")
+}
+
 fn fabric_writer_identity_observe_wet() -> std.process.ProcessExit
 {
   let dispatched = match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
@@ -125,7 +141,7 @@ fn fabric_writer_identity_observe_wet() -> std.process.ProcessExit
       let text = fabric_writer_identity_receipt_text(r: receipt)
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fabric_writer_identity_receipt_path, content: text)
       if w.success == false {
-        std.process.exit_failure(reason: join(["fabric_writer_identity_observe: receipt write failed: ", w.error, "\n", text], ""))
+        gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_write_failure_exit()
       } else if fabric_writer_identity_reading_grounds_roster(read: receipt.read) == false {
         std.process.exit_failure(reason: join(["fabric_writer_identity_observe: no reading of the served door was taken\n", text], ""))
       } else {

@@ -1,0 +1,79 @@
+module test.claim.unused_missing_import_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data umi_peer_source: String = "module umi.peer\nfn umi_unused() -> Int { 1 }\n"
+
+data umi_entry_unused_missing: String = "module umi.entry\nimport umi.ghost { GhostUnused }\nfn umi_ok() -> Int { 1 }\n"
+
+data umi_entry_unused_real: String = "module umi.entry\nimport umi.peer { umi_unused }\nfn umi_ok() -> Int { 1 }\n"
+
+data umi_entry_used_missing: String = "module umi.entry\nimport umi.ghost { GhostUnused }\nfn umi_ok() -> Int { GhostUnused }\n"
+
+data umi_entry_used_real: String = "module umi.entry\nimport umi.peer { umi_unused }\nfn umi_ok() -> Int { umi_unused() }\n"
+
+fn umi_missing_module_entry_fixture(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: entry))
+}
+
+fn umi_two_module_fixture(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "umi/peer.dag", content: test.claim.unused_missing_import_witness.umi_peer_source),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "umi/entry.dag", content: entry),
+  ], entry: "umi/entry.dag")
+}
+
+test fn unused_import_of_a_missing_module_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: test.claim.unused_missing_import_witness.umi_missing_module_entry_fixture(test.claim.unused_missing_import_witness.umi_entry_unused_missing),
+      rendered_path: "src/umi_entry.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedImport", subject: "umi.ghost")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.unused_missing_import_witness.umi_two_module_fixture(test.claim.unused_missing_import_witness.umi_entry_unused_real),
+      emitted_file: "src/umi_entry.rs",
+      includes: ["fn umi_ok"],
+      excludes: [],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: test.claim.unused_missing_import_witness.umi_two_module_fixture(test.claim.unused_missing_import_witness.umi_entry_unused_real),
+    ),
+  ])
+}
+
+test fn used_import_of_a_missing_module_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: test.claim.unused_missing_import_witness.umi_missing_module_entry_fixture(test.claim.unused_missing_import_witness.umi_entry_used_missing),
+      rendered_path: "src/umi_entry.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedImport", subject: "umi.ghost"),
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "variable:GhostUnused"),
+      ],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.unused_missing_import_witness.umi_two_module_fixture(test.claim.unused_missing_import_witness.umi_entry_used_real),
+      emitted_file: "src/umi_entry.rs",
+      includes: ["fn umi_ok"],
+      excludes: [],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: test.claim.unused_missing_import_witness.umi_two_module_fixture(test.claim.unused_missing_import_witness.umi_entry_used_real),
+    ),
+  ])
+}
+
+test fn unused_import_of_a_real_module_accepts() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: test.claim.unused_missing_import_witness.umi_two_module_fixture(test.claim.unused_missing_import_witness.umi_entry_unused_real),
+      emitted_file: "src/umi_entry.rs",
+      includes: ["fn umi_ok"],
+      excludes: [],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: test.claim.unused_missing_import_witness.umi_two_module_fixture(test.claim.unused_missing_import_witness.umi_entry_unused_real),
+    ),
+  ])
+}

@@ -14,6 +14,11 @@ type RecordedManagerCaptureGap
   | CaptureBoundToAnotherLink { board_extra: String }
   | CaptureChassisLinkUnread { field: std.types.NonEmptyStr, cause: String }
   | CaptureBoundToAnotherChassis { chassis: String }
+  | CaptureNamesAnotherResource { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | ManagerIdNamesAnotherManager { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | ManagerTypeAbsent { resource: std.types.NonEmptyStr }
+  | ManagerTypeIsAnotherResource { observed: std.types.NonEmptyStr }
+  | CaptureFirmwareVersionEmpty { resource: std.types.NonEmptyStr }
 
 type RecordedManagerDecode
   = RecordedManagerDecoded { observation: gunbc.machine_intake.bmc_firmware_family_discriminator.ManagerIdentityObservation }
@@ -38,6 +43,11 @@ fn capture_gap_text(gap: RecordedManagerCaptureGap) -> std.types.NonEmptyStr {
     CaptureBoundToAnotherLink { board_extra: b } => join(["the recorded Manager capture names BoardExtra ", b, ", which is not this unit's observed BMC link"], "") as std.types.NonEmptyStr
     CaptureChassisLinkUnread { field: f, cause: c } => join(["the recorded Manager capture does not carry ", f as String, ": ", c], "") as std.types.NonEmptyStr
     CaptureBoundToAnotherChassis { chassis: c } => join(["the recorded Manager capture is the Manager of chassis ", c, ", not the board this reader declared"], "") as std.types.NonEmptyStr
+    CaptureNamesAnotherResource { expected: e, observed: o } => join(["the answer is the Manager at ", o, ", not the resource this reader asked for: ", e as String], "") as std.types.NonEmptyStr
+    ManagerIdNamesAnotherManager { expected: e, observed: o } => join(["the answer calls itself Manager ", o, ", which is not the last part of the resource this reader asked for: ", e as String], "") as std.types.NonEmptyStr
+    ManagerTypeAbsent { resource: r } => join(["the Manager answer at ", r as String, " carries no @odata.type, so its resource type cannot be read"], "") as std.types.NonEmptyStr
+    ManagerTypeIsAnotherResource { observed: o } => join(["the answer calls itself ", o, ", which is not a Manager of any schema version"], "") as std.types.NonEmptyStr
+    CaptureFirmwareVersionEmpty { resource: r } => join(["the Manager answer at ", r as String, " carries an empty FirmwareVersion, so no firmware version can be read from it"], "") as std.types.NonEmptyStr
   }
 }
 
@@ -198,6 +208,14 @@ fn decode_recorded_manager_capture_for_link(
   decode_recorded_manager_capture_bound(content: content, expected_sha256: expected_sha256, binding: BoundToObservedWireLink { link: link })
 }
 
+fn manager_answer_refusal_reason(gap: RecordedManagerCaptureGap) -> std.types.NonEmptyStr
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.account_state_derivation", decl_name: "account_state_of"),
+  ]
+{
+  join(["this run's AccessDiscover refused: the Manager answer did not decode: ", capture_gap_text(gap: gap) as String, ", so there is no carrier for the firmware fact and the door refuses rather than row a firmware value"], "") as std.types.NonEmptyStr
+}
+
 fn decode_recorded_manager_capture_bound(
   content: String,
   expected_sha256: std.types.NonEmptyStr,
@@ -208,16 +226,160 @@ fn decode_recorded_manager_capture_bound(
   if observed != expected {
     RecordedManagerRefused { gap: CaptureDigestMismatch { expected: expected_sha256, observed: observed } }
   } else {
-    match extdeps.languages.json.parse.parse_json_document(s: content) {
-      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
-      extdeps.languages.json.parse.JsonDocumentParsed { value: root } => {
-        let oem = extdeps.languages.json.parse.json_field(obj: root, key: "Oem")
-        match extdeps.languages.json.parse.json_field_value(r: oem) {
-          std.optional.Absent => field_unread(field: "Oem", cause: read_cause(r: oem))
-          std.optional.Present { value: oem_v } => bind_manager_capture(root: root, oem: oem_v, binding: binding)
-        }
+    decode_recorded_manager_capture_body(content: content, binding: binding)
+  }
+}
+
+fn decode_recorded_manager_capture_body(content: String, binding: ManagerCaptureBinding) -> RecordedManagerDecode {
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } => decode_manager_capture_json(root: root, binding: binding)
+  }
+}
+
+fn decode_manager_capture_json(root: extdeps.languages.json.emit.JsonValue, binding: ManagerCaptureBinding) -> RecordedManagerDecode {
+  let oem = extdeps.languages.json.parse.json_field(obj: root, key: "Oem")
+  match extdeps.languages.json.parse.json_field_value(r: oem) {
+    std.optional.Absent => field_unread(field: "Oem", cause: read_cause(r: oem))
+    std.optional.Present { value: oem_v } => bind_manager_capture(root: root, oem: oem_v, binding: binding)
+  }
+}
+
+fn resource_tail_part(parts: std.types.List<String>) -> String? {
+  match first(parts) {
+    std.optional.Absent => none
+    std.optional.Present { value: head } =>
+      match resource_tail_part(parts.skip(n: 1)) {
+        std.optional.Present { value: deeper } => std.optional.Present { value: deeper }
+        std.optional.Absent => std.optional.Present { value: head }
+      }
+  }
+}
+
+fn check_manager_id_names_the_resource(root: extdeps.languages.json.emit.JsonValue, resource: std.types.NonEmptyStr, binding: ManagerCaptureBinding) -> RecordedManagerDecode {
+  match resource_tail_part(parts: std.host_text.string_split_on(s: resource as String, delimiter: "/")) {
+    none => RecordedManagerRefused { gap: CaptureFieldUnread { field: "Id", cause: "the requested resource names no Manager id" } }
+    std.optional.Present { value: want } => {
+      let id = extdeps.languages.json.parse.json_field_string(obj: root, key: "Id")
+      match extdeps.languages.json.parse.json_field_value(r: id) {
+        std.optional.Absent => field_unread(field: "Id", cause: read_cause(r: id))
+        std.optional.Present { value: observed } =>
+          if observed == want {
+            match decode_manager_capture_json(root: root, binding: binding) {
+              RecordedManagerDecoded { observation: observation } =>
+                if observation.firmware_version == "" {
+                  RecordedManagerRefused { gap: CaptureFirmwareVersionEmpty { resource: resource } }
+                } else {
+                  RecordedManagerDecoded { observation: observation }
+                }
+              RecordedManagerRefused { gap: gap } => RecordedManagerRefused { gap: gap }
+            }
+          } else {
+            RecordedManagerRefused { gap: ManagerIdNamesAnotherManager { expected: want as std.types.NonEmptyStr, observed: observed as std.types.NonEmptyStr } }
+          }
       }
     }
+  }
+}
+
+fn nth_part(parts: std.types.List<String>, n: Int) -> String? {
+  if n <= 0 { first(parts) } else { nth_part(parts: parts.skip(n: 1), n: n - 1) }
+}
+
+fn version_char_is_digit(text: String, i: Int) -> Bool {
+  let ch = char_at(s: text, pos: i)
+  ch >= "0" && ch <= "9"
+}
+
+fn version_group_scans(text: String, i: Int, in_digits: Bool, underscores: Int) -> Bool {
+  if i >= string_length(s: text) {
+    in_digits && underscores == 2
+  } else if char_at(s: text, pos: i) == "_" {
+    in_digits && underscores < 2 && version_group_scans(text: text, i: i + 1, in_digits: false, underscores: underscores + 1)
+  } else {
+    version_char_is_digit(text: text, i: i) && version_group_scans(text: text, i: i + 1, in_digits: true, underscores: underscores)
+  }
+}
+
+fn manager_version_is_three_numbers(version: String) -> Bool {
+  char_at(s: version, pos: 0) == "v" && version_group_scans(text: version, i: 1, in_digits: false, underscores: 0)
+}
+
+fn answer_type_is_manager(text: String) -> Bool {
+  let parts = std.host_text.string_split_on(s: text, delimiter: ".")
+  if std.algebra.length(parts) != 3 {
+    false
+  } else {
+    match nth_part(parts: parts, n: 0) {
+      std.optional.Present { value: kind } => kind == "#Manager" && match nth_part(parts: parts, n: 1) {
+        std.optional.Present { value: version } => manager_version_is_three_numbers(version: version) && match nth_part(parts: parts, n: 2) {
+          std.optional.Present { value: last } => last == "Manager"
+          std.optional.Absent => false
+        }
+        std.optional.Absent => false
+      }
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn decode_fresh_manager_answer(
+  content: String,
+  resource: std.types.NonEmptyStr,
+  binding: ManagerCaptureBinding,
+) -> RecordedManagerDecode {
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => RecordedManagerRefused { gap: CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } => {
+      let odata_type = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.type")
+      match odata_type {
+        extdeps.languages.json.parse.FieldAbsent => RecordedManagerRefused { gap: ManagerTypeAbsent { resource: resource } }
+        extdeps.languages.json.parse.FieldMalformed { cause: cause } => field_unread(field: "@odata.type", cause: cause)
+        extdeps.languages.json.parse.FieldRead { value: observed_type } =>
+          if !answer_type_is_manager(text: observed_type as String) {
+            RecordedManagerRefused { gap: ManagerTypeIsAnotherResource { observed: observed_type } }
+          } else {
+            let odata = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.id")
+            match odata {
+              extdeps.languages.json.parse.FieldAbsent => field_unread(field: "@odata.id", cause: "absent")
+              extdeps.languages.json.parse.FieldMalformed { cause: cause } => field_unread(field: "@odata.id", cause: cause)
+              extdeps.languages.json.parse.FieldRead { value: observed } =>
+                if observed == (resource as String) {
+                  check_manager_id_names_the_resource(root: root, resource: resource, binding: binding)
+                } else {
+                  RecordedManagerRefused { gap: CaptureNamesAnotherResource { expected: resource, observed: observed as std.types.NonEmptyStr } }
+                }
+            }
+          }
+      }
+    }
+  }
+}
+
+fn fresh_manager_answer_of(
+  content: String,
+  subject: std.types.NonEmptyStr,
+  resource: std.types.NonEmptyStr,
+  endpoint: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork,
+  capture_path: std.types.NonEmptyStr,
+  binding: ManagerCaptureBinding,
+) -> CurrentManagerRead
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.account_state_derivation", decl_name: "account_state_of"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_read_now_keeps_the_digest_of_its_own_bytes"),
+  ]
+{
+  let decoded = decode_fresh_manager_answer(content: content, resource: resource, binding: binding)
+  CurrentManagerRead {
+    identity: RecordedManagerIdentityObservation {
+      subject: subject,
+      endpoint: endpoint,
+      resource: resource,
+      capture_path: capture_path,
+      capture_sha256: std.content_hash.sha256_hex_of_text(text: content) as std.types.NonEmptyStr,
+      decoded: decoded,
+    },
+    controller_clock: controller_clock_of_capture(content: content),
   }
 }
 
@@ -291,7 +453,6 @@ fn current_manager_read_of(content: String, expected_sha256: std.types.NonEmptyS
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "read_mtjade1_current_manager_read"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtjade1_access_observation", decl_name: "read_srv13_current_manager_read"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_unit_captures", decl_name: "read_unit_manager_capture"),
-    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
   ]
 {
   let decoded = decode_recorded_manager_capture_bound(content: content, expected_sha256: expected_sha256, binding: binding)
@@ -841,11 +1002,12 @@ type RmediaGeneralResidue {
 }
 
 type RmediaGeneralResidueGap
-  = ResidueCaptureUnreadable { error: String }
+  = ResidueCaptureUnreadable { kind: String }
   | ResidueDigestMismatch { expected: std.types.NonEmptyStr, observed: String }
   | ResidueJsonUnreadable { gap: String }
-  | ResidueShareIncomplete { role: std.types.NonEmptyStr, share: gunbc.machine_intake.megarac_media_attach.MegaRacObservedShare }
-  | ResidueCaptureHttpNotSuccess { trailer: String }
+  | ResidueTrailerUnread
+  | ResidueShareIncomplete { role: std.types.NonEmptyStr }
+  | ResidueCaptureHttpNotSuccess
   | ResidueManagerUnread { cause: String }
   | ResiduePutEchoOrPersistMismatch { cause: String }
 
@@ -930,11 +1092,11 @@ fn observed_share_of_capture(content: String, expected_sha256: std.types.NonEmpt
     std.optional.Present { value: g } => ObservedShareRefused { gap: g }
     std.optional.Absent =>
       match media_general_capture_body(content: content) {
-        MediaGeneralCaptureTrailerUnread { trailer: t } => ObservedShareRefused { gap: ResidueJsonUnreadable { gap: concat("unread media/general trailer: ", t) } }
-        MediaGeneralCaptureHttpFailed { trailer: t } => ObservedShareRefused { gap: ResidueCaptureHttpNotSuccess { trailer: t } }
+        gunbc.machine_intake.mtjade1_access_observation.MediaGeneralCaptureTrailerUnread { trailer: _ } => gunbc.machine_intake.mtjade1_access_observation.ObservedShareRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread }
+        gunbc.machine_intake.mtjade1_access_observation.MediaGeneralCaptureHttpFailed { trailer: _ } => gunbc.machine_intake.mtjade1_access_observation.ObservedShareRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess }
         MediaGeneralJsonBody { json: json } =>
           match gunbc.machine_intake.megarac_media_attach.observe_media_general_share(body: json) {
-            gunbc.machine_intake.megarac_media_attach.MediaGeneralShareUnreadable { detail: d } => ObservedShareRefused { gap: ResidueJsonUnreadable { gap: d } }
+            gunbc.machine_intake.megarac_media_attach.MediaGeneralShareUnreadable { gap: g } => gunbc.machine_intake.mtjade1_access_observation.ObservedShareRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: g) } }
             gunbc.machine_intake.megarac_media_attach.MediaGeneralShareObserved { observed: s } => ObservedShareHeld { share: s }
           }
       }
@@ -962,7 +1124,7 @@ fn decode_rmedia_general_residue(
             ObservedShareRefused { gap: g } => RmediaGeneralResidueRefused { gap: g }
             ObservedShareHeld { share: get } =>
               if !share_is_completely_empty(s: before) {
-                RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "before" as std.types.NonEmptyStr, share: before } }
+                gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: "before" as std.types.NonEmptyStr } }
               } else {
                 if share_is_completely_empty(s: get) {
                   RmediaGeneralResidueObserved {
@@ -991,7 +1153,7 @@ fn decode_rmedia_general_residue(
                       },
                     }
                   } else {
-                    RmediaGeneralResidueRefused { gap: ResidueShareIncomplete { role: "after" as std.types.NonEmptyStr, share: get } }
+                    gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: "after" as std.types.NonEmptyStr } }
                   }
                 }
               }
@@ -1003,15 +1165,15 @@ fn decode_rmedia_general_residue(
 fn read_mtjade1_rmedia_general_residue() -> RmediaGeneralResidueStanding uses fs: std.resources.Filesystem {
   let before_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_before_general_path as String)
   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: before_read.content, success: before_read.success, error: before_read.error) {
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: before_read.error_kind) } }
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: before_text } => {
       let get_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
       match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: get_read.content, success: get_read.success, error: get_read.error) {
-        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: get_read.error_kind) } }
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: get_text } => {
           let seq_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_media_incident_receipt_path as String)
           match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: seq_read.content, success: seq_read.success, error: seq_read.error) {
-            extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => RmediaGeneralResidueRefused { gap: ResidueCaptureUnreadable { error: e } }
+            extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: seq_read.error_kind) } }
             extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: seq_text } =>
               decode_rmedia_general_residue(
                 before_content: before_text,
@@ -1096,21 +1258,21 @@ fn read_mtjade1_media_general_put_standing() -> MediaGeneralPutApplyStanding use
     std.optional.Present { value: fw } => {
       let req = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_put_request_path as String)
       match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: req.content, success: req.success, error: req.error) {
-        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.PutApplyUnread { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: req.error_kind) } }
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: req_text } =>
           match observed_share_of_capture(content: req_text, expected_sha256: mtjade1_j3_restore_put_request_sha256) {
             ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }
             ObservedShareHeld { share: requested } => {
               let resp = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_put_response_path as String)
               match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: resp.content, success: resp.success, error: resp.error) {
-                extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+                extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.PutApplyUnread { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: resp.error_kind) } }
                 extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: resp_text } =>
                   match observed_share_of_capture(content: resp_text, expected_sha256: mtjade1_j3_restore_put_response_sha256) {
                     ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }
                     ObservedShareHeld { share: echoed } => {
                       let get = extdeps.filesystem.filesystem_io.Filesystem.Read(path: mtjade1_j3_restore_get_path as String)
                       match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: get.content, success: get.success, error: get.error) {
-                        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => PutApplyUnread { gap: ResidueCaptureUnreadable { error: e } }
+                        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.mtjade1_access_observation.PutApplyUnread { gap: gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: get.error_kind) } }
                         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: get_text } =>
                           match observed_share_of_capture(content: get_text, expected_sha256: mtjade1_j3_restore_get_sha256) {
                             ObservedShareRefused { gap: g } => PutApplyUnread { gap: g }

@@ -1,13 +1,17 @@
+#[path = "revision/git.rs"]
+mod git;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 use v1_compiler::cli_run::declaration_index::{record_from_module, ModuleDeclarationRecord};
-use v1_compiler::cli_run::derived_row_roster::{roster_from_path_listing, DERIVED_ROW_ROSTERS};
-use v1_compiler::cli_run::extract_module_path_public;
-use v1_compiler::cli_run::namespace_baseline::{diff_sides, git_stdout, in_sweep_scope};
+use v1_compiler::cli_run::derived_row_roster::{acquire_dir_files, DERIVED_ROW_ROSTERS};
+use v1_compiler::cli_run::{extract_module_path_public, DAG_PARSE_SWEEP_ROOTS};
 use v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment;
-use v1_compiler::v1_compiler_compile::{parse_revision_declarations_with_environment, SourceFile};
+use v1_compiler::v1_compiler_compile::{
+    parse_revision_declarations_with_environment, source_indices_by_file, SourceFile,
+};
 use v1_compiler::v1_std_core::{
     expr_literal_string_optional, field_init_node_value, module_items, DeclarationMarker, ExprData,
     Node, ParsedModuleItemKind,
@@ -60,13 +64,7 @@ fn observe(path: &str, content: &str) -> Module {
         parsed.diagnostics
     );
     assert_eq!(parsed.modules.len(), 1, "{path}");
-    let indices = Rc::new(
-        parsed
-            .newline_indices
-            .iter()
-            .map(|i| (i.file.clone(), i.clone()))
-            .collect(),
-    );
+    let indices = source_indices_by_file(parsed.newline_indices.clone());
     let module = &parsed.modules[0];
     let record = record_from_module(module, &indices, path, &parsed.occurrence_transport);
     let items = module_items(module.clone());
@@ -180,52 +178,62 @@ fn lost_reads(
     removed
 }
 
+fn in_sweep_scope(path: &str) -> bool {
+    path.ends_with(".dag")
+        && DAG_PARSE_SWEEP_ROOTS.iter().any(|root| {
+            path.strip_prefix(root)
+                .is_some_and(|tail| tail.starts_with('/'))
+        })
+        && !path.contains("/target/")
+        && !path.contains("/tests/fixtures/")
+}
+
 fn inspect_changes(root: &Path) -> Vec<(String, String)> {
-    let git = |args: &[&str]| git_stdout(root, args).unwrap();
+    let git = |args: &[&str]| git::stdout(root, args);
     let base = git(&["merge-base", "origin/main", "HEAD"]);
-    let (head, prior) = diff_sides(&git(&[
+    let base = base.trim();
+    // Each status has one path. A rename is a deletion and an addition, so
+    // either side can cross a sweep boundary independently.
+    let diff = git(&[
         "diff",
         "--no-renames",
         "--name-status",
         "-z",
-        &base,
+        base,
         "--",
         "*.dag",
-    ]));
+    ]);
+    let mut fields = diff.split_terminator('\0');
     let mut changed = BTreeSet::new();
     let mut modules = BTreeMap::new();
     let mut lost = BTreeSet::new();
-    for path in head.iter().filter(|p| in_sweep_scope(p)) {
-        let content = fs::read_to_string(root.join(path)).unwrap();
-        let new = observe(path, &content);
-        let old = prior
-            .contains(path)
-            .then(|| observe(path, &git(&["show", &format!("{base}:{path}")])));
+    let mut deleted = BTreeSet::new();
+    while let Some(status) = fields.next() {
+        let path = fields.next().expect("missing path after git diff status");
+        if !in_sweep_scope(path) {
+            continue;
+        }
+        let old =
+            (status != "A").then(|| observe(path, &git(&["show", &format!("{base}:{path}")])));
+        if status == "D" {
+            deleted.insert(path);
+            lost.extend(lost_reads(&old.unwrap().record, None));
+            continue;
+        }
+        let new = observe(path, &fs::read_to_string(root.join(path)).unwrap());
         if let Some(before) = &old {
             lost.extend(lost_reads(&before.record, Some(&new.record)));
         }
         changed.extend(candidates(old.as_ref(), &new));
-        modules.insert(path.clone(), new);
-    }
-    for path in prior
-        .iter()
-        .filter(|p| in_sweep_scope(p) && !head.contains(p))
-    {
-        let old = observe(path, &git(&["show", &format!("{base}:{path}")]));
-        lost.extend(lost_reads(&old.record, None));
+        modules.insert(path.to_owned(), new);
     }
     if changed.is_empty() && lost.is_empty() {
         return Vec::new();
     }
     let files = git(&["ls-files", "-z", "--", "*.dag"]);
     let paths: Vec<_> = files
-        .split('\0')
-        .filter(|p| {
-            in_sweep_scope(p)
-                && !prior
-                    .iter()
-                    .any(|deleted| deleted == p && !head.contains(deleted))
-        })
+        .split_terminator('\0')
+        .filter(|p| in_sweep_scope(p) && !deleted.contains(p))
         .collect();
     let lost_homes: BTreeSet<_> = lost.iter().map(|(home, _)| home.as_str()).collect();
     let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
@@ -269,11 +277,19 @@ fn inspect_changes(root: &Path) -> Vec<(String, String)> {
         }) {
             continue;
         }
-        let path = format!("dag/{}/roster.dag", roster.row_dir_rel);
-        if let Some(content) =
-            roster_from_path_listing(&path, paths.iter().copied(), |p| Ok(read(p))).unwrap()
+        let dir = root.join("dag").join(roster.row_dir_rel);
+        let files = paths
+            .iter()
+            .map(|p| root.join(p))
+            .filter(|p| p.parent() == Some(dir.as_path()))
+            .collect();
+        for file in acquire_dir_files(&dir, files)
+            .unwrap()
+            .into_iter()
+            .filter(|f| f.is_derived())
         {
-            modules.insert(path.clone(), observe(&path, &content));
+            let path = file.path().strip_prefix(root).unwrap().to_str().unwrap();
+            modules.insert(path.to_owned(), observe(path, &file.read().unwrap()));
         }
     }
     let files: BTreeMap<_, _> = modules
@@ -394,4 +410,43 @@ fn removing_the_last_reader_reopens_the_check_even_if_the_data_is_unchanged() {
     assert!(lost_reads(&old.record, Some(&empty.record)).contains(&name));
     assert!(lost_reads(&old.record, None).contains(&name));
     assert!(lost_reads(&old.record, Some(&old.record)).is_empty());
+}
+
+#[test]
+fn moving_the_last_reader_across_the_sweep_boundary_reopens_the_check() {
+    let repo = git::Tree::repository();
+    let root = repo.root();
+    fs::create_dir_all(root.join("dag/tests/fixtures")).unwrap();
+    let home = "dag/lib.dag";
+    fs::write(
+        root.join(home),
+        "module lib.source\ndata label: String = \"old\"\n",
+    )
+    .unwrap();
+    let reader = root.join("dag/test/fixture/unit_variant_binding/reader with spaces.dag");
+    fs::create_dir_all(reader.parent().unwrap()).unwrap();
+    let excluded = root.join("dag/tests/fixtures/reader.dag");
+    fs::write(
+        &reader,
+        "module app.reader\nfn show() -> String { lib.source.label }\n",
+    )
+    .unwrap();
+    let base = repo.commit("a data item and its only reader");
+    git::stdout(root, &["update-ref", "refs/remotes/origin/main", &base]);
+
+    fs::rename(&reader, &excluded).unwrap();
+    // The index still lists the removed path until the change is staged.
+    let expected = [(home.to_owned(), "label".to_owned())];
+    assert_eq!(inspect_changes(root), expected);
+    repo.commit("move the reader out of scope");
+    assert_eq!(inspect_changes(root), expected);
+
+    fs::rename(excluded, reader).unwrap();
+    fs::write(
+        root.join(home),
+        "module lib.source\ndata label: String = \"new\"\n",
+    )
+    .unwrap();
+    repo.commit("the restored reader consumes the change");
+    assert!(inspect_changes(root).is_empty());
 }

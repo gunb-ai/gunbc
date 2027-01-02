@@ -1,0 +1,93 @@
+module test.claim.fleet_fan_check_roster_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn w_every_board_has_one_row_for_every_occasion_and_a_dropped_one_is_named() -> Bool {
+  let controls = gunbc.fleet.fleet_fan_converge_routes.board_fan_controls
+  let without_reset = filter(gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.without_control, r => r.occasion != product.fan_policy_standing.FactoryReset)
+  all(controls, c => count(product.fan_policy_standing.occasions_without_one_row(rows: c.without_control)) == 0 && count(filter(controls, o => o.board == c.board)) == 1)
+    && product.fan_policy_standing.occasions_without_one_row(rows: without_reset) == [product.fan_policy_standing.FactoryReset]
+}
+
+fn designed_coverage() -> std.types.List<gunbc.fleet.fleet_fan_check.BoardFanCoverage> {
+  map(gunbc.fleet.fleet_fan_check.board_fan_coverage(), c => gunbc.fleet.fleet_fan_check.BoardFanCoverage { board: c.board, derives: fn(_) { true } })
+}
+
+test fn w_every_machine_is_held_or_has_a_reason() -> Bool {
+  let rows = gunbc.fleet.fleet_fan_check.fleet_fan_standings(coverage: designed_coverage())
+  count(rows) == count(gunbc.fleet.machine_board.machine_board_rows)
+    && count(gunbc.fleet.fleet_fan_check.unaccounted(rows: rows)) == 0
+}
+
+test fn w_a_boards_own_route_derives_a_setting_for_its_machine() -> Bool {
+  let coverage = gunbc.fleet.fleet_fan_check.board_fan_coverage()
+  let board = gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board
+  gunbc.fleet.fleet_fan_check.covered(coverage: coverage, board: board, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && !gunbc.fleet.fleet_fan_check.covered(coverage: coverage, board: board, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
+}
+
+fn standing_of(
+  board: gunbc.fleet.machine_board.MachineBoardStanding,
+  controls: std.types.List<gunbc.fleet.fleet_fan_converge_routes.BoardFanControl>,
+  coverage: std.types.List<gunbc.fleet.fleet_fan_check.BoardFanCoverage>,
+) -> gunbc.fleet.fleet_fan_check.MachineFanStanding {
+  gunbc.fleet.fleet_fan_check.machine_fan_standing(row: gunbc.fleet.machine_board.MachineBoardRow { host: "designed-host" as product.host_identity.HostIdentity, board: board }, controls: controls, coverage: coverage)
+}
+
+fn is_unaccounted(standing: gunbc.fleet.fleet_fan_check.MachineFanStanding) -> Bool {
+  count(gunbc.fleet.fleet_fan_check.unaccounted(rows: [gunbc.fleet.fleet_fan_check.MachineFanRow { host: "designed-host" as product.host_identity.HostIdentity, standing: standing }])) == 1
+}
+
+fn designed_board() -> gunbc.fleet.machine_board.MachineBoardStanding {
+  gunbc.fleet.machine_board.MachineBoardCatalogued {
+    catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog,
+    source: std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_check_roster_witness", decl_name: "designed_board"),
+  }
+}
+
+test fn w_a_new_board_and_a_new_machine_on_a_bound_board_are_red_until_they_are_named() -> Bool {
+  let controls = gunbc.fleet.fleet_fan_converge_routes.board_fan_controls
+  let board = gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board
+  let named = [gunbc.fleet.fleet_fan_check.BoardFanCoverage { board: board, derives: fn(h) { product.host_identity.host_identity_eq(a: h, b: "designed-host" as product.host_identity.HostIdentity) } }]
+  is_unaccounted(standing: standing_of(board: designed_board(), controls: [], coverage: named))
+    && is_unaccounted(standing: standing_of(board: designed_board(), controls: controls, coverage: []))
+    && !is_unaccounted(standing: standing_of(board: designed_board(), controls: controls, coverage: named))
+}
+
+test fn w_an_unbound_board_and_a_machine_of_a_provider_carry_their_reason() -> Bool {
+  let unbound = gunbc.fleet.fleet_fan_converge_routes.p10dre_fan_control
+  let same_board = gunbc.fleet.fleet_fan_converge_routes.BoardFanControl { board: gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control.board, policy: unbound.policy, route: unbound.route, without_control: unbound.without_control }
+  let owed = product.fan_policy_standing.converge_route_obligation(route: unbound.route)
+  (match standing_of(board: designed_board(), controls: [same_board], coverage: []) {
+    gunbc.fleet.fleet_fan_check.FansNotHeld { reason } => owed == std.optional.Present { value: reason }
+    _ => false
+  }) && (match standing_of(board: (gunbc.fleet.machine_board.MachineBoardProviderOwned { provider: "designed provider" }), controls: [], coverage: []) {
+    gunbc.fleet.fleet_fan_check.FansNotHeld { reason } => (reason as String) == "designed provider"
+    _ => false
+  })
+}
+
+fn answering_all(pairs: std.types.List<gunbc.fleet.fleet_fan_lost_readings.BoardFanPair>, response: product.fleet_fan_policy.LostReadingResponse) -> std.types.List<gunbc.fleet.fleet_fan_lost_readings.LostReadingRow> {
+  let answer = product.fleet_fan_policy.LostReadingAnswered { response: response, because: "designed", ground: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy") }
+  map(pairs, p => gunbc.fleet.fleet_fan_lost_readings.LostReadingRow { pair: p, answers: product.fleet_fan_policy.LostReadingAnswers { fan_speed: answer, temperature: answer } })
+}
+
+fn gaps_about(gaps: std.types.List<std.types.NonEmptyStr>, text: String) -> Int {
+  count(filter(gaps, g => std.algebra.string_contains(s: g as String, pattern: text)))
+}
+
+test fn w_the_answers_of_the_pairs_decide_the_reported_gap_and_a_pair_without_one_is_reported() -> Bool {
+  let control = gunbc.fleet.fleet_fan_converge_routes.altrad8ud_fan_control
+  let pairs = filter(gunbc.fleet.fleet_fan_lost_readings.fleet_fan_pairs(), p => p.board == control.board)
+  let own = gunbc.fleet.fleet_fan_check.board_gaps(control: control, pairs: pairs, rows: answering_all(pairs: pairs, response: product.fleet_fan_policy.KeepTheFansOwnDuty))
+  let full = gunbc.fleet.fleet_fan_check.board_gaps(control: control, pairs: pairs, rows: answering_all(pairs: pairs, response: product.fleet_fan_policy.FullCoolingAndLessHeat))
+  let unanswered = gunbc.fleet.fleet_fan_check.board_gaps(control: control, pairs: pairs, rows: [])
+  count(pairs) > 0
+    && gaps_about(gaps: own, text: "a fan speed reading is lost") == 0
+    && gaps_about(gaps: own, text: "a temperature reading is lost") == count(pairs)
+    && gaps_about(gaps: own, text: "they turn at full") == count(pairs)
+    && gaps_about(gaps: full, text: "the work goes on") == count(pairs)
+    && gaps_about(gaps: unanswered, text: "a temperature reading is lost: no answer is defined") == count(pairs)
+    && gaps_about(gaps: unanswered, text: "a fan speed reading is lost: no answer is defined") == count(pairs)
+}

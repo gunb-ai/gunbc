@@ -1,25 +1,78 @@
 module test.claim.bare_name_ambiguity_wall_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data amb_marker_x_source: String = "module amb\n\nfn only_amb() -> Int {\n  1\n}\n\ntype Marker\n"
+data two_coproducts_share_an_imported_arm_source: String = "module amb_two_coproducts_user\n\nimport test.fixture.imported_arms.provider \{ ArmT, ArmX, ArmY \}\n\ntype Mine\n  = ArmX\n  | Extra\n\nfn pick() -> ArmT \{\n  ArmX\n}\n"
 
-data amb_marker_y_source: String = "module elsewhere.y\n\nfn only_elsewhere() -> Int {\n  2\n}\n\ntype Marker\n"
-
-data amb_marker_coproduct_source: String = "module amb.z\n\ntype Pick\n  = Marker\n  | Other\n"
-
-data amb_two_coproducts_user_source: String = "module amb.user\n\nimport amb.z { Marker, Pick }\n\ntype Mine\n  = Marker\n  | Extra\n\nfn pull() -> Int {\n  only_amb() + only_elsewhere()\n}\n\nfn probe() -> Pick {\n  Marker\n}\n"
+data two_coproducts_own_arm_source: String = "module amb_two_coproducts_user\n\nimport test.fixture.imported_arms.provider \{ ArmT, ArmX, ArmY \}\n\ntype Mine\n  = Second\n  | Extra\n\nfn pick() -> ArmT \{\n  ArmX\n}\n"
 
 test data an_arm_declared_by_two_visible_coproducts_is_refused_by_the_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.bare_name_ambiguity_wall_witness.two_coproducts_share_an_imported_arm_source)),
+      rendered_path: "src/amb_two_coproducts_user.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantCollision", subject: "ArmX")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.bare_name_ambiguity_wall_witness.two_coproducts_own_arm_source)),
+      emitted_file: "src/amb_two_coproducts_user.rs",
+      includes: ["fn pick"],
+      excludes: [],
+    ),
+  ])
+
+test data chain_ancestor_bare_reference_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_chain_mid.dag", content: "module probe.chain.mid\ntype ChainProbeRecord \{ tag: Int }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_chain_leaf.dag", content: "module probe.chain.mid.leaf\nfn chain_probe_tag(x: ChainProbeRecord) -> Int \{ x.tag }\n"),
+    ], entry: "probe_chain_leaf.dag"),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "amb.dag", content: amb_marker_x_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "elsewhere/y.dag", content: amb_marker_y_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "amb/z.dag", content: amb_marker_coproduct_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "amb/user.dag", content: amb_two_coproducts_user_source),
-    ], entry: "amb/user.dag"),
-    classes: ["VariantCollision"],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_chain_mid.dag", content: "module probe.chain.mid\ntype ChainProbeRecord \{ tag: Int }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_chain_leaf.dag", content: "module probe.chain.mid.leaf\nfn chain_probe_tag(x: ChainProbeRecord) -> Int \{ x.tag }\n"),
+    ], entry: "probe_chain_leaf.dag"),
+    emitted_file: "src/probe_chain_mid_leaf.rs",
+    includes: ["pub fn chain_probe_tag(x: ChainProbeRecord) -> i64", "x.tag.clone()"],
+    excludes: [],
   )
+  ])
+
+test data kernel_builtins_and_none_stay_bare_and_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_kernel_surface.dag", content: "module probe.kernel.surface\nfn floor_probe_tally(xs: List<Int>) -> Bool \{\n  let doubled = map(xs, x => x + x)\n  let evens = filter(doubled, x => x % 2 == 0)\n  count(evens) > 0 && all(evens, x => x >= 0) && any(evens, x => x == 0)\n}\nfn floor_probe_missing() -> Optional<String> \{ none }\n"),
+    ], entry: "probe_kernel_surface.dag"),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_kernel_surface.dag", content: "module probe.kernel.surface\nfn floor_probe_tally(xs: List<Int>) -> Bool \{\n  let doubled = map(xs, x => x + x)\n  let evens = filter(doubled, x => x % 2 == 0)\n  count(evens) > 0 && all(evens, x => x >= 0) && any(evens, x => x == 0)\n}\nfn floor_probe_missing() -> Optional<String> \{ none }\n"),
+    ], entry: "probe_kernel_surface.dag"),
+    emitted_file: "src/probe_kernel_surface.rs",
+    includes: ["pub fn floor_probe_tally(xs: Rc<Vec<i64>>) -> bool", "pub fn floor_probe_missing() -> Option<String>", "std::option::Option::None"],
+    excludes: [],
+  )
+  ])
+
+test data qualified_call_returning_unimported_type_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_q_a.dag", content: "module probe.q.a\ntype QProbeBox<B> \{ base: B }\ntype QProbeOut<B> = QProbeOk \{ value: B } | QProbeNo\nfn q_probe_make<B>(base: B) -> QProbeOut<QProbeBox<B>> \{ QProbeOk \{ value: QProbeBox \{ base: base } } }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_q_b.dag", content: "module probe.q.b\nfn q_probe_use() -> Int \{\n  match probe.q.a.q_probe_make(base: 1) \{\n    probe.q.a.QProbeOk \{ value: b } => b.base\n    probe.q.a.QProbeNo => 0\n  }\n}\n"),
+    ], entry: "probe_q_b.dag"),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_q_a.dag", content: "module probe.q.a\ntype QProbeBox<B> \{ base: B }\ntype QProbeOut<B> = QProbeOk \{ value: B } | QProbeNo\nfn q_probe_make<B>(base: B) -> QProbeOut<QProbeBox<B>> \{ QProbeOk \{ value: QProbeBox \{ base: base } } }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "probe_q_b.dag", content: "module probe.q.b\nfn q_probe_use() -> Int \{\n  match probe.q.a.q_probe_make(base: 1) \{\n    probe.q.a.QProbeOk \{ value: b } => b.base\n    probe.q.a.QProbeNo => 0\n  }\n}\n"),
+    ], entry: "probe_q_b.dag"),
+    emitted_file: "src/probe_q_b.rs",
+    includes: ["pub fn q_probe_use() -> i64", "crate::probe_q_a::q_probe_make(1)", "QProbeOut::QProbeOk", "b.base.clone()", "QProbeOut::QProbeNo"],
+    excludes: [],
+  )
+  ])

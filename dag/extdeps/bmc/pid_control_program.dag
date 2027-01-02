@@ -57,6 +57,11 @@ type DbusBoundsDisposition
   | DbusBoundsUsed
   | DbusBoundsUnstated
 
+type UnavailableReadingDisposition
+  = UnavailableCountsAsLost
+  | UnavailableIsNotLost
+  | UnavailableUnstated
+
 type SensorReadingBounds
   = SensorBoundsDeclared { minimum: std.decimal.ExactDecimal, maximum: std.decimal.ExactDecimal }
   | SensorBoundsUnstated
@@ -73,6 +78,7 @@ type ProgramSensor {
   bounds: SensorReadingBounds
   dbus_bounds: DbusBoundsDisposition
   timeout: SensorTimeout
+  unavailable: UnavailableReadingDisposition
 }
 
 type DemandCurvePoint {
@@ -100,7 +106,7 @@ type ThermalDemandController {
   name: std.types.NonEmptyStr
   inputs: std.types.List<std.types.NonEmptyStr>
   setpoint: std.measure.Measure<std.measure.Temperature, std.measure.One, std.decimal.ExactDecimal>
-  failsafe_output: ZoneDemandValue
+  failsafe_output: ZoneDemandValue?
   sample_period: std.measure.Measure<std.measure.Time, std.measure.One, std.decimal.ExactDecimal>
   positive_hysteresis: std.measure.Measure<std.measure.TemperatureDifference, std.measure.One, std.decimal.ExactDecimal>
   negative_hysteresis: std.measure.Measure<std.measure.TemperatureDifference, std.measure.One, std.decimal.ExactDecimal>
@@ -174,3 +180,32 @@ fn curve_points_agree(a: DemandCurvePoint, b: DemandCurvePoint) -> Bool {
     && decimal_measures_agree(a: a.reading, b: b.reading)
     && std.decimal.exact_decimal_equal(a: a.output.magnitude, b: b.output.magnitude)
 }
+
+fn phosphor_pid_control_source(path: String) -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.CitedToAuthority {
+    authority: extdeps.external_authority.ExternalAuthority {
+      uri: extdeps.uri.Uri {
+        scheme: extdeps.uri.Https,
+        locator: concat("github.com/openbmc/phosphor-pid-control/blob/60fafd1c568efc578d4592e0f272ca3a4f1c9033/", path) as std.types.NonEmptyStr,
+      },
+    },
+  }
+}
+
+type OutputsAfterItStops
+  = OutputsKeepTheLastDuty { standing: extdeps.external_authority.CitedFigureStanding }
+  | OutputsGoToTheZoneFailsafe { standing: extdeps.external_authority.CitedFigureStanding }
+
+data phosphor_pid_control_outputs_after_it_stops: OutputsAfterItStops = OutputsKeepTheLastDuty { standing: phosphor_pid_control_source(path: "meson.options") }
+
+type TemperatureOfAMachineThatIsOff
+  = NotCountedAsLostWhereTheProgramSaysSo { standing: extdeps.external_authority.CitedFigureStanding }
+  | CountedAsLost { standing: extdeps.external_authority.CitedFigureStanding }
+
+data phosphor_pid_control_temperature_of_a_machine_that_is_off: TemperatureOfAMachineThatIsOff = NotCountedAsLostWhereTheProgramSaysSo { standing: phosphor_pid_control_source(path: "dbus/dbuspassive.cpp") }
+
+type OutputWithoutAReading
+  = TheFallbackIsAFloor { standing: extdeps.external_authority.CitedFigureStanding }
+  | TheFallbackReplacesTheDemand { standing: extdeps.external_authority.CitedFigureStanding }
+
+data phosphor_pid_control_output_without_a_reading: OutputWithoutAReading = TheFallbackIsAFloor { standing: phosphor_pid_control_source(path: "pid/fancontroller.cpp") }

@@ -114,7 +114,7 @@ test fn the_broker_receipt_names_the_demand_and_the_holder() -> Bool {
   let subject = gunbc.runner.runner_microvm_slot_reserve.shakedown_broker_subject_text(slot: slot())
   subject.contains(pattern: join(["demand=", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id.principal as String, "/", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot()).id.key as String], ""))
     && subject.contains(pattern: join(["attempt=", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_attempt_id(slot: slot()).key as String], ""))
-    && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.CellReserved { offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot()).id, slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13), generation: 1, account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account() }).starts_with("reservation=committed ")
+    && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.CellReserved { offer: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: test.claim.runner.runner_microvm_slot_reserve_witness.slot()).id, slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13), generation: 1, acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "witness-store", slot_key: "witness-slot"), generation: std.durable_compare_and_set.cas_generation_first()), account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account() }).starts_with("reservation=committed ")
     && gunbc.runner.runner_microvm_slot_reserve.cell_reservation_text(r: gunbc.fabric.fabric_control_plane.ReservationLost { slot_key: test.fixture.runner_slot_storage.fixture_srv1_storage(index: 13) }).starts_with("reservation=lost ")
 }
 
@@ -243,4 +243,155 @@ test fn workspace_transfer_blocks_the_production_ci_broker_before_reservation() 
 
 fn rs_run(claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool) -> std.process.ProcessExit {
   test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run(template: "/tmp/gunbc_slot_reserve.XXXXXX", claim: claim, body: body)
+}
+
+fn offer_key_at(c: std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>>, index: Int, want: String) -> Bool {
+  match c.get(index: index) {
+    std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: o, affordability: _ } } => (o.key as String) == want
+    _ => false
+  }
+}
+
+test fn the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run_two(claim: "the_broker_reads_the_cap_and_delay_off_the_demand_it_is_given", body: fn(dir_a, store_a, dir_b, store_b) {
+    let rev_slot = gunbc.runner.runner_slot_allocation.srv1_revision_job_slot()
+    let not_a_workspace_slot = !gunbc.workspace_slot_mutation.workspace_slot_mutation_required(
+      slot_key: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: rev_slot))
+    let job = gunbc.runner.runner_microvm_shakedown.microvm_shakedown_job()
+    let base = gunbc.runner.runner_microvm_shakedown.microvm_job_offer(slot: rev_slot, job: job)
+    let receipt = join([job.origin as String, "-witness"], "") as product.fabric.demand.ObservationReceiptRef
+    let quoted = (suffix, rate) => product.fabric.supply.SupplierOffer {
+      id: product.fabric.identity.FabricIdentity {
+        principal: base.id.principal,
+        key: join([base.id.key as String, suffix], "") as product.fabric.identity.OfferKey,
+      },
+      executor: base.executor,
+      route: base.route,
+      shape: base.shape,
+      capabilities: base.capabilities,
+      trust_domain: base.trust_domain,
+      isolation: base.isolation,
+      quantity_bound: base.quantity_bound,
+      ready_at: base.ready_at,
+      quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: rate), currency: extdeps.currency.currency.Usd }),
+      billing_quantum: base.billing_quantum,
+      evidence: base.evidence,
+    }
+    let request_for = (offer, delay_seconds) => product.fabric.candidate_field.FieldRequest {
+      offer: offer,
+      dispatch: product.fabric.selection.DispatchInputs {
+        offer: offer.id,
+        availability: product.fabric.selection.AvailableIndefinitely { delay: std.measure.second(count: delay_seconds), receipt: receipt },
+        commitment: product.fabric.selection.PayAsYouGo,
+        start: product.fabric.selection.StartCostMeasured { amount: std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }, receipt: receipt },
+        transition: product.fabric.selection.NoTransitionRequired,
+        operating: product.fabric.selection.OperatingCostMeasured { rate: std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }, receipt: receipt },
+        opportunity: product.fabric.selection.NoFeasibleAlternativeUse { receipt: receipt },
+      },
+      delivery: product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery,
+    }
+    let dear_offer = quoted("-witness-dear", 401)
+    let cheap_offer = quoted("-witness-cheap", 400)
+    let field = product.fabric.candidate_field.assemble_candidate_field(
+      routes: [
+        product.fabric.offer_route.OfferRouteRow { offer: dear_offer.id, facts: gunbc.runner.runner_microvm_slot_reserve.microvm_job_route_facts(job: job) },
+        product.fabric.offer_route.OfferRouteRow { offer: cheap_offer.id, facts: gunbc.runner.runner_microvm_slot_reserve.microvm_job_route_facts(job: job) },
+      ],
+      sanctions: gunbc.runner.runner_microvm_slot_reserve.microvm_job_sanctions(job: job),
+      active: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture,
+      scope: gunbc.runner.runner_microvm_slot_reserve.microvm_job_scope(slot: rev_slot, job: job),
+      decision_receipt: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_unit", decl_name: "microvm_receipt_record"),
+      exercises: [],
+      readiness: product.fabric.route_readiness.ExerciseOfRoute { route: gunbc.runner.runner_microvm_shakedown.microvm_job_route(job: job), work: job.work.id },
+      at: 0,
+      requirements: job.work.requirements,
+      requests: [request_for(dear_offer, 0), request_for(cheap_offer, 600)],
+    )
+    let roster = flat_map(field.admitted, c => match gunbc.fabric.fabric_control_plane.bind_fabric_cell_candidate(slot: rev_slot, candidate: c) {
+      gunbc.fabric.fabric_control_plane.CellCandidateBound { bound: b } => [b]
+      gunbc.fabric.fabric_control_plane.OfferExecutorIsNotTheCell { slot_key: _, executor: _ } => []
+    })
+    let sanctions = [gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: rev_slot)]
+    let with_objective = (objective, maximum_buy_order) => product.fabric.demand.Demand {
+      id: gunbc.runner.runner_microvm_shakedown.microvm_job_demand_id(slot: rev_slot, job: job),
+      work: job.work.id,
+      origin: job.origin,
+      submitted_at: job.submitted_at,
+      admission: gunbc.fabric.fabric_witness_run.floor_admission_terms(
+        buy: gunbc.fabric.fabric_witness_run.floor_buy_terms(
+          account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_budget_account,
+          reservation_price: std.measure.money_amount_micro(count: 0),
+          maximum_buy_order: std.measure.money_amount_micro(count: maximum_buy_order),
+        ),
+        deadline: none,
+        objective: objective,
+      ),
+      satisfaction: gunbc.fabric.fabric_witness_run.floor_satisfaction_requirement(),
+    }
+    let broker_grant = (store, demand, roster_rows) => gunbc.fabric.fabric_cell_grant.broker_grant_for_demand(
+      store: store,
+      demand: demand,
+      work: job.work,
+      attempt: gunbc.runner.runner_microvm_shakedown.microvm_job_attempt(slot: rev_slot, job: job),
+      roster: roster_rows,
+      sanctions: sanctions,
+      account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account(),
+      evidence: gunbc.runner.runner_microvm_slot_reserve.microvm_shakedown_grant_evidence(),
+      issued_at: "2026-10-15T00:00:00Z",
+    )
+    let cheap_key = join([base.id.key as String, "-witness-cheap"], "") as String
+    let dear_key = join([base.id.key as String, "-witness-dear"], "") as String
+    let gate = if not_a_workspace_slot {
+      let cap_low_refused = match broker_grant(store_a, with_objective(product.fabric.demand.debt_payoff_objective, 1), roster) {
+        gunbc.fabric.fabric_cell_grant.CellGrantNotSelected { refusal: gunbc.fabric.fabric_control_plane.NoCellAdmissible { considered: c, refused: _ } } =>
+          c.count() == 2
+            && match c.get(index: 0) {
+                 std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: o, affordability: product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: m } } } =>
+                   std.measure.money_amount_micro_count(m: m) == 1
+                     && (((o.key as String) == cheap_key && test.claim.runner.runner_microvm_slot_reserve_witness.offer_key_at(c: c, index: 1, want: dear_key))
+                       || ((o.key as String) == dear_key && test.claim.runner.runner_microvm_slot_reserve_witness.offer_key_at(c: c, index: 1, want: cheap_key)))
+                 _ => false
+               }
+            && match c.get(index: 1) {
+                 std.optional.Present { value: product.fabric.selection.OfferUnaffordable { offer: _, affordability: product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: m } } } =>
+                   std.measure.money_amount_micro_count(m: m) == 1
+                 _ => false
+               }
+        _ => false
+      }
+      let debt_takes_the_cheaper_later_cell = match broker_grant(store_a, with_objective(product.fabric.demand.debt_payoff_objective, 1000000), roster) {
+        gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: gunbc.fabric.fabric_cell_grant.CellGranted { grant: g, account: _, ledger: _ } } =>
+          (g.object.offer.key as String) == cheap_key && (g.object.offer.principal as String) == (base.id.principal as String)
+        _ => false
+      }
+      let a_high_delay_valuation_takes_the_dearer_instant_cell = match broker_grant(store_b, with_objective(product.fabric.demand.DemandObjective {
+        profile: product.fabric.demand.id_debt_payoff,
+        valuations: product.fabric.demand.closed_valuations(money: 1, delay: 60, interruption: 0, accepted_work: 1),
+        measure: std.decision.CostPerAcceptedUnit { unit: product.fabric.demand.term_accepted_work.identity },
+      }, 1000000), roster) {
+        gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: gunbc.fabric.fabric_cell_grant.CellGranted { grant: g, account: _, ledger: _ } } =>
+          (g.object.offer.key as String) == dear_key && (g.object.offer.principal as String) == (base.id.principal as String)
+        _ => false
+      }
+      let cdir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_alloc2c.XXXXXX").path as std.types.NonEmptyStr
+      let _mc = extdeps.shell.shell.Mkdir.Parents(path: gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.isolated_host_state_tree(dir: cdir)) as String as std.types.FilePath)
+      let a_delay_valuation_of_one_takes_the_cheaper_later_cell = match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.isolated_host_state_tree(dir: cdir)) {
+        gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail: _ } => false
+        gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: c } => match broker_grant(c, with_objective(product.fabric.demand.DemandObjective {
+          profile: product.fabric.demand.id_debt_payoff,
+          valuations: product.fabric.demand.closed_valuations(money: 1, delay: 1, interruption: 0, accepted_work: 1),
+          measure: std.decision.CostPerAcceptedUnit { unit: product.fabric.demand.term_accepted_work.identity },
+        }, 1000000), roster) {
+          gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: gunbc.fabric.fabric_cell_grant.CellGranted { grant: g, account: _, ledger: _ } } =>
+            (g.object.offer.key as String) == cheap_key && (g.object.offer.principal as String) == (base.id.principal as String)
+          _ => false
+        }
+      }
+      let _rc = extdeps.shell.shell.Remove.RecursiveForce(path: cdir as String)
+      cap_low_refused && debt_takes_the_cheaper_later_cell && a_high_delay_valuation_takes_the_dearer_instant_cell && a_delay_valuation_of_one_takes_the_cheaper_later_cell
+    } else {
+      false
+    }
+    not_a_workspace_slot && roster.count() == 2 && gate
+  })
 }

@@ -80,6 +80,18 @@ fn claim_route_verdict_of_word(word: String) -> ClaimRouteVerdict? {
   else { none }
 }
 
+fn claim_route_outcome_agrees(verdict: ClaimRouteVerdict, outcome: String?) -> Bool {
+  match outcome { std.optional.Absent => verdict == ClaimHeld  std.optional.Present { value } => claim_route_outcome_word_agrees(verdict: verdict, outcome: value) }
+}
+
+fn claim_route_outcome_word_agrees(verdict: ClaimRouteVerdict, outcome: String) -> Bool {
+  match verdict {
+    ClaimHeld => outcome == claim_route_outcome_kind_pass
+    ClaimDidNotHold => any([claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool, claim_route_outcome_kind_exit_failure], k => k == outcome)
+    ClaimUnobserved => !any([claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool], k => k == outcome)
+  }
+}
+
 type ClaimRouteLocatedLine {
   label: String
   verdict: ClaimRouteVerdict

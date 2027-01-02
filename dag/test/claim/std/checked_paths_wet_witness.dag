@@ -32,6 +32,12 @@ fn chunk_outcome_text(dir: String, listing: String) -> String {
               } else {
                 join(["refused-dirty:", d], "")
               }
+            gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: d, custody: c } =>
+              if c.credential_residue == [] && c.staging_residue == [] {
+                join(["not-confirmed:", d], "")
+              } else {
+                join(["not-confirmed-dirty:", d], "")
+              }
           }
         _ => "not-one-record"
       }
@@ -56,6 +62,7 @@ fn restored_outcome_text(dir: String, listing: String) -> String {
 fn upload_exit_text(root: String) -> String {
   match gunbc.fabric.workspace_checkpoint_instrument.workspace_upload_tree(root: root as std.types.NonEmptyStr, token_source: gunbc.auth.access_token_source.WorkloadIdentityToken) {
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadRefused { detail: d, custody: _ } => d as String
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploadNotConfirmed { detail: d, custody: _ } => d as String
     gunbc.fabric.workspace_checkpoint_instrument.WorkspaceUploaded { entries: _, stored: _, occupied: _, bytes: _, symlinks: _, custody: _ } => "uploaded"
   }
 }
@@ -97,6 +104,7 @@ fn listing_line_outcome(listed: String, chunked: String) -> Bool {
                 gunbc.fabric.workspace_checkpoint_instrument.ChunkRefused { detail: d, custody: c } =>
                   c.credential_residue == [] && c.staging_residue == []
                     && d == "record 1: the staged blob could not be read"
+                gunbc.fabric.workspace_checkpoint_instrument.ChunkNotConfirmed { detail: _, custody: _ } => false
                 _ => false
               }
           _ => false

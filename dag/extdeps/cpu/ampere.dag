@@ -78,12 +78,27 @@ data ampere_altra_max_m12830_thermal_limits: extdeps.cpu.types.ProcessorThermalL
   authority: ampere_altra_max_rev_a1_datasheet_authority,
 }
 
+data ampere_altra_q8030_thermal_limits: extdeps.cpu.types.ProcessorThermalLimits = extdeps.cpu.types.ProcessorThermalLimits {
+  maximum_continuous_junction_temperature: std.measure.celsius(100),
+  thermal_throttle_temperature: std.measure.celsius(105),
+  thermal_shutdown_temperature: std.measure.celsius(120),
+  authority: ampere_altra_classic_rev_a1_v1_55_authority,
+}
+
+type AltraThermalLimitsRow {
+  processor: extdeps.cpu.types.CpuModelCatalogRow
+  limits: extdeps.cpu.types.ProcessorThermalLimits
+}
+
+data ampere_altra_thermal_limit_rows: std.types.List<AltraThermalLimitsRow> = [
+  AltraThermalLimitsRow { processor: altra_max_m12830_catalog, limits: ampere_altra_max_m12830_thermal_limits },
+  AltraThermalLimitsRow { processor: altra_q8030_catalog, limits: ampere_altra_q8030_thermal_limits },
+]
+
 fn ampere_altra_thermal_limits_for_catalog(row: extdeps.cpu.types.CpuModelCatalogRow) -> extdeps.cpu.types.ProcessorThermalLimits? {
-  if row.vendor == altra_max_m12830_catalog.vendor
-    && (row.model_number as String) == (altra_max_m12830_catalog.model_number as String) {
-    std.optional.Present { value: ampere_altra_max_m12830_thermal_limits }
-  } else {
-    std.optional.Absent
+  match filter(ampere_altra_thermal_limit_rows, r => r.processor.vendor == row.vendor && (r.processor.model_number as String) == (row.model_number as String)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => std.optional.Present { value: r.limits }
   }
 }
 
@@ -218,14 +233,21 @@ data altra_q6430_catalog: extdeps.cpu.types.CpuModelCatalogRow = extdeps.cpu.typ
   nominal_sustained_per_thread_hz: std.measure.hertz(3000000000),
   nominal_clock_standing: extdeps.cpu.types.cpu_nominal_clock_unread_standing,
   socket: ampere_lga4926_socket,
-  tdp_watts: std.measure.watt(124),
-  tdp_standing: extdeps.cpu.types.cpu_tdp_unread_standing,
+  tdp_watts: std.measure.watt(180),
+  tdp_standing: extdeps.external_authority.CitedToAuthority { authority: ampere_altra_classic_rev_a1_datasheet_authority },
   l1_cache: ampere_altra_l1_cache_geometry,
   l1_cache_citations: ampere_altra_l1_cache_citations,
   l2_cache: ampere_altra_l2_cache_geometry,
   l2_cache_citations: ampere_altra_l2_cache_citations,
   l3_cache: ampere_altra_classic_l3_cache_geometry,
   l3_cache_citations: ampere_altra_classic_l3_cache_citations,
+}
+
+data altra_q6430_usage_power: extdeps.cpu.types.CpuUsagePower = extdeps.cpu.types.CpuUsagePower {
+  subject: altra_q6430_catalog,
+  watts: std.measure.watt(124),
+  workload_basis: "the USAGE POWER column of Ampere's Altra family product brief (ampere_altra_family_product_brief_authority), Q64-30 at 3.0 GHz; the brief does not print the workload" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the workload and clock that Ampere measured 124 W under; the watt figure and its basis are one fact and stay uncited until that text is read" as std.types.NonEmptyStr },
 }
 
 data ampere_altra_avl_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
@@ -255,14 +277,21 @@ data altra_q8030_catalog: extdeps.cpu.types.CpuModelCatalogRow = extdeps.cpu.typ
   nominal_sustained_per_thread_hz: std.measure.hertz(3000000000),
   nominal_clock_standing: extdeps.cpu.types.cpu_nominal_clock_unread_standing,
   socket: ampere_lga4926_socket,
-  tdp_watts: std.measure.watt(161),
-  tdp_standing: extdeps.cpu.types.cpu_tdp_unread_standing,
+  tdp_watts: std.measure.watt(210),
+  tdp_standing: extdeps.external_authority.CitedToAuthority { authority: ampere_altra_classic_rev_a1_datasheet_authority },
   l1_cache: ampere_altra_l1_cache_geometry,
   l1_cache_citations: ampere_altra_l1_cache_citations,
   l2_cache: ampere_altra_l2_cache_geometry,
   l2_cache_citations: ampere_altra_l2_cache_citations,
   l3_cache: ampere_altra_classic_l3_cache_geometry,
   l3_cache_citations: ampere_altra_classic_l3_cache_citations,
+}
+
+data altra_q8030_usage_power: extdeps.cpu.types.CpuUsagePower = extdeps.cpu.types.CpuUsagePower {
+  subject: altra_q8030_catalog,
+  watts: std.measure.watt(161),
+  workload_basis: "the USAGE POWER column of Ampere's Altra family product brief (ampere_altra_family_product_brief_authority), Q80-30 at 3.0 GHz; the brief does not print the workload" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited { read_obligation: "the workload and clock that Ampere measured 161 W under; the watt figure and its basis are one fact and stay uncited until that text is read" as std.types.NonEmptyStr },
 }
 
 data ampere_cpu_catalog_rows: std.types.List<extdeps.cpu.types.CpuModelCatalogRow> = [

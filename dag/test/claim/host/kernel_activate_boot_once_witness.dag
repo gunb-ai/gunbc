@@ -1,0 +1,332 @@
+module test.claim.host.kernel_activate_boot_once_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data realization_identity: std.types.NonEmptyStr = "kernel-activate-boot-once-witness" as std.types.NonEmptyStr
+
+data param5_no_override_readback: String = extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override
+
+data param5_open_override_readback: String = extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_cdrom_efi_next_boot
+
+type KernelGateWorld {
+  fs: gunbc.filesystem_model.ModeledFilesystem
+  param5_stdout: String
+  param5_stderr: String
+  param5_exit: Int
+}
+
+data param5_get_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
+  path: "dag/extdeps/bmc/ipmi.dag",
+  service: "diagnostic.ipmi.Tool",
+  operation: "ChassisBootParamGetInBand",
+}
+
+data reboot_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
+  path: "dag/extdeps/systemd/systemctl.dag",
+  service: "systemd.Systemctl",
+  operation: "Reboot",
+}
+
+data modeled_services: std.types.List<String> = ["Filesystem", "diagnostic.ipmi.Tool", "systemd.Systemctl"]
+
+data writable_services: std.types.List<String> = ["Filesystem", "systemd.Systemctl"]
+
+fn grub_config() -> String {
+  let next_entry_reference = "$\{next_entry}"
+  join(["if [ \"", next_entry_reference, "\" ] ; then\n set default=\"", next_entry_reference,
+    "\"\nelse\n set default=\"0\"\nfi\nmenuentry 'Ubuntu' {\n\tlinux\t/vmlinuz-7.0.0-38-generic root=UUID=fixture ro\n\tinitrd\t/initrd.img-7.0.0-38-generic\n}\n"], "")
+}
+
+data grub_environment: String = "# GRUB Environment Block\n"
+
+data reviewed_boot_id: String = "old-boot"
+
+fn kernel_fs() -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: ["/", "/boot", "/boot/grub"],
+    files: [
+      gunbc.filesystem_model.ModeledFile { path: "/boot/grub/grub.cfg", content: grub_config() },
+      gunbc.filesystem_model.ModeledFile { path: "/boot/grub/grubenv", content: grub_environment },
+      gunbc.filesystem_model.ModeledFile { path: "/proc/sys/kernel/random/boot_id", content: reviewed_boot_id },
+    ],
+    refused_reads: [],
+    stats: [],
+  }
+}
+
+fn world_with(readback: String, stderr_text: String, get_exit: Int) -> KernelGateWorld {
+  KernelGateWorld { fs: kernel_fs(), param5_stdout: readback, param5_stderr: stderr_text, param5_exit: get_exit }
+}
+
+fn world_fs(w: KernelGateWorld) -> gunbc.filesystem_model.ModeledFilesystem {
+  w.fs
+}
+
+fn world_with_fs(w: KernelGateWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> KernelGateWorld {
+  KernelGateWorld { fs: fs, param5_stdout: w.param5_stdout, param5_stderr: w.param5_stderr, param5_exit: w.param5_exit }
+}
+
+fn world_cwd(_w: KernelGateWorld) -> String {
+  "/"
+}
+
+fn param5_handler(w: KernelGateWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<KernelGateWorld> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: w.param5_exit, stdout: w.param5_stdout, stderr: w.param5_stderr } },
+    state: w,
+    elapsed: std.measure.second(count: 0),
+  }
+}
+
+fn reboot_handler(w: KernelGateWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<KernelGateWorld> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
+    state: w,
+    elapsed: std.measure.second(count: 0),
+  }
+}
+
+fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant { verb: verb, root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }, binding: std.effect_grant.ModeledRealization { realization: realization_identity as String }, lifecycle: std.effect_grant.LifecycleByConstruction }
+}
+
+fn kernel_frame(w: KernelGateWorld) -> v2.std.witness_evaluation.WitnessEvaluationFrame<KernelGateWorld> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "kernel-activate-boot-once", kind: std.materialization_ladder.SharedStateFrame }
+      grants: concat(map(modeled_services, s => modeled_grant(service: s, verb: std.effect_grant.Read)), map(writable_services, s => modeled_grant(service: s, verb: std.effect_grant.Write)))
+    }
+    rest_fixtures: []
+    realization: Present { value: v2.std.operation_realization.OperationRealization {
+      identity: realization_identity,
+      initial: w,
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: concat(
+        gunbc.filesystem_model.filesystem_bindings(get: world_fs, put: world_with_fs, cwd: world_cwd),
+        [
+          v2.std.operation_realization.OperationBinding { at: param5_get_operation, handler: param5_handler },
+          v2.std.operation_realization.OperationBinding { at: reboot_operation, handler: reboot_handler },
+        ],
+      ),
+      advance: fn(w, _now) { w },
+    } }
+  }
+}
+
+type ActivationOutcome {
+  refused: Bool
+  reason: String
+  reboots: Int
+  gets: Int
+}
+
+fn is_refused(value: gunbc.cli_wire.CliWireResponse) -> Bool {
+  match value {
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: std.process.ExitSuccess } => false
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: std.process.ExitFailure { code: _, reason: _ } } => true
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => true
+  }
+}
+
+fn refusal_reason(value: gunbc.cli_wire.CliWireResponse) -> String {
+  match value {
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: std.process.ExitFailure { code: _, reason: r } } => r
+    _ => ""
+  }
+}
+
+fn count_op(route: std.types.List<v2.std.operation_realization.DispatchRecord>, service: String, operation: String) -> Int {
+  count(filter(route, r => r.invocation.at.service == service && r.invocation.at.operation == operation))
+}
+
+fn activate(w: KernelGateWorld) -> ActivationOutcome {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: kernel_frame(w), subject: fn(_scope) { gunbc.host.host_kernel_dependency_apply.kernel_maintenance_activate(plan: test.claim.host_kernel_maintenance_witness.maintenance_fixture()) }) {
+    v2.std.witness_evaluation.WitnessReturned { value, route, state } =>
+      ActivationOutcome { refused: is_refused(value: value), reason: refusal_reason(value: value), reboots: count_op(route: route, service: "systemd.Systemctl", operation: "Reboot"), gets: count_op(route: route, service: "diagnostic.ipmi.Tool", operation: "ChassisBootParamGetInBand") }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => ActivationOutcome { refused: true, reason: "witness-refused", reboots: 0, gets: 0 }
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => ActivationOutcome { refused: true, reason: "witness-interrupted", reboots: 0, gets: 0 }
+  }
+}
+
+fn realized_get_input(w: KernelGateWorld, name: String) -> String {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: kernel_frame(w), subject: fn(_scope) { gunbc.host.host_kernel_dependency_apply.kernel_maintenance_activate(plan: test.claim.host_kernel_maintenance_witness.maintenance_fixture()) }) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route, state: _ } =>
+      match first(filter(route, r => r.invocation.at.service == "diagnostic.ipmi.Tool" && r.invocation.at.operation == "ChassisBootParamGetInBand")) {
+        std.optional.Present { value: r } => match v2.std.operation_realization.operation_input_text(invocation: r.invocation, name: name) {
+          std.optional.Present { value: t } => t
+          std.optional.Absent => ""
+        }
+        std.optional.Absent => ""
+      }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => ""
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => ""
+  }
+}
+
+fn dispatched_get_argv() -> std.types.List<String> {
+  std.operation_argv.operation_argv_tokens_or_refusal_label(m: std.operation_argv.shell_materialize_operation_argv(
+    path: "dag/extdeps/bmc/ipmi.dag",
+    service: "diagnostic.ipmi.Tool",
+    operation: "ChassisBootParamGetInBand",
+    binds: [
+      std.operation_argv.operation_argv_bind_text(name: "parameter", text: "5"),
+      std.operation_argv.operation_argv_bind_text(name: "deadline", text: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_read_deadline)),
+      std.operation_argv.operation_argv_bind_text(name: "kill_after", text: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: gunbc.machine_intake.oob_boot_handoff.oob_ipmi_kill_after)),
+    ],
+  ))
+}
+
+fn bootparam_stdout(hex: String) -> String {
+  join(split(s: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_no_override, delimiter: "Boot parameter data: 0000000000"), concat("Boot parameter data: ", hex))
+}
+
+fn bootparam_stdout_for_parameter(number: String, hex: String) -> String {
+  join(split(s: bootparam_stdout(hex: hex), delimiter: "Boot parameter 5 is valid/unlocked"), concat("Boot parameter ", concat(number, " is valid/unlocked")))
+}
+
+fn bootparam_stdout_with_extra_data_line(hex2: String) -> String {
+  concat(bootparam_stdout(hex: "0000000000"), concat("Boot parameter data: ", concat(hex2, "\n")))
+}
+
+fn bootparam_stdout_no_data_line() -> String {
+  join(split(s: param5_no_override_readback, delimiter: "Boot parameter data: 0000000000\n"), "")
+}
+
+fn bootparam_stdout_with_contradicting_validity_line() -> String {
+  concat(bootparam_stdout(hex: "0000000000"), "Boot parameter 5 is invalid/locked\n")
+}
+
+fn bootparam_stdout_with_extra_header_candidate(candidate: String) -> String {
+  concat(bootparam_stdout(hex: "0000000000"), concat(candidate, "\n"))
+}
+
+fn bootparam_stdout_header_after_data() -> String {
+  "Boot parameter version: 1\nBoot parameter data: 0000000000\nBoot parameter 5 is valid/unlocked\n Boot Flags :\n   - Boot Flag Invalid\n   - Options apply to only next boot\n"
+}
+
+fn route_sequence(w: KernelGateWorld) -> std.types.List<String> {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: kernel_frame(w), subject: fn(_scope) { gunbc.host.host_kernel_dependency_apply.kernel_maintenance_activate(plan: test.claim.host_kernel_maintenance_witness.maintenance_fixture()) }) {
+    v2.std.witness_evaluation.WitnessReturned { value: _, route, state: _ } => map(route, r => concat(r.invocation.at.service, concat(".", r.invocation.at.operation)))
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route, state: _ } => map(route, r => concat(r.invocation.at.service, concat(".", r.invocation.at.operation)))
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route, state: _, now: _ } => map(route, r => concat(r.invocation.at.service, concat(".", r.invocation.at.operation)))
+  }
+}
+
+test fn a_closed_override_reaches_the_reboot() -> Bool {
+  let o = activate(w: world_with(readback: param5_no_override_readback, stderr_text: "", get_exit: 0))
+  !o.refused && o.reboots == 1 && o.gets == 1
+}
+
+test fn the_route_reads_grub_then_the_parameter_read_then_reboots() -> Bool {
+  route_sequence(w: world_with(readback: param5_no_override_readback, stderr_text: "", get_exit: 0))
+    == ["Filesystem.Read", "Filesystem.Read", "Filesystem.Read", "diagnostic.ipmi.Tool.ChassisBootParamGetInBand", "systemd.Systemctl.Reboot"]
+}
+
+test fn the_dispatched_get_is_the_bounded_in_band_get_command() -> Bool {
+  let w = world_with(readback: param5_no_override_readback, stderr_text: "", get_exit: 0)
+  dispatched_get_argv() == ["timeout", "--kill-after", "1s", "5s", "ipmitool", "-I", "open", "chassis", "bootparam", "get", "5"]
+    && realized_get_input(w: w, name: "parameter") == "5"
+    && realized_get_input(w: w, name: "deadline") == "5s"
+    && realized_get_input(w: w, name: "kill_after") == "1s"
+}
+
+test fn an_open_override_refuses_and_sets_no_reboot() -> Bool {
+  let o = activate(w: world_with(readback: param5_open_override_readback, stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "selector 5") && std.algebra.string_contains(s: o.reason, pattern: "once") && !std.algebra.string_contains(s: o.reason, pattern: "persistent") && !std.algebra.string_contains(s: o.reason, pattern: "not usable")
+}
+
+test fn a_persistent_override_refuses_naming_persistent_and_the_selector_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "c004000000"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "persistent") && std.algebra.string_contains(s: o.reason, pattern: "selector 1")
+}
+
+test fn valid_flags_with_selector_zero_are_refused_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "8000000000"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "selector 0")
+}
+
+test fn invalid_flags_with_a_stale_selector_reach_the_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "0004000000"), stderr_text: "", get_exit: 0))
+  !o.refused && o.reboots == 1 && o.gets == 1
+}
+
+test fn a_param5_answer_with_invalid_hex_octets_refuses_as_not_valid_hex_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "0000zzzzzz"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "not valid hex")
+}
+
+test fn a_param5_answer_with_two_data_lines_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_with_extra_data_line(hex2: "a014000000"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter data lines")
+}
+
+test fn a_param5_answer_for_another_parameter_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_for_parameter(number: "4", hex: "0000000000"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "not a parameter 5 validity answer")
+}
+
+test fn a_param5_get_that_timed_out_refuses_as_did_not_answer_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "0000000000"), stderr_text: "", get_exit: 124))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "did not answer within 5 s (exit code 124)") && !std.algebra.string_contains(s: o.reason, pattern: "failed with exit code")
+}
+
+test fn a_param5_get_that_failed_refuses_naming_the_exit_code_and_stderr_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "0000000000"), stderr_text: "ipmitool: could not open device\n", get_exit: 1))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "failed with exit code 1") && std.algebra.string_contains(s: o.reason, pattern: "could not open device") && std.algebra.string_contains(s: o.reason, pattern: "no account or network") && !std.algebra.string_contains(s: o.reason, pattern: "did not answer")
+}
+
+test fn a_param5_answer_with_a_parameter_50_header_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_for_parameter(number: "50", hex: "0000000000"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "not a parameter 5 validity answer")
+}
+
+test fn a_param5_answer_with_contradicting_validity_lines_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_with_contradicting_validity_line(), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter validity lines")
+}
+
+test fn a_param5_answer_with_a_parameter_100_header_beside_the_right_one_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_with_extra_header_candidate(candidate: "Boot parameter 100 is invalid/locked"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter validity lines")
+}
+
+test fn a_param5_answer_with_an_unreadable_header_candidate_beside_the_right_one_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_with_extra_header_candidate(candidate: "Boot parameter x7: locked"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter validity lines")
+}
+
+test fn a_param5_answer_with_the_validity_line_after_the_data_line_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_header_after_data(), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "the boot parameter validity line comes after the data line")
+}
+
+test fn a_param5_answer_without_a_data_line_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout_no_data_line(), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "no boot parameter data line")
+}
+
+test fn a_param5_answer_with_a_third_invalid_octet_refuses_as_not_valid_hex_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "0000zz0000"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "not valid hex")
+}
+
+test fn a_param5_answer_with_a_fourth_invalid_octet_refuses_as_not_valid_hex_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "000000zz00"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "not valid hex")
+}
+
+test fn a_param5_answer_with_a_fifth_invalid_octet_refuses_as_not_valid_hex_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: bootparam_stdout(hex: "00000000zz"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "not valid hex")
+}
+
+test fn a_param5_answer_with_a_second_data_line_without_the_space_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: concat(bootparam_stdout(hex: "0000000000"), "Boot parameter data:a014000000\n"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter data lines")
+}
+
+test fn a_param5_answer_with_an_empty_second_data_line_refuses_without_a_reboot() -> Bool {
+  let o = activate(w: world_with(readback: concat(bootparam_stdout(hex: "0000000000"), "Boot parameter data:\n"), stderr_text: "", get_exit: 0))
+  o.refused && o.reboots == 0 && o.gets == 1 && std.algebra.string_contains(s: o.reason, pattern: "several boot parameter data lines")
+}

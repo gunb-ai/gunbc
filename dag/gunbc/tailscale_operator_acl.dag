@@ -1,26 +1,65 @@
 module gunbc.tailscale_operator_acl
 
 
-fn operator_tailscale_acl_grants() -> std.types.List<extdeps.tailscale.acl.TailscaleGrant> {
+fn every_tailnet_device_grant() -> extdeps.tailscale.acl.TailscaleGrant {
+  extdeps.tailscale.acl.TailscaleGrant {
+    src: [extdeps.tailscale.acl.sel_autogroup(group: "member" as std.types.NonEmptyStr), extdeps.tailscale.acl.sel_autogroup(group: "tagged" as std.types.NonEmptyStr)],
+    dst: [extdeps.tailscale.acl.sel_wildcard()],
+    ip: [extdeps.tailscale.acl.sel_wildcard()],
+  }
+}
+
+fn operator_tailscale_acl_ssh() -> std.types.List<extdeps.tailscale.acl.TailscaleSshRule> {
   [
-    extdeps.tailscale.acl.member_baseline_grant(),
-    extdeps.tailscale.acl.tag_ci_quarantine_grant(),
-    extdeps.tailscale.acl.tag_dashboard_self_grant(),
-    extdeps.tailscale.acl.tag_dashboard_to_ci_ssh_grant(),
-    extdeps.tailscale.acl.tag_dashboard_to_dusk_serving_api_grant(),
-    extdeps.tailscale.acl.tag_dashboard_to_serving_grant(ports: gunbc.serving.router_dev_policy.router_dev_served_ports()),
+    extdeps.tailscale.acl.TailscaleSshRule {
+      action: "accept" as std.types.NonEmptyStr,
+      src: [extdeps.tailscale.acl.sel_autogroup(group: "member" as std.types.NonEmptyStr)],
+      dst: [extdeps.tailscale.acl.sel_autogroup(group: "self" as std.types.NonEmptyStr)],
+      users: [extdeps.tailscale.acl.sel_autogroup(group: "nonroot" as std.types.NonEmptyStr), extdeps.tailscale.acl.sel_literal_user(name: "root" as std.types.NonEmptyStr)],
+    },
+    extdeps.tailscale.acl.TailscaleSshRule {
+      action: "accept" as std.types.NonEmptyStr,
+      src: [extdeps.tailscale.acl.sel_autogroup(group: "member" as std.types.NonEmptyStr)],
+      dst: [extdeps.tailscale.acl.sel_tag_ci()],
+      users: [extdeps.tailscale.acl.sel_autogroup(group: "nonroot" as std.types.NonEmptyStr)],
+    },
+    extdeps.tailscale.acl.TailscaleSshRule {
+      action: "accept" as std.types.NonEmptyStr,
+      src: [extdeps.tailscale.acl.sel_tag_dashboard()],
+      dst: [extdeps.tailscale.acl.sel_tag_ci()],
+      users: [extdeps.tailscale.acl.sel_autogroup(group: "nonroot" as std.types.NonEmptyStr), extdeps.tailscale.acl.sel_literal_user(name: "root" as std.types.NonEmptyStr)],
+    },
   ]
 }
 
+fn operator_tailscale_acl_tag_owners() -> std.types.List<extdeps.tailscale.acl.TailscaleTagOwnerRow> {
+  [
+    extdeps.tailscale.acl.TailscaleTagOwnerRow { tag: extdeps.tailscale.acl.tag_ci, owners: ["autogroup:admin" as std.types.NonEmptyStr] },
+    extdeps.tailscale.acl.TailscaleTagOwnerRow { tag: extdeps.tailscale.acl.tag_dashboard, owners: ["autogroup:admin" as std.types.NonEmptyStr] },
+    extdeps.tailscale.acl.TailscaleTagOwnerRow { tag: extdeps.tailscale.acl.tag_serving, owners: ["autogroup:admin" as std.types.NonEmptyStr] },
+    extdeps.tailscale.acl.TailscaleTagOwnerRow { tag: extdeps.tailscale.acl.tag_site_router, owners: ["autogroup:admin" as std.types.NonEmptyStr, extdeps.tailscale.acl.tag_ci] },
+  ]
+}
+
+fn operator_tailscale_acl_grants() -> std.types.List<extdeps.tailscale.acl.TailscaleGrant> {
+  [every_tailnet_device_grant()]
+}
+
 fn operator_tailscale_acl_route_approvers() -> std.types.List<extdeps.tailscale.acl.TailscaleRouteApprover> {
-  map(flat_map(gunbc.fleet.site_router_site.site_routers, site => gunbc.fleet.site_router_tailnet.site_router_advertised_routes(site: site)), r => extdeps.tailscale.acl.TailscaleRouteApprover { route: r, approvers: [extdeps.tailscale.acl.tag_site_router] })
+  concat(
+    map(flat_map(gunbc.fleet.site_router_site.site_routers, site => gunbc.fleet.site_router_tailnet.site_router_advertised_routes(site: site)), r => extdeps.tailscale.acl.TailscaleRouteApprover { route: r, approvers: [extdeps.tailscale.acl.tag_site_router] }),
+    gunbc.fleet.bmc_tailnet_route.controller_route_approvers(routes: gunbc.fleet.bmc_tailnet_route.controller_routes_today()),
+  )
 }
 
 data operator_tailscale_acl_policy: extdeps.tailscale.acl.TailscaleAclPolicy = {
   grants: operator_tailscale_acl_grants(),
-  ssh: extdeps.tailscale.acl.operator_tailscale_acl_ssh(),
-  node_attrs: extdeps.tailscale.acl.operator_tailscale_acl_node_attrs(),
-  tag_owners: extdeps.tailscale.acl.operator_tailscale_acl_tag_owners(),
+  ssh: operator_tailscale_acl_ssh(),
+  node_attrs: [],
+  tag_owners: concat(
+    operator_tailscale_acl_tag_owners(),
+    gunbc.fleet.bmc_tailnet_route.controller_relay_tag_owners(routes: gunbc.fleet.bmc_tailnet_route.controller_routes_today()),
+  ),
   route_approvers: operator_tailscale_acl_route_approvers(),
 }
 

@@ -72,7 +72,7 @@ test fn the_served_stored_surface_route_carries_the_account_of_the_bytes_it_read
   let stored = gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: wet_snapshot())
   let r = gunbc.roadmap.roadmap_serve.roadmap_serve_handle_over(
     instance: instance,
-    plan: fn() { empty_plan() },
+    source: gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: empty_plan() },
     daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
     method: "GET",
     path: "/standings.json",
@@ -122,5 +122,227 @@ test fn only_intact_projection_bytes_are_reusable_from_a_previous_tick() -> Bool
       placed.success && written(stored) && changed.success && cleared.success
         && before == none && hit == Present { value: "prior projection" } && after == none
     }
+  }
+}
+
+
+data surfaces_witness_observed_at_secs: Int = 1796126400
+
+fn surfaces_witness_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "piece-surfaces-witness" as std.types.NonEmptyStr),
+    instance_id: "piece-surfaces-witness" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: "/tmp/gunbc-piece-surfaces-witness-no-disk" as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
+    listen_port: 18123,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
+  )
+}
+
+fn surfaces_witness_source() -> gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+    source_head: fixture_source_head,
+    release_identity: fixture_release_identity,
+    acceptance_log_head: fixture_acceptance_log_head,
+    acceptance_log_refusal: "",
+    release_record_standing: "matched",
+    release_record_source: fixture_source_head,
+    release_record_artifact: fixture_release_identity,
+  }
+}
+
+fn surfaces_witness_read() -> gunbc.roadmap.roadmap_served_observation.ServedObservationRead {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationPresent {
+    index: gunbc.roadmap.roadmap_served_observation.served_observation_index_of_snapshot(snapshot: gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+      observed_at: fixture_observed_at,
+      source: surfaces_witness_source(),
+      surfaces: [],
+    }),
+  }
+}
+
+fn every_served_observation_kind() -> std.types.List<gunbc.roadmap.roadmap_served_observation.ServedObservationKind> {
+  [
+    gunbc.roadmap.roadmap_served_observation.DailyPage,
+    gunbc.roadmap.roadmap_served_observation.AttemptsJson,
+    gunbc.roadmap.roadmap_served_observation.WorkflowJson,
+    gunbc.roadmap.roadmap_served_observation.SessionsJson,
+    gunbc.roadmap.roadmap_served_observation.IssueQueryRows,
+    gunbc.roadmap.roadmap_served_observation.StandingsJson,
+    gunbc.roadmap.roadmap_served_observation.ProjectionJson,
+    gunbc.roadmap.roadmap_served_observation.ClaimBalanceJson,
+  ]
+}
+
+fn response_header_value(headers: std.types.List<extdeps.http.server.ServeResponseHeader>, name: String) -> String {
+  fold(headers, init: "", f: (acc, h) => match h {
+    extdeps.http.server.ServeResponseHeaderField { name: n, value: v } => if n.label == name && acc == "" { v } else { acc }
+    _ => acc
+  })
+}
+
+fn response_over_states_age_source_log(kind: gunbc.roadmap.roadmap_served_observation.ServedObservationKind, now: extdeps.clock.ClockUnixMillisRead) -> Bool {
+  let answer = gunbc.roadmap.roadmap_served_observation.served_observation_surface_response_over(
+    instance: surfaces_witness_instance(),
+    kind: kind,
+    read: surfaces_witness_read(),
+    freshness: gunbc.roadmap.roadmap_served_observation.ObservationCurrent,
+    now: now,
+  )
+  answer.status == 503
+    && response_header_value(headers: answer.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field) == "1"
+    && response_header_value(headers: answer.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
+    && response_header_value(headers: answer.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field) == fixture_acceptance_log_head
+}
+
+test fn the_response_over_for_every_kind_carries_age_source_and_log() -> Bool {
+  let now = extdeps.clock.ClockUnixMillisObserved { millis: (surfaces_witness_observed_at_secs + 1) * 1000 }
+  fold(every_served_observation_kind(), init: true, f: (acc, kind) => acc && response_over_states_age_source_log(kind: kind, now: now))
+}
+
+fn wet_issue_query_prefs_text() -> String {
+  extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_view_preferences.issue_view_preferences_json(prefs: gunbc.roadmap.roadmap_view_preferences.IssueViewPreferences { sorts: [], query: "", band: "ready", selected: "", expanded: false }))
+}
+
+fn wet_issue_row_body() -> String {
+  gunbc.roadmap.roadmap_issue_query.issue_query_row_wire(row: gunbc.roadmap.roadmap_issue_query.IssueQueryRow { node_id: "Hidden issue", band: "ready", search: "Hidden issue", title: "Hidden issue", assignee: "", priority: 2, status: 4, html: "<li>row</li>" })
+}
+
+fn wet_issue_query_snapshot(log_head: String) -> gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+  gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+    observed_at: fixture_observed_at,
+    source: gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+      source_head: fixture_source_head,
+      release_identity: fixture_release_identity,
+      acceptance_log_head: log_head,
+      acceptance_log_refusal: "",
+      release_record_standing: "matched",
+      release_record_source: fixture_source_head,
+      release_record_artifact: fixture_release_identity,
+    },
+    surfaces: [
+      gunbc.roadmap.roadmap_served_observation.ServedObservationSurface { kind: gunbc.roadmap.roadmap_served_observation.IssueQueryRows, status: 200, body: wet_issue_row_body() },
+    ],
+  }
+}
+
+data wet_query_age_value: String = "1"
+
+fn wet_query_row() -> gunbc.roadmap.roadmap_issue_query.IssueQueryRow {
+  gunbc.roadmap.roadmap_issue_query.IssueQueryRow { node_id: "Hidden issue", band: "ready", search: "Hidden issue", title: "Hidden issue", assignee: "", priority: 2, status: 4, html: "<li>row</li>" }
+}
+
+fn wet_query_stored_answer(body: String) -> extdeps.http.server.ServeHttpResponse {
+  let mark = gunbc.roadmap.roadmap_served_observation.served_provenance_headers(fields: [
+    gunbc.roadmap.roadmap_served_observation.served_provenance_field_row(field: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field, value: wet_query_age_value),
+    gunbc.roadmap.roadmap_served_observation.served_provenance_field_row(field: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field, value: fixture_source_head),
+    gunbc.roadmap.roadmap_served_observation.served_provenance_field_row(field: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field, value: fixture_acceptance_log_head),
+  ])
+  extdeps.http.server.ServeHttpResponse {
+    status: 200,
+    content_type: extdeps.http.server.text_plain_utf8,
+    body: body,
+    headers: match mark { gunbc.roadmap.roadmap_served_observation.ProvenanceMarked { headers: h } => h gunbc.roadmap.roadmap_served_observation.ProvenanceMarkRefused { reason: _ } => [] },
+  }
+}
+
+fn wet_query_no_store_count(headers: std.types.List<extdeps.http.server.ServeResponseHeader>) -> Int {
+  fold(headers, init: 0, f: (acc, h) => acc + match h { extdeps.http.server.ServeResponseHeaderNoStore => 1 _ => 0 })
+}
+
+test fn the_answer_over_for_every_issue_query_arm_keeps_the_stored_account() -> Bool {
+  let prefs = gunbc.roadmap.roadmap_view_preferences.IssueViewPreferences { sorts: [], query: "", band: "ready", selected: "", expanded: false }
+  let stored = wet_query_stored_answer(body: gunbc.roadmap.roadmap_issue_query.issue_query_row_wire(row: wet_query_row()))
+  let identity = gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: stored.body)
+  let answered = gunbc.roadmap.roadmap_serve.serve_issue_query_answer_over(stored: stored, prefs: prefs, offset: 0, expected: identity)
+  let clash = gunbc.roadmap.roadmap_serve.serve_issue_query_answer_over(stored: stored, prefs: prefs, offset: 1, expected: "")
+  let unreadable = gunbc.roadmap.roadmap_serve.serve_issue_query_answer_over(stored: wet_query_stored_answer(body: "malformed"), prefs: prefs, offset: 0, expected: "")
+  answered.status == 200
+    && answered.content_type == extdeps.http.server.application_json_utf8
+    && clash.status == 409
+    && unreadable.status == 503
+    && response_header_value(headers: answered.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field) == wet_query_age_value
+    && response_header_value(headers: answered.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
+    && response_header_value(headers: answered.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field) == fixture_acceptance_log_head
+    && response_header_value(headers: clash.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field) == wet_query_age_value
+    && response_header_value(headers: clash.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
+    && response_header_value(headers: clash.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field) == fixture_acceptance_log_head
+    && response_header_value(headers: unreadable.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field) == wet_query_age_value
+    && response_header_value(headers: unreadable.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
+    && response_header_value(headers: unreadable.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field) == fixture_acceptance_log_head
+    && wet_query_no_store_count(headers: answered.headers) == 1
+    && wet_query_no_store_count(headers: clash.headers) == 1
+    && wet_query_no_store_count(headers: unreadable.headers) == 1
+}
+
+fn query_body_is_the_page_over_the_stored_rows(body: String) -> Bool {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: doc, key: "snapshot")) == std.optional.Present { value: gunbc.roadmap.roadmap_served_observation.served_observation_body_digest(body: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_row_body()) }
+        && extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_int(obj: doc, key: "total")) == std.optional.Present { value: 1 }
+        && extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: doc, key: "html")) == std.optional.Present { value: "<li>row</li>" }
+  }
+}
+
+fn queried(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> extdeps.http.server.ServeWireResponse {
+  gunbc.roadmap.roadmap_serve.roadmap_serve_handle_over(
+    instance: instance,
+    source: gunbc.roadmap.roadmap_serve.SuppliedPlan { projection: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.empty_plan() },
+    daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
+    method: "POST",
+    path: "/issues/query",
+    body: join(["preferences=", test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_prefs_text(), "&offset=0"], ""),
+    tailscale_identity: "",
+    ingress: gunbc.auth.request_authentication.IngressUnattested,
+    request_headers: [],
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
+  )
+}
+
+fn query_route_states_the_account(scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_instance(root: scratch.path), scratch: scratch) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: _, detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance, layout, scratch: _ } => {
+      let log_head = match gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_ensure(layout: layout) {
+        gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step: _, reason: _ } => ""
+        gunbc.roadmap.roadmap_event_carrier.CarrierReady => match gunbc.roadmap.roadmap_event_carrier.roadmap_event_branch_tip(layout: layout) {
+          Present { value: h } => h
+          Absent => ""
+        }
+      }
+      let placed = extdeps.shell.shell.Mkdir.Parents(path: gunbc.host.host_layout.instance_receipts_dir(instance_root: scratch.path) as std.types.FilePath)
+      let stored_elsewhere = gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_snapshot(log_head: fixture_acceptance_log_head))
+      let made_elsewhere = test.claim.roadmap.roadmap_served_provenance_route_wet_witness.queried(instance: instance)
+      let stored = gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_snapshot(log_head: log_head))
+      let r = test.claim.roadmap.roadmap_served_provenance_route_wet_witness.queried(instance: instance)
+      placed.success
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.written(stored_elsewhere)
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.written(stored)
+        && log_head != ""
+        && made_elsewhere.status == 409
+        && r.status == 200
+        && r.content_type_label == extdeps.http.server.media_type_wire_label(m: extdeps.http.server.application_json_utf8)
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.query_body_is_the_page_over_the_stored_rows(body: r.body)
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_surface_field) == gunbc.roadmap.roadmap_served_observation.served_observation_kind_key(kind: gunbc.roadmap.roadmap_served_observation.IssueQueryRows)
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_release_identity_field) == fixture_release_identity
+        && string_contains(s: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field), pattern: log_head)
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_observed_at_field) == fixture_observed_at
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field) != ""
+    }
+  }
+}
+
+test fn the_served_issue_query_route_carries_the_account_of_the_snapshot_it_read() -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_served_query.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) { test.claim.roadmap.roadmap_served_provenance_route_wet_witness.query_route_states_the_account(scratch: scratch) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
   }
 }

@@ -85,7 +85,7 @@ fn deploy_apply_leg_step(leg: DeployApplyLeg) -> String {
     }
     ApplyLegBrokerTree { revision: _ } => "approval-broker-tree"
     ApplyLegRetract { step: st, leg: _ } => st
-    ApplyLegDependency { dep: _ } => "dependency"
+    ApplyLegDependency { dep: d } => deploy_dependency_step(dep: d)
     ApplyLegDigestEnvFile { step: st, binary: _, env_name: _, dest: _, owner: _ } => st
     ApplyLegCredstoreCopy { step: st, source: _, dest: _, file_name: _ } => st
     ApplyLegAclGrant { step: st, grant: _ } => st
@@ -545,6 +545,20 @@ fn apply_staged_leg(step: String, dest: String, payload: String) -> DeployApplyL
     source: Payload { bytes: payload })
 }
 
+fn deploy_dependency_step(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> String {
+  match dep.subject {
+    gunbc.live_deploy.spec.EnsuredPackage { package } => join(["dependency-", package as String], "")
+    gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker: _ } => "dependency-ownership-marker"
+  }
+}
+
+fn deploy_dependency_fact(dep: gunbc.live_deploy.spec.DeploymentDependencyStep) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact {
+  match dep.subject {
+    gunbc.live_deploy.spec.EnsuredPackage { package } => gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: package }
+    gunbc.live_deploy.spec.EnsuredOwnershipMarker { marker } => gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: marker.path, content: marker.content as String }
+  }
+}
+
 fn host_provision(fact: gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact, leg: DeployApplyLeg) -> DeployApplyLeg {
   ApplyLegHostProvision { fact: fact, leg: leg }
 }
@@ -757,12 +771,6 @@ fn deploy_apply_attempt_launcher_plan(spec: gunbc.live_deploy.spec.DeploymentSpe
             ),
             [
               host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostProvisionConsequence { what: "the sudoers syntax check after the retired route's removal" }, leg: ApplyLegCommand { step: "attempt-unit-sudoers-check", command: extdeps.sudo.visudo.visudo_check_command(file: "/etc/sudoers") }),
-              ApplyLegRootHelperSnapshot {
-                locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance),
-                spine: [gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_helpers_root, gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance).base],
-                revision: revision,
-                action: HelperSnapshotInstall,
-              },
             ],
           ) }
       }
@@ -814,6 +822,12 @@ fn deploy_apply_attempt_drain_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, 
           ApplyPlanRefused { step: "attempt-unit-drain", reason: join(["live-deploy apply refused: the attempt-unit launch argument was refused, so it will not pin a false argv: ", gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launch_argv_refused_detail(cause: c)], "") }
         gunbc.live_deploy.emit.AttemptUnitDrainServiceReady { file: service } =>
           ApplyPlanReady { legs: concat(concat([
+            ApplyLegRootHelperSnapshot {
+              locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: closure.instance),
+              spine: [gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_helpers_root, gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: closure.instance).base],
+              revision: revision,
+              action: HelperSnapshotInstall,
+            },
             apply_staged_leg(step: "attempt-unit-drain-service-unit", dest: gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_path(names: spec.names) as String, payload: apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: service))),
             apply_staged_leg(step: "attempt-unit-drain-path-unit", dest: gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_path(names: spec.names) as String, payload: apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.emit.live_deploy_attempt_unit_drain_path_unit_file(spec: spec)))),
             apply_root_leg(step: "attempt-unit-drain-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
@@ -870,15 +884,30 @@ fn deploy_apply_broker_unit_write_legs(spec: gunbc.live_deploy.spec.DeploymentSp
   }
 }
 
-fn deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> DeployApplyPlan {
-  if !gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: spec) { ApplyPlanReady { legs: [] } } else { ApplyPlanReady { legs: deploy_apply_flex_aws_loop_legs(spec: spec, revision: revision) } }
+fn deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding = gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_standing) -> DeployApplyPlan {
+  if !gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_hosted_by(spec: spec) { ApplyPlanReady { legs: [] } } else { ApplyPlanReady { legs: match standing {
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns => deploy_apply_flex_aws_loop_legs(spec: spec, revision: revision)
+    gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff => deploy_apply_flex_aws_loop_off_legs(spec: spec, revision: revision)
+  } } }
+}
+
+fn deploy_apply_flex_aws_loop_unit_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
+  [
+    apply_staged_leg(step: "flex-aws-loop-unit", dest: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_path() as String, payload: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_file(spec: spec, revision: revision))),
+    apply_root_leg(step: "flex-aws-loop-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
+  ]
 }
 
 fn deploy_apply_flex_aws_loop_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
-  concat([
-    apply_staged_leg(step: "flex-aws-loop-unit", dest: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_path() as String, payload: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_file(spec: spec, revision: revision))),
-    apply_root_leg(step: "flex-aws-loop-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
-  ], apply_enable_restart_legs(step: "flex-aws-loop", unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name))
+  concat(concat(deploy_apply_flex_aws_loop_unit_legs(spec: spec, revision: revision), apply_enable_restart_legs(step: "flex-aws-loop", unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name)),
+    [apply_root_leg(step: "flex-aws-loop-start", argv: extdeps.systemd.systemctl.systemctl_start_argv(unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name))])
+}
+
+fn deploy_apply_flex_aws_loop_off_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<DeployApplyLeg> {
+  concat(deploy_apply_flex_aws_loop_unit_legs(spec: spec, revision: revision), [
+    apply_root_leg(step: "flex-aws-loop-stop", argv: extdeps.systemd.systemctl.systemctl_stop_argv(unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name)),
+    apply_root_leg(step: "flex-aws-loop-disable", argv: extdeps.systemd.systemctl.systemctl_disable_argv(unit: gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name)),
+  ])
 }
 
 fn deploy_apply_broker_unit_write_legs_owned(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, broker_base_url: std.types.NonEmptyStr) -> std.types.List<DeployApplyLeg> {
@@ -1204,9 +1233,28 @@ fn apply_belt_unit_leg(step: String, dest: std.types.NonEmptyStr, file: extdeps.
   apply_staged_leg(step: step, dest: dest as String, payload: apply_unit_text(file_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)))
 }
 
+fn apply_piece_acceptor_unit_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, standing: gunbc.live_deploy.piece_acceptor_unit.Standing) -> std.types.List<DeployApplyLeg> {
+  match standing {
+    gunbc.live_deploy.piece_acceptor_unit.Running => [
+      apply_belt_unit_leg(step: "piece-acceptor-unit", dest: gunbc.live_deploy.spec.deployment_piece_acceptor_unit_path(names: spec.names), file: gunbc.live_deploy.piece_acceptor_unit.service_file(spec: spec)),
+      apply_belt_unit_leg(step: "piece-acceptor-timer", dest: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_path(names: spec.names), file: gunbc.live_deploy.piece_acceptor_unit.timer_file(spec: spec)),
+    ]
+    _ => []
+  }
+}
+
+fn apply_piece_acceptor_switch_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, standing: gunbc.live_deploy.piece_acceptor_unit.Standing) -> std.types.List<DeployApplyLeg> {
+  match standing {
+    gunbc.live_deploy.piece_acceptor_unit.Running => apply_enable_restart_legs(step: "piece-acceptor-timer", unit: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: spec.names))
+    gunbc.live_deploy.piece_acceptor_unit.SwitchedOff => apply_leftover_timer_legs(step: "piece-acceptor-timer-retire", unit: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: spec.names), path: gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_path(names: spec.names))
+    gunbc.live_deploy.piece_acceptor_unit.NotHere => []
+  }
+}
+
 fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std.types.NonEmptyStr) -> std.types.List<DeployApplyLeg> {
   let instance_root = spec.service.instance_root as String
   let n = spec.names
+  let acceptor = gunbc.live_deploy.piece_acceptor_unit.standing(spec: spec, mode: gunbc.roadmap.piece_switch.mode)
   let pair_install_legs = match spec.service.pair_delivery {
     gunbc.live_deploy.spec.PairDelivered { base_root: base_root } => [
       apply_belt_unit_leg(step: "belt-pair-delivery-service", dest: gunbc.live_deploy.spec.deployment_pair_delivery_unit_path(names: n), file: gunbc.live_deploy.emit.live_deploy_belt_pair_delivery_unit_file(spec: spec, base_root: base_root)),
@@ -1243,7 +1291,7 @@ fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std
       apply_belt_unit_leg(step: "belt-answer-path-unit", dest: gunbc.live_deploy.spec.deployment_belt_answer_path_unit_path(names: n), file: gunbc.live_deploy.emit.live_deploy_belt_answer_path_unit_file(spec: spec)),
       apply_belt_unit_leg(step: "belt-exit-path-unit", dest: path, file: gunbc.live_deploy.emit.live_deploy_belt_exit_path_unit_file(spec: spec)),
       ],
-      pair_install_legs,
+      concat(pair_install_legs, apply_piece_acceptor_unit_legs(spec: spec, standing: acceptor)),
       [
       apply_root_leg(step: "belt-daemon-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
       apply_systemctl_leg(step: "belt-exit-drain-enable", action: Enable, unit: gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: n)),
@@ -1256,7 +1304,7 @@ fn deploy_apply_belt_legs(spec: gunbc.live_deploy.spec.DeploymentSpec, path: std
           apply_enable_restart_legs(step: "belt-answer-path", unit: gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-credential-recovery-timer", unit: gunbc.live_deploy.spec.deployment_belt_credential_recovery_timer_unit_name(names: n)),
           apply_enable_restart_legs(step: "belt-standings-refresh-timer", unit: gunbc.live_deploy.spec.deployment_belt_standings_refresh_timer_unit_name(names: n)),
-          pair_switch_legs,
+          concat(pair_switch_legs, apply_piece_acceptor_switch_legs(spec: spec, standing: acceptor)),
         ),
       ),
       apply_leftover_timer_legs(step: "belt-retired-timer-retire", unit: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: n), path: gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_path(names: n)),
@@ -1288,7 +1336,7 @@ fn deploy_apply_upsert_plan(kind: gunbc.live_deploy.spec.UpsertArtifactKind, pat
     gunbc.live_deploy.spec.TailscaleServeMapping =>
       match gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names) {
         std.optional.Present { value: _ } => ApplyPlanReady { legs: [] }
-        std.optional.Absent => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
+        std.optional.Absent => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostServeRouteHolds { endpoint: spec.names.tailscale_serve_endpoint }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
       }
     gunbc.live_deploy.spec.ApprovalBrokerFrontDoor =>
       if gunbc.live_deploy.member_identity.plan_reasserts_serve_route(plan: plan, route: path) {
@@ -1303,7 +1351,7 @@ fn deploy_apply_effect_plan(effect: gunbc.membership_reconcile.MemberEffect<gunb
   match effect {
     gunbc.membership_reconcile.EffectAdd { to: step } =>
       match step {
-        gunbc.live_deploy.spec.Dependency { step: dep } => ApplyPlanReady { legs: [host_provision(fact: gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: gunbc.live_deploy.spec.ensured_subject_identity(subject: dep.subject) }, leg: ApplyLegDependency { dep: dep })] }
+        gunbc.live_deploy.spec.Dependency { step: dep } => ApplyPlanReady { legs: [host_provision(fact: deploy_dependency_fact(dep: dep), leg: ApplyLegDependency { dep: dep })] }
         gunbc.live_deploy.spec.ArtifactStep { step: art } =>
           match art.kind {
             gunbc.live_deploy.spec.UpsertOwned { kind: uk } => deploy_apply_upsert_plan(kind: uk, path: art.path, spec: spec, plan: plan, source_root: source_root)
@@ -1613,7 +1661,10 @@ fn deploy_artifact_closure_gate(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
         gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: id } =>
           ApplyPlanRefused { step: "deploy-artifact-gate", reason: join(["live-deploy apply refused: no HostDashboardInstance for instance ", id, " -- the artifact-closure gate cannot resolve the roster to check its unit reads against the install legs"], "") }
         gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: instance } =>
-          let steps: std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep> = gunbc.live_deploy.spec.deployment_owned_steps(instance: instance, names: spec.names, holding: spec.role_singletons, lab_plan: spec.target.lab_plan)
+          let steps: std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep> = flat_map(spec.steps, s => match s {
+            gunbc.live_deploy.spec.ArtifactStep { step } => [step]
+            gunbc.live_deploy.spec.Dependency { step: _ } => []
+          })
           let rows: std.types.List<gunbc.live_deploy.deploy_artifact_closure.DeployReadRow> = gunbc.live_deploy.deploy_artifact_read_sets.deployment_artifact_read_rows(steps: steps, spec: spec, instance: instance, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: plan.target.revision })
           match converger_kind_of(unit_label: "tree-sync", unit: gunbc.live_deploy.emit.live_deploy_tree_sync_unit_file_for_closure(spec: spec)) {
             ConvergerKindMissingUnitFile { unit: unit } =>
@@ -1697,5 +1748,77 @@ fn deploy_apply_membership_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, pla
       spec: spec, plan: plan,
       result: deploy_apply_family_plans(spec: spec, effects: es, plan: plan, source_root: source_root, oidc_now: oidc_now),
     )
+  }
+}
+
+type InstallFileStanding
+  = InstallFileConverged
+  | InstallFileOwed
+  | InstallFileUnobservable { cause: String }
+
+fn deploy_apply_install_file_standing(reading: extdeps.filesystem.filesystem_io.FilesystemFileObservation, expected: String) -> InstallFileStanding {
+  match reading {
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => if content == expected { InstallFileConverged } else { InstallFileOwed }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => InstallFileOwed
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause } => InstallFileUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause } => InstallFileUnobservable { cause: cause }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause } => InstallFileUnobservable { cause: cause }
+  }
+}
+
+fn deploy_apply_install_leg_standing(leg: DeployApplyLeg, observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> InstallFileStanding? {
+  match leg {
+    ApplyLegInstallFile { step: _, command: _, dest, source } => match source {
+      Payload { bytes } => std.optional.Present { value: deploy_apply_install_file_standing(reading: observe(dest), expected: bytes) }
+      Staged { source: staged } => match observe(staged) {
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content } => std.optional.Present { value: deploy_apply_install_file_standing(reading: observe(dest), expected: content) }
+        _ => std.optional.Present { value: InstallFileUnobservable { cause: concat("the staged source cannot be read back: ", staged) } }
+      }
+    }
+    _ => std.optional.Absent
+  }
+}
+
+fn deploy_apply_leg_restarts(leg: DeployApplyLeg) -> Bool {
+  match leg {
+    ApplyLegSystemctl { step: _, action, unit: _ } => action != Enable
+    ApplyLegDiagnosedSystemctl { step: _, action, unit: _ } => action != Enable
+    ApplyLegCommand { step: _, command } => command == extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
+    _ => false
+  }
+}
+
+type DeployApplyOwedLegs
+  = ApplyLegsOwed { legs: std.types.List<DeployApplyLeg>, changed: Bool }
+  | ApplyLegsUnobservable { step: String, cause: String }
+
+type StandingLeg {
+  leg: DeployApplyLeg
+  standing: InstallFileStanding?
+}
+
+fn deploy_apply_owed_legs(
+  legs: std.types.List<DeployApplyLeg>,
+  observe: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation,
+  changed_before: Bool,
+) -> DeployApplyOwedLegs {
+  let read = map(legs, l => StandingLeg { leg: l, standing: deploy_apply_install_leg_standing(leg: l, observe: observe) })
+  let unobservable = flat_map(read, r => match r.standing {
+    std.optional.Present { value: InstallFileUnobservable { cause } } => [join([deploy_apply_leg_step(leg: r.leg), ": ", cause], "")]
+    _ => []
+  })
+  let owed_files = count(filter(read, r => r.standing == (std.optional.Present { value: InstallFileOwed })))
+  if count(unobservable) > 0 {
+    ApplyLegsUnobservable { step: "install-file-readback", cause: join(unobservable, "; ") }
+  } else {
+    let changed = changed_before || owed_files > 0
+    ApplyLegsOwed {
+      legs: flat_map(read, r => match r.standing {
+        std.optional.Present { value: InstallFileConverged } => []
+        std.optional.Present { value: _ } => [r.leg]
+        std.optional.Absent => if !changed && deploy_apply_leg_restarts(leg: r.leg) { [] } else { [r.leg] }
+      }),
+      changed: changed,
+    }
   }
 }
