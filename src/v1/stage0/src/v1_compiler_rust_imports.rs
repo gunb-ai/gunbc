@@ -2277,62 +2277,7 @@ pub fn import_name_reexport_parent(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ImportNameRendering {
     pub defining_filename: String,
-    pub owner_path: String,
-}
-
-pub fn classify_import_name_rendering(
-    n: String,
-    import_module: String,
-    mod_name: String,
-    typed_modules: Rc<Vec<Rc<TypedModule>>>,
-    export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    module_index: Rc<ModuleIndex>,
-) -> Rc<ImportNameRendering> {
-    Rc::new(ImportNameRendering {
-        defining_filename: graph_type_import_module_filename(
-            n.clone(),
-            import_module.clone(),
-            mod_name.clone(),
-            typed_modules.clone(),
-            export_sets.clone(),
-            source_indices.clone(),
-            module_index.clone(),
-        ),
-        owner_path: graph_type_import_module_path(
-            n.clone(),
-            import_module.clone(),
-            mod_name.clone(),
-            typed_modules.clone(),
-            export_sets.clone(),
-            source_indices.clone(),
-            module_index.clone(),
-        ),
-    })
-}
-
-pub fn import_name_rendering(
-    n: String,
-    renderings: Rc<HashMap<String, Rc<ImportNameRendering>>>,
-    import_module: String,
-    mod_name: String,
-    typed_modules: Rc<Vec<Rc<TypedModule>>>,
-    export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    module_index: Rc<ModuleIndex>,
-) -> Rc<ImportNameRendering> {
-    match v1_rt::map_get(&renderings, n.clone()) {
-        Some(row) => row.clone(),
-        std::option::Option::None => classify_import_name_rendering(
-            n.clone(),
-            import_module,
-            mod_name,
-            typed_modules,
-            export_sets,
-            source_indices,
-            module_index,
-        ),
-    }
+    pub emitted_name: String,
 }
 
 pub fn imported_name_is_resource_declaration(
@@ -2389,6 +2334,52 @@ pub fn import_name_resolves_to_host_realized_kernel_scalar(
 pub struct RustUseLine {
     pub target_module: String,
     pub text: String,
+}
+
+pub fn group_import_names(names: Rc<Vec<Rc<ImportNameRendering>>>) -> Rc<Vec<Rc<RustUseLine>>> {
+    {
+        let modules = crate::v1_compiler_emit_core_support::unique_strings(Rc::new(
+            names
+                .iter()
+                .map(|n| n.defining_filename.clone())
+                .collect::<Vec<_>>(),
+        ));
+        Rc::new(
+            modules
+                .iter()
+                .cloned()
+                .map(|def_mod| {
+                    let names_str = Rc::new(
+                        {
+                            let mut __result = std::vec::Vec::new();
+                            for n in names.iter().cloned() {
+                                if (n.defining_filename.clone() == def_mod.clone()) {
+                                    __result.push(n);
+                                }
+                            }
+                            __result
+                        }
+                        .into_iter()
+                        .map(|n| n.emitted_name.clone())
+                        .collect::<Vec<_>>(),
+                    )
+                    .join(&", ".to_string());
+                    Rc::new(RustUseLine {
+                        target_module: def_mod.clone(),
+                        text: [
+                            (rust_visibility_prefix()).as_str(),
+                            "use crate::",
+                            (def_mod).as_str(),
+                            "::{",
+                            (names_str).as_str(),
+                            "};",
+                        ]
+                        .concat(),
+                    })
+                })
+                .collect::<Vec<_>>(),
+        )
+    }
 }
 
 pub fn authored_import_binds_provider_declaration(
@@ -2924,309 +2915,116 @@ pub fn emit_specific_import_use_lines(
                 let merged_direct_names = crate::v1_compiler_emit_core_support::unique_strings(
                     v1_rt::concat(direct_names.clone(), local_parent_names.clone()),
                 );
-                let renderings = merged_direct_names.iter().cloned().fold(
-                    v1_rt::rc_empty_map::<String, Rc<ImportNameRendering>>(),
-                    |acc: Rc<HashMap<String, Rc<ImportNameRendering>>>, n: String| {
-                        v1_rt::rc_map_insert(
-                            acc,
-                            n.clone(),
-                            classify_import_name_rendering(
-                                n.clone(),
-                                import_module.clone(),
-                                mod_name.clone(),
-                                typed_modules.clone(),
-                                export_sets.clone(),
-                                source_indices.clone(),
-                                module_index.clone(),
-                            ),
-                        )
-                    },
-                );
-                let direct_mods = crate::v1_compiler_emit_core_support::unique_strings(Rc::new(
+                let direct_names_to_emit = Rc::new(
                     merged_direct_names
                         .iter()
                         .cloned()
                         .map(|n| {
-                            import_name_rendering(
+                            let owner = graph_type_import_module_path(
                                 n.clone(),
-                                renderings.clone(),
                                 import_module.clone(),
                                 mod_name.clone(),
                                 typed_modules.clone(),
                                 export_sets.clone(),
                                 source_indices.clone(),
                                 module_index.clone(),
-                            )
-                            .defining_filename
-                            .clone()
-                        })
-                        .collect::<Vec<_>>(),
-                ));
-                let direct_lines = Rc::new(
-                    direct_mods
-                        .iter()
-                        .cloned()
-                        .map(|def_mod| {
-                            let group = Rc::new(
-                                merged_direct_names
-                                    .iter()
-                                    .cloned()
-                                    .filter_map(|n| {
-                                        if (import_name_rendering(
-                                            n.clone(),
-                                            renderings.clone(),
-                                            import_module.clone(),
-                                            mod_name.clone(),
-                                            typed_modules.clone(),
-                                            export_sets.clone(),
-                                            source_indices.clone(),
-                                            module_index.clone(),
-                                        )
-                                        .defining_filename
-                                        .clone()
-                                            == def_mod.clone())
-                                        {
-                                            std::option::Option::Some(n)
-                                        } else {
-                                            std::option::Option::None
-                                        }
-                                    })
-                                    .collect::<Vec<_>>(),
                             );
-                            if ((group.clone().len() as i64) > 0) {
-                                {
-                                    let names_str = Rc::new(
-                                        group
-                                            .iter()
-                                            .cloned()
-                                            .map(|n| {
-                                                emit_import_name(
-                                                    import_name_rendering(
-                                                        n.clone(),
-                                                        renderings.clone(),
-                                                        import_module.clone(),
-                                                        mod_name.clone(),
-                                                        typed_modules.clone(),
-                                                        export_sets.clone(),
-                                                        source_indices.clone(),
-                                                        module_index.clone(),
-                                                    )
-                                                    .owner_path
-                                                    .clone(),
-                                                    n.clone(),
-                                                    registry.clone(),
-                                                )
-                                            })
-                                            .collect::<Vec<_>>(),
-                                    )
-                                    .join(&", ".to_string());
-                                    Rc::new(vec![Rc::new(RustUseLine {
-                                        target_module: def_mod.clone(),
-                                        text: [
-                                            (rust_visibility_prefix()).as_str(),
-                                            "use crate::",
-                                            (def_mod).as_str(),
-                                            "::{",
-                                            (names_str).as_str(),
-                                            "};",
-                                        ]
-                                        .concat(),
-                                    })])
-                                }
-                            } else {
-                                Rc::new(vec![])
-                            }
+                            Rc::new(ImportNameRendering {
+                                defining_filename: graph_type_import_module_filename(
+                                    n.clone(),
+                                    import_module.clone(),
+                                    mod_name.clone(),
+                                    typed_modules.clone(),
+                                    export_sets.clone(),
+                                    source_indices.clone(),
+                                    module_index.clone(),
+                                ),
+                                emitted_name: emit_import_name(
+                                    owner.clone(),
+                                    n.clone(),
+                                    registry.clone(),
+                                ),
+                            })
                         })
-                        .flat_map(v1_rt::take_owned)
                         .collect::<Vec<_>>(),
                 );
-                let parent_defining_mods =
-                    crate::v1_compiler_emit_core_support::unique_strings(Rc::new(
-                        remote_parent_list
-                            .iter()
-                            .cloned()
-                            .map(|p| {
-                                let rep_variant = {
-                                    let mut __result = std::option::Option::None;
-                                    for n in deduped_names.iter().cloned() {
-                                        if match import_name_local_parent(
-                                            n.clone(),
-                                            parent_walks.clone(),
-                                            import_module.clone(),
-                                            typed_modules.clone(),
-                                            registry.clone(),
-                                            type_summaries.clone(),
-                                            export_sets.clone(),
-                                            source_indices.clone(),
-                                            module_index.clone(),
-                                            emit_info.value_refs.variant_to_enum.clone(),
-                                            imported_enums.clone(),
-                                            import_module_enums.clone(),
-                                        ) {
-                                            Some(found) => (found.clone() == p.clone()),
-                                            std::option::Option::None => {
-                                                match import_name_reexport_parent(
-                                                    n.clone(),
-                                                    parent_walks.clone(),
-                                                    import_module.clone(),
-                                                    typed_modules.clone(),
-                                                    registry.clone(),
-                                                    type_summaries.clone(),
-                                                    export_sets.clone(),
-                                                    source_indices.clone(),
-                                                    module_index.clone(),
-                                                    emit_info.value_refs.variant_to_enum.clone(),
-                                                    imported_enums.clone(),
-                                                    import_module_enums.clone(),
-                                                ) {
-                                                    Some(found) => (found.clone() == p.clone()),
-                                                    std::option::Option::None => false,
-                                                }
-                                            }
-                                        } {
-                                            __result = __result.or(std::option::Option::Some(n));
-                                        }
-                                    }
-                                    __result
-                                };
-                                match rep_variant.clone() {
-                                    Some(v) => variant_parent_defining_module_filename(
-                                        p.clone(),
-                                        v.clone(),
+                let parent_names_to_emit = Rc::new(
+                    remote_parent_list
+                        .iter()
+                        .cloned()
+                        .map(|p| {
+                            let rep_variant = {
+                                let mut __result = std::option::Option::None;
+                                for n in deduped_names.iter().cloned() {
+                                    if match import_name_local_parent(
+                                        n.clone(),
+                                        parent_walks.clone(),
                                         import_module.clone(),
                                         typed_modules.clone(),
+                                        registry.clone(),
+                                        type_summaries.clone(),
                                         export_sets.clone(),
                                         source_indices.clone(),
-                                        registry.clone(),
-                                        mod_name.clone(),
                                         module_index.clone(),
-                                    ),
-                                    std::option::Option::None => item_defining_module_filename(
-                                        p.clone(),
-                                        module_index.clone(),
-                                        mod_name.clone(),
-                                    ),
-                                }
-                            })
-                            .collect::<Vec<_>>(),
-                    ));
-                let parent_main_lines = Rc::new(
-                    parent_defining_mods
-                        .iter()
-                        .cloned()
-                        .map(|def_mod| {
-                            let group = Rc::new(
-                                remote_parent_list
-                                    .iter()
-                                    .cloned()
-                                    .filter_map(|p| {
-                                        if {
-                                            let rep_variant = {
-                                                let mut __result = std::option::Option::None;
-                                                for n in deduped_names.iter().cloned() {
-                                                    if match import_name_local_parent(
-                                                        n.clone(),
-                                                        parent_walks.clone(),
-                                                        import_module.clone(),
-                                                        typed_modules.clone(),
-                                                        registry.clone(),
-                                                        type_summaries.clone(),
-                                                        export_sets.clone(),
-                                                        source_indices.clone(),
-                                                        module_index.clone(),
-                                                        emit_info
-                                                            .value_refs
-                                                            .variant_to_enum
-                                                            .clone(),
-                                                        imported_enums.clone(),
-                                                        import_module_enums.clone(),
-                                                    ) {
-                                                        Some(found) => (found.clone() == p.clone()),
-                                                        std::option::Option::None => {
-                                                            match import_name_reexport_parent(
-                                                                n.clone(),
-                                                                parent_walks.clone(),
-                                                                import_module.clone(),
-                                                                typed_modules.clone(),
-                                                                registry.clone(),
-                                                                type_summaries.clone(),
-                                                                export_sets.clone(),
-                                                                source_indices.clone(),
-                                                                module_index.clone(),
-                                                                emit_info
-                                                                    .value_refs
-                                                                    .variant_to_enum
-                                                                    .clone(),
-                                                                imported_enums.clone(),
-                                                                import_module_enums.clone(),
-                                                            ) {
-                                                                Some(found) => {
-                                                                    (found.clone() == p.clone())
-                                                                }
-                                                                std::option::Option::None => false,
-                                                            }
-                                                        }
-                                                    } {
-                                                        __result = __result
-                                                            .or(std::option::Option::Some(n));
-                                                    }
-                                                }
-                                                __result
-                                            };
-                                            match rep_variant.clone() {
-                                                Some(v) => {
-                                                    (variant_parent_defining_module_filename(
-                                                        p.clone(),
-                                                        v.clone(),
-                                                        import_module.clone(),
-                                                        typed_modules.clone(),
-                                                        export_sets.clone(),
-                                                        source_indices.clone(),
-                                                        registry.clone(),
-                                                        mod_name.clone(),
-                                                        module_index.clone(),
-                                                    ) == def_mod.clone())
-                                                }
-                                                std::option::Option::None => {
-                                                    (item_defining_module_filename(
-                                                        p.clone(),
-                                                        module_index.clone(),
-                                                        mod_name.clone(),
-                                                    ) == def_mod.clone())
-                                                }
+                                        emit_info.value_refs.variant_to_enum.clone(),
+                                        imported_enums.clone(),
+                                        import_module_enums.clone(),
+                                    ) {
+                                        Some(found) => (found.clone() == p.clone()),
+                                        std::option::Option::None => {
+                                            match import_name_reexport_parent(
+                                                n.clone(),
+                                                parent_walks.clone(),
+                                                import_module.clone(),
+                                                typed_modules.clone(),
+                                                registry.clone(),
+                                                type_summaries.clone(),
+                                                export_sets.clone(),
+                                                source_indices.clone(),
+                                                module_index.clone(),
+                                                emit_info.value_refs.variant_to_enum.clone(),
+                                                imported_enums.clone(),
+                                                import_module_enums.clone(),
+                                            ) {
+                                                Some(found) => (found.clone() == p.clone()),
+                                                std::option::Option::None => false,
                                             }
-                                        } {
-                                            std::option::Option::Some(p)
-                                        } else {
-                                            std::option::Option::None
                                         }
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
-                            if ((group.clone().len() as i64) > 0) {
-                                {
-                                    let names_str = group.clone().join(&", ".to_string());
-                                    Rc::new(vec![Rc::new(RustUseLine {
-                                        target_module: def_mod.clone(),
-                                        text: [
-                                            (rust_visibility_prefix()).as_str(),
-                                            "use crate::",
-                                            (def_mod).as_str(),
-                                            "::{",
-                                            (names_str).as_str(),
-                                            "};",
-                                        ]
-                                        .concat(),
-                                    })])
+                                    } {
+                                        __result = __result.or(std::option::Option::Some(n));
+                                    }
                                 }
-                            } else {
-                                Rc::new(vec![])
-                            }
+                                __result
+                            };
+                            let filename = match rep_variant.clone() {
+                                Some(v) => variant_parent_defining_module_filename(
+                                    p.clone(),
+                                    v.clone(),
+                                    import_module.clone(),
+                                    typed_modules.clone(),
+                                    export_sets.clone(),
+                                    source_indices.clone(),
+                                    registry.clone(),
+                                    mod_name.clone(),
+                                    module_index.clone(),
+                                ),
+                                std::option::Option::None => item_defining_module_filename(
+                                    p.clone(),
+                                    module_index.clone(),
+                                    mod_name.clone(),
+                                ),
+                            };
+                            Rc::new(ImportNameRendering {
+                                defining_filename: filename.clone(),
+                                emitted_name: p.clone(),
+                            })
                         })
-                        .flat_map(v1_rt::take_owned)
                         .collect::<Vec<_>>(),
                 );
-                let main_lines = v1_rt::concat(direct_lines.clone(), parent_main_lines.clone());
+                let main_lines = v1_rt::concat(
+                    group_import_names(direct_names_to_emit),
+                    group_import_names(parent_names_to_emit),
+                );
                 let variant_lines = Rc::new(parent_list.iter().cloned().map(|parent| if name_realizes_as_native_alias(import_module.clone(), emit_info.type_decl_items.clone(), parent.clone()) {
                     Rc::new(vec![])
                 } else {
