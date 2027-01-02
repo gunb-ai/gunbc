@@ -25,9 +25,10 @@ fn command_over_transport_refusal_reason(cause: gunbc.remote_shell_command.Remot
 
 fn run_shell_command_stdin_local(command: extdeps.exec.command.ArgvCommand, stdin_payload: String) -> std.process.ProcessExit
 {
-  if !git_route_wall_admits(command: command) {
-    git_route_wall_refusal_exit(command: command)
-  } else {
+  match gunbc.git_argv_route_wall.git_route_wall_verdict(command: command) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: _, exit_reason: exit_reason } =>
+      std.process.exit_failure(reason: exit_reason)
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted =>
     match extdeps.exec.command.command_over_transport(command: command, transport: extdeps.exec.command.LocalExec) {
       extdeps.exec.command.CommandOverTransportRefused { cause: c } =>
         std.process.exit_failure(reason: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)))
@@ -51,9 +52,10 @@ fn run_shell_command_stdin_local(command: extdeps.exec.command.ArgvCommand, stdi
 
 fn run_shell_command(command: extdeps.exec.command.ArgvCommand, transport: extdeps.exec.command.CommandTransport) -> std.process.ProcessExit
 {
-  if !git_route_wall_admits(command: command) {
-    git_route_wall_refusal_exit(command: command)
-  } else {
+  match gunbc.git_argv_route_wall.git_route_wall_verdict(command: command) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: _, exit_reason: exit_reason } =>
+      std.process.exit_failure(reason: exit_reason)
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted =>
     match extdeps.exec.command.command_over_transport(command: command, transport: transport) {
       extdeps.exec.command.CommandOverTransportRefused { cause: c } =>
         std.process.exit_failure(reason: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)))
@@ -98,33 +100,26 @@ fn run_shell_command_observe(command: extdeps.exec.command.ArgvCommand, transpor
 }
 
 fn git_route_wall_admits(command: extdeps.exec.command.ArgvCommand) -> Bool {
-  if !extdeps.git.is_git_program(invocation: command.program.invocation) {
-    true
-  } else {
-    match gunbc.git_argv_route_wall.spawn_git_argv_workdir_free(argv: command.arguments) {
-      gunbc.git_argv_route_wall.GitWorkdirFreeSpawnAdmitted { program: _, arguments: _ } => true
-      gunbc.git_argv_route_wall.GitWorkdirFreeSpawnRefused => false
-    }
+  match gunbc.git_argv_route_wall.git_route_wall_verdict(command: command) {
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted => true
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: _, exit_reason: _ } => false
   }
 }
 
-fn git_route_wall_refusal(command: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessRunOutcome {
+fn git_route_wall_refusal(command: extdeps.exec.command.ArgvCommand, cause: std.types.NonEmptyStr) -> extdeps.shell.exec.ProcessRunOutcome {
   extdeps.shell.exec.ProcessNotSpawned {
     program: command.program.invocation,
-    cause: "git route wall: bare mutating argv refused at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr,
+    cause: cause,
   }
-}
-
-fn git_route_wall_refusal_exit(command: extdeps.exec.command.ArgvCommand) -> std.process.ProcessExit {
-  std.process.exit_failure(reason: concat("git route wall: bare mutating argv refused at workdir-free route for program ", concat(command.program.invocation, "; use gunbc.git_workdir_free_route")))
 }
 
 fn run_shell_command_observe_outcome(command: extdeps.exec.command.ArgvCommand, transport: extdeps.exec.command.CommandTransport) -> extdeps.shell.exec.ProcessRunOutcome
   uses net: std.resources.Network
 {
-  if !git_route_wall_admits(command: command) {
-    git_route_wall_refusal(command: command)
-  } else {
+  match gunbc.git_argv_route_wall.git_route_wall_verdict(command: command) {
+    gunbc.git_argv_route_wall.GitRouteWallRefused { cause: cause, exit_reason: _ } =>
+      gunbc.command_runner.git_route_wall_refusal(command: command, cause: cause)
+    gunbc.git_argv_route_wall.GitRouteWallAdmitted =>
     match extdeps.exec.command.command_over_transport(command: command, transport: transport) {
       extdeps.exec.command.CommandOverTransportRefused { cause: c } =>
         extdeps.shell.exec.ProcessNotSpawned {
