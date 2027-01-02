@@ -3097,7 +3097,7 @@ type EqualityRound {
 
 fn declaration_equality(walk: EqualityWalk) -> DeclarationEquality {
   match walk.refusal {
-    Present { value: _ } => RefusedEquality
+    std.optional.Present { value: _ } => v1.compiler.infer.RefusedEquality
     Absent =>
       match equality_plan_of_walk(w: walk) {
         Present { value: plan } => PlannedEquality { plan }
@@ -3125,7 +3125,7 @@ fn equality_application_still_holds(application: EqualityApplication, scope: v1.
 
 fn revalidate_equality_declaration(analysis: AnalyzedEqualityDeclaration, scope: v1.compiler.infer_queries.InferScope) -> AnalyzedEqualityDeclaration {
   let reusable = match analysis.decision {
-    RefusedEquality => false
+    v1.compiler.infer.RefusedEquality => false
     _ => analysis.applications |> all(a => equality_application_still_holds(application: a, scope: scope))
   }
   if reusable { analysis } else { analyze_equality_declaration(item: analysis.item, scope: scope) }
@@ -18224,7 +18224,7 @@ fn equality_dependency_refused(dep: std.operator_realization.DeclarationEquality
 
 fn equality_synthesized_for(analysis: AnalyzedEqualityDeclaration, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
   match analysis.decision {
-    RefusedEquality => return []
+    v1.compiler.infer.RefusedEquality => return []
     _ => {}
   }
   let item = analysis.item
