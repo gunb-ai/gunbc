@@ -27,3 +27,30 @@ test fn the_judge_is_loaded_and_not_run() -> Bool {
   std.algebra.string_contains(s: text, pattern: "/bin/gunbc stage0 prepare-programs ") && std.algebra.string_contains(s: text, pattern: " dag/gunbc/roadmap/piece_loop_cli.dag once")
     && !std.algebra.string_contains(s: text, pattern: " run ")
 }
+
+test fn the_note_is_the_sentence_and_nothing_is_said_after_a_load() -> Bool {
+  let path = gunbc.roadmap.piece_start_note.note_path(state: gunbc.roadmap.piece_start_note.judge_state(instance_root: "/lab"))
+  path == "/lab/piece-acceptor/last-start.txt"
+    && gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: path, content: "why\n" }) == "why"
+    && gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: path, content: "" }) == ""
+    && gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: path }) == ""
+    && gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: path, observed: "x", error: "denied" }) == "Whether the judge could start is unknown: denied"
+}
+
+test fn a_page_that_was_not_told_is_said_with_the_sentence_kept() -> Bool {
+  gunbc.roadmap.piece_start.told(said: "", unwritten: none) == std.process.ExitSuccess
+    && gunbc.roadmap.piece_start.told(said: "why.", unwritten: none) == std.process.exit_failure(reason: "why.")
+    && gunbc.roadmap.piece_start.told(said: "why.", unwritten: Present { value: "disk full" }) == std.process.exit_failure(reason: "why. The workspace page was not told: disk full")
+    && gunbc.roadmap.piece_start.told(said: "", unwritten: Present { value: "disk full" }) == std.process.exit_failure(reason: "The workspace page was not told: disk full")
+}
+
+test fn a_judge_switched_off_leaves_no_note_on_the_page() -> Bool {
+  gunbc.roadmap.piece_start_note.on_page(mode: gunbc.roadmap.piece_switch.WorkspaceDecides, read: fn() { "why" }) == ""
+    && gunbc.roadmap.piece_start_note.observed(instance_root: "/lab", mode: gunbc.roadmap.piece_switch.WorkspaceDecides) == ""
+    && gunbc.roadmap.piece_start_note.on_page(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, read: fn() { "why" }) == "why"
+}
+
+test fn a_note_says_when_the_check_was_made() -> Bool {
+  gunbc.roadmap.piece_start_note.dated(said: "why", at: "2027-01-02T08:00:00Z") == "Start check at 2027-01-02T08:00:00Z: why"
+    && gunbc.roadmap.piece_start_note.dated(said: "", at: "2027-01-02T08:00:00Z") == ""
+}

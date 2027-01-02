@@ -11,7 +11,7 @@ fn standing(spec: gunbc.live_deploy.spec.DeploymentSpec, mode: gunbc.roadmap.pie
   else { gunbc.live_deploy.piece_acceptor_unit.SwitchedOff }
 }
 
-fn state_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { concat(spec.service.instance_root as String, "/piece-acceptor") }
+fn state_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { gunbc.roadmap.piece_start_note.judge_state(instance_root: spec.service.instance_root as String) }
 
 fn source_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { concat(gunbc.live_deploy.piece_acceptor_unit.state_root(spec: spec), "/source") }
 
@@ -33,6 +33,7 @@ fn start_check(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
   join([
     "-/usr/bin/env -C ", released, " ", program, " run --source-root dag --source-root src/v2 --entry dag/gunbc/roadmap/piece_start.dag --function ready",
     " --arg program=", program, " --arg released=", released, " --arg checkout=", gunbc.live_deploy.piece_acceptor_unit.source_root(spec: spec),
+    " --arg state=", gunbc.live_deploy.piece_acceptor_unit.state_root(spec: spec),
   ], "")
 }
 
