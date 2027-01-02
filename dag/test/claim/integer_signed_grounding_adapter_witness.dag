@@ -1,43 +1,45 @@
 module test.claim.integer_signed_grounding_adapter_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn grounding_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
-  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
-}
-
-fn fixture_nat() -> String {
-  "module std.nat\n\ntype Nat = Zero | Succ { prev: Nat }\n"
-}
-
-fn compile_integer(integer_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/nat.dag", content: fixture_nat()),
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/integer.dag", content: integer_source)],
-    entry: "std/integer.dag")
+fn grounding_refusal_pair() -> gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic {
+  gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+    class: "InternalError",
+    subject: "kernel grounding: std.integer.Int carries a gunbc.structural_realization_bind…"
+  )
 }
 
 test data the_canonical_signed_coproduct_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = NonNegative { n: Nat } | Negative { pred: Nat }\n"),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module std.integer\n\ntype Int = NonNegative { n: std.nat.Nat } | Negative { pred: std.nat.Nat }\n")
+    ),
+    paths: ["src/std_integer.rs"]
+  )
 
 test data a_product_carrier_under_the_signed_row_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int {\n  n: Nat\n}\n"),
-    selector: grounding_selector(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module std.integer\n\ntype Int {\n  n: std.nat.Nat\n}\n")
+    ),
+    rendered_path: "src/std_integer.rs",
+    rows: [test.claim.integer_signed_grounding_adapter_witness.grounding_refusal_pair()]
+  )
 
 test data an_opaque_carrier_under_the_signed_row_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: compile_integer(integer_source: "module std.integer\n\ntype Int\n"),
-    selector: grounding_selector(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module std.integer\n\ntype Int\n")
+    ),
+    rendered_path: "src/std_integer.rs",
+    rows: [test.claim.integer_signed_grounding_adapter_witness.grounding_refusal_pair()]
+  )
 
 test data the_coproduct_declared_in_the_other_order_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = Negative { pred: Nat } | NonNegative { n: Nat }\n"),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module std.integer\n\ntype Int = Negative { pred: std.nat.Nat } | NonNegative { n: std.nat.Nat }\n")
+    ),
+    paths: ["src/std_integer.rs"]
+  )

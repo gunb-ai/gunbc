@@ -121,13 +121,9 @@ fn emitted_target_reach(modules: std.types.List<ModuleId>, edges: std.types.List
   }
   let transposed = std.graph.build_adjacency_views(names: names, graph: forward_as_reverse)
   emitted |> fold(init: empty_map(), f: (acc, edge) =>
-    match edge.to {
-      gunbc.rust_emitted_edge.EmittedCrateRootTarget => acc
-      gunbc.rust_emitted_edge.EmittedModuleTarget { module: target } =>
-        match std.algebra.map_lookup(m: acc, key: target) {
-          std.optional.Present { value: _ } => acc
-          std.optional.Absent => map_insert(acc, target, reached_set(views: transposed, start: target))
-        }
+    match std.algebra.map_lookup(m: acc, key: edge.to) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => map_insert(acc, edge.to, reached_set(views: transposed, start: edge.to))
     }
   )
 }
@@ -141,45 +137,41 @@ fn emitted_edge_merge_step(
   match acc.refusal {
     std.optional.Present { value: _ } => acc
     std.optional.Absent =>
-      match edge.to {
-        gunbc.rust_emitted_edge.EmittedCrateRootTarget => acc
-        gunbc.rust_emitted_edge.EmittedModuleTarget { module: target } =>
-          if edge.from == target {
-            acc
-          } else if !string_member(set: module_set, key: edge.from) || !string_member(set: module_set, key: target) {
-            EmittedEdgeMergeFold {
-              edges: acc.edges,
-              present: acc.present,
-              refusal: std.optional.optional_present(value: EmittedEdgeEndpointOutsideDag { from: edge.from, to: target })
-            }
-          } else {
-            let target_reaches_source = match std.algebra.map_lookup(m: reach, key: target) {
-              std.optional.Present { value: reached } => string_member(set: reached, key: edge.from)
-              std.optional.Absent => false
-            }
-            if target_reaches_source {
-              EmittedEdgeMergeFold {
-                edges: acc.edges,
-                present: acc.present,
-                refusal: std.optional.optional_present(value: EmitterReverseEdge {
-                  from: stage0_module_id(basename: edge.from),
-                  to: stage0_module_id(basename: target),
-                  provenance: edge.provenance
-                })
-              }
-            } else if string_member(set: acc.present, key: module_dag_edge_key(from: edge.from, to: target)) {
-              acc
-            } else {
-              EmittedEdgeMergeFold {
-                edges: acc.edges |> list_push(ModuleDagEdge {
-                  from: stage0_module_id(basename: edge.from),
-                  to: stage0_module_id(basename: target)
-                }),
-                present: map_insert(acc.present, module_dag_edge_key(from: edge.from, to: target), true),
-                refusal: std.optional.Absent
-              }
-            }
+      if edge.from == edge.to {
+        acc
+      } else if !string_member(set: module_set, key: edge.from) || !string_member(set: module_set, key: edge.to) {
+        EmittedEdgeMergeFold {
+          edges: acc.edges,
+          present: acc.present,
+          refusal: std.optional.optional_present(value: EmittedEdgeEndpointOutsideDag { from: edge.from, to: edge.to })
+        }
+      } else {
+        let target_reaches_source = match std.algebra.map_lookup(m: reach, key: edge.to) {
+          std.optional.Present { value: reached } => string_member(set: reached, key: edge.from)
+          std.optional.Absent => false
+        }
+        if target_reaches_source {
+          EmittedEdgeMergeFold {
+            edges: acc.edges,
+            present: acc.present,
+            refusal: std.optional.optional_present(value: EmitterReverseEdge {
+              from: stage0_module_id(basename: edge.from),
+              to: stage0_module_id(basename: edge.to),
+              provenance: edge.provenance
+            })
           }
+        } else if string_member(set: acc.present, key: module_dag_edge_key(from: edge.from, to: edge.to)) {
+          acc
+        } else {
+          EmittedEdgeMergeFold {
+            edges: acc.edges |> list_push(ModuleDagEdge {
+              from: stage0_module_id(basename: edge.from),
+              to: stage0_module_id(basename: edge.to)
+            }),
+            present: map_insert(acc.present, module_dag_edge_key(from: edge.from, to: edge.to), true),
+            refusal: std.optional.Absent
+          }
+        }
       }
   }
 }

@@ -69,10 +69,18 @@ fn dot_reset(xs: FreeMonoid<Int>, ys: FreeMonoid<Int>, acc: Int) -> Int {
     Empty => acc
     Cons { head: a, tail: xt } =>
       match ys {
-        Empty => dot_reset(xt, Empty, acc + a)
+        Empty => dot_reset(acc: acc + a, ys: Empty, xs: xt)
         Cons { head: b, tail: yt } => dot_reset(xt, yt, acc + a * b)
       }
   }
+}
+
+fn range_from(start: Int, n: Int) -> FreeMonoid<Int> {
+  if n == 0 { Empty } else { Cons { head: start, tail: range_from(n: n - 1, start: start + 1) } }
+}
+
+fn rotate(a: Int, b: Int, __tco_0: Int, n: Int) -> Int {
+  if n == 0 { a } else { rotate(b: __tco_0, __tco_0: a, a: b, n: n - 1) }
 }
 
 fn walk_depth2(xs: FreeMonoid<Int>, acc: Int) -> Int {
@@ -164,7 +172,7 @@ fn main() {
         let xs: im::Vector<i64> = (1..=n).collect();
         let want: i64 = xs.iter().sum();
         assert_eq!(walk_pos(Rc::new(xs.clone()), 0), want, "walk_pos n={n}");
-        assert_eq!(walk_xs_after(Rc::new(xs.clone()), 0), want + n * (n + 1) / 2, "walk_xs_after n={n}");
+        assert_eq!(rotate(3, 5, 11, n), [3, 5, 11][n as usize % 3], "rotate n={n}");
         assert_eq!(walk_captured(Rc::new(xs.clone()), 0), want + n * (n + 1) / 2, "walk_captured n={n}");
         assert_eq!(walk_depth2(Rc::new(xs.clone()), 0), want, "walk_depth2 n={n}");
         assert_eq!(walk_xs_after(Rc::new(xs.clone()), 0), want + n * (n + 1) / 2, "walk_xs_after n={n}");
@@ -180,6 +188,7 @@ fn main() {
         let other = walk_other_pos(Rc::new(xs.clone()), Rc::new(ys), 0);
         assert!(other >= 0);
     }
+    assert_eq!(*range_from(-1, 2), im::vector![-1, 0]);
     let with_zero: im::Vector<i64> = im::vector![3, 0, 5, 6];
     assert_eq!(*walk_escape(Rc::new(with_zero), 0), im::vector![5, 6]);
 }

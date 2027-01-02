@@ -11,7 +11,7 @@ fn standing(spec: gunbc.live_deploy.spec.DeploymentSpec, mode: gunbc.roadmap.pie
   else { gunbc.live_deploy.piece_acceptor_unit.SwitchedOff }
 }
 
-fn state_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { concat(spec.service.instance_root as String, "/piece-acceptor") }
+fn state_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { gunbc.roadmap.piece_start_note.judge_state(instance_root: spec.service.instance_root as String) }
 
 fn source_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { concat(gunbc.live_deploy.piece_acceptor_unit.state_root(spec: spec), "/source") }
 
@@ -25,6 +25,16 @@ fn preparation(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<St
     join(["/usr/bin/git -C ", source, " fetch --quiet origin +refs/heads/main:refs/remotes/origin/main"], ""),
     join(["/usr/bin/git -C ", source, " checkout --quiet --force --detach refs/remotes/origin/main"], ""),
   ]
+}
+
+fn start_check(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
+  let released = spec.service.repo_root as String
+  let program = gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary) as String
+  join([
+    "-/usr/bin/env -C ", released, " ", program, " run --source-root dag --source-root src/v2 --entry dag/gunbc/roadmap/piece_start.dag --function ready",
+    " --arg program=", program, " --arg released=", released, " --arg checkout=", gunbc.live_deploy.piece_acceptor_unit.source_root(spec: spec),
+    " --arg state=", gunbc.live_deploy.piece_acceptor_unit.state_root(spec: spec),
+  ], "")
 }
 
 fn command(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
@@ -52,7 +62,7 @@ fn service_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.
       extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
       extdeps.systemd.unit_file.WorkingDirectory { path: svc.instance_root },
     ], gunbc.live_deploy.emit.user_manager_environment_directives(uid: svc.service_uid)),
-      concat(map(gunbc.live_deploy.piece_acceptor_unit.preparation(spec: spec), c => extdeps.systemd.unit_file.ExecStartPre { command: c as std.types.NonEmptyStr }),
+      concat(map(concat(gunbc.live_deploy.piece_acceptor_unit.preparation(spec: spec), [gunbc.live_deploy.piece_acceptor_unit.start_check(spec: spec)]), c => extdeps.systemd.unit_file.ExecStartPre { command: c as std.types.NonEmptyStr }),
         [extdeps.systemd.unit_file.ExecStart { command: gunbc.live_deploy.piece_acceptor_unit.command(spec: spec) as std.types.NonEmptyStr }])),
     install: extdeps.systemd.unit_file.NotInstallable,
   }

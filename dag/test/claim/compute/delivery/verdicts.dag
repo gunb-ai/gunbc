@@ -63,6 +63,7 @@ test fn selection_distinguishes_a_decline_from_a_missing_observation() -> Bool {
 
 test fn embedded_fixture_programs_are_not_selected() -> Bool {
   let source = join([
+    "module m",
     "data planted: String = \"module test.claim.example",
     "test fn planted() -> Bool { true }",
     "data embedded: String = \\\"// quoted\\\"",
@@ -72,7 +73,7 @@ test fn embedded_fixture_programs_are_not_selected() -> Bool {
     "test fn real() -> Bool { true }",
     "test data actual: Bool = true",
   ], "\n")
-  gunbc.compute.test_selection.test_declaration_names(content: source) == ["real", "actual"]
+  match std.module_heads.marked_tests(heads: v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: "dag/test/claim/example.dag", source: source)) { std.module_heads.AllMarkedTests { names } => names == ["real", "actual"]  _ => false }
 }
 
 test fn a_correct_receipt_attached_to_a_different_request_cannot_settle_the_selection() -> Bool {

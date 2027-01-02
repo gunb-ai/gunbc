@@ -390,8 +390,9 @@ fn starts_with_any(line: String, prefixes: std.types.List<String>) -> Bool {
 
 test fn a_pasted_sample_line_reads_as_its_fields_and_reports_ports_with_their_balls() -> Bool {
   let pasted = join(concat(["SAMPLE"], designed_fields), " ")
-  let report = u4_report(fields: product.p4261.j68_scan.sample_fields(pasted: pasted))
-  same_lines(a: product.p4261.j68_scan.sample_fields(pasted: pasted), b: designed_fields)
+  let the_fields = product.p4261.j68_scan.sample_fields(pasted: pasted)
+  let report = test.claim.product.p4261_j68_scan_witness.u4_report(fields: the_fields)
+  test.claim.product.p4261_j68_scan_witness.same_lines(a: the_fields, b: test.claim.product.p4261_j68_scan_witness.designed_fields)
     && any(report, l => l == "a reading only if nCONFIG and nSTATUS were high: the maker says a boundary scan reads the pins only then; none of them has a boundary cell, so this capture cannot show it")
     && any(report, l => l == "mode select MSEL2 MSEL1 MSEL0 = 010: active serial x1 from a EPCQ-L flash; active serial x4 from a EPCQ-L flash; fast power-on reset; configuration supply 1800 mV")
     && any(report, l => l == "nIO_PULLUP = 0: weak pull-ups on the user pins before and during configuration ON")

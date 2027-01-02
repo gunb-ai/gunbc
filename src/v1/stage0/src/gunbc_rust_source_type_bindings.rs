@@ -2,17 +2,12 @@
 // Source module: gunbc.rust_source_type_bindings
 
 pub use crate::extdeps_languages_rust_representation::RustRepresentation;
-use crate::extdeps_languages_rust_representation::RustRepresentation::*;
 pub use crate::std_decl_ref::DeclarationRef;
-use crate::std_target_representation::CheckpointRowDisposition::*;
-use crate::std_target_representation::VariantParentKey::*;
 pub use crate::std_target_representation::{
     CheckpointRowDisposition, CheckpointRowMigration, VariantParentKey,
 };
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -70,20 +65,20 @@ pub fn rust_bool_arm_values() -> Rc<Vec<Rc<BoolArmValue>>> {
 pub fn rust_bool_variant_rows(
     parent: Rc<VariantParentKey>,
 ) -> Rc<Vec<Rc<crate::std_target_representation::SourceVariantTargetValue<RustRepresentation>>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for a in rust_bool_arm_values().iter().cloned() {
-            __result.push(Rc::new(
-                crate::std_target_representation::SourceVariantTargetValue {
+    Rc::new(
+        rust_bool_arm_values()
+            .iter()
+            .cloned()
+            .map(|a| {
+                Rc::new(crate::std_target_representation::SourceVariantTargetValue {
                     parent: parent.clone(),
                     variant: a.variant.clone(),
                     value: a.value.clone(),
                     _phantom: std::marker::PhantomData,
-                },
-            ));
-        }
-        __result
-    })
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 pub fn rust_bool_kernel_variant_rows(
@@ -119,13 +114,12 @@ pub fn rust_source_variant_value_rows(
 }
 
 pub fn rust_bound_declaration_refs() -> Rc<Vec<Rc<DeclarationRef>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for r in rust_source_type_binding_rows().iter() {
-            __result.push(r.source.clone());
-        }
-        __result
-    })
+    Rc::new(
+        rust_source_type_binding_rows()
+            .iter()
+            .map(|r| r.source.clone())
+            .collect::<Vec<_>>(),
+    )
 }
 
 pub fn checkpoint_row_migration_rows() -> Rc<Vec<Rc<CheckpointRowMigration>>> {

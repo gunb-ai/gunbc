@@ -4027,7 +4027,10 @@ fn optional_produced_at_required_declared(declared: v1.std.core.Node, produced: 
     && declared_name != ""
     && !v1.compiler.infer_types.type_node_is_callable(n: declared)
     && !v1.compiler.infer_types.type_node_is_callable(n: produced)
-    && !direct_call_formal_has_unbound_type_variable(n: declared)
+    && (!direct_call_formal_has_unbound_type_variable(n: declared)
+      || (collection_algebra_after_peel(n: declared, scope: scope) != none
+        && (produced.return_cardinality == v1.std.core.CardOptional
+          || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: produced, env: scope.type_env))))
 }
 
 fn optional_at_required_obligation_diags(obligation: DeclaredTypeObligation, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.ErrorNode> {
@@ -4045,15 +4048,21 @@ fn optional_at_required_obligation_diags(obligation: DeclaredTypeObligation, sco
   } else { [] }
 }
 
-fn side_is_collection_after_peel(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> Bool {
+fn collection_algebra(n: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  let carrier = v1.compiler.infer_types.collection_carrier_node(n: n)
+  if v1.compiler.infer_types.node_is_element_collection(n: carrier, source_indices: si)
+      || v1.compiler.infer_types.node_is_keyed_collection(n: carrier, source_indices: si) {
+    Present { value: v1.compiler.infer_types.canonical_template_name(n: carrier, source_indices: si) }
+  } else { none }
+}
+
+fn collection_algebra_after_peel(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> String? {
   let si = scope.type_env.source_indices
-  if v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: si)
-      || v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: si) {
-    true
-  } else {
-    let peeled = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: n, env: scope.type_env, module_name: scope.module_name)
-    v1.compiler.infer_types.node_is_element_collection(n: peeled, source_indices: si)
-      || v1.compiler.infer_types.node_is_keyed_collection(n: peeled, source_indices: si)
+  match collection_algebra(n: n, si: si) {
+    Present { value: algebra } => Present { value: algebra }
+    Absent =>
+      let peeled = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: n, env: scope.type_env, module_name: scope.module_name)
+      collection_algebra(n: peeled, si: si)
   }
 }
 
@@ -4087,14 +4096,14 @@ fn side_is_established_non_collection_identity(n: v1.std.core.Node, scope: v1.co
 }
 
 fn collection_versus_established_identity(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> Bool {
-  let declared_is_collection = side_is_collection_after_peel(n: declared, scope: scope)
-  let produced_is_collection = side_is_collection_after_peel(n: produced, scope: scope)
-  if declared_is_collection == produced_is_collection {
-    false
-  } else if produced_is_collection {
-    side_is_established_non_collection_identity(n: declared, scope: scope)
-  } else {
-    side_is_established_non_collection_identity(n: produced, scope: scope)
+  let formal = collection_algebra_after_peel(n: declared, scope: scope)
+  let actual = collection_algebra_after_peel(n: produced, scope: scope)
+  match formal {
+    Present { value: expected } => match actual {
+      Present { value: found } => expected != found
+      Absent => side_is_established_non_collection_identity(n: produced, scope: scope)
+    }
+    Absent => actual != none && side_is_established_non_collection_identity(n: declared, scope: scope)
   }
 }
 
@@ -4518,40 +4527,7 @@ fn nominal_coproduct_applied_argument_conflict(
       declared: declared, produced: produced, declared_name: declared_head, produced_name: produced_head, scope: scope) == false {
     false
   } else {
-    let declared_args = applied_type_arguments_of_side(n: declared, scope: scope)
-    let produced_args = applied_type_arguments_of_side(n: produced, scope: scope)
-    if (declared_args |> count) == 0 || (declared_args |> count) != (produced_args |> count) {
-      false
-    } else {
-      coproduct_applied_type_arguments_conflict_scan(
-        declared_args: declared_args, produced_args: produced_args, scope: scope)
-    }
-  }
-}
-
-fn coproduct_applied_type_arguments_conflict_scan(
-  declared_args: List<v1.std.core.Node>,
-  produced_args: List<v1.std.core.Node>,
-  scope: v1.compiler.infer_queries.InferScope
-) -> Bool {
-  match declared_args |> first {
-    Present { value: d } =>
-      match produced_args |> first {
-        Present { value: p } =>
-          let produced_name = v1.std.core.authored_name_at(
-            source_indices: scope.type_env.source_indices, node: v1.compiler.infer_types.child_type_node(ch: p))
-          if produced_name != "Unit"
-            && applied_type_argument_conflicts(declared_arg: d, produced_arg: p, scope: scope) {
-            true
-          } else {
-            coproduct_applied_type_arguments_conflict_scan(
-              declared_args: declared_args |> skip(1),
-              produced_args: produced_args |> skip(1),
-              scope: scope)
-          }
-        Absent => false
-      }
-    Absent => false
+    applied_type_arguments_conflict(declared: declared, produced: produced, scope: scope)
   }
 }
 
@@ -4855,14 +4831,24 @@ fn applied_type_argument_conflicts(
     Present { value: marker_conflict } => marker_conflict
     Absent =>
       if declared_arg.return_cardinality == v1.std.core.CardOptional || produced_arg.return_cardinality == v1.std.core.CardOptional
-        || applied_type_argument_is_nested_application(n: declared_arg, scope: scope)
-        || applied_type_argument_is_nested_application(n: produced_arg, scope: scope)
         || v1.compiler.infer_types.type_node_is_callable(n: declared_arg) || v1.compiler.infer_types.type_node_is_callable(n: produced_arg) {
         false
+      } else if applied_type_argument_is_nested_application(n: declared_arg, scope: scope)
+          || applied_type_argument_is_nested_application(n: produced_arg, scope: scope) {
+        let declared_name = v1.std.core.authored_name_at(source_indices: source_indices, node: declared_arg)
+        let produced_name = v1.std.core.authored_name_at(source_indices: source_indices, node: produced_arg)
+        (declared_arg.children |> count) > 0
+          && (declared_arg.children |> count) == (produced_arg.children |> count)
+          && applied_type_argument_identity_known(name: declared_name, scope: scope)
+          && applied_type_argument_identity_known(name: produced_name, scope: scope)
+          && nominal_product_heads_agree(declared: declared_arg, produced: produced_arg, declared_name: declared_name, produced_name: produced_name, scope: scope)
+          && applied_type_arguments_conflict_scan(declared_args: declared_arg.children, produced_args: produced_arg.children, scope: scope)
       } else {
         let d_name = v1.std.core.authored_name_at(source_indices: source_indices, node: d)
         let p_name = v1.std.core.authored_name_at(source_indices: source_indices, node: p)
-        if applied_type_argument_identity_known(name: d_name, scope: scope) == false
+        if (p_name == "Unit" && is_solver_unit_placeholder(source_node: p))
+          || (d_name == "Unit" && is_solver_unit_placeholder(source_node: d))
+          || applied_type_argument_identity_known(name: d_name, scope: scope) == false
           || applied_type_argument_identity_known(name: p_name, scope: scope) == false {
           false
         } else {
@@ -5474,6 +5460,23 @@ fn direct_call_optional_payload_diags(formal: v1.std.core.Node, actual_expr: v1.
   }
 }
 
+fn matched_call_diagnostics(
+  plan: List<v1.std.core.ResolvedCallFormal>,
+  typed_args: List<v1.std.core.Node>,
+  check: fn(v1.std.core.ResolvedFormal, v1.std.core.Node) -> List<v1.std.core.ErrorNode>
+) -> List<v1.std.core.ErrorNode> {
+  plan |> flat_map(app =>
+    match app.matched_argument_index {
+      Present { value: index } =>
+        match typed_args |> skip(index) |> first {
+          Present { value: arg } => check(app.formal, v1.std.core.arg_value(n: arg))
+          Absent => []
+        }
+      Absent => []
+    }
+  )
+}
+
 fn direct_call_structured_application_mismatch_diags(
   plan: List<v1.std.core.ResolvedCallFormal>,
   typed_args: List<v1.std.core.Node>,
@@ -5482,43 +5485,33 @@ fn direct_call_structured_application_mismatch_diags(
   let type_env = scope.type_env
   let module_name = scope.module_name
   let source_indices = type_env.source_indices
-  flat_map(
-    plan,
-    app =>
-      let formal_subst = app.formal.declared_type
-      let formal = app.formal.declaration_bound_conformance
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          let actual_expr = v1.std.core.arg_value(n: ta)
-          let host_into_sequence = !v1.compiler.infer_types.type_node_is_callable(n: formal)
-            && v1.compiler.infer_env.host_text_into_structural_sequence(
-              formal: formal,
-              actual: v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: v1.compiler.infer_types.resolved_type(n: actual_expr), env: type_env, module_name: module_name),
-              unpeeled_actual: v1.compiler.infer_types.resolved_type(n: actual_expr),
-              env: type_env)
-          if host_into_sequence {
-            [text_crossing_route_error(expected: formal, got: v1.compiler.infer_types.resolved_type(n: actual_expr), route: "unicode_scalar_unfold", si: source_indices, span: actual_expr.span, module_name: module_name)]
-          } else if !direct_call_formal_has_unbound_type_variable(n: app.formal.substitution_basis)
-            && (literal_introduction_type_mismatch(formal: formal, actual_expr: actual_expr, scope: scope)
-            || structured_application_site_type_mismatch_with_peeled(
-              formal: formal_subst,
-              formal_peeled: formal,
-              formal_structural_name: carried_structural_type_name(n: formal, source_indices: source_indices, depth: 0),
-              actual_expr: actual_expr,
-              scope: scope)
-            || direct_call_structured_record_literal_resolved_type_mismatch(
-              formal: formal, substitution_basis: app.formal.substitution_basis, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)) {
-            let actual_raw = v1.compiler.infer_types.resolved_type(n: actual_expr)
-            let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
-            [text_crossing_or_type_mismatch_error(expected: formal, got: actual, env: type_env, span: actual_expr.span, module_name: module_name)]
-          } else {
-            direct_call_optional_payload_diags(formal: formal_subst, actual_expr: actual_expr, scope: scope)
-          }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    let formal_subst = resolved.declared_type
+    let formal = resolved.declaration_bound_conformance
+    let host_into_sequence = !v1.compiler.infer_types.type_node_is_callable(n: formal)
+      && v1.compiler.infer_env.host_text_into_structural_sequence(
+        formal: formal,
+        actual: v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: v1.compiler.infer_types.resolved_type(n: actual_expr), env: type_env, module_name: module_name),
+        unpeeled_actual: v1.compiler.infer_types.resolved_type(n: actual_expr),
+        env: type_env)
+    if host_into_sequence {
+      [text_crossing_route_error(expected: formal, got: v1.compiler.infer_types.resolved_type(n: actual_expr), route: "unicode_scalar_unfold", si: source_indices, span: actual_expr.span, module_name: module_name)]
+    } else if !direct_call_formal_has_unbound_type_variable(n: resolved.substitution_basis)
+      && (literal_introduction_type_mismatch(formal: formal, actual_expr: actual_expr, scope: scope)
+      || structured_application_site_type_mismatch_with_peeled(
+        formal: formal_subst,
+        formal_peeled: formal,
+        formal_structural_name: carried_structural_type_name(n: formal, source_indices: source_indices, depth: 0),
+        actual_expr: actual_expr,
+        scope: scope)
+      || direct_call_structured_record_literal_resolved_type_mismatch(
+        formal: formal, substitution_basis: resolved.substitution_basis, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)) {
+      let actual_raw = v1.compiler.infer_types.resolved_type(n: actual_expr)
+      let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
+      [text_crossing_or_type_mismatch_error(expected: formal, got: actual, env: type_env, span: actual_expr.span, module_name: module_name)]
+    } else {
+      direct_call_optional_payload_diags(formal: formal_subst, actual_expr: actual_expr, scope: scope)
+    }
   )
 }
 
@@ -5593,33 +5586,23 @@ fn direct_call_argument_inhabitance_diags(
   typed_args: List<v1.std.core.Node>,
   scope: v1.compiler.infer_queries.InferScope
 ) -> List<v1.std.core.ErrorNode> {
-  flat_map(
-    plan,
-    app =>
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          if v1.compiler.infer_types.type_node_is_callable(n: app.formal.declared_type) || type_node_is_arrow(n: expression_value_type(e: v1.std.core.arg_value(n: ta))) { [] } else {
-            let actual_expr = v1.std.core.arg_value(n: ta)
-            declared_type_obligation_diags(
-              obligation: DeclaredTypeObligation {
-                position: PositionDirectCallArgument,
-                subject: app.formal.parameter_identity,
-                declared: if direct_call_formal_has_unbound_type_variable(n: app.formal.declared_type) {
-                  app.formal.substitution_basis
-                } else {
-                  app.formal.declared_type
-                },
-                produced: v1.compiler.infer_types.resolved_type(n: actual_expr),
-                span: actual_expr.span
-              },
-              scope: scope
-            )
-          }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    if v1.compiler.infer_types.type_node_is_callable(n: resolved.declared_type) || type_node_is_arrow(n: expression_value_type(e: actual_expr)) { [] } else {
+      declared_type_obligation_diags(
+        obligation: DeclaredTypeObligation {
+          position: PositionDirectCallArgument,
+          subject: resolved.parameter_identity,
+          declared: if direct_call_formal_has_unbound_type_variable(n: resolved.declared_type) {
+            resolved.substitution_basis
+          } else {
+            resolved.declared_type
+          },
+          produced: v1.compiler.infer_types.resolved_type(n: actual_expr),
+          span: actual_expr.span
+        },
+        scope: scope
+      )
+    }
   )
 }
 
@@ -5629,50 +5612,40 @@ fn direct_call_generic_type_argument_inhabitance_diags(
   scope: v1.compiler.infer_queries.InferScope
 ) -> List<v1.std.core.ErrorNode> {
   let source_indices = scope.type_env.source_indices
-  flat_map(
-    plan,
-    app =>
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          let actual_expr = v1.std.core.arg_value(n: ta)
-          let actual = v1.compiler.infer_types.resolved_type(n: actual_expr)
-          if exposure_is_application(exposure: exposure_view_for_node(n: app.formal.declared_type, source_indices: source_indices))
-            && exposure_is_application(exposure: exposure_view_for_node(n: actual, source_indices: source_indices))
-            && (app.formal.declared_type.children |> count) > 0
-            && (app.formal.declared_type.children |> count) == (actual.children |> count)
-            && v1.std.core.authored_name_at(source_indices: source_indices, node: app.formal.declared_type)
-              == v1.std.core.authored_name_at(source_indices: source_indices, node: actual) {
-            flat_map(
-              app.formal.declared_type.children |> enumerate,
-              declared_pair =>
-                match app.formal.substitution_basis.children |> skip(declared_pair.first) |> first {
-                  Present { value: raw_declared_child } =>
-                    match actual.children |> skip(declared_pair.first) |> first {
-                      Present { value: produced_child } =>
-                        if applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: raw_declared_child), scope: scope)
-                          && applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: produced_child), scope: scope) {
-                          declared_type_obligation_diags(
-                            obligation: DeclaredTypeObligation {
-                              position: PositionGenericTypeArgument,
-                              subject: app.formal.parameter_identity,
-                              declared: v1.compiler.infer_types.child_type_node(ch: declared_pair.second),
-                              produced: v1.compiler.infer_types.child_type_node(ch: produced_child),
-                              span: actual_expr.span
-                            },
-                            scope: scope
-                          )
-                        } else { [] }
-                      Absent => []
-                    }
-                  Absent => []
-                }
-            )
-          } else { [] }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    let actual = v1.compiler.infer_types.resolved_type(n: actual_expr)
+    if exposure_is_application(exposure: exposure_view_for_node(n: resolved.declared_type, source_indices: source_indices))
+      && exposure_is_application(exposure: exposure_view_for_node(n: actual, source_indices: source_indices))
+      && (resolved.declared_type.children |> count) > 0
+      && (resolved.declared_type.children |> count) == (actual.children |> count)
+      && v1.std.core.authored_name_at(source_indices: source_indices, node: resolved.declared_type)
+        == v1.std.core.authored_name_at(source_indices: source_indices, node: actual) {
+      flat_map(
+        resolved.declared_type.children |> enumerate,
+        declared_pair =>
+          match resolved.substitution_basis.children |> skip(declared_pair.first) |> first {
+            Present { value: raw_declared_child } =>
+              match actual.children |> skip(declared_pair.first) |> first {
+                Present { value: produced_child } =>
+                  if applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: raw_declared_child), scope: scope)
+                    && applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: produced_child), scope: scope) {
+                    declared_type_obligation_diags(
+                      obligation: DeclaredTypeObligation {
+                        position: PositionGenericTypeArgument,
+                        subject: resolved.parameter_identity,
+                        declared: v1.compiler.infer_types.child_type_node(ch: declared_pair.second),
+                        produced: v1.compiler.infer_types.child_type_node(ch: produced_child),
+                        span: actual_expr.span
+                      },
+                      scope: scope
+                    )
+                  } else { [] }
+                Absent => []
+              }
+            Absent => []
+          }
+      )
+    } else { [] }
   )
 }
 
@@ -6088,6 +6061,19 @@ fn scan_call_shape_arity(
   )
 }
 
+fn positional_surplus_diags(func_name: String, args: List<v1.std.core.Node>, capacity: Int, module_name: String) -> List<v1.std.core.ErrorNode> {
+  if (args |> count) <= capacity { [] }
+  else {
+    match std.algebra.list_at_optional(xs: args, index: capacity) {
+      Present { value: overflow } =>
+        [v1.std.core.make_error_node(
+          diagnostic: v1.std.core.CallPositionalSurplus { callee: func_name, supplied: args |> count, capacity: capacity, span: overflow.span },
+          module_name: module_name)]
+      Absent => []
+    }
+  }
+}
+
 fn direct_call_shape_diags(shape_args: CallArgumentFormalCorrespondence, func_name: String, sig_params: List<v1.std.core.Node>, typed_args: List<v1.std.core.Node>, type_env: v1.compiler.infer_env.TypeEnv, module_name: String, call_span: std.types.SourceSpan) -> List<v1.std.core.ErrorNode> {
   let source_indices = type_env.source_indices
   let declared_names = sig_params |> map(p => v1.std.core.authored_name_at(source_indices: source_indices, node: p))
@@ -6107,15 +6093,7 @@ fn direct_call_shape_diags(shape_args: CallArgumentFormalCorrespondence, func_na
     })
   let positional_capacity = positionally_eligible_names |> count
   let positional_args = bindings.positional
-  let surplus_diags = if (positional_args |> count) > positional_capacity {
-    match std.algebra.list_at_optional(xs: positional_args, index: positional_capacity) {
-      Present { value: overflow } =>
-        [v1.std.core.make_error_node(
-          diagnostic: v1.std.core.CallPositionalSurplus { callee: func_name, supplied: positional_args |> count, capacity: positional_capacity, span: overflow.span },
-          module_name: module_name)]
-      Absent => []
-    }
-  } else { [] }
+  let surplus_diags = positional_surplus_diags(func_name: func_name, args: positional_args, capacity: positional_capacity, module_name: module_name)
   let formal_identity_duplicate_diags = typed_args |> enumerate |> flat_map(pair =>
     match call_argument_selection_at(correspondence: shape_args, argument_index: pair.first) {
       CallArgumentFormalSelected { formal_index: mine, formal: chosen } =>
@@ -6173,22 +6151,7 @@ fn function_value_call_named_arg_diags(
         })
       let arity_diags = match callable_type {
         Present { value: callable } =>
-          let param_count = callable.params |> count
-          let supplied = typed_args |> count
-          if supplied > param_count {
-            match typed_args |> skip(param_count) |> first {
-              Present { value: overflow } =>
-                [v1.std.core.make_error_node(
-                  diagnostic: v1.std.core.CallPositionalSurplus {
-                    callee: func_name,
-                    supplied: supplied,
-                    capacity: param_count,
-                    span: overflow.span
-                  },
-                  module_name: module_name)]
-              Absent => []
-            }
-          } else { [] }
+          positional_surplus_diags(func_name: func_name, args: typed_args, capacity: callable.params |> count, module_name: module_name)
         Absent => []
       }
       concat(named_diags, arity_diags)
@@ -6204,6 +6167,19 @@ fn builtin_positional_arity_diags(
 ) -> List<v1.std.core.ErrorNode> {
   if with_call_is_record_update(func_name: func_name, typed_args: typed_args, scope: scope) {
     record_update_arity_diags(typed_args: typed_args, scope: scope, span: span)
+  } else if is_map_update_name(method: func_name) {
+    let names = v1.compiler.infer_method.builtin_param_names(name: func_name)
+    let invalid = typed_args |> take(1) |> flat_map(receiver =>
+      match v1.std.core.arg_name_at(n: receiver, source_indices: scope.type_env.source_indices) {
+        Present { value: label } =>
+          if label == "m" { [] }
+          else { [v1.std.core.make_error_node(
+            diagnostic: v1.std.core.CallArgumentNameUnknown { callee: func_name, argument: label, declared: names, span: receiver.span },
+            module_name: scope.module_name)] }
+        Absent => []
+      })
+    if invalid |> count > 0 { invalid }
+    else { positional_surplus_diags(func_name: func_name, args: typed_args, capacity: names |> count, module_name: scope.module_name) }
   } else if v1.compiler.infer_method.builtin_accepts_surplus_positional(name: func_name) {
     []
   } else {
@@ -6216,23 +6192,7 @@ fn builtin_positional_arity_diags(
             Absent => true
             Present { value: _ } => false
           })
-        let supplied = positional_args |> count
-        if supplied > capacity {
-          match positional_args |> skip(capacity) |> first {
-            Present { value: overflow } =>
-              [v1.std.core.make_error_node(
-                diagnostic: v1.std.core.CallPositionalSurplus {
-                  callee: func_name,
-                  supplied: supplied,
-                  capacity: capacity,
-                  span: overflow.span
-                },
-                module_name: scope.module_name)]
-            Absent => []
-          }
-        } else {
-          []
-        }
+        positional_surplus_diags(func_name: func_name, args: positional_args, capacity: capacity, module_name: scope.module_name)
     }
   }
 }
@@ -6271,45 +6231,35 @@ fn direct_call_arg_mismatch_diags(
   module_name: String
 ) -> List<v1.std.core.ErrorNode> {
   let source_indices = type_env.source_indices
-  flat_map(
-    plan,
-    app =>
-      let formal = app.formal.declaration_bound_conformance
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          let actual_expr = v1.std.core.arg_value(n: ta)
-          if match actual_expr.expr_data {
-            v1.std.core.ExprRecordLit { parent_enum: _ } => true
-            _ => false
-          } {
-            []
-          } else {
-          let actual_raw = expression_value_type(e: actual_expr)
-          let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
-          let formal_text = if formal_code_point_view(formal: app.formal, env: type_env) != none { std.coercion.CodePointSequence } else { v1.compiler.infer_env.text_representation_by_identity(n: formal, env: type_env) }
-          let actual_text = argument_text_representation(value: actual_expr, type_env: type_env)
-          let unjudged = text_unjudged_advisories(a: formal_text, b: actual_text, position: "a call argument", span: actual_expr.span, module_name: module_name)
-          concat(unjudged, if v1.compiler.infer_env.text_representations_cross(a: formal_text, b: actual_text) {
-            [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("text representation crossing at a call argument: declared ", v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices), ", produced ", v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices), " -- host text and a code-point sequence (FreeMonoid<Char>) meet only through the Unicode scalar unfold, which is applied to a host value at a code-point formal; a code-point sequence has no declared route into host text"), span: actual_expr.span }, module_name: module_name)]
-          } else if text_representations_both_code_point(a: formal_text, b: actual_text) {
-            []
-          } else if direct_call_arg_type_mismatch(
-            formal: formal, substitution_basis: app.formal.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices) {
-            [type_mismatch_error(
-              expected: v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices),
-              got: v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices),
-              span: actual_expr.span,
-              module_name: module_name
-            )]
-          } else {
-            []
-          })
-          }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    let formal = resolved.declaration_bound_conformance
+    if match actual_expr.expr_data {
+      v1.std.core.ExprRecordLit { parent_enum: _ } => true
+      _ => false
+    } {
+      []
+    } else {
+      let actual_raw = expression_value_type(e: actual_expr)
+      let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
+      let formal_text = if formal_code_point_view(formal: resolved, env: type_env) != none { std.coercion.CodePointSequence } else { v1.compiler.infer_env.text_representation_by_identity(n: formal, env: type_env) }
+      let actual_text = argument_text_representation(value: actual_expr, type_env: type_env)
+      let unjudged = text_unjudged_advisories(a: formal_text, b: actual_text, position: "a call argument", span: actual_expr.span, module_name: module_name)
+      concat(unjudged, if v1.compiler.infer_env.text_representations_cross(a: formal_text, b: actual_text) {
+        [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("text representation crossing at a call argument: declared ", v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices), ", produced ", v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices), " -- host text and a code-point sequence (FreeMonoid<Char>) meet only through the Unicode scalar unfold, which is applied to a host value at a code-point formal; a code-point sequence has no declared route into host text"), span: actual_expr.span }, module_name: module_name)]
+      } else if text_representations_both_code_point(a: formal_text, b: actual_text) {
+        []
+      } else if direct_call_arg_type_mismatch(
+        formal: formal, substitution_basis: resolved.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices) {
+        [type_mismatch_error(
+          expected: v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices),
+          got: v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices),
+          span: actual_expr.span,
+          module_name: module_name
+        )]
+      } else {
+        []
+      })
+    }
   )
 }
 
@@ -6835,7 +6785,7 @@ fn cast_source_declaration(inner: v1.std.core.Node, scope: v1.compiler.infer_que
   }
 }
 
-fn cast_source_is_solver_unit_placeholder(source_node: v1.std.core.Node) -> Bool {
+fn is_solver_unit_placeholder(source_node: v1.std.core.Node) -> Bool {
   match source_node.occurrence_identity {
     std.occurrence_identity.OccurrenceSynthetic => source_node.ident_span == v1.std.core.unit_type.ident_span
     _ => false
@@ -6910,7 +6860,7 @@ fn value_type_is_declared_nominal(t: v1.std.core.Node, scope: v1.compiler.infer_
   (v1.compiler.type_head_exposure.type_head_exposure_is_product(exposure: expected_type_head_exposure(formal: t, scope: scope))
     || v1.compiler.type_head_exposure.type_head_exposure_is_coproduct(exposure: expected_type_head_exposure(formal: t, scope: scope)))
     && match v1.compiler.infer_env.type_reference_declaration_ref(n: t, source_indices: scope.type_env.source_indices, env: scope.type_env) {
-      Absent => !cast_source_is_solver_unit_placeholder(source_node: t)
+      Absent => !is_solver_unit_placeholder(source_node: t)
       Present { value: d } =>
         !(gunbc.structural_realization_bindings.kernel_grounding_rows |> any(r => std.decl_ref.declaration_ref_eq(a: r.carrier, b: d)))
           && !std.decl_ref.declaration_ref_eq(a: d, b: std.decl_ref.decl_ref(module_path: "std.types", decl_name: "Unit"))
@@ -6926,44 +6876,73 @@ fn nominal_value_at_host_text_diags(t: v1.std.core.Node, position: String, span:
   } else { [] }
 }
 
-fn algebra_method_host_text_crossing_diags(method_name: String, semantics: v1.std.core.MethodSemantics?, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, result_type: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.ErrorNode> {
+fn method_algebra_template(semantics: v1.std.core.MethodSemantics?) -> std.algebra.AlgebraFieldTemplate? {
   match semantics {
-    Present { value: sem } =>
-      match sem {
-        v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: at } =>
-          match at {
-            Present { value: t } =>
-              let receiver_type = v1.compiler.infer_types.resolved_type(n: receiver)
-              let self_is_host_text = v1.compiler.infer_types.template_return_is_receiver_self(template: t)
-                && match v1.compiler.infer_env.text_representation_by_identity(n: result_type, env: scope.type_env) { std.coercion.HostText => true  _ => false }
-              let formal_diags = t.param_types |> skip(1) |> enumerate |> flat_map(pr => {
-                let host_text_formal = match pr.second {
-                  std.algebra.NamedTemplate { name: n } => n == "String"
-                  std.algebra.ReceiverSelf => self_is_host_text
-                  _ => false
-                }
-                if !host_text_formal { [] }
-                else {
-                      match args |> skip(pr.first) |> first {
-                        Present { value: a } =>
-                          let v = v1.std.core.arg_value(n: a)
-                          match v.inferred {
-                            Present { value: v1.std.core.Resolved { node: _ } } =>
-                              nominal_value_at_host_text_diags(t: expression_value_type(e: v), position: concat("String formal of ", method_name), span: v.span, scope: scope)
-                            _ => []
-                          }
-                        Absent => []
-                      }
-                }
-              })
-              let element_diags = if v1.compiler.infer_method.template_renders_receiver_elements_as_host_text(template: t)
-                  && v1.compiler.infer_types.node_is_element_collection(n: receiver_type, source_indices: scope.type_env.source_indices) {
-                receiver_type.children |> flat_map(ch => nominal_value_at_host_text_diags(t: v1.compiler.infer_types.child_type_node(ch: ch), position: concat("elements of ", method_name), span: receiver.span, scope: scope))
-              } else { [] }
-              concat(formal_diags, element_diags)
-            Absent => []
+    Present { value: v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: at } } => at
+    _ => none
+  }
+}
+
+fn resolve_method_result(
+  template: std.algebra.AlgebraFieldTemplate?,
+  base_result_type: v1.std.core.Node,
+  receiver_type: v1.std.core.Node,
+  args: List<v1.std.core.Node>,
+  fold_accumulator: v1.std.core.Node?,
+  base_diags: List<v1.std.core.ErrorNode>,
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+) -> v1.compiler.infer_types.KernelTypeBuild {
+  match template {
+    Present { value: t } =>
+      if v1.compiler.infer_types.template_return_has_variables(template: t) || !v1.compiler.infer_types.is_fully_resolved(n: base_result_type, source_indices: source_indices) {
+        let call_arg_types = args |> map(a => v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: a)))
+        let fold_overrides = match fold_accumulator {
+          Present { value: acc } => fold_override_map(key: "FoldAccumulator", value: acc)
+          Absent => empty_override_map()
+        }
+        v1.compiler.infer_types.resolve_type_variables_from_template(template: t, arg_types: call_arg_types, receiver_type: receiver_type, overrides: fold_overrides, source_indices: source_indices)
+      } else { v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] } }
+    Absent => v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: base_diags }
+  }
+}
+
+fn algebra_method_argument_diags(method_name: String, template: std.algebra.AlgebraFieldTemplate?, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, result_type: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope, span: std.types.SourceSpan) -> List<v1.std.core.ErrorNode> {
+  match template {
+    Present { value: t } =>
+      let receiver_type = v1.compiler.infer_types.resolved_type(n: receiver)
+      if t.name == "map" && receiver_type.return_cardinality == v1.std.core.CardOptional {
+        let shape = v1.compiler.infer_types.node_type_shape(n: receiver_type, source_indices: scope.type_env.source_indices)
+        [v1.std.core.make_error_node(diagnostic: v1.std.core.MethodNotFound { method: method_name, receiver_type: concat(shape, "?"), span: span }, module_name: scope.module_name)]
+      } else if t.name == "map_insert" {
+        map_insert_argument_diags(method: method_name, receiver: receiver, args: args, scope: scope, span: span)
+      } else {
+        let self_is_host_text = v1.compiler.infer_types.template_return_is_receiver_self(template: t)
+          && match v1.compiler.infer_env.text_representation_by_identity(n: result_type, env: scope.type_env) { std.coercion.HostText => true  _ => false }
+        let formal_diags = t.param_types |> skip(1) |> enumerate |> flat_map(pr => {
+          let host_text_formal = match pr.second {
+            std.algebra.NamedTemplate { name: n } => n == "String"
+            std.algebra.ReceiverSelf => self_is_host_text
+            _ => false
           }
-        _ => []
+          if !host_text_formal { [] }
+          else {
+                match args |> skip(pr.first) |> first {
+                  Present { value: a } =>
+                    let v = v1.std.core.arg_value(n: a)
+                    match v.inferred {
+                      Present { value: v1.std.core.Resolved { node: _ } } =>
+                        nominal_value_at_host_text_diags(t: expression_value_type(e: v), position: concat("String formal of ", method_name), span: v.span, scope: scope)
+                      _ => []
+                    }
+                  Absent => []
+                }
+          }
+        })
+        let element_diags = if v1.compiler.infer_method.template_renders_receiver_elements_as_host_text(template: t)
+            && v1.compiler.infer_types.node_is_element_collection(n: receiver_type, source_indices: scope.type_env.source_indices) {
+          receiver_type.children |> flat_map(ch => nominal_value_at_host_text_diags(t: v1.compiler.infer_types.child_type_node(ch: ch), position: concat("elements of ", method_name), span: receiver.span, scope: scope))
+        } else { [] }
+        concat(formal_diags, element_diags)
       }
     Absent => []
   }
@@ -7278,20 +7257,11 @@ fn annotated_let_bound_type(declared: v1.std.core.Node?, val_type: v1.std.core.N
 }
 
 fn extend_scope_match_bound(scope: v1.compiler.infer_queries.InferScope, name: String, resolved: v1.std.core.Node, provenance: std.induction.SubValueRelation) -> v1.compiler.infer_queries.InferScope {
-  v1.compiler.infer_queries.InferScope {
-    type_env: scope.type_env,
-    func_env: scope.func_env,
+  with(scope, {
     locals: map_insert(scope.locals, name, v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: provenance, alias_rhs: none }),
     body_locals: map_insert(scope.body_locals, name, true),
-    match_bound_names: map_insert(scope.match_bound_names, name, true),
-    module_name: scope.module_name,
-    service_registry: scope.service_registry,
-    item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
-    lambda_param_provenance: scope.lambda_param_provenance,
-    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-  }
+    match_bound_names: map_insert(scope.match_bound_names, name, true)
+  })
 }
 
 fn extend_scope_with_params(scope: v1.compiler.infer_queries.InferScope, params: List<String>) -> v1.compiler.infer_queries.InferScope {
@@ -7301,20 +7271,7 @@ fn extend_scope_with_params(scope: v1.compiler.infer_queries.InferScope, params:
   let new_body_locals = fold(params, init: scope.body_locals, f: (acc, p) =>
     map_insert(acc, p, true)
   )
-  v1.compiler.infer_queries.InferScope {
-    type_env: scope.type_env,
-    func_env: scope.func_env,
-    locals: new_locals,
-    body_locals: new_body_locals,
-    match_bound_names: scope.match_bound_names,
-    module_name: scope.module_name,
-    service_registry: scope.service_registry,
-    item_registry: scope.item_registry,
-    caller_decl_name: scope.caller_decl_name,
-    lambda_param_provenance: scope.lambda_param_provenance,
-    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-  }
+  with(scope, { locals: new_locals, body_locals: new_body_locals })
 }
 
 fn scope_after_stmt_node(stmt: v1.std.core.Node, stmt_type: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> v1.compiler.infer_queries.InferScope {
@@ -7403,8 +7360,19 @@ fn refine_fold_acc_from_step_return(fold_acc_type: v1.std.core.Node?, args: List
   }
 }
 
-fn method_name_is(opt: String?, expected: String) -> Bool {
-  if opt == none { false } else { opt.value == expected }
+fn argument_with_value(arg: v1.std.core.Node, value: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node {
+  v1.std.core.make_arg_node(
+    occurrence_identity: arg.occurrence_identity,
+    name: v1.std.core.arg_name_at(n: arg, source_indices: source_indices),
+    value: value, span: arg.span, name_span: arg.span
+  )
+}
+
+fn inferred_argument(arg: v1.std.core.Node, result: InferResult, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgInferResult {
+  ArgInferResult {
+    typed_arg: argument_with_value(arg: arg, value: result.typed, source_indices: source_indices),
+    emissions: result.emissions
+  }
 }
 
 fn arg_has_name(arg: v1.std.core.Node, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
@@ -7419,14 +7387,14 @@ fn fold_init_method_arg_index(method_args: List<v1.std.core.Node>, source_indice
   }
 }
 
-fn extract_fold_init_info(method_name: String?, method_args: List<v1.std.core.Node>, min_args: Int, scope: v1.compiler.infer_queries.InferScope, expected: v1.std.core.Node?) -> ArgInferResult? {
-  let is_fold = method_name_is(opt: method_name, expected: "fold")
-  if is_fold && method_args |> count >= min_args {
+fn extract_fold_init_info(method_name: String, method_args: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, expected: v1.std.core.Node?) -> ArgInferResult? {
+  let is_fold = method_name == "fold"
+  if is_fold && method_args |> count >= 2 {
     let init_arg = method_args |> skip(fold_init_method_arg_index(method_args: method_args, source_indices: scope.type_env.source_indices)) |> first
     match init_arg {
       Present { value: ia } =>
         let init_result = infer_expr(texpr: v1.std.core.arg_value(n: ia), scope: scope, expected: expected)
-        Present { value: ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: ia.occurrence_identity, name: v1.std.core.arg_name_at(n: ia, source_indices: scope.type_env.source_indices), value: init_result.typed, span: ia.span, name_span: ia.span), emissions: init_result.emissions } }
+        Present { value: inferred_argument(arg: ia, result: init_result, source_indices: scope.type_env.source_indices) }
       Absent => none
     }
   } else { none }
@@ -7449,8 +7417,16 @@ fn derive_element_provenance(coll_expr: v1.std.core.Node, elem_type: v1.std.core
   }
 }
 
-fn infer_method_args_with_fold(method_name: String?, method_args: List<v1.std.core.Node>, fold_info: ArgInferResult?, fold_acc_type: v1.std.core.Node?, element_type: v1.std.core.Node, elem_provenance: std.induction.SubValueRelation, arg_contract: v1.compiler.infer_lookup.DeclaredArgContract, scope: v1.compiler.infer_queries.InferScope) -> List<ArgInferResult> {
-  let is_fold = method_name_is(opt: method_name, expected: "fold")
+fn infer_arg_without_contract(arg: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope, diagnostics: List<v1.std.core.ErrorNode>) -> ArgInferResult {
+  let result = infer_expr(texpr: v1.std.core.arg_value(n: arg), scope: scope, expected: none)
+  ArgInferResult {
+    typed_arg: argument_with_value(arg: arg, value: result.typed, source_indices: scope.type_env.source_indices),
+    emissions: infer_emissions_concat(left: result.emissions, right: infer_emissions_of_diagnostics(diagnostics: diagnostics))
+  }
+}
+
+fn infer_method_args_with_fold(method_name: String, method_args: List<v1.std.core.Node>, fold_info: ArgInferResult?, fold_acc_type: v1.std.core.Node?, element_type: v1.std.core.Node, elem_provenance: std.induction.SubValueRelation, arg_contract: v1.compiler.infer_lookup.DeclaredArgContract, scope: v1.compiler.infer_queries.InferScope) -> List<ArgInferResult> {
+  let is_fold = method_name == "fold"
   method_args |> enumerate |> map(idx_pair =>
     let a = idx_pair.second
     let idx = idx_pair.first
@@ -7480,22 +7456,9 @@ fn infer_method_args_with_fold(method_name: String?, method_args: List<v1.std.co
         std.induction.SubValueUnknown => empty_map()
         _ => map_insert(empty_map(), "elem", elem_provenance)
       }
-      let fold_scope = v1.compiler.infer_queries.InferScope {
-        type_env: scope.type_env,
-        func_env: scope.func_env,
-        locals: scope.locals,
-        body_locals: scope.body_locals,
-        match_bound_names: scope.match_bound_names,
-        module_name: scope.module_name,
-        service_registry: scope.service_registry,
-        item_registry: scope.item_registry,
-        caller_decl_name: scope.caller_decl_name,
-        lambda_param_provenance: prov_map,
-        in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-        enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-      }
+      let fold_scope = with(scope, { lambda_param_provenance: prov_map })
       let ar = infer_expr(texpr: lam_value, scope: fold_scope, expected: Present { value: fold_callable })
-      ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span), emissions: ar.emissions }
+      inferred_argument(arg: a, result: ar, source_indices: scope.type_env.source_indices)
       Absent => infer_arg_with_element_type(arg: a, element_type: element_type, scope: scope)
       }
     } else {
@@ -7505,34 +7468,22 @@ fn infer_method_args_with_fold(method_name: String?, method_args: List<v1.std.co
         _ => map_insert(empty_map(), "elem", elem_provenance)
       }
       let nf_scope = if v1.compiler.infer_queries.is_lambda_expr(e: nf_lam_value) {
-        v1.compiler.infer_queries.InferScope {
-          type_env: scope.type_env,
-          func_env: scope.func_env,
-          locals: scope.locals,
-          body_locals: scope.body_locals,
-          match_bound_names: scope.match_bound_names,
-          module_name: scope.module_name,
-          service_registry: scope.service_registry,
-          item_registry: scope.item_registry,
-          caller_decl_name: scope.caller_decl_name,
-          lambda_param_provenance: nf_prov_map,
-          in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-          enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-        }
+        with(scope, { lambda_param_provenance: nf_prov_map })
       } else { scope }
       match arg_contract {
         v1.compiler.infer_lookup.MethodUnresolved => infer_arg_with_element_type(arg: a, element_type: element_type, scope: nf_scope)
         v1.compiler.infer_lookup.ContractUnavailable =>
-          let ar = infer_expr(texpr: nf_lam_value, scope: nf_scope, expected: none)
           let contract_diag = categorized_error(message: "no declared argument contract is available for this method call; refusing rather than substituting the receiver element type", span: a.span, module_name: nf_scope.module_name, category: "method-arg-contract-unavailable")
-          ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: nf_scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span), emissions: infer_emissions_concat(left: ar.emissions, right: infer_emissions_of_diagnostics(diagnostics: [contract_diag])) }
+          infer_arg_without_contract(arg: a, scope: nf_scope, diagnostics: [contract_diag])
         v1.compiler.infer_lookup.ContractKnown { types: declared_types } =>
           match declared_types |> skip(idx) |> first {
             Present { value: declared_type } => infer_method_arg_against_contract(arg: a, declared_type: declared_type, scope: nf_scope)
             Absent =>
-              let ar = infer_expr(texpr: nf_lam_value, scope: nf_scope, expected: none)
-              let contract_diag = categorized_error(message: "no declared argument contract is available at this parameter position; refusing rather than substituting the receiver element type", span: a.span, module_name: nf_scope.module_name, category: "method-arg-contract-unavailable")
-              ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: nf_scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span), emissions: infer_emissions_concat(left: ar.emissions, right: infer_emissions_of_diagnostics(diagnostics: [contract_diag])) }
+              let capacity = declared_types |> count
+              let diagnostics = if idx == capacity {
+                positional_surplus_diags(func_name: method_name, args: method_args, capacity: capacity, module_name: nf_scope.module_name)
+              } else { [] }
+              infer_arg_without_contract(arg: a, scope: nf_scope, diagnostics: diagnostics)
           }
       }
     }
@@ -7718,7 +7669,7 @@ fn infer_generic_call_argument(a: v1.std.core.Node, argument_index: Int, arg_for
       unify_generics(formal: formal_raw, actual: v1.compiler.infer_types.resolved_type(n: ar.typed), generic_names: generic_names, source_indices: scope.type_env.source_indices, acc: subst)
     }
     ArgGenericStep {
-      result: ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span), emissions: ar.emissions },
+      result: inferred_argument(arg: a, result: ar, source_indices: scope.type_env.source_indices),
       subst: next_subst
     }
 }
@@ -7756,6 +7707,68 @@ fn result_closed_builtin_operand_expectation(call_target: v1.compiler.infer_sigs
   }
 }
 
+fn is_map_update_name(method: String) -> Bool {
+  method == "with" || method == "map_insert"
+}
+
+fn move_named_map_to_receiver(args: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
+  let si = scope.type_env.source_indices
+  let numbered = args |> enumerate
+  let explicit = numbered |> filter(p => arg_has_name(arg: p.second, name: "m", source_indices: si)) |> first
+  let candidate = match explicit {
+    Present { value: _ } => explicit
+    Absent => numbered |> filter(p => v1.std.core.arg_name_at(n: p.second, source_indices: si) == none) |> first
+  }
+  match candidate {
+    Present { value: p } =>
+      if p.first == 0 { args }
+      else {
+        let ty = v1.compiler.infer_lookup.resolve_method_receiver_type(receiver_type: expression_value_type(e: v1.std.core.arg_value(n: p.second)), env: scope.type_env)
+        if v1.compiler.infer_types.node_is_keyed_collection(n: ty, source_indices: si) {
+          concat([p.second], numbered |> filter(other => other.first != p.first) |> map(other => other.second))
+        } else { args }
+      }
+    Absent => args
+  }
+}
+
+fn map_insert_operands(method: String, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.Node> {
+  if is_map_update_name(method: method) && (args |> count) == 2 && v1.compiler.infer_types.node_is_keyed_collection(n: receiver, source_indices: source_indices) {
+    let a = (args |> first).value
+    let b = (args |> skip(1) |> first).value
+    if arg_has_name(arg: a, name: "value", source_indices: source_indices)
+        || arg_has_name(arg: b, name: "key", source_indices: source_indices) {
+      [b, a]
+    } else { args }
+  } else { args }
+}
+
+fn map_insert_argument_diags(method: String, receiver: v1.std.core.Node, args: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, span: std.types.SourceSpan) -> List<v1.std.core.ErrorNode> {
+  let si = scope.type_env.source_indices
+  let labels = v1.compiler.infer_method.builtin_param_names(name: method) |> skip(1)
+  if (args |> count) > (labels |> count) { return [] }
+  let checked = scan_call_bindings(typed_args: args, positional_names: [], func_name: method, module_name: scope.module_name, source_indices: si)
+  if checked.duplicates |> count > 0 { return checked.duplicates }
+  let unknown = args |> flat_map(a => match v1.std.core.arg_name_at(n: a, source_indices: si) {
+    Present { value: name } =>
+      if labels |> any(label => label == name) { [] }
+      else { [v1.std.core.make_error_node(
+        diagnostic: v1.std.core.CallArgumentNameUnknown { callee: method, argument: name, declared: labels, span: a.span },
+        module_name: scope.module_name)] }
+    Absent => []
+  })
+  if unknown |> count > 0 { return unknown }
+  if (args |> count) < (labels |> count) {
+    let available = labels |> filter(label => !map_contains_key(checked.labels, label))
+    let missing = (available |> skip(checked.positional |> count) |> first).value
+    return [v1.std.core.make_error_node(
+      diagnostic: v1.std.core.CallPositionalDeficit { callee: method, parameter: missing, supplied: args |> count, required: labels |> count, span: span },
+      module_name: scope.module_name)]
+  }
+  let receiver_arg = v1.std.core.make_arg_node(occurrence_identity: receiver.occurrence_identity, name: none, value: receiver, span: receiver.span, name_span: receiver.span)
+  builtin_argument_inhabitance_diags(func_name: method, typed_args: concat([receiver_arg], args), scope: scope)
+}
+
 fn with_receiver_is_record_update(receiver_type: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> Bool {
   !v1.compiler.infer_types.node_is_keyed_collection(n: receiver_type, source_indices: scope.type_env.source_indices)
     && v1.compiler.type_head_exposure.type_head_exposure_is_product(exposure: expected_type_head_exposure(formal: receiver_type, scope: scope))
@@ -7774,13 +7787,7 @@ fn record_update_arity_diags(typed_args: List<v1.std.core.Node>, scope: v1.compi
   let capacity = record_update_parameter_names |> count
   let supplied = typed_args |> count
   if supplied > capacity {
-    match typed_args |> skip(capacity) |> first {
-      Present { value: overflow } =>
-        [v1.std.core.make_error_node(
-          diagnostic: v1.std.core.CallPositionalSurplus { callee: "with", supplied: supplied, capacity: capacity, span: overflow.span },
-          module_name: scope.module_name)]
-      Absent => []
-    }
+    positional_surplus_diags(func_name: "with", args: typed_args, capacity: capacity, module_name: scope.module_name)
   } else {
     match record_update_parameter_names |> skip(supplied) |> first {
       Present { value: missing } =>
@@ -7815,10 +7822,7 @@ fn infer_with_call_arguments(call_args: List<v1.std.core.Node>, scope: v1.compil
   let receiver_results = match call_args |> first {
     Present { value: a } =>
       let ar = infer_expr(texpr: v1.std.core.arg_value(n: a), scope: scope, expected: none)
-      [ArgInferResult {
-        typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: si), value: ar.typed, span: a.span, name_span: a.span),
-        emissions: ar.emissions
-      }]
+      [inferred_argument(arg: a, result: ar, source_indices: si)]
     Absent => []
   }
   let receiver_type = match receiver_results |> first {
@@ -7834,10 +7838,7 @@ fn infer_with_call_arguments(call_args: List<v1.std.core.Node>, scope: v1.compil
         } else { infer_expr(texpr: value, scope: scope, expected: none) }
       Absent => infer_expr(texpr: value, scope: scope, expected: none)
     }
-    ArgInferResult {
-      typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: si), value: ar.typed, span: a.span, name_span: a.span),
-      emissions: ar.emissions
-    })
+    inferred_argument(arg: a, result: ar, source_indices: si))
   ArgGenericFoldState { subst: empty_map(), arg_formal_correspondence: none, results: concat(receiver_results, patch_results) }
 }
 
@@ -7960,7 +7961,7 @@ fn infer_method_arg_against_contract(arg: v1.std.core.Node, declared_type: v1.st
 
 fn infer_arg_with_element_type(arg: v1.std.core.Node, element_type: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> ArgInferResult {
   let ar = infer_expr(texpr: v1.std.core.arg_value(n: arg), scope: scope, expected: Present { value: element_type })
-  ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: arg.occurrence_identity, name: v1.std.core.arg_name_at(n: arg, source_indices: scope.type_env.source_indices), value: ar.typed, span: arg.span, name_span: arg.span), emissions: ar.emissions }
+  inferred_argument(arg: arg, result: ar, source_indices: scope.type_env.source_indices)
 }
 
 fn binding_is_namespace_root_nominal(binding: v1.compiler.infer_env.TypeBinding) -> Bool {
@@ -8838,9 +8839,9 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
       }
       let has_lambda = call_args |> any(a => v1.compiler.infer_queries.is_lambda_expr(e: v1.std.core.arg_value(n: a)))
       let call_method_args = call_args |> skip(1)
-      let call_method_name = Present { value: func_name }
-      let call_fold_info = if sig != none || v1.compiler.infer_sigs.call_target_is_locally_bound(outcome: call_target) { none } else {
-        extract_fold_init_info(method_name: call_method_name, method_args: call_method_args, min_args: 2, scope: scope, expected: expected)
+      let callee_is_body_binding = v1.compiler.infer_sigs.call_target_is_locally_bound(outcome: call_target)
+      let call_fold_info = if sig != none || callee_is_body_binding { none } else {
+        extract_fold_init_info(method_name: func_name, method_args: call_method_args, scope: scope, expected: expected)
       }
       let call_fold_acc_type: v1.std.core.Node? = match call_fold_info {
         Present { value: fi } => Present { value: fold_init_joined_with_expected(init_type: v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: fi.typed_arg)), expected: expected, scope: scope) }
@@ -8862,10 +8863,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
           ArgGenericFoldState {
             subst: st.subst,
             arg_formal_correspondence: st.arg_formal_correspondence,
-            results: concat(st.results, [ArgInferResult {
-              typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span),
-              emissions: ar.emissions
-            }])
+            results: concat(st.results, [inferred_argument(arg: a, result: ar, source_indices: scope.type_env.source_indices)])
           }
         )
       } else if has_lambda && call_args |> count >= 2 && match sig {
@@ -8878,9 +8876,9 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
             let first_type = v1.compiler.infer_types.resolved_type(n: first_result.typed)
             let elem_type = v1.compiler.infer_types.for_each_element_type_node(n: first_type, source_indices: scope.type_env.source_indices)
             let call_elem_provenance = derive_element_provenance(coll_expr: first_result.typed, elem_type: elem_type, scope: scope)
-            let remaining_results = infer_method_args_with_fold(method_name: call_method_name, method_args: call_method_args, fold_info: call_fold_info, fold_acc_type: call_fold_acc_type, element_type: elem_type, elem_provenance: call_elem_provenance, arg_contract: v1.compiler.infer_lookup.MethodUnresolved, scope: scope)
+            let remaining_results = infer_method_args_with_fold(method_name: func_name, method_args: call_method_args, fold_info: call_fold_info, fold_acc_type: call_fold_acc_type, element_type: elem_type, elem_provenance: call_elem_provenance, arg_contract: v1.compiler.infer_lookup.MethodUnresolved, scope: scope)
             concat(
-              [ArgInferResult { typed_arg: v1.std.core.make_arg_node(occurrence_identity: first_arg.occurrence_identity, name: v1.std.core.arg_name_at(n: first_arg, source_indices: scope.type_env.source_indices), value: first_result.typed, span: first_arg.span, name_span: first_arg.span), emissions: first_result.emissions }],
+              [inferred_argument(arg: first_arg, result: first_result, source_indices: scope.type_env.source_indices)],
               remaining_results
             )
           Absent =>
@@ -8897,10 +8895,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
           ArgGenericFoldState {
             subst: st.subst,
             arg_formal_correspondence: st.arg_formal_correspondence,
-            results: concat(st.results, [ArgInferResult {
-              typed_arg: v1.std.core.make_arg_node(occurrence_identity: a.occurrence_identity, name: v1.std.core.arg_name_at(n: a, source_indices: scope.type_env.source_indices), value: ar.typed, span: a.span, name_span: a.span),
-              emissions: ar.emissions
-            }])
+            results: concat(st.results, [inferred_argument(arg: a, result: ar, source_indices: scope.type_env.source_indices)])
           }
         )
       } else {
@@ -9059,6 +9054,9 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
         }
         }
       } else {
+        let typed_args = if !callee_is_body_binding && is_map_update_name(method: func_name) {
+          move_named_map_to_receiver(args: typed_args, scope: scope)
+        } else { typed_args }
         let first_arg_type = match typed_args |> first {
           Present { value: ta } => v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: ta))
           Absent => v1.std.core.unit_type
@@ -9068,61 +9066,39 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
           Absent => internal_expr_error_node(message: "method bridge missing receiver", span: span)
         }
         let refined_call_fold_acc_type: v1.std.core.Node? = refine_fold_acc_from_step_return(fold_acc_type: call_fold_acc_type, args: typed_args, scope: scope)
+        let receiver_type = v1.compiler.infer_lookup.resolve_method_receiver_type(receiver_type: first_arg_type, env: scope.type_env)
         let method_resolution = if v1.compiler.infer_env.listed_import_required_bare_call_blocked(env: scope.type_env, name: func_name) {
           v1.compiler.infer_lookup.KnownMethodResolution { semantics: none, result_type: none, diagnostics: [], rest_operation: false }
         } else {
           v1.compiler.infer_lookup.resolve_known_method_node(
             receiver: method_receiver,
-            receiver_type: v1.compiler.infer_lookup.resolve_method_receiver_type(receiver_type: first_arg_type, env: scope.type_env),
+            receiver_type: receiver_type,
             method_name: func_name,
             fold_accumulator_type: refined_call_fold_acc_type,
             service_registry: scope.service_registry,
             source_indices: scope.type_env.source_indices
           )
         }
-        let callee_is_body_binding = v1.compiler.infer_sigs.call_target_is_locally_bound(outcome: call_target)
         let is_known_method = !callee_is_body_binding && method_resolution.result_type != none
         if is_known_method && typed_args |> count > 0 {
           let receiver = method_receiver
-          let remaining = typed_args |> skip(1)
+          let remaining = map_insert_operands(method: func_name, receiver: receiver_type, args: typed_args |> skip(1), source_indices: scope.type_env.source_indices)
           let rest_result = rest_operation_result_type(resolution: method_resolution, site: texpr.span, scope: scope)
           let base_result_type = match rest_result.resolved_result {
             Present { value: mt } => mt
             Absent => v1.std.core.error_type
           }
-          let method_tv = if method_resolution.semantics == none {
-            v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
-          } else {
-            match method_resolution.semantics.value {
-              v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: at } =>
-                match at {
-                  Present { value: t } =>
-                    if v1.compiler.infer_types.template_return_has_variables(template: t) || !v1.compiler.infer_types.is_fully_resolved(n: base_result_type, source_indices: scope.type_env.source_indices) {
-                      let call_arg_types = remaining |> map(a => v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: a)))
-                      let fold_overrides = match refined_call_fold_acc_type {
-                        Present { value: acc } => fold_override_map(key: "FoldAccumulator", value: acc)
-                        Absent => empty_override_map()
-                      }
-                      v1.compiler.infer_types.resolve_type_variables_from_template(template: t, arg_types: call_arg_types, receiver_type: first_arg_type, overrides: fold_overrides, source_indices: scope.type_env.source_indices)
-                    } else {
-                      v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
-                    }
-                  Absent => v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
-                }
-              _ => v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: rest_result.diagnostics }
-            }
-          }
+          let template = method_algebra_template(semantics: method_resolution.semantics)
+          let method_tv = resolve_method_result(
+            template: template, base_result_type: base_result_type,
+            receiver_type: receiver_type, args: remaining, fold_accumulator: refined_call_fold_acc_type,
+            base_diags: rest_result.diagnostics, source_indices: scope.type_env.source_indices
+          )
           let bridge_result_type = method_tv.ty
           let template_subst_diags = method_tv.diagnostics
-          let returns_receiver_self = if method_resolution.semantics == none { false } else {
-            match method_resolution.semantics.value {
-              v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: at } =>
-                match at {
-                  Present { value: t } => v1.compiler.infer_types.template_return_is_receiver_self(template: t)
-                  Absent => false
-                }
-              _ => false
-            }
+          let returns_receiver_self = match template {
+            Present { value: t } => v1.compiler.infer_types.template_return_is_receiver_self(template: t)
+            Absent => false
           }
           let final_receiver = if returns_receiver_self && v1.compiler.infer_types.is_fully_resolved(n: bridge_result_type, source_indices: scope.type_env.source_indices) && !v1.compiler.infer_types.is_fully_resolved(n: first_arg_type, source_indices: scope.type_env.source_indices) {
             v1.std.core.node_with_type_parts(
@@ -9141,7 +9117,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
               span: span,
               name_span: v1.std.core.node_name_span(n: texpr)
             ),
-            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: func_name, semantics: method_resolution.semantics, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope, span: span))))
+            emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: concat(concat(relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, template_subst_diags), span: span, module_name: scope.module_name), algebra_method_argument_diags(method_name: func_name, template: template, receiver: method_receiver, args: remaining, result_type: bridge_result_type, scope: scope, span: span)), builtin_positional_arity_diags(func_name: func_name, typed_args: typed_args, scope: scope, span: span))))
           }
         } else if !callee_is_body_binding && v1.compiler.infer_method.is_empty_map_constructor(name: func_name) && match v1.compiler.infer_lookup.resolved_plain_call_target_for_outcome(outcome: call_target) { v1.std.core.RuntimePrimitiveCall { primitive_name: _, projected_from: _ } => true, _ => false } {
           let bare_m = v1.compiler.infer_types.bare_map_node()
@@ -9440,15 +9416,15 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
       let recv_emissions = recv_result.emissions
       let recv_rt = v1.compiler.infer_lookup.resolve_method_receiver_type(receiver_type: v1.compiler.infer_types.resolved_type(n: recv_typed), env: scope.type_env)
       let recv_elem_type = v1.compiler.infer_types.for_each_element_type_node(n: recv_rt, source_indices: scope.type_env.source_indices)
-      let mc_method_name = Present { value: method_name }
-      let fold_info = extract_fold_init_info(method_name: mc_method_name, method_args: mc_args, min_args: 2, scope: scope, expected: expected)
+      let mc_args = map_insert_operands(method: method_name, receiver: recv_rt, args: mc_args, source_indices: scope.type_env.source_indices)
+      let fold_info = extract_fold_init_info(method_name: method_name, method_args: mc_args, scope: scope, expected: expected)
       let fold_acc_type: v1.std.core.Node? = match fold_info {
         Present { value: fi } => Present { value: fold_init_joined_with_expected(init_type: v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: fi.typed_arg)), expected: expected, scope: scope) }
         Absent => none
       }
       let mc_elem_provenance = derive_element_provenance(coll_expr: recv_typed, elem_type: recv_elem_type, scope: scope)
       let mc_arg_contract = v1.compiler.infer_lookup.declared_arg_types_for_method(receiver_type: recv_rt, method_name: method_name, source_indices: scope.type_env.source_indices, expand_field_type: n => v1.compiler.infer_queries.expand_type_for_field_access(n: n, env: scope.type_env, module_name: scope.module_name).resolved)
-      let mc_arg_infer_results = infer_method_args_with_fold(method_name: mc_method_name, method_args: mc_args, fold_info: fold_info, fold_acc_type: fold_acc_type, element_type: recv_elem_type, elem_provenance: mc_elem_provenance, arg_contract: mc_arg_contract, scope: scope)
+      let mc_arg_infer_results = infer_method_args_with_fold(method_name: method_name, method_args: mc_args, fold_info: fold_info, fold_acc_type: fold_acc_type, element_type: recv_elem_type, elem_provenance: mc_elem_provenance, arg_contract: mc_arg_contract, scope: scope)
       let typed_mc_args = mc_arg_infer_results |> map(air => air.typed_arg)
       let mc_arg_emissions = infer_emissions_concat_all(chunks: map(mc_arg_infer_results, air => air.emissions))
       let refined_fold_acc_type: v1.std.core.Node? = refine_fold_acc_from_step_return(fold_acc_type: fold_acc_type, args: typed_mc_args, scope: scope)
@@ -9471,28 +9447,12 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
           }
       }
       let base_result_type = pipe_fb.result_ty
-      let method_tv_mc = if method_resolution.semantics == none {
-        v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
-      } else {
-        match method_resolution.semantics.value {
-          v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: at } =>
-            match at {
-              Present { value: t } =>
-                if v1.compiler.infer_types.template_return_has_variables(template: t) || !v1.compiler.infer_types.is_fully_resolved(n: base_result_type, source_indices: scope.type_env.source_indices) {
-                  let mc_arg_types = typed_mc_args |> map(a => v1.compiler.infer_types.resolved_type(n: v1.std.core.arg_value(n: a)))
-                  let mc_fold_overrides = match refined_fold_acc_type {
-                    Present { value: acc } => fold_override_map(key: "FoldAccumulator", value: acc)
-                    Absent => empty_override_map()
-                  }
-                  v1.compiler.infer_types.resolve_type_variables_from_template(template: t, arg_types: mc_arg_types, receiver_type: recv_rt, overrides: mc_fold_overrides, source_indices: scope.type_env.source_indices)
-                } else {
-                  v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
-                }
-              Absent => v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
-            }
-          _ => v1.compiler.infer_types.KernelTypeBuild { ty: base_result_type, diagnostics: [] }
-        }
-      }
+      let template = method_algebra_template(semantics: method_resolution.semantics)
+      let method_tv_mc = resolve_method_result(
+        template: template, base_result_type: base_result_type,
+        receiver_type: recv_rt, args: typed_mc_args, fold_accumulator: refined_fold_acc_type,
+        base_diags: [], source_indices: scope.type_env.source_indices
+      )
       let result_type = method_tv_mc.ty
       let mc_template_diags = method_tv_mc.diagnostics
       let method_semantics = if method_resolution.semantics != none { method_resolution.semantics } else { Present { value: v1.std.core.PlainMethodSemantics } }
@@ -9506,7 +9466,7 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.Inf
       )
       InferResult {
         typed: mc_texpr,
-        emissions: infer_emissions_concat_all(chunks: [recv_emissions, mc_arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(relocated_algebra_evidence_diags(diags: pipe_fb.kernel_diags, span: span, module_name: scope.module_name), relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, mc_template_diags), span: span, module_name: scope.module_name), algebra_method_host_text_crossing_diags(method_name: method_name, semantics: method_resolution.semantics, receiver: recv_typed, args: typed_mc_args, result_type: result_type, scope: scope)))])
+        emissions: infer_emissions_concat_all(chunks: [recv_emissions, mc_arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(relocated_algebra_evidence_diags(diags: pipe_fb.kernel_diags, span: span, module_name: scope.module_name), relocated_algebra_evidence_diags(diags: concat(method_resolution.diagnostics, mc_template_diags), span: span, module_name: scope.module_name), algebra_method_argument_diags(method_name: method_name, template: template, receiver: recv_typed, args: typed_mc_args, result_type: result_type, scope: scope, span: span)))])
       }
       }
 
@@ -10015,15 +9975,10 @@ let bo_texpr = match eq_admission.derived {
           }
         } else { none }
       } else { none }
-      let body_scope = v1.compiler.infer_queries.InferScope {
-        type_env: lam_scope.type_env, func_env: lam_scope.func_env,
-        locals: lam_scope.locals, body_locals: lam_scope.body_locals,
-        match_bound_names: lam_scope.match_bound_names,
-        module_name: lam_scope.module_name, service_registry: lam_scope.service_registry,
-        item_registry: lam_scope.item_registry, caller_decl_name: lam_scope.caller_decl_name, lambda_param_provenance: empty_map(),
-        in_flight_lambda_param_names: concat(lam_scope.in_flight_lambda_param_names, lam_params),
-        enclosing_declared_type_param_names: lam_scope.enclosing_declared_type_param_names
-      }
+      let body_scope = with(lam_scope, {
+        lambda_param_provenance: empty_map(),
+        in_flight_lambda_param_names: concat(lam_scope.in_flight_lambda_param_names, lam_params)
+      })
       let body_result = infer_expr(texpr: lam_body, scope: body_scope, expected: body_expected)
       let body_typed = body_result.typed
       let body_emissions = body_result.emissions
@@ -11830,13 +11785,9 @@ type BlockAnnotateAcc {
 }
 
 fn method_callback_element_position(semantics: v1.std.core.MethodSemantics?) -> Int? {
-  match semantics {
-    Present { value: v1.std.core.AlgebraMethodSemantics { method_def: _, fold_accumulator_type: _, size_effect: _, cost_shape: _, algebra_template: at } } =>
-      match at {
-        Present { value: template } => template.callback_element_position
-        Absent => none
-      }
-    _ => none
+  match method_algebra_template(semantics: semantics) {
+    Present { value: template } => template.callback_element_position
+    Absent => none
   }
 }
 
@@ -11881,44 +11832,28 @@ fn maybe_insert_match_field_relation(fp_acc: Map<String, std.induction.SubValueR
 }
 
 fn build_per_field_for_let(val: v1.std.core.Node, binding_name: String, ctx: DescentContext) -> Map<String, Map<String, std.induction.SubValueRelation>> {
-  match val.expr_data {
+  let callee = match val.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let callee = v1.std.core.expr_call_func_at(texpr: val, source_indices: ctx.type_env.source_indices)
-      match v1.compiler.infer_sigs.func_sig_for_derivation(lookup: descent_callee_sig(ctx: ctx, name: callee)) {
-        v1.compiler.infer_sigs.DerivedFromSig { sig: sig } =>
-          if sig.output_provenance |> count > 1 {
-            let return_type = sig.inferred
-            let field_map = return_type.children |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
-              let idx = pair.first
-              let field_node = pair.second
-              let fname = v1.std.core.authored_name_at(source_indices: ctx.type_env.source_indices, node: field_node)
-              maybe_insert_output_field_relation(acc: acc, idx: idx, fname: fname, sig: sig, val: val, ctx: ctx)
-            )
-            if map_keys(field_map) |> count > 0 {
-              map_insert(ctx.per_field_vars, binding_name, field_map)
-            } else { ctx.per_field_vars }
-          } else { ctx.per_field_vars }
-        v1.compiler.infer_sigs.NoDerivableSig { reason: _ } => ctx.per_field_vars
-      }
+      v1.std.core.expr_call_func_at(texpr: val, source_indices: ctx.type_env.source_indices)
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      let callee = v1.std.core.expr_method_name_at(texpr: val, source_indices: ctx.type_env.source_indices)
-      match v1.compiler.infer_sigs.func_sig_for_derivation(lookup: descent_callee_sig(ctx: ctx, name: callee)) {
-        v1.compiler.infer_sigs.DerivedFromSig { sig: sig } =>
-          if sig.output_provenance |> count > 1 {
-            let return_type = sig.inferred
-            let field_map = return_type.children |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
-              let idx = pair.first
-              let field_node = pair.second
-              let fname = v1.std.core.authored_name_at(source_indices: ctx.type_env.source_indices, node: field_node)
-              maybe_insert_output_field_relation(acc: acc, idx: idx, fname: fname, sig: sig, val: val, ctx: ctx)
-            )
-            if map_keys(field_map) |> count > 0 {
-              map_insert(ctx.per_field_vars, binding_name, field_map)
-            } else { ctx.per_field_vars }
-          } else { ctx.per_field_vars }
-        v1.compiler.infer_sigs.NoDerivableSig { reason: _ } => ctx.per_field_vars
-      }
-    _ => ctx.per_field_vars
+      v1.std.core.expr_method_name_at(texpr: val, source_indices: ctx.type_env.source_indices)
+    _ => return ctx.per_field_vars
+  }
+  match v1.compiler.infer_sigs.func_sig_for_derivation(lookup: descent_callee_sig(ctx: ctx, name: callee)) {
+    v1.compiler.infer_sigs.DerivedFromSig { sig: sig } =>
+      if sig.output_provenance |> count > 1 {
+        let return_type = sig.inferred
+        let field_map = return_type.children |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
+          let idx = pair.first
+          let field_node = pair.second
+          let fname = v1.std.core.authored_name_at(source_indices: ctx.type_env.source_indices, node: field_node)
+          maybe_insert_output_field_relation(acc: acc, idx: idx, fname: fname, sig: sig, val: val, ctx: ctx)
+        )
+        if map_keys(field_map) |> count > 0 {
+          map_insert(ctx.per_field_vars, binding_name, field_map)
+        } else { ctx.per_field_vars }
+      } else { ctx.per_field_vars }
+    v1.compiler.infer_sigs.NoDerivableSig { reason: _ } => ctx.per_field_vars
   }
 }
 
@@ -12586,13 +12521,13 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
       )
       let annotated_children = body.children |> map(child =>
         let arg_val = v1.std.core.arg_value(n: child)
-        match arg_val.expr_data {
+        let arg_ctx = match arg_val.expr_data {
           v1.std.core.ExprLambda =>
             if source_type != "" {
               let lparams = v1.std.core.lambda_param_names_at(texpr: arg_val, source_indices: ctx.type_env.source_indices)
               let p1 = match lparams |> first { Present { value: n } => n  Absent => "" }
               let p2 = match lparams |> skip(1) |> first { Present { value: n } => n  Absent => "" }
-              let lambda_ctx = descent_with_parameters(
+              descent_with_parameters(
                 ctx: ctx,
                 param_names: if p2 != "" { map_insert(map_insert(ctx.param_names, p1, source_type), p2, source_type) }
                   else if p1 != "" { map_insert(ctx.param_names, p1, source_type) }
@@ -12605,25 +12540,19 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
                   else { map_insert(ctx.sub_value_vars, p1, rel) }
                 } else { ctx.sub_value_vars },
               )
-              v1.std.core.make_arg_node(occurrence_identity: child.occurrence_identity, name: v1.std.core.arg_name_at(n: child, source_indices: ctx.type_env.source_indices), value: annotate_descent(body: arg_val, ctx: lambda_ctx), span: child.span, name_span: child.span)
             } else {
-              v1.std.core.make_arg_node(occurrence_identity: child.occurrence_identity, name: v1.std.core.arg_name_at(n: child, source_indices: ctx.type_env.source_indices), value: annotate_descent(body: arg_val, ctx: ctx), span: child.span, name_span: child.span)
+              ctx
             }
-          _ => v1.std.core.make_arg_node(occurrence_identity: child.occurrence_identity, name: v1.std.core.arg_name_at(n: child, source_indices: ctx.type_env.source_indices), value: annotate_descent(body: arg_val, ctx: ctx), span: child.span, name_span: child.span)
+          _ => ctx
         }
+        argument_with_value(arg: child, value: annotate_descent(body: arg_val, ctx: arg_ctx), source_indices: ctx.type_env.source_indices)
       )
-      v1.std.core.Node {
+      with(body, {
         ident: Absent,
-        occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: body.name, span: body.span, ident_span: body.ident_span,
-        children: annotated_children, connective: body.connective, params: body.params,
-        inferred: body.inferred, return_cardinality: body.return_cardinality,
-        uses: body.uses, body: body.body, transport: body.transport,
-        properties: body.properties, type_annotation: body.type_annotation,
-        is_self_recursive: body.is_self_recursive,
-        has_non_tail_self_call: body.has_non_tail_self_call,
-        match_pattern: body.match_pattern,
-        module_item_kind: body.module_item_kind, declaration_marker: body.declaration_marker, declaration: body.declaration, expr_data: v1.std.core.ExprCall { call_semantics: cs, descent_evidence: Present { value: evidence } }
-      }
+        occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+        children: annotated_children,
+        expr_data: v1.std.core.ExprCall { call_semantics: cs, descent_evidence: Present { value: evidence } }
+      })
     v1.std.core.ExprMatch =>
       let scrut = v1.std.core.match_scrutinee(texpr: body)
       let scrut_type = match scrut.expr_data {
@@ -12745,14 +12674,9 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
                     match matching {
                       Present { value: ind_field } =>
                         if bind_name != "" {
-                          DescentContext {
-                            fn_name: c.fn_name, param_names: c.param_names, param_order: c.param_order, type_env: c.type_env,
-                            sub_value_vars: map_insert(c.sub_value_vars, bind_name, std.induction.StrictSubValue { field: ind_field, factor: std.computation.UnitShrink }),
-                            size_aliases: c.size_aliases,
-                            scope_locals: c.scope_locals, func_env: c.func_env,
-                            per_field_vars: c.per_field_vars,
-                            body_locals: c.body_locals
-                          }
+                          with(c, {
+                            sub_value_vars: map_insert(c.sub_value_vars, bind_name, std.induction.StrictSubValue { field: ind_field, factor: std.computation.UnitShrink })
+                          })
                         } else { c }
                       Absent => c
                     }
@@ -12801,27 +12725,21 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
             std.induction.IteratedSubValue { field: f } => f.element_type
             _ => ""
           }
-          DescentContext {
-            fn_name: ctx.fn_name,
+          with(ctx, {
             param_names: if sub_type != "" { map_insert(ctx.param_names, binding_name, sub_type) } else { ctx.param_names },
-            param_order: ctx.param_order, type_env: ctx.type_env,
             sub_value_vars: map_insert(ctx.sub_value_vars, binding_name, rel),
             size_aliases: inner_size_aliases,
             scope_locals: map_insert(ctx.scope_locals, binding_name, v1.compiler.infer_env.TypeBinding { name: binding_name, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: rel, alias_rhs: none }),
-            func_env: ctx.func_env,
             per_field_vars: inner_per_field,
             body_locals: map_insert(ctx.body_locals, binding_name, true)
-          }
+          })
         Absent =>
-          DescentContext {
-            fn_name: ctx.fn_name, param_names: ctx.param_names, param_order: ctx.param_order, type_env: ctx.type_env,
-            sub_value_vars: ctx.sub_value_vars,
+          with(ctx, {
             size_aliases: inner_size_aliases,
             scope_locals: map_insert(ctx.scope_locals, binding_name, plain_type_binding(name: binding_name, resolved: v1.compiler.infer_types.resolved_type(n: val))),
-            func_env: ctx.func_env,
             per_field_vars: inner_per_field,
             body_locals: map_insert(ctx.body_locals, binding_name, true)
-          }
+          })
       }
       let annotated_value = annotate_descent(body: val, ctx: ctx)
       let annotated_children = match v1.std.core.let_body(texpr: body) {
@@ -12849,27 +12767,19 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
                   std.induction.IteratedSubValue { field: f } => f.element_type
                   _ => ""
                 }
-                DescentContext {
-                  fn_name: acc.ctx.fn_name,
+                with(acc.ctx, {
                   param_names: if sub_type != "" { map_insert(acc.ctx.param_names, bname, sub_type) } else { acc.ctx.param_names },
-                  param_order: acc.ctx.param_order, type_env: acc.ctx.type_env,
                   sub_value_vars: map_insert(acc.ctx.sub_value_vars, bname, rel),
                   size_aliases: new_sa,
                   scope_locals: map_insert(acc.ctx.scope_locals, bname, v1.compiler.infer_env.TypeBinding { name: bname, resolved: v1.compiler.infer_types.resolved_type(n: val), provenance: rel, alias_rhs: none }),
-                  func_env: acc.ctx.func_env,
-                  per_field_vars: acc.ctx.per_field_vars,
                   body_locals: map_insert(acc.ctx.body_locals, bname, true)
-                }
+                })
               Absent =>
-                DescentContext {
-                  fn_name: acc.ctx.fn_name, param_names: acc.ctx.param_names, param_order: acc.ctx.param_order, type_env: acc.ctx.type_env,
-                  sub_value_vars: acc.ctx.sub_value_vars,
+                with(acc.ctx, {
                   size_aliases: new_sa,
                   scope_locals: map_insert(acc.ctx.scope_locals, bname, plain_type_binding(name: bname, resolved: v1.compiler.infer_types.resolved_type(n: val))),
-                  func_env: acc.ctx.func_env,
-                  per_field_vars: acc.ctx.per_field_vars,
                   body_locals: map_insert(acc.ctx.body_locals, bname, true)
-                }
+                })
             }
           _ => acc.ctx
         }
@@ -12951,27 +12861,15 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
                     else { map_insert(ctx.sub_value_vars, elem_name, std.induction.IteratedSubValue { field: ind_field }) },
                 )
               Absent =>
-                DescentContext {
-                  fn_name: ctx.fn_name, param_names: ctx.param_names,
-                  param_order: ctx.param_order, type_env: ctx.type_env,
-                  sub_value_vars: if is_fold { empty_map() } else { ctx.sub_value_vars },
-                  size_aliases: ctx.size_aliases,
-                  scope_locals: ctx.scope_locals, func_env: ctx.func_env,
-                  per_field_vars: ctx.per_field_vars,
-                  body_locals: ctx.body_locals
-                }
+                with(ctx, { sub_value_vars: if is_fold { empty_map() } else { ctx.sub_value_vars } })
             }
           Absent => ctx
         }
         let annotated_receiver = annotate_descent(body: v1.std.core.method_receiver(texpr: body), ctx: ctx)
         let annotated_args = v1.std.core.method_arg_nodes(texpr: body) |> map(arg_node =>
           let arg_val = v1.std.core.arg_value(n: arg_node)
-          let is_lambda = match arg_val.expr_data { v1.std.core.ExprLambda => true  _ => false }
-          if is_lambda {
-            v1.std.core.make_arg_node(occurrence_identity: arg_node.occurrence_identity, name: match v1.std.core.arg_name_at(n: arg_node, source_indices: ctx.type_env.source_indices) { Present { value: n } => Present { value: n }  Absent => none }, value: annotate_descent(body: arg_val, ctx: inner_ctx), span: arg_node.span, name_span: arg_node.span)
-          } else {
-            v1.std.core.make_arg_node(occurrence_identity: arg_node.occurrence_identity, name: match v1.std.core.arg_name_at(n: arg_node, source_indices: ctx.type_env.source_indices) { Present { value: n } => Present { value: n }  Absent => none }, value: annotate_descent(body: arg_val, ctx: ctx), span: arg_node.span, name_span: arg_node.span)
-          }
+          let arg_ctx = match arg_val.expr_data { v1.std.core.ExprLambda => inner_ctx  _ => ctx }
+          argument_with_value(arg: arg_node, value: annotate_descent(body: arg_val, ctx: arg_ctx), source_indices: ctx.type_env.source_indices)
         )
         synthetic_with_children(n: body, children: concat([annotated_receiver], annotated_args))
       } else {
@@ -12987,26 +12885,13 @@ fn annotate_descent(body: v1.std.core.Node, ctx: DescentContext) -> v1.std.core.
       let coll_field = resolve_collection_field(expr: coll, ctx: ctx)
       let inner_ctx = match coll_field {
         Present { value: ind_field } =>
-          DescentContext {
-            fn_name: ctx.fn_name,
+          with(ctx, {
             param_names: map_insert(ctx.param_names, fe_var, ind_field.element_type),
-            param_order: ctx.param_order, type_env: ctx.type_env,
             sub_value_vars: map_insert(empty_map(), fe_var, std.induction.IteratedSubValue { field: ind_field }),
-            size_aliases: ctx.size_aliases,
-            scope_locals: ctx.scope_locals, func_env: ctx.func_env,
-            per_field_vars: ctx.per_field_vars,
             body_locals: map_insert(ctx.body_locals, fe_var, true)
-          }
+          })
         Absent =>
-          DescentContext {
-            fn_name: ctx.fn_name, param_names: ctx.param_names,
-            param_order: ctx.param_order, type_env: ctx.type_env,
-            sub_value_vars: empty_map(),
-            size_aliases: ctx.size_aliases,
-            scope_locals: ctx.scope_locals, func_env: ctx.func_env,
-            per_field_vars: ctx.per_field_vars,
-            body_locals: map_insert(ctx.body_locals, fe_var, true)
-          }
+          with(ctx, { sub_value_vars: empty_map(), body_locals: map_insert(ctx.body_locals, fe_var, true) })
       }
       let annotated_coll = annotate_descent(body: coll, ctx: ctx)
       let annotated_body = annotate_descent(body: fe_body, ctx: inner_ctx)
@@ -13403,7 +13288,7 @@ fn arm_ctx_from_variant_provenance(arm_node: v1.std.core.Node, sig: v1.compiler.
                   let best = merge_argument_relations(rels: all_rels)
                   match best {
                     std.induction.SubValueUnknown => c
-                    _ => DescentContext { fn_name: c.fn_name, param_names: c.param_names, param_order: c.param_order, type_env: c.type_env, sub_value_vars: map_insert(c.sub_value_vars, bind_name, best), size_aliases: c.size_aliases, scope_locals: c.scope_locals, func_env: c.func_env, per_field_vars: c.per_field_vars, body_locals: c.body_locals }
+                    _ => with(c, { sub_value_vars: map_insert(c.sub_value_vars, bind_name, best) })
                   }
                 Absent => c
               }
@@ -13620,11 +13505,7 @@ fn populate_output_provenance(typed_items: List<v1.std.core.Node>, func_env: v1.
                   let provenance = [map_insert(empty_map(), pname, relation)]
                   match map_get(acc, fn_name) {
                     Present { value: sig } =>
-                      map_insert(acc, fn_name, v1.compiler.infer_sigs.ResolvedFuncSig {
-                        name: sig.name, params: sig.params, resolved_formals: sig.resolved_formals, inferred: sig.inferred,
-                        output_provenance: provenance,
-                        variant_provenance: sig.variant_provenance
-                      })
+                      map_insert(acc, fn_name, with(sig, { output_provenance: provenance }))
                     Absent => acc
                   }
                 Absent => acc
@@ -13648,11 +13529,10 @@ fn populate_output_provenance(typed_items: List<v1.std.core.Node>, func_env: v1.
               if has_scalar || has_variant {
                 match map_get(acc, fn_name) {
                   Present { value: sig } =>
-                    map_insert(acc, fn_name, v1.compiler.infer_sigs.ResolvedFuncSig {
-                      name: sig.name, params: sig.params, resolved_formals: sig.resolved_formals, inferred: sig.inferred,
+                    map_insert(acc, fn_name, with(sig, {
                       output_provenance: if has_scalar { provenance } else { sig.output_provenance },
                       variant_provenance: if has_variant { variant_prov } else { sig.variant_provenance }
-                    })
+                    }))
                   Absent => acc
                 }
               } else { acc }
@@ -13896,20 +13776,11 @@ fn infer_item(item: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScop
       v1.compiler.infer_queries.extend_scope(scope: s, name: v1.std.core.resource_use_name_at(n: u, source_indices: scope.type_env.source_indices), resolved: v1.std.core.resource_use_resource(n: u), provenance: std.induction.SubValueUnknown)
     )
     let fn_decl_name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: item)
-    let fn_scope = v1.compiler.infer_queries.InferScope {
-      type_env: fn_scope.type_env,
-      func_env: fn_scope.func_env,
-      locals: fn_scope.locals,
-      body_locals: fn_scope.body_locals,
-      match_bound_names: fn_scope.match_bound_names,
-      module_name: fn_scope.module_name,
-      service_registry: fn_scope.service_registry,
-      item_registry: fn_scope.item_registry,
+    let fn_scope = with(fn_scope, {
       caller_decl_name: fn_decl_name,
-      lambda_param_provenance: fn_scope.lambda_param_provenance,
       in_flight_lambda_param_names: [],
       enclosing_declared_type_param_names: v1.compiler.infer_resolve.fn_type_param_names(item: item, source_indices: scope.type_env.source_indices)
-    }
+    })
     let fn_return_expected = if item.inferred != none { Present { value: v1.compiler.infer_types.resolved_type(n: item) } } else { none }
     let body_result = infer_expr(texpr: item.body.value, scope: fn_scope, expected: fn_return_expected)
     let body_typed = body_result.typed
@@ -14483,14 +14354,13 @@ fn infer_items_demanded(retained: Map<String, v1.std.core.Node>, items: List<v1.
   let data_values = v1.compiler.infer_service.service_data_values(items: items)
   map(items, item =>
     if !declaration_demanded(demand: demand, item: item, source_indices: scope.type_env.source_indices) {
-      TypedItemResult { item: v1.std.core.Node {
+      TypedItemResult { item: with(item, {
         ident: Absent,
-        occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span, children: item.children, params: item.params,
-        inferred: item.inferred, return_cardinality: item.return_cardinality, uses: item.uses, body: none,
-        connective: item.connective, transport: item.transport,
-        properties: item.properties, type_annotation: item.type_annotation,
-        is_self_recursive: false, has_non_tail_self_call: false, match_pattern: item.match_pattern, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: v1.std.core.NoExprData
-      }, emissions: infer_emissions_concat_all(chunks: []) }
+        body: none,
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+        expr_data: v1.std.core.NoExprData
+      }), emissions: infer_emissions_concat_all(chunks: []) }
     } else {
       match map_get(retained, item.name) {
         Present { value: checked } => TypedItemResult { item: checked, emissions: infer_emissions_concat_all(chunks: []) }
@@ -15040,64 +14910,26 @@ fn type_env_for_import(module_path: String, parent_env: v1.compiler.infer_env.Ty
       }
     )
     let rebuilt_index = v1.compiler.infer_env.build_unit_variant_index(str_bindings: filtered_str, parents: parent_env.parents, source_indices: parent_env.source_indices)
-    v1.compiler.infer_env.TypeEnv { module_path: module_path,
+    with(parent_env, {
+      module_path: module_path,
       bindings: filtered,
       str_bindings: filtered_str,
       ancestry_str_bindings: filtered_ancestry,
-      parents: parent_env.parents,
-      recursive_types: parent_env.recursive_types,
-      recursive_type_set: parent_env.recursive_type_set,
-      inductive_fields: parent_env.inductive_fields,
-      source_indices: parent_env.source_indices,
-      intern_table: parent_env.intern_table,
-      source_visible_names: parent_env.source_visible_names, authored_import_names: parent_env.authored_import_names,
-      symbol_index: parent_env.symbol_index,
       unit_variant_index: rebuilt_index,
-      unit_variant_index_observed: true,
-      equality_by_target: parent_env.equality_by_target
-    }
+      unit_variant_index_observed: true
+    })
   } else { parent_env }
 }
 
 fn interface_env_for_import(module_path: String, parent_env: v1.compiler.infer_env.TypeEnv) -> v1.compiler.infer_env.TypeEnv {
   let filtered = type_env_for_import(module_path: module_path, parent_env: parent_env)
   let rebuilt_index = v1.compiler.infer_env.build_unit_variant_index(str_bindings: filtered.str_bindings, parents: [], source_indices: filtered.source_indices)
-  v1.compiler.infer_env.TypeEnv { module_path: module_path,
-    bindings: filtered.bindings,
-    str_bindings: filtered.str_bindings,
-    ancestry_str_bindings: filtered.ancestry_str_bindings,
-    parents: [],
-    recursive_types: filtered.recursive_types,
-    recursive_type_set: filtered.recursive_type_set,
-    inductive_fields: filtered.inductive_fields,
-    source_indices: filtered.source_indices,
-    intern_table: filtered.intern_table,
-    source_visible_names: filtered.source_visible_names, authored_import_names: filtered.authored_import_names,
-    symbol_index: filtered.symbol_index,
-    unit_variant_index: rebuilt_index,
-    unit_variant_index_observed: true,
-    equality_by_target: filtered.equality_by_target
-  }
+  with(filtered, { module_path: module_path, parents: [], unit_variant_index: rebuilt_index, unit_variant_index_observed: true })
 }
 
 fn interface_env_surface(env: v1.compiler.infer_env.TypeEnv) -> v1.compiler.infer_env.TypeEnv {
   let rebuilt_index = v1.compiler.infer_env.build_unit_variant_index(str_bindings: env.str_bindings, parents: [], source_indices: env.source_indices)
-  v1.compiler.infer_env.TypeEnv { module_path: env.module_path,
-    bindings: env.bindings,
-    str_bindings: env.str_bindings,
-    ancestry_str_bindings: env.ancestry_str_bindings,
-    parents: [],
-    recursive_types: env.recursive_types,
-    recursive_type_set: env.recursive_type_set,
-    inductive_fields: env.inductive_fields,
-    source_indices: env.source_indices,
-    intern_table: env.intern_table,
-    source_visible_names: env.source_visible_names, authored_import_names: env.authored_import_names,
-    symbol_index: env.symbol_index,
-    unit_variant_index: rebuilt_index,
-    unit_variant_index_observed: true,
-    equality_by_target: env.equality_by_target
-  }
+  with(env, { parents: [], unit_variant_index: rebuilt_index, unit_variant_index_observed: true })
 }
 
 fn interface_cache_from_module(cache: v1.compiler.infer_env.TypeEnvCache) -> v1.compiler.infer_env.TypeEnvCache {
@@ -15675,11 +15507,8 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<v1.std.core.Node>, sou
     )
   )
   let alias_graph = transparent_alias_graph(module_nodes: module_nodes, source_indices: source_indices, item_counts: corpus_item_counts)
-  v1.compiler.infer_env.SymbolIndex {
+  with(folded, {
     qualified_projections: empty_map(),
-    entries: folded.entries,
-    global_bare: folded.global_bare,
-    services: folded.services,
     transparent_alias_rep: alias_graph.rep,
     alias_cycles: alias_graph.cycles,
     type_head_exposures: type_head_exposure_census(module_nodes: module_nodes, source_indices: source_indices),
@@ -15688,23 +15517,15 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<v1.std.core.Node>, sou
     module_named_imports: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
       map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: module_node), file_named_imports_of(module_node: module_node, source_indices: source_indices))),
     module_imports: empty_map()
-  }
+  })
 }
 
 fn build_symbol_index_census_raw(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
   let raw = build_symbol_index_census_raw_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
-  v1.compiler.infer_env.SymbolIndex {
+  with(raw, {
     qualified_projections: empty_map(),
-    entries: raw.entries,
-    global_bare: raw.global_bare,
-    services: raw.services,
-    transparent_alias_rep: raw.transparent_alias_rep,
-    alias_cycles: raw.alias_cycles,
-    type_head_exposures: raw.type_head_exposures,
-    file_modules: raw.file_modules,
-    module_named_imports: raw.module_named_imports,
     module_imports: census_module_import_rows(modules: modules, source_indices: source_indices)
-  }
+  })
 }
 
 fn census_module_import_rows(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, List<v1.compiler.infer_env.CensusImportRow>> {
@@ -15750,11 +15571,7 @@ fn census_qualify_sig_return_binding(binding: v1.compiler.infer_env.TypeBinding,
       }
     _ => qualified
   }
-  v1.compiler.infer_env.TypeBinding {
-    name: binding.name,
-    resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: branded),
-    provenance: binding.provenance, alias_rhs: binding.alias_rhs
-  }
+  with(binding, { resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: branded) })
 }
 
 fn census_upgrade_sig_binding(binding: v1.compiler.infer_env.TypeBinding, module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>, tp_names: List<String>) -> v1.compiler.infer_env.TypeBinding {
@@ -15774,11 +15591,9 @@ fn census_upgrade_sig_binding(binding: v1.compiler.infer_env.TypeBinding, module
                 Absent => preserved
               }
           }
-          v1.compiler.infer_env.TypeBinding {
-            name: binding.name,
-            resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: Present { value: v1.std.core.Resolved { node: branded } }),
-            provenance: binding.provenance, alias_rhs: binding.alias_rhs
-          }
+          with(binding, {
+            resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: Present { value: v1.std.core.Resolved { node: branded } })
+          })
         } else { binding }
       _ => binding
     }
@@ -15811,11 +15626,9 @@ fn census_upgrade_type_decl_binding(binding: v1.compiler.infer_env.TypeBinding, 
     f: (acc, nm) => map_insert(acc, nm, true)
   )
   let env = v1.compiler.infer_env.census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
-  v1.compiler.infer_env.TypeBinding {
-    name: binding.name,
-    resolved: v1.compiler.infer_env.qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false),
-    provenance: binding.provenance, alias_rhs: binding.alias_rhs
-  }
+  with(binding, {
+    resolved: v1.compiler.infer_env.qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false)
+  })
 }
 
 fn census_qualify_leaf_binding(binding: v1.compiler.infer_env.TypeBinding, module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.TypeBinding {
@@ -15839,11 +15652,7 @@ fn census_qualify_leaf_binding(binding: v1.compiler.infer_env.TypeBinding, modul
       }
     _ => qualified
   }
-  v1.compiler.infer_env.TypeBinding {
-    name: binding.name,
-    resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: branded),
-    provenance: binding.provenance, alias_rhs: binding.alias_rhs
-  }
+  with(binding, { resolved: v1.compiler.infer_env.node_with_inferred(n: node, inferred: branded) })
 }
 
 fn census_upgrade_binding(binding: v1.compiler.infer_env.TypeBinding, module_path: String, census: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.TypeBinding {
@@ -15916,7 +15725,7 @@ fn census_bare_fill_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolInd
       Absent => acc
     }
   )
-  v1.compiler.infer_env.SymbolIndex { qualified_projections: empty_map(), entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports, module_imports: index.module_imports }
+  with(index, { qualified_projections: empty_map(), global_bare: global2, services: services2 })
 }
 
 fn census_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
@@ -15935,7 +15744,7 @@ fn census_with_resolved_fn_sigs(index: v1.compiler.infer_env.SymbolIndex, source
     }
   )
   let fill = census_bare_fill_with_resolved_fn_sigs(index: index, source_indices: source_indices)
-  v1.compiler.infer_env.SymbolIndex { qualified_projections: empty_map(), entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports, module_imports: fill.module_imports }
+  with(fill, { qualified_projections: empty_map(), entries: entries2 })
 }
 
 fn build_symbol_index_census(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.infer_env.SymbolIndex {
@@ -16100,22 +15909,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
     map_insert(acc, concat("<kernel:", name, ">"), v1.std.core.build_newline_index(file: concat("<kernel:", name, ">"), source: name))
   )
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
-  let kernel_bindings_base = fold(
-    map_keys(std.types.kernel_type_set),
-    init: empty_map(),
-    f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, plain_type_binding(name: name, resolved: v1.std.core.make_kernel_node(name: name, span: kernel_span(name: name), children: [], inferred: none)))
-  )
-  let unit_span = kernel_span(name: "Unit")
-  let kernel_bindings = map_insert(kernel_bindings_base, v1.std.core.intern(table: intern_table, s: "Unit").id, plain_type_binding(name: "Unit", resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Unit", span: unit_span, ident_span: Present { value: unit_span }, children: [], connective: v1.std.core.Conj, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }))
-  let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, plain_type_binding(name: "Optional", resolved: kernel_optional))
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, plain_type_binding(name: "Bool", resolved: kernel_bool_type_node()))
-
-  let node_fields = v1.compiler.infer_env.inductive_fields_list_to_map(fields: std.node.compiler_inductive_fields)
-  let kernel_recursive_types = map_keys(std.node.compiler_recursive_types) |> map(name => v1.std.core.intern(table: intern_table, s: name).id)
-  let kernel_recursive_type_set = fold(map_keys(std.node.compiler_recursive_types), init: empty_map(), f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, true))
-  let kernel_str_bindings = v1.compiler.infer_env.str_bindings_from_bindings(bindings: kernel_bindings)
-  let kernel = v1.compiler.infer_env.TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: kernel_recursive_types, recursive_type_set: kernel_recursive_type_set, inductive_fields: node_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: v1.compiler.infer_env.build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
+  let kernel = compiler_kernel_type_env(source_indices: source_indices, intern_table: intern_table)
 
   let module_name_str = v1.std.core.authored_name_at(source_indices: source_indices, node: module.module)
   let import_parents = flat_map(module.resolved_imports, imp =>
@@ -16179,7 +15973,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
   let all_local_bindings = map_merge(local_bindings, param_bindings)
 
   let kernel_cache = type_env_cache_from_bindings(
-    bindings: kernel_bindings,
+    bindings: kernel.bindings,
     source_indices: source_indices,
     cycle_set_str: compiler_recursive_name_set()
   )
@@ -16243,22 +16037,14 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
   let resolved = resolve_env_bindings(env: unresolved_env, module_name: module_name_str, local_names: local_name_set, deps_map: all_deps_map)
   let resolved_env_out = resolved.env
   let resolved_diags = resolved.diagnostics
-  let final_env = v1.compiler.infer_env.TypeEnv { module_path: module_name_str,
-    bindings: resolved_env_out.bindings,
-    str_bindings: resolved_env_out.str_bindings,
-    ancestry_str_bindings: resolved_env_out.ancestry_str_bindings,
+  let final_env = with(resolved_env_out, {
+    module_path: module_name_str,
     parents: scope_parents,
-    recursive_types: resolved_env_out.recursive_types,
-    recursive_type_set: resolved_env_out.recursive_type_set,
-    inductive_fields: resolved_env_out.inductive_fields,
-    source_indices: resolved_env_out.source_indices,
     intern_table: intern_table,
-    source_visible_names: source_visible_names, authored_import_names: authored_import_names,
-    symbol_index: resolved_env_out.symbol_index,
-    unit_variant_index: resolved_env_out.unit_variant_index,
-    unit_variant_index_observed: resolved_env_out.unit_variant_index_observed,
-    equality_by_target: equality_by_target,
-  }
+    source_visible_names: source_visible_names,
+    authored_import_names: authored_import_names,
+    equality_by_target: equality_by_target
+  })
   let summarized_env = v1.compiler.infer_env.type_env_with_equality_by_target(env: final_env, by_target: build_equality_by_target(items: items, env: final_env, module_name: module_name_str))
   let cache_str_bindings = map_merge(final_env.ancestry_str_bindings, final_env.str_bindings)
   let type_env_cache = v1.compiler.infer_env.TypeEnvCache {
@@ -16272,109 +16058,6 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
     diagnostics: concat(concat(import_diags, namespace_alias_diags), resolved_diags),
     binding_forks: binding_forks
   }
-}
-
-fn build_type_env_unresolved(module: v1.compiler.resolve.ResolvedModule, parent_index: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable) -> BuildTypeEnvResult {
-  let intern_table = fold(map_keys(std.types.kernel_type_set), init: intern_table, f: (t, name) => v1.std.core.intern(table: t, s: name).table)
-  let intern_table = fold(["Optional"], init: intern_table, f: (t, name) => v1.std.core.intern(table: t, s: name).table)
-  let zero_span = v1.std.core.no_span()
-  let kernel_bindings = fold(
-    map_keys(std.types.kernel_type_set),
-    init: empty_map(),
-    f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, plain_type_binding(name: name, resolved: v1.std.core.make_kernel_node(name: name, span: kernel_span(name: name), children: [], inferred: none)))
-  )
-  let kernel_optional = kernel_optional_type_node()
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Optional").id, plain_type_binding(name: "Optional", resolved: kernel_optional))
-  let kernel_bindings = map_insert(kernel_bindings, v1.std.core.intern(table: intern_table, s: "Bool").id, plain_type_binding(name: "Bool", resolved: kernel_bool_type_node()))
-  let kernel_str_bindings = v1.compiler.infer_env.str_bindings_from_bindings(bindings: kernel_bindings)
-  let kernel = v1.compiler.infer_env.TypeEnv { module_path: "", bindings: kernel_bindings, str_bindings: kernel_str_bindings, ancestry_str_bindings: empty_map(), parents: [], recursive_types: [], recursive_type_set: empty_map(), inductive_fields: empty_map(), source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: v1.compiler.infer_env.build_unit_variant_index(str_bindings: kernel_str_bindings, parents: [], source_indices: source_indices), unit_variant_index_observed: true, equality_by_target: empty_map() }
-
-  let module_name_str = v1.std.core.authored_name_at(source_indices: source_indices, node: module.module)
-  let import_parents = flat_map(module.resolved_imports, imp =>
-    match map_get(parent_index, imp.module_path) {
-      Present { value: typed_parent } => [interface_env_for_import(module_path: imp.module_path, parent_env: typed_parent.interface.env)]
-      Absent => []
-    }
-  )
-  let scope_parents = concat(import_parents, [kernel])
-  let local_bindings_seed: Map<Int, v1.compiler.infer_env.TypeBinding> = empty_map()
-  let local_bindings = fold(v1.std.core.module_items(n: module.module), init: local_bindings_seed, f: (acc, item) =>
-    if is_namespace_alias_item(item: item, source_indices: source_indices) {
-      acc
-    } else {
-    let item_ident = v1.std.core.intern(table: intern_table, s: v1.std.core.authored_name_at(source_indices: source_indices, node: item)).id
-    let has_structure = item.connective != v1.std.core.NoConnective
-    if has_structure {
-      let type_node = binding_type_node(
-        node: item, children: item.children, connective: item.connective, params: [], inferred: none,
-        uses: [], properties: [], type_annotation: none,
-      )
-      map_insert(acc, item_ident, plain_type_binding(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node))
-    } else if item.inferred != none && item.params |> count == 0 && item.body == none {
-      let alias_node = binding_type_node(
-        node: item, children: [], connective: v1.std.core.NoConnective, params: [],
-        inferred: item.inferred, uses: [], properties: item.properties, type_annotation: none,
-      )
-      map_insert(acc, item_ident, plain_type_binding(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: alias_node))
-    } else if item.transport == none && item.children |> count > 0 {
-      let ref_node = nominal_ref_node(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), span: item.span, ident_span: item.ident_span, module_item_kind: item.module_item_kind)
-      map_insert(acc, item_ident, plain_type_binding(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: ref_node))
-    } else if item.properties |> count > 0 && item.connective == v1.std.core.NoConnective && item.transport == none && item.inferred == none && item.params |> count == 0 {
-      map_insert(acc, item_ident, nominal_type_binding(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item)))
-    } else if item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration && item.connective == v1.std.core.NoConnective && item.body == none && item.params |> count == 0 && item.children |> count == 0 && item.transport == none {
-      let type_node = binding_type_node(
-        node: item, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none,
-        uses: [], properties: [], type_annotation: none,
-      )
-      map_insert(acc, item_ident, plain_type_binding(name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), resolved: type_node))
-    } else {
-      acc
-    }
-    }
-  )
-  let kernel_cache = type_env_cache_from_bindings(
-    bindings: kernel_bindings,
-    source_indices: source_indices,
-    cycle_set_str: compiler_recursive_name_set()
-  )
-  let ancestry_precedence = build_ancestry_precedence(resolved_imports: module.resolved_imports, parent_index: parent_index, kernel_cache: kernel_cache)
-  let ancestry_cache = ancestry_precedence.cache
-
-  let deps_seed: Map<String, List<String>> = empty_map()
-  let local_deps_map = fold(local_bindings |> map_values, init: deps_seed, f: (acc, b) =>
-    map_insert(acc, b.name, deps_excluding_leaf_self(b: b, source_indices: source_indices))
-  )
-  let local_str_bindings = fold(local_bindings |> map_values, init: empty_map(), f: (acc, b) =>
-    map_insert(acc, b.name, b)
-  )
-
-  let all_deps_map = map_merge(ancestry_cache.deps_map, local_deps_map)
-  let new_cycle_names = v1.compiler.infer_cycle.detect_type_cycles_kahn(deps_map: all_deps_map, bindings: local_str_bindings)
-  let cycle_set_seed: Map<String, Bool> = empty_map()
-  let new_cycle_set_str = fold(new_cycle_names, init: cycle_set_seed, f: (acc, name) => map_insert(acc, name, true))
-  let cycle_set_str = map_merge(map_merge(ancestry_cache.cycle_set_str, new_cycle_set_str), compiler_recursive_name_set())
-  let cycle_set = map(sorted_map_keys(cycle_set_str), name => v1.std.core.intern(table: intern_table, s: name).id)
-  let cross_type_set = fold(sorted_map_keys(cycle_set_str), init: empty_map(), f: (acc, name) => map_insert(acc, v1.std.core.intern(table: intern_table, s: name).id, true))
-  let cycle_set_for_inductive = fold(sorted_map_keys(cycle_set_str), init: empty_set(), f: (acc, name) => set_insert(acc, name))
-  let local_inductive_fields = build_item_inductive_fields(items: v1.std.core.module_items(n: module.module), recursive_type_set: cycle_set_for_inductive, source_indices: source_indices)
-  let parent_inductive_fields = match scope_parents |> first {
-    Present { value: head_parent } =>
-      fold(scope_parents |> skip(1), init: head_parent.inductive_fields, f: (acc, parent) =>
-        v1.compiler.infer_env.merge_inductive_fields(left: acc, right: parent.inductive_fields)
-      )
-    Absent => empty_map()
-  }
-  let merged_inductive_fields = v1.compiler.infer_env.merge_inductive_fields(left: parent_inductive_fields, right: local_inductive_fields)
-  let ancestry_str_bindings = ancestry_precedence.ancestry_str_bindings
-  let visible_str_bindings = map_merge(ancestry_str_bindings, local_str_bindings)
-  let module_variant_index = v1.compiler.infer_env.build_unit_variant_index(str_bindings: local_str_bindings, parents: scope_parents, source_indices: source_indices)
-  let unresolved_env = v1.compiler.infer_env.TypeEnv { module_path: module_name_str, bindings: local_bindings, str_bindings: local_str_bindings, ancestry_str_bindings: ancestry_str_bindings, parents: scope_parents, recursive_types: cycle_set, recursive_type_set: cross_type_set, inductive_fields: merged_inductive_fields, source_indices: source_indices, intern_table: intern_table, source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: module_variant_index, unit_variant_index_observed: true, equality_by_target: empty_map() }
-  let type_env_cache = v1.compiler.infer_env.TypeEnvCache {
-    deps_map: all_deps_map,
-    str_bindings: visible_str_bindings,
-    cycle_set_str: cycle_set_str
-  }
-  BuildTypeEnvResult { env: unresolved_env, cache: type_env_cache, diagnostics: [], binding_forks: [] }
 }
 
 fn refresh_one_item_service_names(
@@ -16609,10 +16292,6 @@ fn value_name_binding(locals: Map<String, v1.compiler.infer_env.TypeBinding>, en
   }
 }
 
-fn build_global_bare_census(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, v1.compiler.infer_env.GlobalBareLookupState> {
-  build_symbol_index_census(modules: modules, source_indices: source_indices).global_bare
-}
-
 fn census_binding_is_variant_alias(binding: v1.compiler.infer_env.TypeBinding, name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   binding.resolved.connective == v1.std.core.Disj && v1.std.core.has_child_named(n: binding.resolved, name: name, source_indices: source_indices)
 }
@@ -16742,10 +16421,8 @@ fn bind_local_func_conformance(func_env: v1.compiler.infer_sigs.ResolvedFuncEnv,
     match map_get(func_env.local, name) {
       Present { value: sig } =>
         let generic_names = sig.params |> filter(p => param_is_generic_decl(p: p, source_indices: env.source_indices)) |> map(p => v1.std.core.param_node_name_at(n: p, source_indices: env.source_indices))
-        map_insert(acc, name, v1.compiler.infer_sigs.ResolvedFuncSig {
-        name: sig.name,
-        params: sig.params,
-        resolved_formals: v1.compiler.infer_sigs.DeclarationBoundFormals { formals: sig.params |> filter(p => !param_is_generic_decl(p: p, source_indices: env.source_indices)) |> map(p => {
+        map_insert(acc, name, with(sig, {
+          resolved_formals: v1.compiler.infer_sigs.DeclarationBoundFormals { formals: sig.params |> filter(p => !param_is_generic_decl(p: p, source_indices: env.source_indices)) |> map(p => {
           let declared_type = v1.compiler.infer_resolve.reference_with_declaration(n: v1.std.core.param_node_type_expr(n: p), env: env)
           v1.std.core.ResolvedFormal {
             parameter_identity: v1.std.core.param_node_name_at(n: p, source_indices: env.source_indices),
@@ -16755,11 +16432,8 @@ fn bind_local_func_conformance(func_env: v1.compiler.infer_sigs.ResolvedFuncEnv,
               inner: v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: declared_type, env: env, module_name: module_name)),
             substitution_basis: v1.compiler.infer_env.declaration_substitution_basis(n: declared_type, env: env, generic_names: generic_names)
           }
-        }) },
-        inferred: sig.inferred,
-        output_provenance: sig.output_provenance,
-        variant_provenance: sig.variant_provenance
-      })
+        }) }
+        }))
       Absent => acc
     }
   )
@@ -16767,22 +16441,7 @@ fn bind_local_func_conformance(func_env: v1.compiler.infer_sigs.ResolvedFuncEnv,
 }
 
 fn type_env_over_symbol_index(env: v1.compiler.infer_env.TypeEnv, symbol_index: v1.compiler.infer_env.SymbolIndex) -> v1.compiler.infer_env.TypeEnv {
-  v1.compiler.infer_env.TypeEnv { module_path: env.module_path,
-    bindings: env.bindings,
-    str_bindings: env.str_bindings,
-    ancestry_str_bindings: env.ancestry_str_bindings,
-    parents: env.parents,
-    recursive_types: env.recursive_types,
-    recursive_type_set: env.recursive_type_set,
-    inductive_fields: env.inductive_fields,
-    source_indices: env.source_indices,
-    intern_table: env.intern_table,
-    source_visible_names: env.source_visible_names, authored_import_names: env.authored_import_names,
-    symbol_index: symbol_index,
-    unit_variant_index: env.unit_variant_index,
-    unit_variant_index_observed: env.unit_variant_index_observed,
-    equality_by_target: env.equality_by_target
-  }
+  with(env, { symbol_index: symbol_index })
 }
 
 fn service_census_registry(env: v1.compiler.infer_env.TypeEnv) -> Map<String, List<v1.compiler.infer_service.OpEntry>> {
@@ -17080,15 +16739,7 @@ fn grounded_carrier_states(env: v1.compiler.infer_env.TypeEnv) -> List<GroundedC
 }
 
 fn grounded_node(n: v1.std.core.Node, occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, children: List<v1.std.core.Node>, body: v1.std.core.Node?, match_pattern: v1.std.core.MatchPattern?) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: children, connective: n.connective, params: n.params,
-    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  with(n, { occurrence_identity: occurrence_identity, children: children, body: body, match_pattern: match_pattern })
 }
 
 fn ground_unchanged(n: v1.std.core.Node) -> GroundOut {
@@ -18084,20 +17735,7 @@ fn nullary_block_sites(children: List<v1.std.core.Node>, scope: v1.compiler.infe
 }
 
 fn shadow_scope(scope: v1.compiler.infer_queries.InferScope, name: String) -> v1.compiler.infer_queries.InferScope {
-  v1.compiler.infer_queries.InferScope {
-    type_env: scope.type_env,
-    func_env: scope.func_env,
-    locals: scope.locals,
-    body_locals: map_insert(map: scope.body_locals, key: name, value: true),
-    match_bound_names: scope.match_bound_names,
-    module_name: scope.module_name,
-    service_registry: scope.service_registry,
-    item_registry: scope.item_registry,
-    lambda_param_provenance: scope.lambda_param_provenance,
-    caller_decl_name: scope.caller_decl_name,
-    in_flight_lambda_param_names: scope.in_flight_lambda_param_names,
-    enclosing_declared_type_param_names: scope.enclosing_declared_type_param_names
-  }
+  with(scope, { body_locals: map_insert(m: scope.body_locals, key: name, value: true) })
 }
 
 fn shadow_scope_all(scope: v1.compiler.infer_queries.InferScope, names: List<String>) -> v1.compiler.infer_queries.InferScope {
@@ -18736,23 +18374,14 @@ fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent
   )
   let reannotated_items = map(typed_items, item =>
     if item.is_self_recursive && item.body != none {
-      v1.std.core.Node {
+      with(item, {
         ident: Absent,
-        occurrence_identity: item.occurrence_identity, name: item.name, span: item.span, ident_span: item.ident_span,
-        children: item.children, params: item.params,
-        inferred: item.inferred, return_cardinality: item.return_cardinality,
-        uses: item.uses,
         body: Present { value: annotate_descent_evidence(
           body: item.body.value, fn_name: v1.std.core.authored_name_at(source_indices: source_indices, node: item), params: item.params,
           type_env: env, scope_locals: data_locals,
           func_env: updated_func_env
-        ) },
-        connective: item.connective, transport: item.transport,
-        properties: item.properties, type_annotation: item.type_annotation,
-        is_self_recursive: item.is_self_recursive,
-        has_non_tail_self_call: item.has_non_tail_self_call,
-        match_pattern: item.match_pattern, module_item_kind: item.module_item_kind, declaration_marker: item.declaration_marker, declaration: item.declaration, expr_data: item.expr_data
-      }
+        ) }
+      })
     } else { item }
   )
   let grounded = ground_kernel_views(items: reannotated_items, env: env, module_name: resolved_module_name)
@@ -18831,7 +18460,7 @@ fn resolve_env_bindings(env: v1.compiler.infer_env.TypeEnv, module_name: String,
     filter(env.bindings |> map_values, b => map_contains_key(local_names, v1.std.core.intern(table: env.intern_table, s: b.name).id)),
     b => b.name
   )
-  topo_resolve_types(remaining: remaining, env: env, module_name: module_name, diagnostics: [], local_names: local_names, deps_map: deps_map, fuel: remaining |> count)
+  topo_resolve_types(remaining: remaining, env: env, module_name: module_name, diagnostics: [], deps_map: deps_map)
 }
 
 fn topo_resolve_types(
@@ -18839,9 +18468,7 @@ fn topo_resolve_types(
     env: v1.compiler.infer_env.TypeEnv,
     module_name: String,
     diagnostics: List<v1.std.core.ErrorNode>,
-    local_names: Map<Int, Bool>,
-    deps_map: Map<String, List<String>>,
-    fuel: Int
+    deps_map: Map<String, List<String>>
 ) -> EnvResolveResult {
   if remaining |> count == 0 {
     return EnvResolveResult { env: env, diagnostics: diagnostics }
@@ -18856,27 +18483,8 @@ fn topo_resolve_types(
     }
   )
 
-  if ready |> count == 0 {
-    let stuck_accum = fold(remaining, init: BindingsAccum { bindings: env.bindings, str_bindings: env.str_bindings, unit_variant_index: env.unit_variant_index, diagnostics: [] }, f: (acc, name) =>
-      let ident = v1.std.core.intern(table: env.intern_table, s: name).id
-      match map_get(env.bindings, ident) {
-        Present { value: binding } =>
-          let pre = binding.resolved
-          let result = v1.compiler.infer_resolve.resolve_node_bounded(n: pre, env: env, module_name: module_name, depth: 0, masked: true, binders: pre.params)
-          let resolved = v1.compiler.infer_resolve.preserve_nominal_brand_on_resolve(
-            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
-          let updated_binding = v1.compiler.infer_env.TypeBinding { name: name, resolved: resolved, provenance: std.induction.SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
-          bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
-        Absent => acc
-      }
-    )
-    return EnvResolveResult {
-      env: v1.compiler.infer_env.TypeEnv { module_path: env.module_path, bindings: stuck_accum.bindings, str_bindings: stuck_accum.str_bindings, ancestry_str_bindings: env.ancestry_str_bindings, parents: env.parents, recursive_types: env.recursive_types, recursive_type_set: env.recursive_type_set, inductive_fields: env.inductive_fields, source_indices: env.source_indices, intern_table: env.intern_table, source_visible_names: env.source_visible_names, authored_import_names: env.authored_import_names, symbol_index: env.symbol_index, unit_variant_index: stuck_accum.unit_variant_index, unit_variant_index_observed: env.unit_variant_index_observed, equality_by_target: env.equality_by_target },
-      diagnostics: concat(diagnostics, stuck_accum.diagnostics)
-    }
-  }
-
-  let ready_accum = fold(ready, init: BindingsAccum { bindings: env.bindings, str_bindings: env.str_bindings, unit_variant_index: env.unit_variant_index, diagnostics: [] }, f: (acc, name) =>
+  let batch = if (ready |> count) == 0 { remaining } else { ready }
+  let resolved_batch = fold(batch, init: BindingsAccum { bindings: env.bindings, str_bindings: env.str_bindings, unit_variant_index: env.unit_variant_index, diagnostics: [] }, f: (acc, name) =>
     let ident = v1.std.core.intern(table: env.intern_table, s: name).id
     match map_get(env.bindings, ident) {
       Present { value: binding } =>
@@ -18889,19 +18497,24 @@ fn topo_resolve_types(
       Absent => acc
     }
   )
-
-  let ready_set = fold(ready, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
-  let next_remaining = filter(remaining, name => v1.compiler.infer_types.emit_map_has(m: ready_set, key: name) == false)
-
-  topo_resolve_types(
-    remaining: next_remaining,
-    env: v1.compiler.infer_env.TypeEnv { module_path: env.module_path, bindings: ready_accum.bindings, str_bindings: ready_accum.str_bindings, ancestry_str_bindings: env.ancestry_str_bindings, parents: env.parents, recursive_types: env.recursive_types, recursive_type_set: env.recursive_type_set, inductive_fields: env.inductive_fields, source_indices: env.source_indices, intern_table: env.intern_table, source_visible_names: env.source_visible_names, authored_import_names: env.authored_import_names, symbol_index: env.symbol_index, unit_variant_index: ready_accum.unit_variant_index, unit_variant_index_observed: env.unit_variant_index_observed, equality_by_target: env.equality_by_target },
-    module_name: module_name,
-    diagnostics: concat(diagnostics, ready_accum.diagnostics),
-    local_names: local_names,
-    deps_map: deps_map,
-    fuel: fuel - 1
-  )
+  let updated = with(env, {
+    bindings: resolved_batch.bindings,
+    str_bindings: resolved_batch.str_bindings,
+    unit_variant_index: resolved_batch.unit_variant_index
+  })
+  let reported = concat(diagnostics, resolved_batch.diagnostics)
+  if (batch |> count) == (remaining |> count) {
+    EnvResolveResult { env: updated, diagnostics: reported }
+  } else {
+    let done = fold(batch, init: empty_set(), f: (acc, name) => set_insert(acc, name))
+    topo_resolve_types(
+      remaining: filter(remaining, name => !set_contains(done, name)),
+      env: updated,
+      module_name: module_name,
+      diagnostics: reported,
+      deps_map: deps_map
+    )
+  }
 }
 
 fn missing_parent_env_diagnostics(resolved: v1.compiler.resolve.ResolvedModule, module_index: Map<String, v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
@@ -19247,32 +18860,9 @@ fn rewire_type_env_parent_links(modules: List<v1.compiler.infer_items.TypedModul
     )
     let rewired_parents = concat(import_parents, [shared_kernel])
     let rewired_index = v1.compiler.infer_env.build_unit_variant_index(str_bindings: m.type_env.str_bindings, parents: rewired_parents, source_indices: m.type_env.source_indices)
-    v1.compiler.infer_items.TypedModule {
-      progress: m.progress,
-      module: m.module,
-      items: m.items,
-      type_env: v1.compiler.infer_env.TypeEnv { module_path: m.type_env.module_path,
-        bindings: m.type_env.bindings,
-        str_bindings: m.type_env.str_bindings,
-        ancestry_str_bindings: m.type_env.ancestry_str_bindings,
-        parents: rewired_parents,
-        recursive_types: m.type_env.recursive_types,
-        recursive_type_set: m.type_env.recursive_type_set,
-        inductive_fields: m.type_env.inductive_fields,
-        source_indices: m.type_env.source_indices,
-        intern_table: m.type_env.intern_table,
-        source_visible_names: m.type_env.source_visible_names, authored_import_names: m.type_env.authored_import_names,
-        symbol_index: m.type_env.symbol_index,
-        unit_variant_index: rewired_index,
-        unit_variant_index_observed: true,
-        equality_by_target: m.type_env.equality_by_target
-      },
-      type_env_cache: m.type_env_cache,
-      interface: m.interface,
-      func_env: m.func_env,
-      item_registry: m.item_registry,
-      occurrence_transport: m.occurrence_transport,
-    }
+    with(m, {
+      type_env: with(m.type_env, { parents: rewired_parents, unit_variant_index: rewired_index, unit_variant_index_observed: true })
+    })
   )
 }
 
@@ -19289,17 +18879,9 @@ fn rewire_func_env_parent_links(modules: List<v1.compiler.infer_items.TypedModul
         Absent => []
       }
     ))
-    v1.compiler.infer_items.TypedModule {
-      progress: m.progress,
-      module: m.module,
-      items: m.items,
-      type_env: m.type_env,
-      type_env_cache: m.type_env_cache,
-      interface: m.interface,
-      func_env: v1.compiler.infer_sigs.ResolvedFuncEnv { name: m.func_env.name, local: m.func_env.local, parents: v1.compiler.infer_sigs.flatten_parent_envs(direct_parents: parents) },
-      item_registry: m.item_registry,
-      occurrence_transport: m.occurrence_transport,
-    }
+    with(m, {
+      func_env: v1.compiler.infer_sigs.ResolvedFuncEnv { name: m.func_env.name, local: m.func_env.local, parents: v1.compiler.infer_sigs.flatten_parent_envs(direct_parents: parents) }
+    })
   )
 }
 

@@ -1,0 +1,60 @@
+module test.claim.serving.kept_conversations_witness
+
+
+fn option(conversations: std.nat.Nat, gibibytes: std.nat.Nat, rereading: std.nat.Nat) -> gunbc.serving.kept_conversations.Replayed {
+  gunbc.serving.kept_conversations.replayed(conversations: conversations, gibibytes: gibibytes, rereading: rereading)
+}
+
+fn picks(larger: std.types.List<gunbc.serving.kept_conversations.Replayed>) -> std.nat.Nat {
+  gunbc.serving.kept_conversations.chosen(replay: gunbc.serving.kept_conversations.KeptReplay { read_from: "a fixture" as std.types.NonEmptyStr, days: 2, before: option(conversations: 4, gibibytes: 8, rereading: 10000), larger: larger }).conversations
+}
+
+test fn a_larger_store_is_taken_only_when_it_saves_enough_rereading() -> Bool {
+  picks(larger: [option(conversations: 8, gibibytes: 12, rereading: 8200)]) == 8
+    && picks(larger: [option(conversations: 8, gibibytes: 12, rereading: 8201)]) == 4
+    && picks(larger: [option(conversations: 8, gibibytes: 12, rereading: 12000)]) == 4
+    && picks(larger: []) == 4
+}
+
+test fn a_step_that_saves_too_little_does_not_hide_a_later_one_that_saves_enough() -> Bool {
+  picks(larger: [option(conversations: 6, gibibytes: 12, rereading: 9000), option(conversations: 8, gibibytes: 16, rereading: 3000), option(conversations: 12, gibibytes: 24, rereading: 2500)]) == 8
+    && picks(larger: [option(conversations: 6, gibibytes: 12, rereading: 9000), option(conversations: 8, gibibytes: 16, rereading: 8000)]) == 8
+}
+
+test fn each_machine_gets_the_memory_its_replay_chooses() -> Bool {
+  let words = fn(d) { gunbc.instruments.compute_benchmark_run.kept_words(b: gunbc.instruments.compute_benchmark_run.deployment_bench(d: d, facts: gunbc.serving.serving_layout.fleet_facts)) }
+  let given = fn(mebibytes) { ["--conversation-cache-mib", mebibytes, "--conversation-cache-slots", "8"] }
+  words(gunbc.serving.serving_deployment.cards_e2d4b7) == given("16384") && words(gunbc.serving.serving_deployment.cards_ba61f9) == given("16384")
+    && map(filter(gunbc.instruments.compute_benchmark_run.running_deployments, r => starts_with(s: r.name, prefix: "dan-") && r.name != "dan-2"), r => gunbc.instruments.compute_benchmark_run.kept_words(b: r.bench)) == [given("12288"), given("12288")]
+}
+
+test fn a_trial_engine_declares_the_store_its_launch_copies() -> Bool {
+  let usual = gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.cards_e2d4b7, facts: gunbc.serving.serving_layout.fleet_facts)
+  let trial = gunbc.instruments.compute_benchmark_run.trial_bench(instead_of: gunbc.serving.serving_deployment.cards_e2d4b7, setup: gunbc.serving.compute_benchmark_coverage.ken_no_drafts, changes: ["--mtp=absent"])
+  gunbc.instruments.compute_benchmark_run.kept_words(b: trial) == gunbc.instruments.compute_benchmark_run.kept_words(b: usual) && count(gunbc.instruments.compute_benchmark_run.kept_words(b: trial)) == 4
+}
+
+test fn the_running_router_must_keep_as_many_as_its_row_says() -> Bool {
+  let b = gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.cards_e2d4b7, facts: gunbc.serving.serving_layout.fleet_facts)
+  gunbc.instruments.compute_benchmark_run.live_words(change: ["in", "1", "8"]) == ["serving", "1", "8"]
+    && gunbc.instruments.compute_benchmark_run.live_wanted(served: true, limits: gunbc.instruments.compute_benchmark_run.kept_limit(b: b, requests: 1)) == ["serving", "1", "8"]
+    && gunbc.instruments.compute_benchmark_run.live_words(change: ["out"]) == ["resting"]
+}
+
+test fn the_router_keeps_what_the_engine_is_given_to_keep() -> Bool {
+  let d = gunbc.serving.serving_deployment.cards_e2d4b7
+  let b = gunbc.instruments.compute_benchmark_run.deployment_bench(d: d, facts: gunbc.serving.serving_layout.fleet_facts)
+  let kept = to_string(gunbc.serving.serving_deployment.conversations_kept(d: d))
+  gunbc.instruments.compute_benchmark_run.kept_limit(b: b, requests: 1) == ["1", kept] && gunbc.instruments.compute_benchmark_run.kept_words(b: b).skip(n: 3) == [kept]
+}
+
+fn answers(seen: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  step => gunbc.instruments.compute_benchmark_run.Done { output: if step.payload == gunbc.serving.benchmark_engine.read_kept { seen } else { "" } }
+}
+
+test fn an_engine_that_keeps_another_store_than_declared_is_refused() -> Bool {
+  let b = gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.cards_e2d4b7, facts: gunbc.serving.serving_layout.fleet_facts)
+  let holds = fn(seen) { match gunbc.instruments.compute_benchmark_run.keeps_as_declared(act: answers(seen: seen), b: b) { gunbc.instruments.compute_benchmark_run.Done { output: _ } => true, gunbc.instruments.compute_benchmark_run.Stopped { step: _, reason: _ } => false } }
+  let declared = join(gunbc.instruments.compute_benchmark_run.kept_words(b: b), " ")
+  holds(concat(declared, "\n")) && !holds("--conversation-cache-mib 12288 --conversation-cache-slots 6\n") && !holds("--conversation-cache-mib unset --conversation-cache-slots unset\n") && !holds("")
+}

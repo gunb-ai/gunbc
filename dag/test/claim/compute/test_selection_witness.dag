@@ -1,7 +1,7 @@
 module test.claim.compute.test_selection_witness
 
 
-data cassette_text: String = "module test.claim.cassette_partition_witness\n\nimport std.types { Bool }\n\ntest fn collins_uses_three_columns_without_exceeding_declared_print_envelopes() -> Bool { true }\ntest fn jade_uses_the_same_allocator_and_larger_brim_recomputes_collins() -> Bool { true }\ntest fn altra_keeps_equal_four_cells_and_unknown_board_refuses() -> Bool { true }\nfn helper() -> Bool { true }\ntest fn unequal_edge_capacity_can_fit_when_uniform_cells_cannot() -> Bool { true }\n// test fn commented_out() -> Bool { false }\ntest fn rounding_conserves_span_and_unused_joint_does_not_prevent_single_piece() -> Bool { true }\ntest fn invalid_input_and_submicrometre_only_split_are_refused() -> Bool { true }\n"
+data cassette_text: String = "module test.claim.cassette_partition_witness\n\nimport std.types { Bool }\n\ntest fn collins_uses_three_columns_without_exceeding_declared_print_envelopes() -> Bool { true }\ntest fn jade_uses_the_same_allocator_and_larger_brim_recomputes_collins() -> Bool { true }\ntest fn altra_keeps_equal_four_cells_and_unknown_board_refuses() -> Bool { true }\nfn helper() -> Bool { true }\ntest fn unequal_edge_capacity_can_fit_when_uniform_cells_cannot() -> Bool { true }\ndata quoted: String = \"test fn quoted_out() -> Bool\"\ntest fn rounding_conserves_span_and_unused_joint_does_not_prevent_single_piece() -> Bool { true }\ntest fn invalid_input_and_submicrometre_only_split_are_refused() -> Bool { true }\n"
 
 data cassette_functions: std.types.List<String> = [
   "collins_uses_three_columns_without_exceeding_declared_print_envelopes",
@@ -25,7 +25,7 @@ data tree: std.types.List<TreeFile> = [
   TreeFile { path: "dag/test/claim/helpers/shared_values.dag", content: "module test.claim.helpers.shared_values\nfn value() -> Bool { true }\n" },
   TreeFile { path: "dag/test/claim/long/slow_witness.dag", content: "module test.claim.long.slow_witness\ntest fn slow_one() -> Bool { true }\ntest fn slow_two() -> Bool { true }\n" },
   TreeFile { path: "dag/test/claim/moved/stray_witness.dag", content: "module test.claim.elsewhere.stray_witness\ntest fn stray() -> Bool { true }\n" },
-  TreeFile { path: "dag/test/claim/notes.dag", content: "data no_module_line: Bool = true\n" },
+  TreeFile { path: "dag/test/claim/torn/torn_witness.dag", content: "module test.claim.torn.torn_witness\ntest fn torn( -> Bool { true }\n" },
   TreeFile { path: "dag/test/claim/solo.dag", content: "module test.claim.solo\ntest fn solo() -> Bool { true }\n" },
   TreeFile { path: "dag/gunbc/compute/test_selection.dag", content: "module gunbc.compute.test_selection\n" },
 ]
@@ -34,12 +34,26 @@ fn tree_paths() -> std.types.List<String> {
   concat(map(tree, f => f.path), ["README.md"])
 }
 
+fn claim_file(path: String, content: String) -> gunbc.compute.test_selection.ClaimFile {
+  gunbc.compute.test_selection.ClaimFile { path: path, heads: v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: path, source: content) }
+}
+
+fn marked_in(content: String) -> std.module_heads.MarkedTests { std.module_heads.marked_tests(heads: claim_file(path: "dag/test/claim/m.dag", content: content).heads) }
+
+fn tests_in(content: String) -> std.types.List<String>? {
+  match marked_in(content: content) { std.module_heads.AllMarkedTests { names } => std.optional.Present { value: names }  _ => none }
+}
+
+fn reads_no_test(content: String) -> Bool {
+  match tests_in(content: content) { std.optional.Present { value } => count(value) == 0  std.optional.Absent => false }
+}
+
 fn selection_of(operand: String) -> gunbc.compute.test_selection.TestSelection? {
   match gunbc.compute.test_selection.admit_claim_pattern(operand: operand) {
     gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: _ } => none
     gunbc.compute.test_selection.ClaimPatternAdmitted { pattern } => {
       let wanted = gunbc.compute.test_selection.claim_candidate_paths(pattern: pattern, paths: tree_paths())
-      let read = flat_map(tree, f => if any(wanted, w => w == f.path) { [gunbc.compute.test_selection.classify_claim_candidate(path: f.path, content: f.content)] } else { [] })
+      let read = flat_map(tree, f => if any(wanted, w => w == f.path) { [gunbc.compute.test_selection.classify_claim_candidate(file: claim_file(path: f.path, content: f.content))] } else { [] })
       std.optional.Present { value: gunbc.compute.test_selection.select_test_claims(pattern: pattern, paths: tree_paths(), candidates: read) }
     }
   }
@@ -142,8 +156,7 @@ test fn a_module_off_its_storage_path_refuses_and_a_moduleless_file_is_no_module
     _ => false
   })
     && std.algebra.string_contains(s: test.claim.compute.test_selection_witness.refusal_text(operand: "//test/claim/..."), pattern: "off-storage-path: dag/test/claim/moved/stray_witness.dag declares module test.claim.elsewhere.stray_witness, which the layout stores at dag/test/claim/elsewhere/stray_witness.dag")
-    && (match gunbc.compute.test_selection.classify_claim_candidate(path: "dag/test/claim/notes.dag", content: "data no_module_line: Bool = true\n") { gunbc.compute.test_selection.CandidateNotAModule { path: _ } => true  _ => false })
-    && match gunbc.compute.test_selection.module_path_of(content: "import std.types { Bool }\n") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && tests_in(content: "data no_module_line: Bool = true\n") == std.optional.Absent
 }
 
 test fn the_remote_test_verb_refuses_the_storage_spelling_before_any_effect() -> Bool {
@@ -245,20 +258,34 @@ test fn joined_selections_keep_what_was_found_and_name_what_was_not() -> Bool {
 }
 
 test fn every_marked_declaration_is_found_whatever_its_spacing() -> Bool {
-  gunbc.compute.test_selection.test_declaration_names(content: "module m\ntest  fn second() -> Bool \{ true \}\n\ttest\tfn tabbed () -> Bool \{ true \}\nfn a() -> Bool \{ true \} test fn after_brace() -> Bool \{ true \}\ntest  data row : Bool = true\nfn test_fn() -> Bool \{ true \}\n")
-    == ["second", "tabbed", "after_brace", "row"]
+  tests_in(content: "module m\ntest  fn second() -> Bool \{ true \}\n\ttest\tfn tabbed () -> Bool \{ true \}\nfn a() -> Bool \{ true \} test fn after_brace() -> Bool \{ true \}\ntest  data row : Bool = true\ntest fn apart<T>(x: T) -> Bool \{ true \}\nfn test_fn() -> Bool \{ true \}\ndata n: Int = 1test fn third() -> Bool \{ false \}\n")
+    == std.optional.Present { value: ["second", "tabbed", "after_brace", "row", "apart", "third"] }
+    && tests_in(content: "module m\nfn banner() -> String \{ \"\{(\"a\\\"b\")\}\" \}\ntest fn second() -> Bool \{ false \}\ntest  data all : Bool = true\n") == std.optional.Present { value: ["second", "all"] }
+    && tests_in(content: "module m\ndata n: Int = 1test fn third() -> Bool \{ false \}\n") == std.optional.Present { value: ["third"] }
+    && reads_no_test(content: "module test.claim.a_test\n\nfn helper() -> Bool \{ true \}\n")
 }
 
 test fn quoted_or_commented_markers_are_not_declarations() -> Bool {
-  gunbc.compute.test_selection.test_declaration_names(content: "data a: String = \" test fn quoted() \"\n// test fn noted()\ndata b: String = \"open\ntest fn inside()\nclosed\"\ntest fn real() -> Bool \{ true \}\n") == ["real"]
+  tests_in(content: "module m\ndata a: String = \" test fn quoted() \"\n// test fn noted()\ndata b: String = \"open\ntest fn inside()\nclosed\"\ntest fn real() -> Bool \{ true \}\n") == std.optional.Present { value: ["real"] }
 }
 
 test fn a_string_that_ends_in_the_word_test_names_no_test() -> Bool {
-  gunbc.compute.test_selection.names_in_text(content: "module m\nfn missing() -> List<String> \{ [\"a test\"] \}\n\nfn state() -> Bool \{ true \}\ntest\n  fn real(x: Int) -> Bool \{ true \}\n\ttest\tfn typed<T>() -> Bool \{ true \}\n") == ["real", "typed"]
+  tests_in(content: "module m\nfn missing() -> List<String> \{ [\"a test\"] \}\n\nfn state() -> Bool \{ true \}\ntest fn real(x: Int) -> Bool \{ true \}\n\ttest\tfn typed<T>() -> Bool \{ true \}\n") == std.optional.Present { value: ["real", "typed"] }
 }
 
-test fn the_text_names_every_test_even_one_the_line_reader_misses() -> Bool {
-  gunbc.compute.test_selection.names_in_text(content: "module m\nfn banner() -> String \{ \"\{(\"a\\\"b\")\}\" \}\ntest fn second() -> Bool \{ false \}\ntest  data all : Bool = true\n") == ["second", "all"]
-    && gunbc.compute.test_selection.names_in_text(content: "module m\ndata n: Int = 1test fn third() -> Bool \{ false \}\n") == ["third"]
-    && gunbc.compute.test_selection.names_in_text(content: "module test.claim.a_test\n\nfn helper() -> Bool \{ true \}\n") == []
+test fn a_test_the_broken_file_hides_is_never_read_as_no_test() -> Bool {
+  let file = claim_file(path: "dag/test/claim/solo.dag", content: "module test.claim.solo\ndata n: Int = 1 test fn hidden() -> Bool \{ false \}\nfn broken() -> Bool \{ let = true \}\n")
+  match gunbc.compute.test_selection.classify_claim_candidate(file: file) {
+      gunbc.compute.test_selection.CandidateUnparsed { path, cause } => path == "dag/test/claim/solo.dag" && text_starts_with(text: cause, prefix: "dag/test/claim/solo.dag:3:")
+      _ => false
+    }
+    && reads_no_test(content: "module m\ndata n: Int = 1\nfn broken() -> Bool \{ true \}\n")
+}
+
+test fn a_file_that_does_not_parse_refuses_its_own_label_and_says_where() -> Bool {
+  let refused = refusal_text(operand: "//test/claim/torn/torn_witness:all")
+  text_starts_with(text: refused, prefix: "unreadable-file: //test/claim/torn/torn_witness:all reaches a file whose tests cannot be read: dag/test/claim/torn/torn_witness.dag:2:")
+    && match marked_in(content: "module m\ntest fn whole() -> Bool \{ true \}\ntest fn bad_body() -> Bool \{ true + \}\n") { std.module_heads.SomeMarkedTests { names, cause } => names == ["whole", "bad_body"] && text_starts_with(text: cause, prefix: "dag/test/claim/m.dag:3:")  _ => false }
+    && selected(operand: "//test/claim/solo:all") == ["test.claim.solo:solo"]
+    && joined(selections: flat_map(["//test/claim/torn/torn_witness:all", "//test/claim/solo:all"], operand => match selection_of(operand: operand) { std.optional.Present { value } => [value]  std.optional.Absent => [] })) == ["dag/test/claim/solo.dag", "//test/claim/torn/torn_witness:all"]
 }
