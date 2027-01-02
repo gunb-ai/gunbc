@@ -141,14 +141,15 @@ test fn a_candidate_naming_an_object_the_head_does_not_hold_is_refused_and_mints
     std.checked_paths.CheckedPathRefused { text: _, cause: _ } => false
     std.checked_paths.CheckedPathAdmitted { path: checked } => {
     let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker", path: checked)
+    let own_writer = test.claim.std.checkpointed_workspace_finalize_witness.ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1)
     let fence_wire = std.fabric_storage.fabric_object_ref_wire(object: std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.WorkspaceFence {
-      writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+      writer: own_writer,
       parent: none,
     }))) as String
     let wrong = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: fence_wire)
     match std.checkpointed_workspace.workspace_finalize_plan(
       invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
-      writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+      writer: own_writer,
       head: (std.optional.Present { value: stored }),
       ending: std.checkpointed_workspace.InvocationEndingEstablished,
       existing_receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
@@ -407,9 +408,11 @@ test fn an_unobserved_or_running_invocation_mints_no_finalization_plan() -> Bool
     std.checked_paths.CheckedPathAdmitted { path: checked } => {
     let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker", path: checked)
     let candidate = ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker", path: checked))
+    let own_invocation = test.claim.std.checkpointed_workspace_finalize_witness.ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a")
+    let own_writer = test.claim.std.checkpointed_workspace_finalize_witness.ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1)
     let unestablished = match std.checkpointed_workspace.workspace_finalize_plan(
-      invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
-      writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+      invocation: own_invocation,
+      writer: own_writer,
       head: (std.optional.Present { value: stored }),
       ending: std.checkpointed_workspace.InvocationEndingUnestablished,
       existing_receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
@@ -426,8 +429,8 @@ test fn an_unobserved_or_running_invocation_mints_no_finalization_plan() -> Bool
       std.checkpointed_workspace.WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
     }
     let running = match std.checkpointed_workspace.workspace_finalize_plan(
-      invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
-      writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
+      invocation: own_invocation,
+      writer: own_writer,
       head: (std.optional.Present { value: stored }),
       ending: std.checkpointed_workspace.InvocationEndingRunning,
       existing_receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
@@ -500,11 +503,12 @@ test fn a_well_formed_receipt_from_another_workspace_never_ends_this_invocation(
     std.checked_paths.CheckedPathAdmitted { path: checked } => {
     let stored = ws_committed(subject: "stage-0-run-1", slot: "checkpoint-worker", path: checked)
     let recovered = std.checkpointed_workspace.WorkspaceRecovered { stored: stored }
+    let own_invocation = test.claim.std.checkpointed_workspace_finalize_witness.ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a")
     let foreign_receipt = std.checkpointed_workspace.FinalizeReceiptPresent {
       candidate: ws_candidate(subject: "stage-9-run-9", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker", path: checked)),
     }
     let mis = match std.checkpointed_workspace.workspace_invocation_standing(
-      invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+      invocation: own_invocation,
       recovery: recovered,
       receipt: foreign_receipt,
       ending: std.checkpointed_workspace.InvocationEndingEstablished
@@ -522,7 +526,7 @@ test fn a_well_formed_receipt_from_another_workspace_never_ends_this_invocation(
       candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: ws_committed_wire(subject: "stage-0-run-1", slot: "checkpoint-worker", path: checked)),
     }
     let pos = match std.checkpointed_workspace.workspace_invocation_standing(
-      invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
+      invocation: own_invocation,
       recovery: recovered,
       receipt: own_receipt,
       ending: std.checkpointed_workspace.InvocationEndingEstablished
