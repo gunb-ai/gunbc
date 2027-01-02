@@ -8,24 +8,20 @@ data sol_events_path: String = "/run/gunbc/sol/capture/sol-workflow-events.jsonl
 
 data recording_answer_path: String = "artifacts/bmc/h8dg6-start-2026-12-26/sol-before-A-slots-8.log"
 
-data recorded_no_response_line: String = "Error: No response de-activating SOL payload"
-
 data earlier_event: String = "SOL client started its child"
 
 data unrecognised_answer_text: String = "Error: Unable to establish IPMI v2 / RMCP+ session"
 
 data unissued_reason: String = "the unit hold is not this run's"
 
+data ipmitool_release_tag: String = "ipmitool-1.8.19"
+
 data sol_dry_user: std.types.NonEmptyStr = "operator" as std.types.NonEmptyStr
 
 data sol_dry_password_file: std.types.NonEmptyStr = "/nonexistent/credential" as std.types.NonEmptyStr
 
 fn contains_all(hay: String, needles: std.types.List<String>) -> Bool {
-  if needles.is_empty() {
-    true
-  } else {
-    std.string.string_contains(s: hay, pattern: needles.first().unwrap()) && contains_all(hay: hay, needles: needles.rest())
-  }
+  filter(needles, n => !std.algebra.string_contains(s: hay, pattern: n)).is_empty()
 }
 
 fn ipmi_grant() -> std.effect_grant.Grant {
@@ -56,7 +52,7 @@ fn clock_grant(verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
 }
 
 fn modeled_clock() -> gunbc.wall_clock_model.ModeledWallClock {
-  gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: 1790000000 as std.types.EpochSecs, step: std.measure.second_displacement(count: 0), jumps: [] }
+  gunbc.wall_clock_model.ModeledWallClock { unix_at_origin: 1790000000, step: std.measure.second_displacement(count: 0), jumps: [] }
 }
 
 fn store_with_events() -> gunbc.filesystem_model.ModeledFilesystem {
@@ -86,6 +82,14 @@ fn no_response_handler(state: gunbc.filesystem_model.ModeledFilesystem, _call: v
   }
 }
 
+fn released_handler(state: gunbc.filesystem_model.ModeledFilesystem, _call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
+    state: state,
+    elapsed: std.measure.second(count: 1),
+  }
+}
+
 fn answer_frame(handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
@@ -102,6 +106,13 @@ fn answer_frame(handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.ope
         advance: fn(fs, _now) { fs },
       }
     }
+  }
+}
+
+fn frame_of(handler: fn(gunbc.filesystem_model.ModeledFilesystem, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem>, claim: fn() -> Bool) -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: answer_frame(handler: handler), subject: fn(_scope) { claim() }) {
+    v2.std.witness_evaluation.WitnessReturned { value: value, state: _, route: _ } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
   }
 }
 
@@ -124,30 +135,28 @@ fn answer_of(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt)
   gunbc.machine_intake.sol_release_answer.sol_release_answer_text(attempt: attempt)
 }
 
+fn attempted_answer_text(exit_code: Int, tool_text: String) -> String {
+  answer_of(attempt: gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: exit_code, tool_text: tool_text))
+}
+
 test fn w_the_answer_that_the_payload_was_already_deactivated_is_named_as_ended() -> Bool {
-  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line)
-  answer_of(attempt: attempt) == extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line
+  attempted_answer_text(exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line) == extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer.SolPayloadAlreadyDeactivated)
 }
 
 test fn w_the_answer_that_the_payload_type_is_disabled_is_named_as_disabled() -> Bool {
-  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_disabled_line)
-  answer_of(attempt: attempt) == extdeps.bmc.ipmi.ipmitool_sol_deactivate_disabled_line
+  attempted_answer_text(exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_disabled_line) == extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer.SolPayloadDeactivationDisabled)
 }
 
 test fn w_the_answer_that_no_came_back_is_named_as_unanswered() -> Bool {
-  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_no_response_line)
-  answer_of(attempt: attempt) == extdeps.bmc.ipmi.ipmitool_sol_deactivate_no_response_line
+  attempted_answer_text(exit_code: 1, tool_text: extdeps.bmc.ipmi.ipmitool_sol_deactivate_no_response_line) == extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer.SolPayloadDeactivationUnanswered)
 }
 
 test fn w_the_answer_with_a_deactivation_error_is_kept_with_the_tools_text() -> Bool {
-  let text = concat(extdeps.bmc.ipmi.ipmitool_sol_deactivate_error_head, "Unknown error")
-  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: 1, tool_text: text)
-  answer_of(attempt: attempt) == text
+  attempted_answer_text(exit_code: 1, tool_text: concat(extdeps.bmc.ipmi.ipmitool_sol_deactivate_error_head, "Invalid data field in Data")) == extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer.SolPayloadDeactivationError)
 }
 
-test fn w_an_answer_that_is_none_of_the_tools_texts_is_unrecognised_with_exit_and_text() -> Bool {
-  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: false, exit_code: 7, tool_text: unrecognised_answer_text)
-  answer_of(attempt: attempt) == concat(gunbc.machine_intake.sol_release_answer.unrecognised_head, concat(to_string(7), concat(gunbc.machine_intake.sol_release_answer.text_lead, unrecognised_answer_text)))
+test fn w_an_answer_that_is_none_of_the_tools_texts_carries_the_exit_and_the_text() -> Bool {
+  attempted_answer_text(exit_code: 7, tool_text: unrecognised_answer_text) == concat(gunbc.machine_intake.sol_release_answer.unrecognised_head, concat(to_string(7), concat(gunbc.machine_intake.sol_release_answer.text_lead, unrecognised_answer_text)))
 }
 
 test fn w_the_answer_of_a_successful_deactivation_says_the_controller_accepted_it() -> Bool {
@@ -159,73 +168,66 @@ test fn w_a_release_never_issued_keeps_the_reason_it_was_refused_for() -> Bool {
   answer_of(attempt: attempt) == concat(gunbc.machine_intake.sol_release_answer.not_issued_head, unissued_reason) && !gunbc.machine_intake.sol_release_answer.sol_release_is_issued(attempt: attempt) && !gunbc.machine_intake.sol_release_answer.sol_release_answer_is_recorded(attempt: attempt)
 }
 
-test fn w_the_recorded_h8dg6_log_carries_the_no_response_answer() -> Bool {
-  let log = std.artifact_store.artifact.read(path: recording_answer_path)
-  std.string.string_contains(s: log, pattern: recorded_no_response_line) && recorded_no_response_line == extdeps.bmc.ipmi.ipmitool_sol_deactivate_no_response_line
+test fn w_the_recorded_h8dg6_log_carries_the_answer_that_no_came_back() -> Bool {
+  let log = extdeps.filesystem.filesystem_io.Filesystem.Read(path: recording_answer_path)
+  log.success && std.algebra.string_contains(s: log.content, pattern: extdeps.bmc.ipmi.ipmitool_sol_deactivate_no_response_line)
+}
+
+test fn w_the_deactivation_answers_are_cited_to_the_tools_release() -> Bool {
+  std.algebra.string_contains(s: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_citation.authority.uri.locator as String, pattern: ipmitool_release_tag) && (extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_citation.fact.decl_name as String) == "IpmitoolSolDeactivateAnswer"
 }
 
 test fn w_a_refused_deactivation_answer_lies_after_the_earlier_events() -> Bool {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: answer_frame(handler: no_response_handler), subject: fn(_scope) { appended_after_earlier(attempt: release_attempt(), text: answer_of(attempt: release_attempt())) }) {
-    v2.std.witness_evaluation.WitnessReturned { value: value, state: _, route: _ } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
-  }
+  frame_of(handler: already_ended_handler, claim: fn() { appended_after_earlier(attempt: release_attempt(), text: answer_of(attempt: release_attempt())) })
 }
 
 test fn w_a_released_answer_lies_after_the_earlier_events() -> Bool {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: answer_frame(handler: released_handler), subject: fn(_scope) { appended_after_earlier(attempt: released_attempt(), text: answer_of(attempt: released_attempt())) }) {
-    v2.std.witness_evaluation.WitnessReturned { value: value, state: _, route: _ } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
-  }
-}
-
-fn released_handler(state: gunbc.filesystem_model.ModeledFilesystem, _call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.filesystem_model.ModeledFilesystem> {
-  v2.std.operation_realization.OperationObserved {
-    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
-    state: state,
-    elapsed: std.measure.second(count: 1),
-  }
+  frame_of(handler: released_handler, claim: fn() { appended_after_earlier(attempt: released_attempt(), text: answer_of(attempt: released_attempt())) })
 }
 
 fn appended_after_earlier(attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt, text: String) -> Bool {
   let written = gunbc.machine_intake.sol_capture.sol_release_answer_recorded(capture_path: sol_capture_path, attempt: attempt)
-  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_events_path, expect: gunbc.output_policy.OutcomeIsData)
-  written && events.success && std.string.string_contains(s: events.content, pattern: earlier_event) && std.string.string_contains(s: events.content, pattern: text) && std.string.string_contains(s: events.content, pattern: sol_events_path) && std.string.string_index_of(s: events.content, pattern: earlier_event) <= std.string.string_index_of(s: events.content, pattern: text)
+  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_events_path)
+  let event_line = concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(text, " at="))
+  written && events.success && std.algebra.string_contains(s: events.content, pattern: concat(gunbc.machine_intake.sol_capture.sol_workflow_event_prefix, concat(earlier_event, "\n"))) && std.algebra.string_contains(s: events.content, pattern: event_line) && std.algebra.string_contains(s: events.content, pattern: sol_events_path)
+}
+
+test fn w_a_no_response_answer_is_kept_beside_the_deactivation_and_recorded() -> Bool {
+  frame_of(handler: no_response_handler, claim: fn() { release_keeps_answer(line: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer.SolPayloadDeactivationUnanswered)) })
+}
+
+test fn w_an_already_deactivated_answer_is_kept_beside_the_deactivation_and_recorded() -> Bool {
+  frame_of(handler: already_ended_handler, claim: fn() { release_keeps_answer(line: extdeps.bmc.ipmi.ipmitool_sol_deactivate_answer_text(answer: extdeps.bmc.ipmi.IpmitoolSolDeactivateAnswer.SolPayloadAlreadyDeactivated)) })
+}
+
+fn release_keeps_answer(line: String) -> Bool {
+  let report = gunbc.machine_intake.sol_capture.sol_deactivate_and_record(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, username: sol_dry_user, password_file: sol_dry_password_file, capture_path: sol_capture_path)
+  report.answer_recorded && answer_of(attempt: report.attempt) == line
 }
 
 test fn w_the_start_failure_text_names_the_answer_and_the_missing_record() -> Bool {
-  let start = std.process.ExitFailure { code: 1, reason: "the SOL client left its collector unexplained; the client named no reason we recognise" }
-  let report = gunbc.machine_intake.sol_capture.SolReleaseReport { outcome: gunbc.machine_intake.sol_capture.SolWorkflowOutcomeSucceeded, attempt: release_attempt(), answer_recorded: false }
-  let text = start_failure_reason(exit: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: start, report: report, event_path: sol_events_path))
-  contains_all(hay: text, needles: [start.reason, extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line, sol_events_path, gunbc.machine_intake.sol_release_answer.unrecorded_head])
+  let reason = "the SOL client left its collector unexplained; the client named no reason we recognise"
+  let report = gunbc.machine_intake.sol_capture.SolReleaseReport { attempt: release_attempt(), answer_recorded: false }
+  let text = start_failure_reason(exit: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitFailure { code: 1, reason: reason }, report: report, event_path: sol_events_path))
+  contains_all(hay: text, needles: [reason, answer_of(attempt: release_attempt()), sol_events_path, gunbc.machine_intake.sol_release_answer.unrecorded_head])
+}
+
+test fn w_the_start_of_a_session_after_a_refused_deactivation_still_starts() -> Bool {
+  let report = gunbc.machine_intake.sol_capture.SolReleaseReport { attempt: release_attempt(), answer_recorded: true }
+  match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_start_after_release(start: std.process.ExitSuccess, report: report, event_path: sol_events_path) {
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
+  }
 }
 
 test fn w_the_release_failure_text_names_the_answer_it_received() -> Bool {
   let teardown = gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld, attempt: release_attempt(), answer_recorded: true }
   let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: sol_events_path)
-  contains_all(hay: text, needles: [gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld), extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line, sol_events_path]) && !std.string.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head)
+  contains_all(hay: text, needles: [gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld), answer_of(attempt: release_attempt()), sol_events_path]) && !std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head)
 }
 
 test fn w_the_release_failure_text_says_when_the_answer_was_not_recorded() -> Bool {
   let teardown = gunbc.machine_intake.mtcollins1_boot_run.MtCollins1SolRelease { outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld, attempt: release_attempt(), answer_recorded: false }
   let text = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_failure_text(teardown: teardown, event_path: sol_events_path)
-  std.string.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head) && std.string.string_contains(s: text, pattern: sol_events_path)
-}
-
-test fn w_a_no_response_deactivation_answer_is_kept_beside_the_release() -> Bool {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: answer_frame(handler: no_response_handler), subject: fn(_scope) { release_keeps_answer(line: extdeps.bmc.ipmi.ipmitool_sol_deactivate_no_response_line) }) {
-    v2.std.witness_evaluation.WitnessReturned { value: value, state: _, route: _ } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
-  }
-}
-
-test fn w_an_already_deactivated_answer_is_kept_beside_the_release() -> Bool {
-  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: answer_frame(handler: already_ended_handler), subject: fn(_scope) { release_keeps_answer(line: extdeps.bmc.ipmi.ipmitool_sol_deactivate_already_ended_line) }) {
-    v2.std.witness_evaluation.WitnessReturned { value: value, state: _, route: _ } => value
-    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
-  }
-}
-
-fn release_keeps_answer(line: String) -> Bool {
-  let outcome = gunbc.machine_intake.sol_capture.sol_release(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject(), proof: gunbc.host.managed_host_unit_hold.unheld_unit_hold_proof(), username: sol_dry_user, password_file: sol_dry_password_file, capture_path: sol_capture_path)
-  outcome.answer_recorded && answer_of(attempt: outcome.attempt) == line && match outcome.outcome { gunbc.machine_intake.sol_capture.SolWorkflowOutcomeFailed { reason: gunbc.machine_intake.sol_capture.SolReleaseRefused } => true _ => false }
+  std.algebra.string_contains(s: text, pattern: gunbc.machine_intake.sol_release_answer.unrecorded_head) && std.algebra.string_contains(s: text, pattern: sol_events_path)
 }

@@ -299,9 +299,29 @@ fn sol_is_held(pid_path: String) -> Bool {
 }
 
 type SolReleaseReport {
-  outcome: SolWorkflowOutcome
   attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt
   answer_recorded: Bool
+}
+
+fn sol_deactivate_and_record(
+  subject: SolCaptureSubject,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  capture_path: String,
+) -> SolReleaseReport
+  admit_callers: [
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.sol_capture", decl_name: "sol_release"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "release_keeps_answer"),
+  ]
+{
+  let dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
+    bmc_host: subject.controller.host,
+    username: username,
+    password_file: password_file,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
+  )
+  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: dropped.success, exit_code: dropped.exit_code, tool_text: dropped.transport_stderr)
+  SolReleaseReport { attempt: attempt, answer_recorded: gunbc.machine_intake.sol_release_answer.sol_release_is_issued(attempt: attempt) && sol_release_answer_recorded(capture_path: capture_path, attempt: attempt) }
 }
 
 fn sol_release(
@@ -314,21 +334,13 @@ fn sol_release(
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_sol_acquire_under_unit_hold"),
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_release_sol"),
-    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.sol_release_answer_witness", decl_name: "release_keeps_answer"),
   ]
 {
   match gunbc.host.managed_host_unit_hold.unit_hold_proof_refusal(proof: proof, host: subject.host, label: concat(subject.label, " SOL release")) {
-    std.optional.Present { value: r } => return SolReleaseReport { outcome: SolWorkflowOutcomeFailed { reason: SolReleaseRefused }, attempt: gunbc.machine_intake.sol_release_answer.SolReleaseNotIssued { reason: r }, answer_recorded: false }
+    std.optional.Present { value: r } => return SolReleaseReport { attempt: gunbc.machine_intake.sol_release_answer.SolReleaseNotIssued { reason: r }, answer_recorded: false }
     std.optional.Absent => {}
   }
-  dropped = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SolDeactivate(
-    bmc_host: subject.controller.host,
-    username: username,
-    password_file: password_file,
-    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: subject.cipher_suite),
-  )
-  let attempt = gunbc.machine_intake.sol_release_answer.sol_release_attempt_of(success: dropped.success, exit_code: dropped.exit_code, tool_text: dropped.transport_stderr)
-  SolReleaseReport { outcome: sol_workflow_outcome(success: dropped.success), attempt: attempt, answer_recorded: gunbc.machine_intake.sol_release_answer.sol_release_is_issued(attempt: attempt) && sol_release_answer_recorded(capture_path: capture_path, attempt: attempt) }
+  sol_deactivate_and_record(subject: subject, username: username, password_file: password_file, capture_path: capture_path)
 }
 
 fn sol_release_answer_recorded(capture_path: String, attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt) -> Bool {
