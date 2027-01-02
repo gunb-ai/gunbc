@@ -103,3 +103,73 @@ fn spawn_git_argv_workdir_free(argv: std.types.List<String>) -> GitWorkdirFreeSp
     GitArgvRefused => GitWorkdirFreeSpawnRefused
   }
 }
+
+type GitArgvCommand
+  = GitArgvAbsent
+  | GitArgvOfGit { argv: std.types.List<String> }
+  | GitArgvEnvUnreadable { position: Int }
+
+fn is_env_program(invocation: String) -> Bool {
+  std.filesystem.path_basename(path: invocation) == std.filesystem.path_basename(path: extdeps.tools.env.env_path_resolved_program().invocation as String)
+}
+
+fn env_word_sets_variable(word: String) -> Bool {
+  !starts_with(s: word, prefix: "-") && std.algebra.string_contains(s: word, pattern: "=")
+}
+
+fn read_git_argv_behind_env(argv: std.types.List<String>, index: Int) -> gunbc.git_argv_route_wall.GitArgvCommand {
+  match std.algebra.list_at_optional(xs: argv, index: index) {
+    std.optional.Absent => gunbc.git_argv_route_wall.GitArgvAbsent
+    std.optional.Present { value: head } =>
+      if head == (extdeps.tools.env.env_ignore_environment_flag as String) {
+        gunbc.git_argv_route_wall.read_git_argv_behind_env(argv: argv, index: index + 1)
+      } else if head == (extdeps.tools.env.env_unset_flag as String) || head == (extdeps.tools.env.env_chdir_flag as String) {
+        match std.algebra.list_at_optional(xs: argv, index: index + 1) {
+          std.optional.Absent => gunbc.git_argv_route_wall.GitArgvAbsent
+          std.optional.Present { value: _ } => gunbc.git_argv_route_wall.read_git_argv_behind_env(argv: argv, index: index + 2)
+        }
+      } else if starts_with(s: head, prefix: "-") {
+        gunbc.git_argv_route_wall.GitArgvEnvUnreadable { position: index + 1 }
+      } else if gunbc.git_argv_route_wall.env_word_sets_variable(word: head) {
+        gunbc.git_argv_route_wall.read_git_argv_behind_env(argv: argv, index: index + 1)
+      } else if gunbc.git_argv_route_wall.is_env_program(invocation: head) {
+        gunbc.git_argv_route_wall.read_git_argv_behind_env(argv: argv, index: index + 1)
+      } else if extdeps.git.is_git_program(invocation: head) {
+        gunbc.git_argv_route_wall.GitArgvOfGit { argv: std.algebra.skip(xs: argv, n: index + 1) }
+      } else {
+        gunbc.git_argv_route_wall.GitArgvAbsent
+      }
+  }
+}
+
+fn read_git_argv_command(program: String, argv: std.types.List<String>) -> gunbc.git_argv_route_wall.GitArgvCommand {
+  if extdeps.git.is_git_program(invocation: program) {
+    gunbc.git_argv_route_wall.GitArgvOfGit { argv: argv }
+  } else if gunbc.git_argv_route_wall.is_env_program(invocation: program) {
+    gunbc.git_argv_route_wall.read_git_argv_behind_env(argv: argv, index: 0)
+  } else {
+    gunbc.git_argv_route_wall.GitArgvAbsent
+  }
+}
+
+type GitRouteWallVerdict
+  = GitRouteWallAdmitted
+  | GitRouteWallRefused { cause: std.types.NonEmptyStr, exit_reason: std.types.NonEmptyStr }
+
+fn git_route_wall_verdict(command: extdeps.exec.command.ArgvCommand) -> gunbc.git_argv_route_wall.GitRouteWallVerdict {
+  match gunbc.git_argv_route_wall.read_git_argv_command(program: command.program.invocation as String, argv: command.arguments) {
+    gunbc.git_argv_route_wall.GitArgvAbsent => gunbc.git_argv_route_wall.GitRouteWallAdmitted
+    gunbc.git_argv_route_wall.GitArgvOfGit { argv: git_argv } =>
+      match gunbc.git_argv_route_wall.spawn_git_argv_workdir_free(argv: git_argv) {
+        gunbc.git_argv_route_wall.GitWorkdirFreeSpawnAdmitted { program: _, arguments: _ } => gunbc.git_argv_route_wall.GitRouteWallAdmitted
+        gunbc.git_argv_route_wall.GitWorkdirFreeSpawnRefused => gunbc.git_argv_route_wall.GitRouteWallRefused {
+          cause: "git route wall: bare mutating argv refused at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr,
+          exit_reason: concat("git route wall: bare mutating argv refused at workdir-free route for program ", concat(command.program.invocation, "; use gunbc.git_workdir_free_route")) as std.types.NonEmptyStr,
+        }
+      }
+    gunbc.git_argv_route_wall.GitArgvEnvUnreadable { position: position } => gunbc.git_argv_route_wall.GitRouteWallRefused {
+      cause: concat("git route wall: unreadable env word at position ", concat(std.integer.int_to_decimal_string(value: position), " at workdir-free route; use gunbc.git_workdir_free_route")) as std.types.NonEmptyStr,
+      exit_reason: concat("git route wall: unreadable env word at position ", concat(std.integer.int_to_decimal_string(value: position), concat(" at workdir-free route for program ", concat(command.program.invocation, "; use gunbc.git_workdir_free_route")))) as std.types.NonEmptyStr,
+    }
+  }
+}

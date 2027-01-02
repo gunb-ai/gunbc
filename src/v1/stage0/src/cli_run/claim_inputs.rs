@@ -78,7 +78,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
     for source in sources {
         let repo_path = source.path.replace('\\', "/");
         let marked = acquisition
-            .marked_decls(source, &repo_path)
+            .marked_names(source, &repo_path)
             .map_err(|cause| FloorDiscoveryFoldRefusal::Unparseable {
                 source: repo_path.clone(),
                 cause,
@@ -87,12 +87,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
             (Some("repo_path".to_string()), str_value(repo_path.clone())),
             (
                 Some("marked".to_string()),
-                list_value_from_vec(
-                    marked
-                        .into_iter()
-                        .map(|decl| str_value(decl.name))
-                        .collect(),
-                ),
+                list_value_from_vec(marked.into_iter().map(str_value).collect()),
             ),
             (
                 Some("content".to_string()),

@@ -6374,6 +6374,7 @@ pub struct InterpreterHost {
     pub declaration: fn(&str, &str, &str) -> Option<OperationArgvDeclaration>,
     pub static_argument: fn(&OperationArgvDeclaration, &Rc<Node>) -> Option<String>,
     pub artifact: fn(&str, &str) -> LexedSource,
+    pub module_heads: fn(&str, &str) -> Rc<crate::std_module_heads::ModuleHeads>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -15982,6 +15983,47 @@ fn parsed_import_statements_value(
     variant_value(ctx, "ParsedImportStatements", arm, vec![field])
 }
 
+fn module_heads_value(heads: &crate::std_module_heads::ModuleHeads, ctx: &InterpContext) -> Value {
+    use crate::std_module_heads::ModuleHeads as H;
+    let (arm, fields) = match heads {
+        H::ModuleHeadsRead {
+            module_path,
+            declarations,
+            body_refusal,
+        } => {
+            let rows = declarations
+                .iter()
+                .map(|d| {
+                    let fields = vec![
+                        ("name", str_value(&d.name)),
+                        ("is_function", Value::Bool(d.is_function)),
+                        ("is_test", Value::Bool(d.is_test)),
+                    ];
+                    record_value(ctx, "ModuleHeadDeclaration", fields)
+                })
+                .collect::<RrbVector<_>>();
+            (
+                "ModuleHeadsRead",
+                vec![
+                    ("module_path", str_value(module_path)),
+                    ("declarations", list_value(rows)),
+                    (
+                        "body_refusal",
+                        match body_refusal {
+                            Some(cause) => optional_present(str_value(cause), ctx),
+                            None => optional_absent(ctx),
+                        },
+                    ),
+                ],
+            )
+        }
+        H::ModuleHeadsRefused { cause } => {
+            ("ModuleHeadsRefused", vec![("cause", str_value(cause))])
+        }
+    };
+    variant_value(ctx, "ModuleHeads", arm, fields)
+}
+
 fn import_statement_parse_cause_value(
     cause: &crate::std_import_statement::ImportStatementParseCause,
     ctx: &InterpContext,
@@ -22408,6 +22450,12 @@ fn eval_builtin_inner(
                 ("tokens", acquired_source_tokens_value(&observed.tokens, &source_index, ctx)?),
                 ("imports", parsed_import_statements_value(&observed.imports, ctx)),
             ])))
+        },
+
+        eval_builtin_inner_arm!("free_call.parsed_module_heads") => {
+            let file = expect_str(argument(0), name)?;
+            let source = expect_str(argument(1), name)?;
+            Ok(Some(module_heads_value(&(ctx.host.module_heads)(&file, &source), ctx)))
         },
 
         eval_builtin_inner_arm!("free_call.namespace_structural_observation_admissions") => {
