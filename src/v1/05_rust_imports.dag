@@ -1107,20 +1107,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
       [RustUseLine { target_module: parent_mod, text: concat("use crate::", parent_mod, "::", parent, "::{", vars_str, "};") }]
       }
     )
-    let final_imported_enums = top_level |> filter(n => import_module_enums |> any(e => e == n))
-    let wildcard_enum_lines = final_imported_enums
-      |> filter(en =>
-        let declaring_module = match reexport_source_module_name(name: en, import_module: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
-          Present { value: src } => src
-          Absent => import_module
-        }
-        parent_list |> any(p => p == en) == false
-        && !name_realizes_as_native_alias(import_module: declaring_module, decls: emit_info.type_decl_items, name: en)
-        && rust_kernel_grounded_type_decl(module_name: import_module, item_text: en) == none)
-      |> map(en =>
-        let declaring_mod = graph_type_import_module_filename(name: en, import_module: import_module, mod_name: mod_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
-        RustUseLine { target_module: declaring_mod, text: concat("use crate::", declaring_mod, "::", en, "::*;") })
-    concat(main_lines, variant_lines, wildcard_enum_lines)
+    concat(main_lines, variant_lines)
   }
 }
 

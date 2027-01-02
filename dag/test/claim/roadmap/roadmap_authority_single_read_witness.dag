@@ -531,3 +531,28 @@ test fn witness_the_read_back_carries_the_derived_history_and_retired_set() -> B
     && occurrences(haystack: read_back, needle: snapshot_history_use) == 1
     && occurrences(haystack: read_back, needle: snapshot_cleanup_line) == 1
 }
+
+fn sample_nodes(left: Int, acc: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope> {
+  if left == 0 { acc } else {
+    let id = concat("rn_sample_", to_string(left))
+    let kind = gunbc.roadmap.roadmap_event_log.Progress { note: "sample" as std.types.NonEmptyStr }
+    let a = envelope(identity: id, kind: kind)
+    let b = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+      identity: a.event.identity, author: principal(), parent: Present { value: a.id }, kind: kind, recorded_at: "2026-12-24T00:00:01Z",
+    })
+    let c = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+      identity: a.event.identity, author: principal(), parent: Present { value: b.id }, kind: kind, recorded_at: "2026-12-24T00:00:02Z",
+    })
+    sample_nodes(left: left - 1, acc: concat(acc, if left <= 194 { [a, b, c] } else { [a, b] }))
+  }
+}
+
+test fn projection_of_many_independent_progress_chains() -> Bool {
+  let events = sample_nodes(left: 250, acc: [])
+  let render = render_of(read: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: events })
+  count(events) == 694 && render.retired == no_retired()
+    && match render.history {
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay } => count(replay.events) == 0
+      _ => false
+    }
+}

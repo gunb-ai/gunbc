@@ -4,11 +4,8 @@
 pub use crate::extdeps_external_authority::ExternalAuthority;
 pub use crate::extdeps_languages_string_literal::StringEscapePair;
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 

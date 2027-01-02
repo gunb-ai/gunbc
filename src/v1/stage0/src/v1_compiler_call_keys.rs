@@ -4,10 +4,7 @@
 pub use crate::v1_compiler_infer_items::TypedModule;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CallSemantics::*;
 pub use crate::v1_std_core::{CallSemantics, Node};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -79,33 +76,31 @@ pub fn demand_key_rows_of(texpr: Rc<Node>) -> Rc<Vec<Rc<DemandKeyRow>>> {
         };
         v1_rt::concat(
             here.clone(),
-            Rc::new({
-                let mut __result = Vec::new();
-                for c in texpr.children.clone().iter().cloned() {
-                    for __item in (*demand_key_rows_of(c.clone())).iter().cloned() {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
+            Rc::new(
+                texpr
+                    .children
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .map(|c| demand_key_rows_of(c.clone()))
+                    .flat_map(v1_rt::take_owned)
+                    .collect::<Vec<_>>(),
+            ),
         )
     })
 }
 
 pub fn demand_key_rows_of_module(m: Rc<TypedModule>) -> Rc<Vec<Rc<DemandKeyRow>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for item in m.items.clone().iter().cloned() {
-            for __item in (*match item.body.clone() {
+    Rc::new(
+        m.items
+            .clone()
+            .iter()
+            .cloned()
+            .map(|item| match item.body.clone() {
                 Some(body) => demand_key_rows_of(body.clone()),
                 std::option::Option::None => Rc::new(vec![]),
             })
-            .iter()
-            .cloned()
-            {
-                __result.push(__item);
-            }
-        }
-        __result
-    })
+            .flat_map(v1_rt::take_owned)
+            .collect::<Vec<_>>(),
+    )
 }

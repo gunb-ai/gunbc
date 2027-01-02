@@ -93,30 +93,6 @@ fn json_control_escape(code_point: Int) -> std.types.List<std.types.Char> {
   else { std.algebra.list_append(left: std.coercion.unicode_scalar_unfold(s: "\\u"), right: std.coercion.unicode_scalar_unfold(s: json_unicode_escape_hex4(cp: code_point))) }
 }
 
-data json_emit_flush_granularity: Int = 128
-
-type JsonEmitAcc {
-  out: String
-  parts: std.types.List<String>
-  pending: Int
-}
-
-fn json_emit_push(acc: JsonEmitAcc, part: String) -> JsonEmitAcc {
-  if acc.pending >= json_emit_flush_granularity {
-    JsonEmitAcc {
-      out: std.host_text.text_concat(left: acc.out, right: std.host_text.concat_separated(fields: std.algebra.list_reverse(xs: acc.parts), separator: "")),
-      parts: [part],
-      pending: 1,
-    }
-  } else {
-    JsonEmitAcc { out: acc.out, parts: concat([part], acc.parts), pending: acc.pending + 1 }
-  }
-}
-
-fn json_emit_finish(acc: JsonEmitAcc) -> String {
-  std.host_text.text_concat(left: acc.out, right: std.host_text.concat_separated(fields: std.algebra.list_reverse(xs: acc.parts), separator: ""))
-}
-
 fn quote_json_string(s: String) -> String {
   concat("\"", concat(escape_json_string(s: s), "\""))
 }
@@ -126,19 +102,7 @@ fn serialize_json_string(s: String) -> String {
 }
 
 fn join_json_values(items: std.types.List<JsonValue>) -> String {
-  json_emit_finish(acc: fold(
-    items,
-    init: JsonEmitAcc { out: "", parts: [], pending: 0 },
-    f: (acc, v) =>
-      json_emit_push(
-        acc: acc,
-        part: if count(acc.parts) == 0 && acc.out == "" {
-          serialize_json(v: v)
-        } else {
-          concat(", ", serialize_json(v: v))
-        },
-      ),
-  ))
+  std.host_text.concat_separated(fields: map(items, v => serialize_json(v: v)), separator: ", ")
 }
 
 fn serialize_json_array(elements: std.types.List<JsonValue>) -> String {
@@ -146,19 +110,8 @@ fn serialize_json_array(elements: std.types.List<JsonValue>) -> String {
 }
 
 fn serialize_json_object_members(members: std.types.List<JsonKeyValue>) -> String {
-  json_emit_finish(acc: fold(
-    members,
-    init: JsonEmitAcc { out: "", parts: [], pending: 0 },
-    f: (acc, kv) =>
-      json_emit_push(
-        acc: acc,
-        part: if count(acc.parts) == 0 && acc.out == "" {
-          concat(concat(quote_json_string(s: kv.key), ": "), serialize_json(v: kv.value))
-        } else {
-          concat(", ", concat(concat(quote_json_string(s: kv.key), ": "), serialize_json(v: kv.value)))
-        },
-      ),
-  ))
+  std.host_text.concat_separated(fields: map(members, kv =>
+    concat(quote_json_string(s: kv.key), concat(": ", serialize_json(v: kv.value)))), separator: ", ")
 }
 
 fn serialize_json_object_prefix(members: std.types.List<JsonKeyValue>) -> String {

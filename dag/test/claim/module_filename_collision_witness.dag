@@ -1,22 +1,13 @@
 module test.claim.module_filename_collision_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data collide_peer_source: String = "module mmfc_a.b\nfn collide_peer_answer() -> Int { 7 }\n"
-data collide_entry_source: String = "module mmfc.a_b\nimport mmfc_a.b { collide_peer_answer }\nfn collide_entry_answer() -> Int { collide_peer_answer() }\n"
+data dot_entry_source: String = "module test.fixture.filename_twin_a.b\nimport test.fixture.filename_twin_a_b { collide_peer_answer }\nfn collide_entry_answer() -> Int { collide_peer_answer() }\n"
 
 data distinct_peer_source: String = "module mmfc.b\nfn distinct_peer_answer() -> Int { 7 }\n"
 data distinct_entry_source: String = "module mmfc.a_b\nimport mmfc.b { distinct_peer_answer }\nfn distinct_entry_answer() -> Int { distinct_peer_answer() }\n"
 
-fn collision_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "mmfc/peer.dag", content: collide_peer_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "mmfc/entry.dag", content: collide_entry_source)
-    ],
-    entry: "mmfc/entry.dag")
-}
 
 fn distinct_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
@@ -27,23 +18,17 @@ fn distinct_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerF
     entry: "mmfc/entry.dag")
 }
 
-fn collision_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
-  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ModuleFilenameCollision"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
-}
 
 test data dot_underscore_module_pair_refuses_rather_than_overwriting: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: collision_manifest(),
-    selector: collision_selector(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.module_filename_collision_witness.dot_entry_source)),
+    rendered_path: "src/test_fixture_filename_twin_a_b.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ModuleFilenameCollision", subject: "test_fixture_filename_twin_a_b")])
 
 test data distinct_filenames_still_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: distinct_manifest()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: distinct_manifest(),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_module_count(fixture: test.claim.module_filename_collision_witness.distinct_manifest(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 2),
   ])
 
 data duplicate_declaration_peer_source: String = "module mmfc.dupe\nfn dupe_peer_answer() -> Int { 7 }\n"
@@ -84,8 +69,5 @@ test data two_files_declaring_one_module_refuse_with_exactly_one_duplicate_modul
 test data the_same_two_files_under_different_module_names_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: distinct_declarations_manifest()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: distinct_declarations_manifest(),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_module_count(fixture: test.claim.module_filename_collision_witness.distinct_declarations_manifest(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 2),
   ])
