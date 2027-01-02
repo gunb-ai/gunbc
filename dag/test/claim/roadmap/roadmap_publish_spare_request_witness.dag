@@ -10,7 +10,7 @@ fn receipt(outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> 
   gunbc.roadmap.roadmap_publish.PublicationReceipt { subject: test.claim.roadmap.roadmap_publish_spare_request_witness.subject(), outcome: outcome }
 }
 
-fn outcomes_that_stop_the_gate() -> std.types.List<gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome> {
+fn outcomes_published_or_closed() -> std.types.List<gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome> {
   [
     gunbc.roadmap.roadmap_publish.ReceiptBound { pr_number: 22, url: test.claim.roadmap.roadmap_publish_spare_request_witness.url, draft: true },
     gunbc.roadmap.roadmap_publish.ReceiptNoLongerOpen { pr_number: 22, url: test.claim.roadmap.roadmap_publish_spare_request_witness.url, merged: true },
@@ -18,7 +18,7 @@ fn outcomes_that_stop_the_gate() -> std.types.List<gunbc.roadmap.roadmap_publish
   ]
 }
 
-fn outcomes_a_person_can_have_asked_again() -> std.types.List<gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome> {
+fn outcomes_diverged_ambiguous_or_refused() -> std.types.List<gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome> {
   [
     gunbc.roadmap.roadmap_publish.ReceiptHeadDiverged { pr_number: 22, pr_head: test.claim.roadmap.roadmap_publish_witness.fixture_older, url: test.claim.roadmap.roadmap_publish_spare_request_witness.url },
     gunbc.roadmap.roadmap_publish.ReceiptRemoteBranchHeadDiverged { remote_head: test.claim.roadmap.roadmap_publish_witness.fixture_older },
@@ -35,101 +35,143 @@ fn outcomes_that_leave_it_open() -> std.types.List<gunbc.roadmap.roadmap_publish
   ]
 }
 
-fn refused_otherwise() -> gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome { gunbc.roadmap.roadmap_publish.ReceiptObservationRefused { detail: "another text for the same refusal" } }
+fn settled_outcomes() -> std.types.List<gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome> {
+  concat(test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_published_or_closed(), test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_diverged_ambiguous_or_refused())
+}
 
 fn answer(outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead { gunbc.roadmap.roadmap_publication_helper.AnswerPresent { receipt: test.claim.roadmap.roadmap_publish_spare_request_witness.receipt(outcome: outcome) } }
 
-fn in_record(outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> gunbc.roadmap.roadmap_publish.PublicationReceipt? { std.optional.Present { value: test.claim.roadmap.roadmap_publish_spare_request_witness.receipt(outcome: outcome) } }
-
-fn asks(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead, recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?) -> Bool {
-  match gunbc.roadmap.roadmap_publication_helper.publication_answer_standing_over(found: found, recorded: recorded, ask: fn() { gunbc.roadmap.roadmap_publication_helper.RequestNotEnqueued { detail: "asked" } }) {
-    gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason } => reason == "asked"
-    gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: _ } => false
-    gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path: _ } => false
-  }
+fn every_answer() -> std.types.List<gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead> {
+  concat(
+    concat(test.claim.roadmap.roadmap_publish_spare_request_witness.settled_outcomes(), test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_that_leave_it_open()) |> map(o => test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o)),
+    [gunbc.roadmap.roadmap_publication_helper.AnswerAbsent, gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason: "input/output error" }],
+  )
 }
 
-fn told(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead, recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
-  gunbc.roadmap.roadmap_publication_helper.publication_answer_standing_over(found: found, recorded: recorded, ask: fn() { gunbc.roadmap.roadmap_publication_helper.RequestEnqueued { path: "pending/request" } })
+fn stands() -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup { extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: "pending/request" } }
+
+fn none_stands() -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup { extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: "pending/request", cause: "No such file or directory" } }
+
+fn unobservable() -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup { extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: "pending/request", cause: "permission denied" } }
+
+fn standing_when_asking_fails(request: extdeps.filesystem.filesystem_io.FilesystemEntryLookup, found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
+  gunbc.roadmap.roadmap_publication_helper.publication_answer_standing_over(request: request, answer: fn() { found }, ask: fn() { gunbc.roadmap.roadmap_publication_helper.RequestNotEnqueued { detail: "asked" } })
 }
 
-fn takes(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead, recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?, outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> Bool {
-  match test.claim.roadmap.roadmap_publish_spare_request_witness.told(found: found, recorded: recorded) {
-    gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: taken } => taken == test.claim.roadmap.roadmap_publish_spare_request_witness.receipt(outcome: outcome)
-    gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path: _ } => false
-    gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: _ } => false
-  }
+fn standing_when_asking_works(request: extdeps.filesystem.filesystem_io.FilesystemEntryLookup, found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead) -> gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding {
+  gunbc.roadmap.roadmap_publication_helper.publication_answer_standing_over(request: request, answer: fn() { found }, ask: fn() { gunbc.roadmap.roadmap_publication_helper.RequestEnqueued { path: "pending/request" } })
 }
 
-fn waits(found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead, recorded: gunbc.roadmap.roadmap_publish.PublicationReceipt?) -> Bool {
-  match test.claim.roadmap.roadmap_publish_spare_request_witness.told(found: found, recorded: recorded) {
+fn waits(standing: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding) -> Bool {
+  match standing {
     gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path } => request_path == "pending/request"
     gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: _ } => false
     gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: _ } => false
   }
 }
 
-fn wakes(recorded: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome, found: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerRead) -> Bool {
-  gunbc.roadmap.roadmap_belt_actuate.belt_publish_answer_wakes(
-    node_id: "rn_some-node",
-    subject: test.claim.roadmap.roadmap_publish_spare_request_witness.subject(),
-    existing: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: test.claim.roadmap.roadmap_publish_spare_request_witness.receipt(outcome: recorded)) },
-    found: found,
-  )
+fn takes(standing: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding, outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> Bool {
+  match standing {
+    gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: taken } => taken == test.claim.roadmap.roadmap_publish_spare_request_witness.receipt(outcome: outcome)
+    gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason: _ } => false
+  }
 }
 
-test fn a_settled_answer_read_for_the_first_time_leaves_no_request_behind() -> Bool {
-  concat(test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_that_stop_the_gate(), test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_a_person_can_have_asked_again()) |> all(o =>
-    !test.claim.roadmap.roadmap_publish_spare_request_witness.asks(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o), recorded: std.optional.Absent)
-      && test.claim.roadmap.roadmap_publish_spare_request_witness.takes(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o), recorded: std.optional.Absent, outcome: o))
+fn refuses(standing: gunbc.roadmap.roadmap_publication_helper.PublicationAnswerStanding, words: String) -> Bool {
+  match standing {
+    gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason } => std.algebra.string_contains(s: reason, pattern: words)
+    gunbc.roadmap.roadmap_publication_helper.AnswerReady { receipt: _ } => false
+    gunbc.roadmap.roadmap_publication_helper.AnswerAwaited { request_path: _ } => false
+  }
+}
+
+test fn a_standing_request_is_waited_for_whatever_answer_lies_there() -> Bool {
+  test.claim.roadmap.roadmap_publish_spare_request_witness.every_answer() |> all(found => test.claim.roadmap.roadmap_publish_spare_request_witness.waits(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_fails(request: test.claim.roadmap.roadmap_publish_spare_request_witness.stands(), found: found)))
+}
+
+test fn a_request_that_cannot_be_observed_takes_nothing_and_asks_nothing() -> Bool {
+  test.claim.roadmap.roadmap_publish_spare_request_witness.every_answer() |> all(found => test.claim.roadmap.roadmap_publish_spare_request_witness.refuses(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_fails(request: test.claim.roadmap.roadmap_publish_spare_request_witness.unobservable(), found: found), words: "still stands could not be read"))
+}
+
+test fn a_settled_answer_without_a_request_is_taken_and_asks_nothing() -> Bool {
+  test.claim.roadmap.roadmap_publish_spare_request_witness.settled_outcomes() |> all(o => test.claim.roadmap.roadmap_publish_spare_request_witness.takes(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_fails(request: test.claim.roadmap.roadmap_publish_spare_request_witness.none_stands(), found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o)), outcome: o))
 }
 
 test fn an_answer_that_leaves_it_open_is_taken_and_asked_again() -> Bool {
   test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_that_leave_it_open() |> all(o =>
-    test.claim.roadmap.roadmap_publish_spare_request_witness.asks(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o), recorded: std.optional.Absent)
-      && test.claim.roadmap.roadmap_publish_spare_request_witness.takes(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o), recorded: std.optional.Absent, outcome: o))
+    test.claim.roadmap.roadmap_publish_spare_request_witness.refuses(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_fails(request: test.claim.roadmap.roadmap_publish_spare_request_witness.none_stands(), found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o)), words: "asked")
+      && test.claim.roadmap.roadmap_publish_spare_request_witness.takes(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_works(request: test.claim.roadmap.roadmap_publish_spare_request_witness.none_stands(), found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o)), outcome: o))
 }
 
 test fn no_answer_is_asked_for_and_an_unreadable_one_is_asked_again_and_refused() -> Bool {
-  test.claim.roadmap.roadmap_publish_spare_request_witness.asks(found: gunbc.roadmap.roadmap_publication_helper.AnswerAbsent, recorded: std.optional.Absent)
-    && test.claim.roadmap.roadmap_publish_spare_request_witness.waits(found: gunbc.roadmap.roadmap_publication_helper.AnswerAbsent, recorded: std.optional.Absent)
-    && test.claim.roadmap.roadmap_publish_spare_request_witness.asks(found: gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason: "input/output error" }, recorded: std.optional.Absent)
-    && (match test.claim.roadmap.roadmap_publish_spare_request_witness.told(found: gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason: "input/output error" }, recorded: std.optional.Absent) {
-      gunbc.roadmap.roadmap_publication_helper.AnswerSpoolRefused { reason } => reason == "input/output error"
-      _ => false
-    })
+  let unreadable = gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason: "input/output error" }
+  test.claim.roadmap.roadmap_publish_spare_request_witness.refuses(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_fails(request: test.claim.roadmap.roadmap_publish_spare_request_witness.none_stands(), found: gunbc.roadmap.roadmap_publication_helper.AnswerAbsent), words: "asked")
+    && test.claim.roadmap.roadmap_publish_spare_request_witness.waits(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_works(request: test.claim.roadmap.roadmap_publish_spare_request_witness.none_stands(), found: gunbc.roadmap.roadmap_publication_helper.AnswerAbsent))
+    && test.claim.roadmap.roadmap_publish_spare_request_witness.refuses(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_fails(request: test.claim.roadmap.roadmap_publish_spare_request_witness.none_stands(), found: unreadable), words: "asked")
+    && test.claim.roadmap.roadmap_publish_spare_request_witness.refuses(standing: test.claim.roadmap.roadmap_publish_spare_request_witness.standing_when_asking_works(request: test.claim.roadmap.roadmap_publish_spare_request_witness.none_stands(), found: unreadable), words: "input/output error")
 }
 
-test fn an_answer_already_in_the_record_is_asked_again_and_waited_for() -> Bool {
-  concat(test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_a_person_can_have_asked_again(), test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_that_leave_it_open()) |> all(o =>
-    test.claim.roadmap.roadmap_publish_spare_request_witness.asks(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o), recorded: test.claim.roadmap.roadmap_publish_spare_request_witness.in_record(outcome: o))
-      && test.claim.roadmap.roadmap_publish_spare_request_witness.waits(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o), recorded: test.claim.roadmap.roadmap_publish_spare_request_witness.in_record(outcome: o)))
+fn helper_ending(removal: String?, writing: String?) -> String {
+  let ended = gunbc.roadmap.roadmap_publication_helper.publication_helper_answer_after_request(
+    key: "k", outcome_key: "bound", consume: fn() { removal }, write: fn() { writing },
+    retire: refused => gunbc.roadmap.roadmap_publication_helper.HelperRequestNotQuarantined { entry: gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: refused), detail: "retired" },
+  )
+  match ended {
+    gunbc.roadmap.roadmap_publication_helper.HelperRequestNotQuarantined { entry, detail: _ } => join(["retired ", entry], "")
+    _ => gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: ended)
+  }
 }
 
-test fn a_refusal_in_another_wording_is_taken_once_and_leaves_no_request_behind() -> Bool {
-  let first = gunbc.roadmap.roadmap_publish.ReceiptObservationRefused { detail: "the pull requests could not be read" }
-  let second = test.claim.roadmap.roadmap_publish_spare_request_witness.refused_otherwise()
-  test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: first, found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: second))
-    && !test.claim.roadmap.roadmap_publish_spare_request_witness.asks(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: second), recorded: test.claim.roadmap.roadmap_publish_spare_request_witness.in_record(outcome: first))
-    && test.claim.roadmap.roadmap_publish_spare_request_witness.takes(found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: second), recorded: test.claim.roadmap.roadmap_publish_spare_request_witness.in_record(outcome: first), outcome: second)
-    && !test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: second, found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: second))
+test fn the_helper_writes_its_answer_only_after_the_request_is_gone() -> Bool {
+  let fails = std.optional.Present { value: "read-only file system" }
+  test.claim.roadmap.roadmap_publish_spare_request_witness.helper_ending(removal: std.optional.Absent, writing: std.optional.Absent) == gunbc.roadmap.roadmap_publication_helper.publication_helper_outcome_key(o: gunbc.roadmap.roadmap_publication_helper.HelperAnswered { key: "k", outcome_key: "bound" })
+    && test.claim.roadmap.roadmap_publish_spare_request_witness.helper_ending(removal: fails, writing: std.optional.Absent) == "retired request-not-consumed"
+    && test.claim.roadmap.roadmap_publish_spare_request_witness.helper_ending(removal: fails, writing: fails) == "retired request-not-consumed"
+    && test.claim.roadmap.roadmap_publish_spare_request_witness.helper_ending(removal: std.optional.Absent, writing: fails) == "answer-write-failed"
 }
 
-test fn a_new_answer_wakes_a_settled_record_and_the_same_one_does_not() -> Bool {
-  let bound = gunbc.roadmap.roadmap_publish.ReceiptBound { pr_number: 22, url: test.claim.roadmap.roadmap_publish_spare_request_witness.url, draft: true }
-  test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_a_person_can_have_asked_again() |> all(o =>
-    test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: o, found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: bound))
-      && !test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: o, found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: o))
-      && !test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: o, found: gunbc.roadmap.roadmap_publication_helper.AnswerAbsent)
-      && !test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: o, found: gunbc.roadmap.roadmap_publication_helper.AnswerUnreadable { reason: "input/output error" }))
+fn gate_lets_through(outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_publish_gate(
+    node_id: "rn_some-node",
+    subject: test.claim.roadmap.roadmap_publish_spare_request_witness.subject(),
+    existing: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: test.claim.roadmap.roadmap_publish_spare_request_witness.receipt(outcome: outcome)) },
+  ) {
+    gunbc.roadmap.roadmap_belt_actuate.PublishProceed => true
+    gunbc.roadmap.roadmap_belt_actuate.PublishHalted { outcome: _ } => false
+  }
 }
 
-test fn a_record_the_gate_stops_at_is_not_woken_by_another_answer() -> Bool {
-  test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_that_stop_the_gate() |> all(o => !test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: o, found: test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: test.claim.roadmap.roadmap_publish_spare_request_witness.refused_otherwise())))
+test fn a_settled_record_halts_publishing_and_an_open_one_does_not() -> Bool {
+  test.claim.roadmap.roadmap_publish_spare_request_witness.settled_outcomes() |> all(o => !test.claim.roadmap.roadmap_publish_spare_request_witness.gate_lets_through(outcome: o))
+    && (test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_that_leave_it_open() |> all(o => test.claim.roadmap.roadmap_publish_spare_request_witness.gate_lets_through(outcome: o)))
 }
 
-test fn an_absent_or_open_record_is_left_to_its_own_obligation() -> Bool {
-  let bound = test.claim.roadmap.roadmap_publish_spare_request_witness.answer(outcome: gunbc.roadmap.roadmap_publish.ReceiptBound { pr_number: 22, url: test.claim.roadmap.roadmap_publish_spare_request_witness.url, draft: true })
-  !gunbc.roadmap.roadmap_belt_actuate.belt_publish_answer_wakes(node_id: "rn_some-node", subject: test.claim.roadmap.roadmap_publish_spare_request_witness.subject(), existing: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent, found: bound)
-    && (test.claim.roadmap.roadmap_publish_spare_request_witness.outcomes_that_leave_it_open() |> all(o => !test.claim.roadmap.roadmap_publish_spare_request_witness.wakes(recorded: o, found: bound)))
+fn requested(outstanding: Bool) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords {
+  gunbc.roadmap.roadmap_belt_actuate.belt_publish_request_words(answer: gunbc.roadmap.roadmap_belt_actuate.belt_publish_obligation_handed_over_if(
+    node_id: "rn_some-node", outstanding: outstanding, hand_over: fn() { gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: "attempt.service" as std.types.NonEmptyStr } },
+  ))
+}
+
+test fn a_publish_request_starts_the_step_only_while_it_is_outstanding() -> Bool {
+  let settled = test.claim.roadmap.roadmap_publish_spare_request_witness.requested(outstanding: false)
+  settled.outcome == "deferred" && settled.status == 409 && !settled.at_work && test.claim.roadmap.roadmap_publish_spare_request_witness.requested(outstanding: true).outcome == "started"
+}
+
+fn words_of(enqueue: gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueue) -> gunbc.roadmap.roadmap_belt_actuate.BeltPublishRequestWords {
+  gunbc.roadmap.roadmap_belt_actuate.belt_publish_request_words(answer: gunbc.roadmap.roadmap_belt_actuate.PublishRequestHandedOver { node_id: "rn_some-node", enqueue: enqueue })
+}
+
+test fn each_answer_to_a_publish_request_says_whether_anything_runs() -> Bool {
+  let unit = "attempt.service" as std.types.NonEmptyStr
+  let running = [gunbc.roadmap.roadmap_belt_obligation.BeltObligationStarted { unit: unit }, gunbc.roadmap.roadmap_belt_obligation.BeltObligationHeld { unit: unit }] |> map(e => test.claim.roadmap.roadmap_publish_spare_request_witness.words_of(enqueue: e))
+  let idle = [
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationDeferred { unit: unit, reason: "no memory" },
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationWithheld { unit: unit, withheld: gunbc.roadmap.roadmap_spawn_mode.WorkWithheld { work: gunbc.roadmap.roadmap_spawn_mode.Discovery, cause: gunbc.roadmap.roadmap_spawn_mode.WithheldByMode { mode: gunbc.roadmap.roadmap_spawn_mode.Paused } } },
+    gunbc.roadmap.roadmap_belt_obligation.BeltObligationEnqueueRefused { unit: unit, reason: "no user manager" },
+  ] |> map(e => test.claim.roadmap.roadmap_publish_spare_request_witness.words_of(enqueue: e))
+  (running |> map(a => a.outcome)) == ["started", "already-running"]
+    && (idle |> map(a => a.outcome)) == ["no-room", "withheld", "not-started"]
+    && (running |> all(a => a.at_work && a.status == 202))
+    && (idle |> all(a => !a.at_work && a.status >= 400 && std.algebra.string_contains(s: a.detail, pattern: "nothing was started")))
 }

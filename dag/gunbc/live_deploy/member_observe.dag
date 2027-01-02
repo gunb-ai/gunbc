@@ -85,19 +85,12 @@ fn unit_document_leg_argv(path: String, privilege: ListingPrivilege) -> std.type
   elevated_leg_argv(privilege: privilege, argv: ["cat", "--", path])
 }
 
-fn entry_lookup_command(path: String) -> extdeps.exec.command.ArgvCommand {
-  extdeps.exec.command.env_prefixed_command(bindings: [std.env_binding.EnvSet { name: "LC_ALL", value: "C" }], command: extdeps.tools.ls.ls_long_numeric_entries_command(paths: [path]))
-}
-
 fn entry_lookup_leg_argv(path: String, privilege: ListingPrivilege) -> std.types.List<String> {
-  elevated_leg_argv(privilege: privilege, argv: extdeps.exec.command.argv_words(command: entry_lookup_command(path: path)))
+  gunbc.live_deploy.member_observe.elevated_leg_argv(privilege: privilege, argv: extdeps.exec.command.argv_words(command: gunbc.host.host_entry_lookup.entry_lookup_command(path: path)))
 }
 
 fn host_entry_lookup_reading(path: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
-  match gunbc.command_runner.run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: extdeps.exec.command.LocalExec) {
-    extdeps.shell.exec.ProcessRan { observation: observation } => extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
-    extdeps.shell.exec.ProcessNotSpawned { program: program, cause: cause } => extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
-  }
+  gunbc.host.host_entry_lookup.host_entry_lookup_reading(path: path)
 }
 
 fn peer_entry_lookup_reading(transport: gunbc.host.host_effect.HostEffectTransport, path: String, privilege: ListingPrivilege) -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
@@ -1062,7 +1055,7 @@ fn entry_kind_reading_of_exit(path: String, exit_code: Int, stdout: String, stde
 fn entry_kind(arm: ObservationArm, path: String) -> EntryKind {
   match arm {
     OnTheHostItself =>
-      match gunbc.command_runner.run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: extdeps.exec.command.LocalExec) {
+      match gunbc.command_runner.run_shell_command_observe_outcome(command: gunbc.host.host_entry_lookup.entry_lookup_command(path: path), transport: extdeps.exec.command.LocalExec) {
         extdeps.shell.exec.ProcessRan { observation: observation } =>
           entry_kind_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
         extdeps.shell.exec.ProcessNotSpawned { program: program, cause: cause } => EntryKindUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
