@@ -1,0 +1,30 @@
+module gunbc.roadmap.piece_start_note
+
+
+fn judge_state(instance_root: String) -> String { concat(instance_root, "/piece-acceptor") }
+
+fn note_path(state: String) -> String { concat(state, "/last-start.txt") }
+
+fn written(state: String, text: String) -> String? {
+  let path = gunbc.roadmap.piece_start_note.note_path(state: state)
+  let next = concat(path, ".next")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: next, content: text)
+  if !wrote.success { Present { value: wrote.error } }
+  else if !extdeps.shell.shell.Move.Replace(source: next as std.types.FilePath, destination: path as std.types.FilePath).success { Present { value: concat("cannot replace ", path) } }
+  else { none }
+}
+
+fn shown(read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> String {
+  match read {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => std.algebra.trim(s: content)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => concat("Whether the judge could start is unknown: ", error)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => concat("Whether the judge could start is unknown: ", error)
+  }
+}
+
+fn observed(instance_root: String) -> String {
+  let path = gunbc.roadmap.piece_start_note.note_path(state: gunbc.roadmap.piece_start_note.judge_state(instance_root: instance_root))
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  gunbc.roadmap.piece_start_note.shown(read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+}

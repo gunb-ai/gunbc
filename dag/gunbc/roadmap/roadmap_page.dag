@@ -2643,6 +2643,7 @@ type DailyWorkspaceProjection {
   edges: List<gunbc.roadmap.roadmap_model.RoadmapEdge>
   goals: DailyGoals
   refusal: String?
+  judge_note: String
 }
 
 fn workspace_active_ids(ws: gunbc.roadmap.roadmap_presentation.DailyWorkspaceView) -> List<String> {
@@ -2662,6 +2663,7 @@ fn daily_workspace_projection(
   profiles: List<gunbc.auth.profile_projection.PrincipalProfile>,
   accepted_on: std.types.Map<String, String> = std.algebra.empty_map(),
   today: String = "",
+  judge_note: String = "",
 ) -> DailyWorkspaceProjection {
   match proj {
     gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail } => DailyWorkspaceProjection {
@@ -2671,7 +2673,7 @@ fn daily_workspace_projection(
         attempts: attempts, attempts_refused: attempts_refused, standings: standings,
         launch: launch, stale_nodes: stale_nodes, profiles: profiles, include_all: true,
       ),
-      edges: [], goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: [], withheld: [], receipt_mismatched: [], working: [], accepted_on: accepted_on, today: today }, refusal: Present { value: detail },
+      edges: [], goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: [], withheld: [], receipt_mismatched: [], working: [], accepted_on: accepted_on, today: today }, refusal: Present { value: detail }, judge_note: judge_note,
     }
     gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } => {
       let ws = daily_workspace_view_of_for_accepted(
@@ -2684,7 +2686,7 @@ fn daily_workspace_projection(
         workspace: ws,
         edges: gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc),
         goals: DailyGoals { given: gunbc.planning.plan.plan, results: gunbc.planning.plan.results, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched, working: workspace_active_ids(ws: ws), accepted_on: accepted_on, today: today },
-        refusal: none,
+        refusal: none, judge_note: judge_note,
       }
     }
   }
@@ -2702,11 +2704,15 @@ fn daily_workspace_page_from_projection(
   )
 }
 
+fn judge_note_markup(note: String) -> List<std.markup.Fragment> {
+  if note == "" { [] } else { [gunbc.site.markup.el_class("p", gunbc.roadmap.roadmap_component.judge_note_class, [gunbc.site.markup.txt(concat("Finished pieces may not be judged right now. ", note))])] }
+}
+
 fn daily_workspace_main_prefix(projection: DailyWorkspaceProjection) -> List<std.markup.Fragment> {
-  match projection.refusal {
+  concat(judge_note_markup(note: projection.judge_note), match projection.refusal {
     Present { value: detail } => [roadmap_authority_refusal_markup(detail: detail)]
     Absent => [goals_ledger_markup_over(goals: projection.goals)]
-  }
+  })
 }
 
 fn roadmap_daily_workspace_page_for_authority() -> std.markup.Fragment {

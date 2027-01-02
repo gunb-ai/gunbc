@@ -50,10 +50,17 @@ fn load(program: String, checkout: String) -> Ended {
   Ended { exit_code: r.exit_code, stderr: r.stderr, cut: r.stderr_truncated }
 }
 
-fn ready(program: String, released: String, checkout: String) -> std.process.ProcessExit {
-  let ended = gunbc.roadmap.piece_start.load(program: program, checkout: checkout)
-  match gunbc.roadmap.piece_start.why_not(ended: ended) {
-    Present { value: why } => std.process.exit_failure(reason: gunbc.roadmap.piece_start.sentence(why: why, released: gunbc.roadmap.piece_start.commit_of(dir: released), main: gunbc.roadmap.piece_start.commit_of(dir: checkout)))
-    Absent => std.process.ExitSuccess
+fn told(said: String, unwritten: String?) -> std.process.ProcessExit {
+  match unwritten {
+    Present { value: cause } => std.process.exit_failure(reason: join([said, if said == "" { "" } else { " " }, "The workspace page was not told: ", cause], ""))
+    Absent => if said == "" { std.process.ExitSuccess } else { std.process.exit_failure(reason: said) }
   }
+}
+
+fn ready(program: String, released: String, checkout: String, state: String) -> std.process.ProcessExit {
+  let said = match gunbc.roadmap.piece_start.why_not(ended: gunbc.roadmap.piece_start.load(program: program, checkout: checkout)) {
+    Present { value: why } => gunbc.roadmap.piece_start.sentence(why: why, released: gunbc.roadmap.piece_start.commit_of(dir: released), main: gunbc.roadmap.piece_start.commit_of(dir: checkout))
+    Absent => ""
+  }
+  gunbc.roadmap.piece_start.told(said: said, unwritten: gunbc.roadmap.piece_start_note.written(state: state, text: said))
 }

@@ -225,29 +225,36 @@ fn main_prefix_holds(projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjec
 test fn the_daily_page_heads_its_main_region_with_the_goals_its_projection_carries() -> Bool {
   let base = goals_page_base()
   main_prefix_holds(
-    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
+    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none, judge_note: "" },
     present: [
       "class=\"goals-ledger\"", "1 goal · 1 of 4 pieces accepted · 1 working now", "1 of 3 accepted",
       "<a href=\"/issue/side\">Side</a>", ">Active<", "<td>Side</td>", "Not under a declared result · 1 piece",
       ">+1</span>", "<td>2026-12-20</td>", "class=\"goal-weeks\"",
     ],
-    absent: ["roadmap-authority-refused"],
+    absent: ["roadmap-authority-refused", "judge-note"],
   )
 }
 
 test fn a_refused_plan_heads_the_main_region_with_its_refusal_in_place_of_the_goals() -> Bool {
   let base = goals_page_base()
   main_prefix_holds(
-    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: std.optional.Present { value: "plan refused in the witness" } },
+    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: std.optional.Present { value: "plan refused in the witness" }, judge_note: "" },
     present: ["plan refused in the witness"],
     absent: ["class=\"goals-ledger\""],
   )
 }
 
+test fn a_judge_that_cannot_start_is_said_above_the_goals_and_above_a_refused_plan() -> Bool {
+  let base = goals_page_base()
+  let line = "<p class=\"judge-note\">Finished pieces may not be judged right now. why it is</p>"
+  main_prefix_holds(projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none, judge_note: "why it is" }, present: [concat(line, "<section class=\"goals-ledger\"")], absent: [])
+    && main_prefix_holds(projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: std.optional.Present { value: "plan refused" }, judge_note: "why it is" }, present: [line, "plan refused"], absent: [])
+}
+
 test fn the_served_daily_route_renders_the_goals_its_projection_carries() -> Bool {
   let base = goals_page_base()
   let served = gunbc.roadmap.roadmap_served_observation.served_observation_daily_surface_over(
-    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none },
+    projection: gunbc.roadmap.roadmap_page.DailyWorkspaceProjection { workspace: base.workspace, edges: base.edges, goals: goals_fixture(), refusal: none, judge_note: "" },
     source: gunbc.roadmap.roadmap_page.roadmap_render_source_unrecorded(),
     stylesheet: gunbc.site.document.site_styles(rules: []),
   )
