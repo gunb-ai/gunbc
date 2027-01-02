@@ -54,17 +54,12 @@ fn distinct_declarations_manifest() -> gunbc.instruments.multi_module_compile_fi
     entry: "mmfc/entry.dag")
 }
 
-fn duplicate_declaration_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
-  gunbc.instruments.multi_module_compile_fixture.selector_classes(
-    classes: ["DuplicateModule"],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
-}
 
-test data two_files_declaring_one_module_refuse_with_exactly_one_duplicate_module_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: duplicate_declaration_manifest(),
-    selector: duplicate_declaration_selector(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())
+test data two_files_declaring_one_module_refuse_with_a_duplicate_module_row: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.module_filename_collision_witness.duplicate_declaration_manifest(),
+    rendered_path: "src/mmfc_entry.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DuplicateModule", subject: "mmfc.dupe")])
 
 test data the_same_two_files_under_different_module_names_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
