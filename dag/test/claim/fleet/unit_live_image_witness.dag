@@ -934,6 +934,7 @@ type UnitCopyScript sole_constructor {
   room_unreadable: Bool
   edge_removal_fails: Bool
   file_gone: Bool
+  login_rewrites_after_check: Bool
 }
 
 fn unit_script(standing: Bool, free: std.types.NonEmptyStr, size: std.types.NonEmptyStr, content: String, pull_bad: Bool, push_bad: Bool, stray: Bool, placed: Bool, scratch_lost: Bool, room_bad: Bool) -> UnitCopyScript {
@@ -950,6 +951,7 @@ fn unit_script(standing: Bool, free: std.types.NonEmptyStr, size: std.types.NonE
     room_unreadable: room_bad,
     edge_removal_fails: false,
     file_gone: false,
+    login_rewrites_after_check: false,
   }
 }
 
@@ -971,6 +973,7 @@ fn unit_script_with_stray(base: UnitCopyScript, stray: Bool) -> UnitCopyScript {
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -988,6 +991,7 @@ fn unit_script_with_push(base: UnitCopyScript, push_bad: Bool) -> UnitCopyScript
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1005,6 +1009,7 @@ fn unit_script_with_pull(base: UnitCopyScript, pull_bad: Bool) -> UnitCopyScript
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1022,6 +1027,7 @@ fn unit_script_with_free(base: UnitCopyScript, free: std.types.NonEmptyStr, room
     room_unreadable: room_bad,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1039,6 +1045,7 @@ fn unit_script_with_scratch(base: UnitCopyScript, scratch_lost: Bool) -> UnitCop
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1056,6 +1063,7 @@ fn unit_script_with_placed(base: UnitCopyScript, placed: Bool) -> UnitCopyScript
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1073,6 +1081,7 @@ fn unit_script_with_image_content(base: UnitCopyScript, content: String) -> Unit
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1090,6 +1099,7 @@ fn unit_script_with_standing(base: UnitCopyScript, standing: Bool) -> UnitCopySc
     room_unreadable: base.room_unreadable,
     edge_removal_fails: base.edge_removal_fails,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1111,6 +1121,28 @@ fn unit_script_push_failed() -> UnitCopyScript {
 
 fn unit_script_pull_failed() -> UnitCopyScript {
   unit_script_with_pull(base: unit_good_base(), pull_bad: true)
+}
+
+fn unit_script_with_rewrite(base: UnitCopyScript, rewrite: Bool) -> UnitCopyScript {
+  UnitCopyScript {
+    standing: base.standing,
+    free_bytes: base.free_bytes,
+    size_bytes: base.size_bytes,
+    image_content: base.image_content,
+    pull_fails: base.pull_fails,
+    push_fails: base.push_fails,
+    stray: base.stray,
+    placed: base.placed,
+    runner_scratch_lost: base.runner_scratch_lost,
+    room_unreadable: base.room_unreadable,
+    edge_removal_fails: base.edge_removal_fails,
+    file_gone: base.file_gone,
+    login_rewrites_after_check: rewrite,
+  }
+}
+
+fn unit_script_login_rewrites() -> UnitCopyScript {
+  unit_script_with_rewrite(base: unit_good_base(), rewrite: true)
 }
 
 fn unit_script_wrong_digest() -> UnitCopyScript {
@@ -1147,6 +1179,7 @@ fn unit_script_with_removal_failure(base: UnitCopyScript) -> UnitCopyScript {
     room_unreadable: base.room_unreadable,
     edge_removal_fails: true,
     file_gone: base.file_gone,
+    login_rewrites_after_check: base.login_rewrites_after_check,
   }
 }
 
@@ -1286,6 +1319,20 @@ type UnitModel {
 }
 
 type UnitModelAnswer = UnitModelAnswered { model: UnitModel, observation: extdeps.transports.shell.ShellExchangeObservation }
+
+fn unit_answer_exit(observation: extdeps.transports.shell.ShellExchangeObservation) -> Int {
+  match observation {
+    extdeps.transports.shell.ShellProcessExited { exit_code: c, stdout: _, stderr: _ } => c
+    _ => -1
+  }
+}
+
+fn unit_answer_out(observation: extdeps.transports.shell.ShellExchangeObservation) -> String {
+  match observation {
+    extdeps.transports.shell.ShellProcessExited { exit_code: _, stdout: o, stderr: _ } => o
+    _ => ""
+  }
+}
 
 data unit_runner_principal: String = "ci"
 
@@ -1532,7 +1579,13 @@ fn unit_model_other_content() -> String {
 fn unit_model_find(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
   let probed = unit_probe_path(words: words)
   let fs = unit_model_fs(m: m, host: host)
-  if !gunbc.filesystem_model.fs_exists(fs: fs, path: probed) {
+  if host == unit_edge_host_token() && m.script.login_rewrites_after_check && probed == (pushed_edge_file as String) {
+    match gunbc.filesystem_model.fs_stat(fs: fs, path: probed) {
+      std.optional.Present { value: st } =>
+        unit_answer(m: unit_model_with_fs(m: m, host: host, fs: unit_fs_put(fs, probed, unit_model_other_content(), st.owner, st.mode)), code: 0, out: join([probed, "\n"], ""), err: "")
+      std.optional.Absent => unit_answer(m: m, code: 0, out: "", err: "")
+    }
+  } else if !gunbc.filesystem_model.fs_exists(fs: fs, path: probed) {
     unit_answer(m: m, code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], ""))
   } else if unit_words_contain(words: words, wanted: "-user") {
     let wanted_owner = unit_words_after_flag(words: words, flag: "-user")
@@ -2022,52 +2075,56 @@ fn unit_copy_of(stage: gunbc.fleet.unit_live_image.UnitLiveImageStage) -> gunbc.
   }
 }
 
-test fn unit_diag_the_frame_returns_the_stage() -> Bool {
-  match unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge) {
-    RunReturned { stage: _, words: _ } => true
-    RunEnded { cause: _, words: _ } => false
-  }
-}
-
-test fn unit_diag_the_route_holds_a_pull() -> Bool {
-  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
-  unit_index_of(steps: unit_run_steps(run: run), tool: "scp", needle: unit_standing_path() as String) >= 0
-}
-
-test fn unit_diag_the_route_holds_a_room_reading() -> Bool {
-  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
-  unit_index_of(steps: unit_run_steps(run: run), tool: "df", needle: edge_scratch_dir as String) >= 0
-}
-
-test fn unit_diag_the_route_holds_a_push() -> Bool {
-  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
-  unit_index_of(steps: unit_run_steps(run: run), tool: "scp", needle: edge_scratch_dir as String) >= 0
-}
-
-test fn unit_diag_the_route_holds_the_staging() -> Bool {
-  let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
-  unit_index_of(steps: unit_run_steps(run: run), tool: "install", needle: pushed_edge_file as String) >= 0
-}
-
-test fn unit_diag_the_stage_is_staged_on_edge() -> Bool {
-  match unit_run_stage(run: unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)) {
-    gunbc.fleet.unit_live_image.StagedOnEdge { observation: _, build: _, copy: _ } => true
-    _ => false
-  }
-}
-
-test fn unit_diag_the_observe_sees_a_standing_image() -> Bool {
-  match unit_run_stage(run: unit_stage_in_frame(s: unit_script_standing(), mode: gunbc.fleet.unit_live_image.ObserveOnly)) {
-    gunbc.fleet.unit_live_image.NothingStaged { observation: gunbc.fleet.unit_live_image.StandingImage { unit: _, built: _, path: _, size: _ } } => true
-    _ => false
-  }
-}
-
-test fn unit_diag_the_observe_route_reads_the_record_and_the_size() -> Bool {
-  let run = unit_stage_in_frame(s: unit_script_standing(), mode: gunbc.fleet.unit_live_image.ObserveOnly)
+test fn the_login_user_who_rewrites_its_upload_is_refused_on_the_measured_digest() -> Bool {
+  let run = unit_stage_in_frame(s: unit_script_login_rewrites(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
   let w = unit_run_steps(run: run)
-  unit_index_of(steps: w, tool: "cat", needle: unit_record_path() as String) >= 0
-    && unit_index_of(steps: w, tool: "wc", needle: unit_standing_path() as String) >= 0
+  let linked = unit_index_of(steps: w, tool: "ln", needle: unit_expected_staged_image_path())
+  match unit_copy_of(stage: unit_run_stage(run: run)) {
+    std.optional.Present { value: gunbc.fleet.unit_live_image.Copied { staged: gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { step: step, reason: r, leftovers: _ } } } =>
+      step == "staged digest" && string_contains(s: r, pattern: unit_other_hex as String) && linked < 0
+    _ => false
+  }
+}
+
+test fn the_model_puts_an_upload_under_the_login_principal_of_the_edge() -> Bool {
+  let operand = concat(concat(unit_edge_principal(), "@"), concat(unit_edge_host_token(), ":/var/tmp/upload.iso"))
+  match unit_model_scp(m: unit_model_of(s: unit_script_good()), words: ["scp", runner_scratch_dir as String, operand]) {
+    UnitModelAnswered { model: next, observation: _ } =>
+      match gunbc.filesystem_model.fs_stat(fs: next.edge_fs, path: "/var/tmp/upload.iso") {
+        std.optional.Present { value: st } => st.owner == unit_edge_principal() && !unit_fs_mode_allows_other_write(mode: st.mode)
+        std.optional.Absent => false
+      }
+  }
+}
+
+test fn the_model_refuses_a_hard_link_on_a_name_that_stands() -> Bool {
+  let m = unit_fs_put(gunbc.filesystem_model.ModeledFilesystem { directories: ["/srv", "/srv/live"], files: [], refused_reads: [], stats: [] }, "/srv/live/live.iso", "standing", "root", unit_world_file_mode)
+  match unit_model_link(m: UnitModel { export_fs: m, runner_fs: m, edge_fs: m, script: unit_script_good() }, host: "", words: ["ln", "-T", "--", "/srv/live/live.iso", "/srv/live/live.iso"]) {
+    UnitModelAnswered { model: _, observation: o } => unit_answer_exit(observation: o) != 0
+  }
+}
+
+test fn the_model_answers_the_removal_of_a_name_that_is_not_there() -> Bool {
+  let m = unit_model_of(s: unit_script_good())
+  match unit_model_remove(m: m, host: "", words: ["rm", "-rf", "--one-file-system", "/var/tmp/gunbc-unit-live-image.zzzzzz"]) {
+    UnitModelAnswered { model: _, observation: forced } =>
+      match unit_model_remove(m: m, host: "", words: ["rm", "-r", "/var/tmp/gunbc-unit-live-image.zzzzzz"]) {
+        UnitModelAnswered { model: _, observation: plain } => unit_answer_exit(observation: forced) == 0 && unit_answer_exit(observation: plain) != 0
+      }
+  }
+}
+
+test fn the_model_answers_a_find_from_the_owner_and_mode_it_holds() -> Bool {
+  let m = unit_model_of(s: unit_script_good())
+  let as_edge_owner = unit_model_find(m: m, host: unit_edge_host_token(), words: ["find", pushed_edge_file as String, "-maxdepth", "0", "-type", "f", "-user", unit_edge_principal(), "-not", "-perm", "/022"])
+  let as_root = unit_model_find(m: m, host: unit_edge_host_token(), words: ["find", pushed_edge_file as String, "-maxdepth", "0", "-type", "f", "-user", "root", "-not", "-perm", "/022"])
+  match as_edge_owner {
+    UnitModelAnswered { model: _, observation: named } =>
+      match as_root {
+        UnitModelAnswered { model: _, observation: refused } =>
+          string_contains(s: unit_answer_out(observation: named), pattern: pushed_edge_file as String) && std.algebra.trim(s: unit_answer_out(observation: refused)) == ""
+      }
+  }
 }
 
 test fn the_recorded_route_pulls_reads_the_room_pushes_stages_the_pushed_file_then_removes_both_scratch_dirs() -> Bool {

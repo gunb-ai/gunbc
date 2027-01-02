@@ -5,6 +5,13 @@ type CommandHost
   = LocalCommandHost
   | FleetSshCommandHost { target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext }
 
+fn host_principal(host: CommandHost) -> std.types.Optional<std.types.NonEmptyStr> {
+  match host {
+    LocalCommandHost => std.optional.Absent
+    FleetSshCommandHost { target: t, context: _ } => std.optional.Present { value: t.principal }
+  }
+}
+
 type HostLeg
   = LegNotDispatched { reason: String }
   | LegUnanswered { cause: String }

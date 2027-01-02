@@ -336,7 +336,15 @@ fn site_pxe_edge_live_staging_already_standing(host: gunbc.host_command_binding.
 }
 
 fn site_pxe_edge_live_staging_source_visible_on(host: gunbc.host_command_binding.CommandHost, source: std.types.NonEmptyStr, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
-  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_path_standing_on(host: host, path: source as String, kind: "f") {
+  match gunbc.host_command_binding.host_principal(host: host) {
+    std.optional.Absent =>
+      std.optional.Present { value: LiveStagingRefused { step: "source on the edge", reason: join(["the principal that uploaded ", source as String, " on the edge is not known, so the upload cannot be judged; nothing was copied"], ""), leftovers: leftovers } }
+    std.optional.Present { value: principal } => site_pxe_edge_live_staging_source_judged(host: host, source: source, principal: principal, leftovers: leftovers)
+  }
+}
+
+fn site_pxe_edge_live_staging_source_judged(host: gunbc.host_command_binding.CommandHost, source: std.types.NonEmptyStr, principal: std.types.NonEmptyStr, leftovers: std.types.List<String>) -> SitePxeEdgeLiveStagingOutcome? {
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_upload_standing_on(host: host, path: source as String, principal: principal) {
     gunbc.fleet.site_pxe_edge_live_evidence.PathAbsent =>
       std.optional.Present { value: LiveStagingRefused { step: "source on the edge", reason: join(["the edge was asked whether ", source as String, " stands as a file it can read and answered that it does not; nothing was copied"], ""), leftovers: leftovers } }
     gunbc.fleet.site_pxe_edge_live_evidence.PathPresentButNotAsRequired =>
