@@ -187,7 +187,7 @@ fn installed_texts(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> std.ty
 
 fn starts_of_unit(text: String) -> std.types.List<test.claim.roadmap.started_entries_witness.Started> {
   split(s: text, delimiter: "\n")
-    |> filter(l => starts_with(s: l, prefix: "Exec") && std.algebra.string_contains(s: l, pattern: "--function"))
+    |> filter(l => starts_with(s: l, prefix: "Exec") && (std.algebra.string_contains(s: l, pattern: "--function") || std.algebra.string_contains(s: l, pattern: "--entry")))
     |> map(l => test.claim.roadmap.started_entries_witness.started(words: test.claim.roadmap.started_entries_witness.words_of_line(line: l)))
 }
 
@@ -391,10 +391,14 @@ test fn a_bad_start_line_outside_exec_start_is_found() -> Bool {
     "[Service]",
     "ExecStart=/opt/gunbc run --source-root dag --entry dag/fixture/entry.dag --function admitted_cli --arg node_id=n --arg attempt_key=a --arg count=1 --arg wet=true",
     "ExecStartPre=-/opt/gunbc run --source-root dag --entry dag/fixture/entry.dag --function minted_cli --arg node_id=n",
+    "ExecStop=/opt/gunbc run --source-root dag --entry dag/fixture/entry.dag",
     "ExecStopPost=/bin/true",
   ], "\n")
   test.claim.roadmap.started_entries_witness.findings_over(entry: test.claim.roadmap.started_entries_witness.fixture_entry, text: test.claim.roadmap.started_entries_witness.fixture_text(), starts: test.claim.roadmap.started_entries_witness.starts_of_unit(text: unit))
-    == ["minted_cli declares node_id: gunbc.planning.piece.MintedIdentity, which a start line cannot give"]
+    == [
+      "minted_cli declares node_id: gunbc.planning.piece.MintedIdentity, which a start line cannot give",
+      "a start line names not exactly one function of dag/fixture/entry.dag",
+    ]
 }
 
 test fn the_replay_entry_takes_what_its_start_line_gives() -> Bool {
