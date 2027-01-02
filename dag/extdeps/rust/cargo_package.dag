@@ -1,0 +1,94 @@
+module extdeps.rust.cargo_package
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.rust.cargo.extdeps_external_authority_anchor
+
+type ManifestDependency
+  = Explicit { dependency: extdeps.rust.cargo.CargoDependency }
+  | Inherited { name: String }
+
+type Binary {
+  name: String
+  path: String
+}
+
+type Manifest {
+  package: extdeps.rust.cargo.CargoPackage
+  features: std.types.List<extdeps.rust.cargo.CargoFeature>
+  dependencies: std.types.List<extdeps.rust.cargo_package.ManifestDependency>
+  build_dependencies: std.types.List<extdeps.rust.cargo_package.ManifestDependency>
+  binaries: std.types.List<extdeps.rust.cargo_package.Binary>
+}
+
+fn dependency_entry(dep: extdeps.rust.cargo_package.ManifestDependency) -> extdeps.languages.toml.types.TomlEntry {
+  match dep {
+    extdeps.rust.cargo_package.Explicit { dependency } => extdeps.languages.toml.types.toml_entry(
+      key: dependency.name,
+      value: extdeps.rust.cargo_workspace.dependency_value(source: dependency.source)
+    )
+    extdeps.rust.cargo_package.Inherited { name } => extdeps.languages.toml.types.toml_entry(
+      key: name,
+      value: extdeps.languages.toml.types.TomlInlineTable {
+        entries: [extdeps.languages.toml.types.TomlKeyValue { key: "workspace", value: extdeps.languages.toml.types.TomlBool { value: true } }]
+      }
+    )
+  }
+}
+
+fn binary_table(binary: extdeps.rust.cargo_package.Binary) -> extdeps.languages.toml.types.TomlTable {
+  extdeps.languages.toml.types.TomlTable {
+    kind: extdeps.languages.toml.types.ArrayElementTable,
+    path: ["bin"], leading_comments: [],
+    entries: [
+      extdeps.rust.cargo_workspace.text_entry(key: "name", value: binary.name),
+      extdeps.rust.cargo_workspace.text_entry(key: "path", value: binary.path)
+    ]
+  }
+}
+
+fn feature_entry(feature: extdeps.rust.cargo.CargoFeature) -> extdeps.languages.toml.types.TomlEntry {
+  extdeps.languages.toml.types.toml_entry(
+    key: feature.name,
+    value: if count(feature.dependencies) > 1 {
+      extdeps.languages.toml.types.TomlMultilineArray {
+        elements: feature.dependencies |> map(dep => extdeps.languages.toml.types.TomlString { value: dep })
+      }
+    } else {
+      extdeps.languages.toml.types.toml_strings(values: feature.dependencies)
+    }
+  )
+}
+
+fn package_document(manifest: extdeps.rust.cargo_package.Manifest, preamble: std.types.List<String>) -> extdeps.languages.toml.types.TomlDocument {
+  let package = manifest.package
+  let tables = [
+    extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
+      path: ["package"], leading_comments: [],
+      entries: [
+        extdeps.rust.cargo_workspace.text_entry(key: "name", value: package.name),
+        extdeps.rust.cargo_workspace.text_entry(key: "version", value: package.version as String),
+        extdeps.rust.cargo_workspace.text_entry(key: "edition", value: extdeps.rust.cargo.rust_edition_str(edition: package.edition))
+      ]
+    },
+    extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
+      path: ["features"], leading_comments: [],
+      entries: manifest.features |> map(extdeps.rust.cargo_package.feature_entry)
+    },
+    extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
+      path: ["dependencies"], leading_comments: [],
+      entries: manifest.dependencies |> map(extdeps.rust.cargo_package.dependency_entry)
+    },
+    extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
+      path: ["build-dependencies"], leading_comments: [],
+      entries: manifest.build_dependencies |> map(extdeps.rust.cargo_package.dependency_entry)
+    }
+  ]
+  extdeps.languages.toml.types.TomlDocument {
+    preamble_comments: preamble,
+    tables: concat(tables, manifest.binaries |> map(extdeps.rust.cargo_package.binary_table))
+  }
+}

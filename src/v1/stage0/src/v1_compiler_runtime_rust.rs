@@ -13,10 +13,7 @@ pub fn rt_header() -> String {
 }
 
 pub fn rt_text_lookup_work_counter_feature() -> Rc<CargoFeature> {
-    Rc::new(crate::extdeps_rust_cargo::CargoFeature {
-        name: "text_lookup_work_counter".to_string(),
-        dependencies: Rc::new(vec![]),
-    })
+    crate::gunbc_stage0_stage0_partition_package_graph::work_counter_feature()
 }
 
 pub fn rust_runtime_cargo_features() -> Rc<Vec<Rc<CargoFeature>>> {
@@ -24,15 +21,10 @@ pub fn rust_runtime_cargo_features() -> Rc<Vec<Rc<CargoFeature>>> {
 }
 
 pub fn rt_text_lookup_work_counter_forward(dependency_package: String) -> Rc<CargoFeature> {
-    Rc::new(crate::extdeps_rust_cargo::CargoFeature {
-        name: rt_text_lookup_work_counter_feature().name.clone(),
-        dependencies: Rc::new(vec![[
-            (dependency_package).as_str(),
-            "/",
-            (rt_text_lookup_work_counter_feature().name.clone()).as_str(),
-        ]
-        .concat()]),
-    })
+    crate::gunbc_stage0_stage0_partition_package_graph::forward_feature(
+        rt_text_lookup_work_counter_feature(),
+        Rc::new(vec![dependency_package.clone()]),
+    )
 }
 
 pub fn rt_text_lookup_work_counter_cfg_on() -> String {

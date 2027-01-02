@@ -78,12 +78,8 @@ fn stage0_emit_core_header_doc() -> String {
   ] |> join(separator: "\n")
 }
 
-fn stage0_crate_dir_to_sibling_dep_path(crate_dir: String) -> String {
-  replace(crate_dir, "src/v1/", "../")
-}
-
 fn partition_crate_dep_path(from_crate_dir: String, to_crate_dir: String) -> String {
-  if from_crate_dir == "." { to_crate_dir } else { stage0_crate_dir_to_sibling_dep_path(crate_dir: to_crate_dir) }
+  if from_crate_dir == "." { to_crate_dir } else { gunbc.stage0.stage0_partition_package_graph.stage0_crate_dir_to_sibling_dep_path(crate_dir: to_crate_dir) }
 }
 
 type Stage0ModuleOwnerRefusalCause
@@ -221,37 +217,19 @@ fn stage0_crate_boundary_emit_refusal_message(
   }
 }
 
-fn emitted_crate_registry_dep(name: String, version: String, features: List<String>) -> extdeps.rust.cargo.CargoDependency {
-  extdeps.rust.cargo.CargoDependency { name: name, source: extdeps.rust.cargo.RegistryDep { version: version, default_features: true, features: features } }
-}
-
 fn emitted_crate_dependencies(demand: gunbc.rust_emitted_crate.EmittedCrateDependencyDemand) -> List<extdeps.rust.cargo.CargoDependency> {
-  let base_deps = [
-    emitted_crate_registry_dep(name: "im", version: "15.1", features: ["serde"]),
-    emitted_crate_registry_dep(name: "unicode-ident", version: "1", features: []),
-    emitted_crate_registry_dep(name: "unicode-properties", version: "0.1", features: ["emoji"]),
-    emitted_crate_registry_dep(name: "serde", version: "1", features: ["derive", "rc"]),
-    emitted_crate_registry_dep(name: "serde_json", version: "1", features: []),
-    emitted_crate_registry_dep(name: "libc", version: "0.2", features: []),
-    emitted_crate_registry_dep(name: "stacker", version: "0.1", features: []),
-    emitted_crate_registry_dep(name: "lazy_static", version: "1", features: []),
-    emitted_crate_registry_dep(name: "ureq", version: "2", features: ["json"]),
-    emitted_crate_registry_dep(name: "sha2", version: "0.10", features: [])
-  ]
-  let cli_deps = if demand.renders_clap_cli {
-    [emitted_crate_registry_dep(name: "clap", version: "4", features: ["derive"])]
-  } else { [] }
+  let runtime = gunbc.stage0.stage0_partition_package_graph.runtime_dependencies(renders_clap_cli: demand.renders_clap_cli)
   let async_deps = if demand.renders_async_services {
     [
-      emitted_crate_registry_dep(name: "tokio", version: "1", features: ["full"]),
+      gunbc.stage0.stage0_partition_package_graph.runtime_registry_dep(name: "tokio", version: "1", features: ["full"]),
       extdeps.rust.cargo.CargoDependency {
         name: "reqwest",
         source: extdeps.rust.cargo.RegistryDep { version: "0.12", default_features: false, features: ["json", "rustls-tls", "http2", "charset"] }
       },
-      emitted_crate_registry_dep(name: "async-trait", version: "0.1", features: [])
+      gunbc.stage0.stage0_partition_package_graph.runtime_registry_dep(name: "async-trait", version: "0.1", features: [])
     ]
   } else { [] }
-  concat(base_deps, concat(cli_deps, async_deps))
+  concat(runtime, async_deps)
 }
 
 fn stage0_foundation_runtime_dependencies() -> List<extdeps.rust.cargo.CargoDependency> {
@@ -336,92 +314,23 @@ fn stage0_partition_row_dependencies_outcome(
 
 fn stage0_partition_row_features(
   row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow,
-  deps: List<extdeps.rust.cargo.CargoDependency>,
   rows: List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
   host_dependencies: List<String>
 ) -> List<extdeps.rust.cargo.CargoFeature> {
   match row.kind {
     gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate => v1.compiler.runtime_rust.rust_runtime_cargo_features()
-    gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate =>
-      if stage0_partition_row_forwards_work_counter(row: row, deps: deps, rows: rows, host_dependencies: host_dependencies) {
-        [v1.compiler.runtime_rust.rt_text_lookup_work_counter_forward(dependency_package: stage0_foundation_package_name(rows: rows))]
-      } else {
-        []
-      }
-    gunbc.stage0.stage0_crate_partition.Stage0EmitCoreCrate => []
-    gunbc.stage0.stage0_crate_partition.Stage0FacadeCrate => []
+    _ => match gunbc.stage0.stage0_partition_package_graph.work_counter_dependency(row: row, rows: rows, host_dependencies: host_dependencies) {
+      std.optional.Present { value: package } => [v1.compiler.runtime_rust.rt_text_lookup_work_counter_forward(dependency_package: package)]
+      std.optional.Absent => []
+    }
   }
-}
-
-fn stage0_partition_row_forwards_work_counter(
-  row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow,
-  deps: List<extdeps.rust.cargo.CargoDependency>,
-  rows: List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
-  host_dependencies: List<String>
-) -> Bool {
-  stage0_partition_row_is_layered_core(row: row)
-    && stage0_list_contains_package(
-         names: host_dependencies,
-         package_name: row.package_name
-       )
-    && stage0_deps_link_package(
-         deps: deps,
-         package_name: stage0_foundation_package_name(rows: rows)
-       )
-}
-
-fn stage0_partition_row_is_layered_core(row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow) -> Bool {
-  match row.kind {
-    gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate => false
-    gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate => true
-    gunbc.stage0.stage0_crate_partition.Stage0EmitCoreCrate => false
-    gunbc.stage0.stage0_crate_partition.Stage0FacadeCrate => false
-  }
-}
-
-fn stage0_foundation_package_name(rows: List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> String {
-  fold(rows, init: "", f: fn(acc, row) {
-    if acc != "" { acc } else { stage0_foundation_row_package_name(row: row) }
-  })
-}
-
-fn stage0_foundation_row_package_name(row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow) -> String {
-  match row.kind {
-    gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate => row.package_name
-    gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate => ""
-    gunbc.stage0.stage0_crate_partition.Stage0EmitCoreCrate => ""
-    gunbc.stage0.stage0_crate_partition.Stage0FacadeCrate => ""
-  }
-}
-
-fn stage0_deps_link_package(deps: List<extdeps.rust.cargo.CargoDependency>, package_name: String) -> Bool {
-  package_name != "" && fold(deps, init: false, f: fn(acc, dep) {
-    if acc { true } else { dep.name == package_name }
-  })
-}
-
-fn stage0_list_contains_package(names: List<String>, package_name: String) -> Bool {
-  package_name != "" && fold(names, init: false, f: fn(acc, name) {
-    if acc { true } else { name == package_name }
-  })
-}
-
-fn stage0_includes_interpreter(modules: List<String>) -> Bool {
-  any(xs: modules, predicate: fn(m) { m == "v1_interpreter" })
 }
 
 fn interpreter_registry_dependencies() -> List<extdeps.rust.cargo.CargoDependency> {
   [
-    emitted_crate_registry_dep(name: "ureq", version: "2", features: ["json"]),
-    emitted_crate_registry_dep(name: "hex", version: "0.4", features: []),
-    emitted_crate_registry_dep(name: "hmac", version: "0.12", features: [])
-  ]
-}
-
-fn interpreter_features() -> List<extdeps.rust.cargo.CargoFeature> {
-  [
-    extdeps.rust.cargo.CargoFeature { name: "interp_test_witness", dependencies: [] },
-    extdeps.rust.cargo.CargoFeature { name: "test_hooks", dependencies: [] }
+    gunbc.stage0.stage0_partition_package_graph.runtime_registry_dep(name: "ureq", version: "2", features: ["json"]),
+    gunbc.stage0.stage0_partition_package_graph.runtime_registry_dep(name: "hex", version: "0.4", features: []),
+    gunbc.stage0.stage0_partition_package_graph.runtime_registry_dep(name: "hmac", version: "0.12", features: [])
   ]
 }
 
@@ -432,7 +341,7 @@ fn stage0_partition_row_to_spec_outcome(
   host_dependencies: List<String>,
   registry_dependencies: List<extdeps.rust.cargo.CargoDependency>
 ) -> Stage0PartitionRowSpecOutcome {
-  let execution = stage0_includes_interpreter(modules: row.modules)
+  let execution = gunbc.stage0.stage0_partition_package_graph.stage0_includes_interpreter(modules: row.modules)
   let registry = if execution { concat(registry_dependencies, interpreter_registry_dependencies()) } else { registry_dependencies }
   match stage0_partition_row_dependencies_outcome(row: row, rows: rows, registry_dependencies: registry) {
     Stage0PartitionRowDepsRefused { cause: cause } =>
@@ -447,7 +356,7 @@ fn stage0_partition_row_to_spec_outcome(
           modules: row.modules,
           reexport_packages: row.reexport_packages,
           dependencies: deps,
-          features: concat(stage0_partition_row_features(row: row, deps: deps, rows: rows, host_dependencies: host_dependencies), if execution { interpreter_features() } else { [] }),
+          features: concat(v1.compiler.stage0_crates.stage0_partition_row_features(row: row, rows: rows, host_dependencies: host_dependencies), if execution { gunbc.stage0.stage0_partition_package_graph.interpreter_features() } else { [] }),
           carries_non_empty_wrappers: row.carries_non_empty_wrappers,
           package_idents: package_idents,
           partition_rows: rows
@@ -578,7 +487,7 @@ fn render_stage0_layered_core_lib(spec: Stage0CrateSpec, reexport_idents: List<S
     |> sort_by(ident => ident)
     |> map(ident => concat("pub use ", ident, "::*;"))
     |> join(separator: "\n")
-  let execution = stage0_includes_interpreter(modules: spec.modules)
+  let execution = gunbc.stage0.stage0_partition_package_graph.stage0_includes_interpreter(modules: spec.modules)
   let dispatch = if execution {
     concat("#[cfg(not(test))]\n#[macro_use]\n", stage0_crate_mod_include(module_basename: "v1_interpreter_dispatch_generated"), "\n",
       stage0_crate_mod_include(module_basename: "gunbc_file_transport_generated"), "\n")
