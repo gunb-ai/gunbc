@@ -23,46 +23,168 @@ data gmb_ctl_method_source: String = "module gmb_probe_mod\n\nimport std.algebra
 
 data gmb_ctl_user_box_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(s: String) -> String \{\n  match gmb_mk(x: s) \{ GmbFull \{ value: c \} => gmb_str(x: c) GmbHollow => \"\" \}\n\}\n"
 
+data gmb_red_field_string_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(xs: List<String>) -> Int \{\n  match list_head(xs: xs) \{ Present \{ value: c \} => c.kind Absent => 0 \}\n\}\n"
+data gmb_ctl_call_int_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(xs: List<Int>) -> Int \{\n  match list_head(xs: xs) \{ Present \{ value: c \} => gmb_int(x: c) Absent => 0 \}\n\}\n"
+data gmb_ctl_user_box_int_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(s: Int) -> Int \{\n  match gmb_mk(x: s) \{ GmbFull \{ value: c \} => gmb_int(x: c) GmbHollow => 0 \}\n\}\n"
+data gmb_ctl_let_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(xs: List<Int>) -> Int \{\n  let r = list_head(xs: xs)\n  match r \{ Present \{ value: c \} => gmb_int(x: c) Absent => 0 \}\n\}\n"
+data gmb_ctl_annotation_source: String = "module gmb_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head \}\nimport std.optional \{ Optional \}\n\ntype GmbBox<T> = GmbFull \{ value: T \} | GmbHollow\n\ntype GmbRec \{ kind: Int \}\n\nfn gmb_mk<T>(x: T) -> GmbBox<T> \{ GmbFull \{ value: x \} \}\nfn gmb_int(x: Int) -> Int \{ x \}\nfn gmb_str(x: String) -> String \{ x \}\n\nfn gmb_f(xs: List<Int>) -> Int \{\n  match list_head(xs: xs) \{ Present \{ value: c \} => let d: Int = c\n    d Absent => 0 \}\n\}\n"
 test fn generic_result_binding_red_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_red_call_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_red_call_source)),
+    rendered_path: "src/gmb_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'x'")
+    ]
+  )
 }
 
 test fn generic_result_binding_red_let() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_red_let_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_red_let_source)),
+    rendered_path: "src/gmb_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'x'")
+    ]
+  )
 }
 
 test fn generic_result_binding_red_user_box() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_red_user_box_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_red_user_box_source)),
+    rendered_path: "src/gmb_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'x'")
+    ]
+  )
 }
 
 test fn generic_result_binding_red_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_red_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_red_field_source)),
+    rendered_path: "src/gmb_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'zzz' on type 'String'")
+    ]
+  )
 }
 
 test fn generic_result_binding_red_record_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_red_record_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_red_record_field_source)),
+    rendered_path: "src/gmb_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'zzzz' on type 'GmbRec'")
+    ]
+  )
 }
 
 test fn generic_result_binding_red_method() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_red_method_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_red_method_source)),
+    rendered_path: "src/gmb_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodNotFound", subject: "zzzq")
+    ]
+  )
 }
 
 test fn generic_result_binding_red_annotation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_red_annotation_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_red_annotation_source)),
+    rendered_path: "src/gmb_probe_mod.rs",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(String)")
+    ]
+  )
 }
 
 test fn generic_result_binding_ctl_formal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_ctl_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_ctl_formal_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["Some(c) => gmb_str(c.clone())"],
+    excludes: ["compile_error!"]
+  )
 }
 
 test fn generic_result_binding_ctl_record_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_ctl_record_field_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_ctl_record_field_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["Some(c) => c.kind.clone()"],
+    excludes: ["compile_error!"]
+  )
 }
 
 test fn generic_result_binding_ctl_method() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_ctl_method_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_ctl_method_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["Some(c) => v1_rt::string_length(&c)"],
+    excludes: ["compile_error!"]
+  )
 }
 
 test fn generic_result_binding_ctl_user_box() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: gmb_ctl_user_box_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(gmb_ctl_user_box_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["GmbBox::GmbFull \{ value: c, .. \} => gmb_str(c.clone())"],
+    excludes: ["compile_error!"]
+  )
+}
+
+test fn a_record_field_read_on_text_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_result_match_binding_witness.gmb_red_field_string_source)),
+      rendered_path: "src/gmb_probe_mod.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'kind' on type 'String'")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_result_match_binding_witness.gmb_ctl_record_field_source)),
+      emitted_file: "src/gmb_probe_mod.rs",
+      includes: ["pub fn gmb_f(xs: Rc<Vec<GmbRec>>) -> i64 {\n    match crate::std_algebra::list_head(xs) {\n    Some(c) => c.kind.clone(),\n    std::option::Option::None => 0,\n}\n}\n"],
+      excludes: ["compile_error!("]
+    ),
+  ])
+}
+
+test fn generic_result_binding_ctl_annotation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_result_match_binding_witness.gmb_ctl_annotation_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["pub fn gmb_f(xs: Rc<Vec<i64>>) -> i64 {\n    match crate::std_algebra::list_head(xs) {\n    Some(c) => {\n        let d = c.clone();\nd\n},\n    std::option::Option::None => 0,\n}\n}\n"],
+    excludes: ["compile_error!("]
+  )
+}
+
+test fn generic_result_binding_ctl_call_int() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_result_match_binding_witness.gmb_ctl_call_int_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["pub fn gmb_f(xs: Rc<Vec<i64>>) -> i64 {\n    match crate::std_algebra::list_head(xs) {\n    Some(c) => gmb_int(c.clone()),\n    std::option::Option::None => 0,\n}\n}\n"],
+    excludes: ["compile_error!("]
+  )
+}
+
+test fn generic_result_binding_ctl_let() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_result_match_binding_witness.gmb_ctl_let_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["pub fn gmb_f(xs: Rc<Vec<i64>>) -> i64 {\n    {\n        let r = crate::std_algebra::list_head(xs);\nmatch r.clone() {\n    Some(c) => gmb_int(c.clone()),\n    std::option::Option::None => 0,\n}\n}\n}\n"],
+    excludes: ["compile_error!("]
+  )
+}
+
+test fn generic_result_binding_ctl_user_box_int() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_result_match_binding_witness.gmb_ctl_user_box_int_source)),
+    emitted_file: "src/gmb_probe_mod.rs",
+    includes: ["pub fn gmb_f(s: i64) -> i64 {\n    match (*gmb_mk(s)).clone() {\n    crate::gmb_probe_mod::GmbBox::GmbFull { value: c, .. } => gmb_int(c.clone()),\n    crate::gmb_probe_mod::GmbBox::GmbHollow => 0,\n}\n}\n"],
+    excludes: ["compile_error!("]
+  )
 }

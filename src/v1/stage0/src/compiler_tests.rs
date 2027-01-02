@@ -5027,6 +5027,7 @@ mod compiler_tests {
             unread_parent.clone(),
             no_fields.clone(),
             no_path.clone(),
+            None,
             no_shared.clone(),
             String::new(),
             source_indices.clone(),
@@ -5037,13 +5038,13 @@ mod compiler_tests {
             "unresolved parent must refuse, got {}",
             unresolved
         );
-        let unresolved_rc = crate::v1_compiler_emit_rust::emit_variant_pattern_rc_aware(
+        let unresolved_rc = crate::v1_compiler_emit_rust::emit_variant_pattern(
             "Add".to_string(),
             None,
             unread_parent.clone(),
             no_fields.clone(),
             no_path.clone(),
-            crate::v1_compiler_rust_render::empty_rc_pattern_analysis(),
+            Some(crate::v1_compiler_rust_render::empty_rc_pattern_analysis()),
             no_shared.clone(),
             String::new(),
             source_indices.clone(),
@@ -5071,6 +5072,7 @@ mod compiler_tests {
             unread_parent.clone(),
             no_fields.clone(),
             no_path.clone(),
+            None,
             no_shared.clone(),
             String::new(),
             source_indices.clone(),
@@ -5083,6 +5085,7 @@ mod compiler_tests {
             unread_parent,
             no_fields,
             no_path,
+            None,
             no_shared,
             String::new(),
             source_indices,

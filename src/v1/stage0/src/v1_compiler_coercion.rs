@@ -524,7 +524,7 @@ pub fn checkpoint_tests(target: RenderTarget) -> Rc<Vec<Rc<CoercionTestEntry>>> 
     {
         let label = target_label(target.clone());
         let cps = target_checkpoints(target.clone());
-        if ((cps.clone().len() as i64) == 0) {
+        if ((cps.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {
@@ -577,7 +577,7 @@ pub fn inhabitant_tests(target: RenderTarget) -> Rc<Vec<Rc<CoercionTestEntry>>> 
                 .flat_map(v1_rt::take_owned)
                 .collect::<Vec<_>>(),
         );
-        if ((assertions.clone().len() as i64) == 0) {
+        if ((assertions.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {
@@ -610,7 +610,7 @@ pub fn copy_tests() -> Rc<Vec<Rc<CoercionTestEntry>>> {
                 .flat_map(v1_rt::take_owned)
                 .collect::<Vec<_>>(),
         );
-        if ((copy_assertions.clone().len() as i64) == 0) {
+        if ((copy_assertions.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {
@@ -717,7 +717,7 @@ pub fn template_application_tests() -> Rc<Vec<Rc<CoercionTestEntry>>> {
                 .flat_map(v1_rt::take_owned)
                 .collect::<Vec<_>>(),
         );
-        if ((assertions.clone().len() as i64) == 0) {
+        if ((assertions.len() as i64) == 0) {
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(CoercionTestEntry {

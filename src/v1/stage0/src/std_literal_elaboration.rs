@@ -140,7 +140,7 @@ pub fn literal_homomorphism_for(
                 })
                 .collect::<Vec<_>>(),
         );
-        let n = (matching.clone().len() as i64);
+        let n = (matching.len() as i64);
         if (n.clone() == 0) {
             Rc::new(LiteralHomomorphismLookup::LiteralHomomorphismAbsent)
         } else {
@@ -395,7 +395,7 @@ pub fn signed_arm_agreement(
                 }),
             }),
             Some(c) => {
-                if ((c.fields.clone().len() as i64) != 1) {
+                if ((c.fields.len() as i64) != 1) {
                     Rc::new(SignedArmAgreement::SignedArmDisagrees {
                         reason: Rc::new(SignedViewDisagreement::SignedArmPayloadNotSole {
                             constructor: name.clone(),
@@ -451,10 +451,10 @@ pub fn signed_coproduct_reading(
     negative: Rc<KernelGroundingArm>,
     constructors: Rc<Vec<Rc<GroundedConstructorShape>>>,
 ) -> Rc<SignedViewReading> {
-    if ((constructors.clone().len() as i64) != 2) {
+    if ((constructors.len() as i64) != 2) {
         Rc::new(SignedViewReading::SignedViewDisagrees {
             reason: Rc::new(SignedViewDisagreement::SignedArity {
-                constructor_count: (constructors.clone().len() as i64),
+                constructor_count: (constructors.len() as i64),
             }),
         })
     } else {
@@ -568,7 +568,7 @@ pub fn carrier_grounding(
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((matching.clone().len() as i64) > 1) {
+        if ((matching.len() as i64) > 1) {
             Rc::new(CarrierGroundingLookup::CarrierGroundingRefused {
                 cause: Rc::new(KernelCrossingRefusal::CarrierGroundedTwice {
                     carrier: carrier.clone(),
@@ -725,7 +725,7 @@ pub fn kernel_grounding_for(
                 })
                 .collect::<Vec<_>>(),
         );
-        let n = (matching.clone().len() as i64);
+        let n = (matching.len() as i64);
         if (n.clone() == 0) {
             Rc::new(KernelGroundingLookup::KernelGroundingAbsent)
         } else {
@@ -789,7 +789,7 @@ pub fn kernel_mint_declaration_for(
                 })
                 .collect::<Vec<_>>(),
         );
-        let n = (matching.clone().len() as i64);
+        let n = (matching.len() as i64);
         if (n.clone() == 0) {
             Rc::new(KernelMintDeclarationLookup::KernelMintDeclarationAbsent)
         } else {

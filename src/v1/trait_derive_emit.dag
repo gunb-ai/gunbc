@@ -981,75 +981,48 @@ fn v1_phantom_only_param_names_contains(names: List<String>, param_name: String)
   names |> any(n => n == param_name)
 }
 
-fn v1_declared_type_app_mentions_param_non_phantom_loop(
-  param_name: String,
-  decl_params: List<v1.std.core.Node>,
-  type_args: List<v1.std.core.Node>,
-  phantom_slot_names: List<String>,
-  bounds: Map<String, Set<String>>,
-  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  match decl_params |> first {
-    Absent => false
-    Present { value: decl_param } =>
-      match type_args |> first {
-        Absent => false
-        Present { value: type_arg } =>
-          let slot_name = v1.std.core.generic_param_name_at(n: decl_param, source_indices: source_indices)
-          let arg_expr = v1_wf_child_type_node(ch: type_arg, source_indices: source_indices)
-          let slot_is_phantom = v1_phantom_only_param_names_contains(
-            names: phantom_slot_names,
-            param_name: slot_name
-          )
-          let here =
-            if slot_is_phantom {
-              false
-            } else {
-              v1_type_expr_mentions_param_non_phantom(
-                param_name: param_name,
-                type_expr: arg_expr,
-                bounds: bounds,
-                type_decl_items: type_decl_items,
-                source_indices: source_indices
-              )
-            }
-          here || v1_declared_type_app_mentions_param_non_phantom_loop(
-            param_name: param_name,
-            decl_params: decl_params |> skip(1),
-            type_args: type_args |> skip(1),
-            phantom_slot_names: phantom_slot_names,
-            bounds: bounds,
-            type_decl_items: type_decl_items,
-            source_indices: source_indices
-          )
-      }
-  }
-}
+type ParamUseSite = ParameterInSignature | ParameterInCloneImpl
 
-fn v1_declared_type_app_mentions_param_non_phantom(
+fn v1_type_expr_uses_param(
   param_name: String,
-  decl_name: String,
-  decl: v1.std.core.Node,
-  type_args: List<v1.std.core.Node>,
+  type_expr: v1.std.core.Node,
   bounds: Map<String, Set<String>>,
   type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
+  source_indices: Map<String, v1.std.core.NewlineIndex>,
+  use_site: ParamUseSite
 ) -> Bool {
-  v1_declared_type_app_mentions_param_non_phantom_loop(
-    param_name: param_name,
-    decl_params: decl.params,
-    type_args: type_args,
-    phantom_slot_names: v1_item_phantom_only_param_names(
-      item_identity: decl_name,
-      item: decl,
-      bounds: bounds,
-      source_indices: source_indices
-    ),
-    bounds: bounds,
-    type_decl_items: type_decl_items,
-    source_indices: source_indices
-  )
+  if (type_expr.children |> count) == 0 {
+    v1_type_expr_is_bare_param(param_name: param_name, type_expr: type_expr, source_indices: source_indices)
+  } else {
+    let signature_container = use_site == ParameterInSignature
+      && std.types.is_container_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr))
+    let args = if signature_container {
+      type_expr.children
+    } else {
+      match v1.compiler.infer_emit_info.resolve_type_decl_reference(
+        index: type_decl_items, type_expr: type_expr, source_indices: source_indices
+      ) {
+        v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: decl } =>
+          let phantom = v1_item_phantom_only_param_names(
+            item_identity: identity, item: decl, bounds: bounds, source_indices: source_indices)
+          type_expr.children |> enumerate |> flat_map(pair =>
+            match decl.params |> skip(pair.first) |> first {
+              Present { value: slot } =>
+                let name = v1.std.core.generic_param_name_at(n: slot, source_indices: source_indices)
+                if v1_phantom_only_param_names_contains(names: phantom, param_name: name) { [] } else { [pair.second] }
+              Absent => []
+            }
+          )
+        _ => type_expr.children
+      }
+    }
+    args |> any(c =>
+      v1_type_expr_uses_param(
+        param_name: param_name,
+        type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
+        bounds: bounds, type_decl_items: type_decl_items, source_indices: source_indices, use_site: use_site)
+    )
+  }
 }
 
 fn v1_type_expr_mentions_param_non_phantom(
@@ -1059,66 +1032,9 @@ fn v1_type_expr_mentions_param_non_phantom(
   type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  if v1_type_expr_is_bare_param(param_name: param_name, type_expr: type_expr, source_indices: source_indices) {
-    true
-  } else {
-    let name = v1.std.core.authored_name_at(source_indices: source_indices, node: type_expr)
-    if std.types.is_container_type(name: name)
-      && type_expr.children |> any(c =>
-        v1_type_expr_mentions_param_non_phantom(
-          param_name: param_name,
-          type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
-          bounds: bounds,
-          type_decl_items: type_decl_items,
-          source_indices: source_indices
-        )
-      ) {
-      true
-    } else {
-      match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-        v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: decl } =>
-          v1_declared_type_app_mentions_param_non_phantom(
-            param_name: param_name,
-            decl_name: identity,
-            decl: decl,
-            type_args: type_expr.children,
-            bounds: bounds,
-            type_decl_items: type_decl_items,
-            source_indices: source_indices
-          )
-        v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } =>
-          type_expr.children |> any(c =>
-            v1_type_expr_mentions_param_non_phantom(
-              param_name: param_name,
-              type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
-              bounds: bounds,
-              type_decl_items: type_decl_items,
-              source_indices: source_indices
-            )
-          )
-        v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } =>
-          type_expr.children |> any(c =>
-            v1_type_expr_mentions_param_non_phantom(
-              param_name: param_name,
-              type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
-              bounds: bounds,
-              type_decl_items: type_decl_items,
-              source_indices: source_indices
-            )
-          )
-        v1.compiler.infer_emit_info.TypeDeclNotDeclared =>
-          type_expr.children |> any(c =>
-            v1_type_expr_mentions_param_non_phantom(
-              param_name: param_name,
-              type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
-              bounds: bounds,
-              type_decl_items: type_decl_items,
-              source_indices: source_indices
-            )
-          )
-      }
-    }
-  }
+  v1_type_expr_uses_param(
+    param_name: param_name, type_expr: type_expr, bounds: bounds,
+    type_decl_items: type_decl_items, source_indices: source_indices, use_site: ParameterInSignature)
 }
 
 fn v1_fn_phantom_only_generic_param_names(
@@ -1466,125 +1382,9 @@ fn v1_type_expr_clone_impl_needs_param(
   type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
   source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> Bool {
-  if v1_type_expr_is_bare_param(param_name: param_name, type_expr: type_expr, source_indices: source_indices) {
-    true
-  } else if (type_expr.children |> count) == 0 {
-    false
-  } else {
-    match v1.compiler.infer_emit_info.resolve_type_decl_reference(index: type_decl_items, type_expr: type_expr, source_indices: source_indices) {
-      v1.compiler.infer_emit_info.TypeDeclResolved { identity: identity, decl: decl } =>
-        v1_declared_type_app_clone_impl_needs_param(
-          param_name: param_name,
-          decl_name: identity,
-          decl: decl,
-          type_args: type_expr.children,
-          bounds: bounds,
-          type_decl_items: type_decl_items,
-          source_indices: source_indices
-        )
-      v1.compiler.infer_emit_info.TypeDeclLeafAmbiguous { leaf: _ } =>
-        type_expr.children |> any(c =>
-          v1_type_expr_clone_impl_needs_param(
-            param_name: param_name,
-            type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
-            bounds: bounds,
-            type_decl_items: type_decl_items,
-            source_indices: source_indices
-          )
-        )
-      v1.compiler.infer_emit_info.TypeDeclKernelSpellingUndecided { leaf: _ } =>
-        type_expr.children |> any(c =>
-          v1_type_expr_clone_impl_needs_param(
-            param_name: param_name,
-            type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
-            bounds: bounds,
-            type_decl_items: type_decl_items,
-            source_indices: source_indices
-          )
-        )
-      v1.compiler.infer_emit_info.TypeDeclNotDeclared =>
-        type_expr.children |> any(c =>
-          v1_type_expr_clone_impl_needs_param(
-            param_name: param_name,
-            type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices),
-            bounds: bounds,
-            type_decl_items: type_decl_items,
-            source_indices: source_indices
-          )
-        )
-    }
-  }
-}
-
-fn v1_declared_type_app_clone_impl_needs_param_loop(
-  param_name: String,
-  decl_params: List<v1.std.core.Node>,
-  type_args: List<v1.std.core.Node>,
-  phantom_slot_names: List<String>,
-  bounds: Map<String, Set<String>>,
-  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  match decl_params |> first {
-    Absent => false
-    Present { value: decl_param } =>
-      match type_args |> first {
-        Absent => false
-        Present { value: type_arg } =>
-          let slot_name = v1.std.core.generic_param_name_at(n: decl_param, source_indices: source_indices)
-          let arg_expr = v1_wf_child_type_node(ch: type_arg, source_indices: source_indices)
-          let slot_is_phantom = v1_phantom_only_param_names_contains(
-            names: phantom_slot_names,
-            param_name: slot_name
-          )
-          let here =
-            if slot_is_phantom {
-              false
-            } else {
-              v1_type_expr_clone_impl_needs_param(
-                param_name: param_name,
-                type_expr: arg_expr,
-                bounds: bounds,
-                type_decl_items: type_decl_items,
-                source_indices: source_indices
-              )
-            }
-          here || v1_declared_type_app_clone_impl_needs_param_loop(
-            param_name: param_name,
-            decl_params: decl_params |> skip(1),
-            type_args: type_args |> skip(1),
-            phantom_slot_names: phantom_slot_names,
-            bounds: bounds,
-            type_decl_items: type_decl_items,
-            source_indices: source_indices
-          )
-      }
-  }
-}
-
-fn v1_declared_type_app_clone_impl_needs_param(
-  param_name: String,
-  decl_name: String,
-  decl: v1.std.core.Node,
-  type_args: List<v1.std.core.Node>,
-  bounds: Map<String, Set<String>>,
-  type_decl_items: v1.compiler.infer_emit_info.TypeDeclIndex,
-  source_indices: Map<String, v1.std.core.NewlineIndex>
-) -> Bool {
-  v1_declared_type_app_clone_impl_needs_param_loop(
-    param_name: param_name,
-    decl_params: decl.params,
-    type_args: type_args,
-    phantom_slot_names: v1_item_phantom_only_param_names(
-      item_identity: decl_name,
-      item: decl,
-      bounds: bounds,
-      source_indices: source_indices
-    ),
-    bounds: bounds,
-    type_decl_items: type_decl_items,
-    source_indices: source_indices
-  )
+  v1_type_expr_uses_param(
+    param_name: param_name, type_expr: type_expr, bounds: bounds,
+    type_decl_items: type_decl_items, source_indices: source_indices, use_site: ParameterInCloneImpl)
 }
 
 fn v1_declared_arg_positions_need_clone_param(

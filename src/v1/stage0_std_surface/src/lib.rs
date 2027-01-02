@@ -76,6 +76,9 @@ pub mod extdeps_container_oci_digest;
 #[path = "../../stage0/src/std_import_statement.rs"]
 pub mod std_import_statement;
 #[rustfmt::skip]
+#[path = "../../stage0/src/std_module_heads.rs"]
+pub mod std_module_heads;
+#[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_rust_emitted_edge.rs"]
 pub mod gunbc_rust_emitted_edge;
 #[rustfmt::skip]

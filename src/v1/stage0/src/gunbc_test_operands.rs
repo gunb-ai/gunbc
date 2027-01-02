@@ -203,7 +203,7 @@ pub fn admit_test_operands(
     native_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
     claim_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
 ) -> Rc<TestOperandSelection> {
-    if ((operands.clone().len() as i64) == 0) {
+    if ((operands.len() as i64) == 0) {
         Rc::new(TestOperandSelection::TestOperandsEmpty)
     } else {
         operands.iter().cloned().fold(

@@ -1,0 +1,29 @@
+module gunbc.instruments.self_host_logic_contract
+
+fn classical_answers(inject_fault: Bool) -> List<Bool> {
+  let t = std.logic.True
+  let f = std.logic.False
+  [
+    std.logic.classical_not(a: if inject_fault { f } else { t }),
+    std.logic.classical_not(a: f),
+    std.logic.classical_and(a: t, b: t),
+    std.logic.classical_and(a: t, b: f),
+    std.logic.classical_and(a: f, b: t),
+    std.logic.classical_and(a: f, b: f),
+    std.logic.classical_or(a: t, b: t),
+    std.logic.classical_or(a: t, b: f),
+    std.logic.classical_or(a: f, b: t),
+    std.logic.classical_or(a: f, b: f)
+  ] |> map(value => match value {
+    std.logic.True => true
+    std.logic.False => false
+  })
+}
+
+fn agrees_with_truth_table(answers: List<Bool>) -> Bool {
+  answers == [false, true, true, false, false, false, true, true, true, false]
+}
+
+fn logic_contract_holds(inject_fault: Bool) -> Bool {
+  agrees_with_truth_table(answers: classical_answers(inject_fault: inject_fault))
+}

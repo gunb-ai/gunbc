@@ -212,7 +212,7 @@ fn dc_provider_source() -> String {
 }
 
 fn dc_entry_source() -> String {
-  "module dc.entry\n\nfn dc_entry() -> Bool {\n  dc_provided()\n}\n"
+  "module dc.entry\n\nfn dc_entry() -> Bool {\n  dc.provider.dc_provided()\n}\n"
 }
 
 
@@ -228,14 +228,18 @@ test fn dc_probe_omitting_one_whole_module_refuses() -> gunbc.instruments.multi_
 
 data outside_caller_of_the_mint_source: String = "module probe_step0_mint_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { Step0SubjectVector, Step0SubjectMember, step0_mint_subject_vector }\nimport extdeps.git.object_store { GitObjectId }\nfn probe_forge(commit: GitObjectId, tree: GitObjectId, members: List<Step0SubjectMember>) -> Step0SubjectVector {\n  step0_mint_subject_vector(source_commit: commit, source_tree: tree, members: members)\n}\n"
 
+data outside_caller_of_a_public_fn_twin_source: String = "module probe_step0_public_outside_caller_twin\nimport gunbc.namespace_cut.namespace_step0_subject_collector { step0_subject_paths_at }\nimport std.types { List, String }\nfn probe_paths(blob: String) -> List<String> {\n  step0_subject_paths_at(paths_nul: blob)\n}\n"
+
 data outside_caller_of_a_public_fn_source: String = "module probe_step0_public_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { step0_subject_paths_at }\nimport std.types { List, String }\nfn probe_paths(blob: String) -> List<String> {\n  step0_subject_paths_at(paths_nul: blob)\n}\n"
 
 test fn an_outside_module_has_no_admitted_call_path_to_the_vector_mint() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(outside_caller_of_the_mint_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.namespace_step0_subject_collector_witness.outside_caller_of_the_mint_source)), "src/probe_step0_mint_outside_caller.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "step0_mint_subject_vector")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.namespace_step0_subject_collector_witness.outside_caller_of_a_public_fn_twin_source)), "src/probe_step0_public_outside_caller_twin.rs", ["fn probe_paths("], []),
+  ])}
 
 test fn an_outside_module_calling_a_public_collector_fn_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(outside_caller_of_a_public_fn_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.namespace_step0_subject_collector_witness.outside_caller_of_a_public_fn_source)), "src/probe_step0_public_outside_caller.rs", ["fn probe_paths("], [])
 }
 
 fn tabbed_path() -> String {

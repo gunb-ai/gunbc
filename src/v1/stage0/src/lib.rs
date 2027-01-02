@@ -13,18 +13,6 @@
     suspicious_double_ref_op,
     clippy::all
 )]
-use im::{OrdSet as BTreeSet, Vector as Vec};
-
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub use v1_stage0_v1_emit_rust::*;
 #[allow(
     unused_imports,
@@ -107,64 +95,8 @@ pub mod recorded_fixture;
 pub mod release_locus_seed_constants_generated;
 pub mod remote_client_admission_generated;
 pub mod source_layout_seed_projection_generated;
-pub mod std_logic;
 #[cfg(test)]
 pub mod v1_interpreter;
-
-pub struct NonEmptyVec<T>(Vec<T>);
-
-impl<T: Clone + std::fmt::Debug> std::fmt::Debug for NonEmptyVec<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("NonEmptyVec").field(&self.0).finish()
-    }
-}
-
-impl<T: Clone> Clone for NonEmptyVec<T> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<T: Clone + PartialEq> PartialEq for NonEmptyVec<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
-    }
-}
-
-impl<T: Clone> NonEmptyVec<T> {
-    pub fn new(items: Vec<T>) -> std::result::Result<Self, &'static str> {
-        if items.is_empty() {
-            Err("NonEmptyVec requires at least one element")
-        } else {
-            Ok(Self(items))
-        }
-    }
-
-    pub fn into_vec(self) -> Vec<T> {
-        self.0
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct NonEmptyBTreeSet<T: Ord>(std::collections::BTreeSet<T>);
-
-impl<T: Ord> NonEmptyBTreeSet<T> {
-    pub fn new(items: std::collections::BTreeSet<T>) -> std::result::Result<Self, &'static str> {
-        if items.is_empty() {
-            Err("NonEmptyBTreeSet requires at least one element")
-        } else {
-            Ok(Self(items))
-        }
-    }
-
-    pub fn as_set(&self) -> &std::collections::BTreeSet<T> {
-        &self.0
-    }
-
-    pub fn into_set(self) -> std::collections::BTreeSet<T> {
-        self.0
-    }
-}
 
 #[cfg(test)]
 #[allow(

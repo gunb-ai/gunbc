@@ -384,7 +384,7 @@ pub fn parent_closure_callable_candidates(
 pub fn decide_callable_candidates(candidates: Rc<Vec<Rc<CallableCandidate>>>) -> Rc<FuncSigLookup> {
     match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new(candidates.iter().cloned().map(|c| callable_identity_label(c.identity.clone())).collect::<Vec<_>>()))).clone() {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => Rc::new(FuncSigLookup::FuncSigUnresolved),
-    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => match candidates.clone().first().cloned() {
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => match candidates.first().cloned() {
     Some(only) => match (*only.identity.clone()).clone() {
     crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable { identity: identity, .. } => Rc::new(FuncSigLookup::FuncSigResolved {
     sig: only.sig.clone(),
@@ -626,7 +626,7 @@ pub fn topo_resolve_loop(
             let callees = __tco_loop_callees;
             let module_name = __tco_loop_module_name;
             let diagnostics = __tco_loop_diagnostics;
-            if ((remaining.clone().len() as i64) == 0) {
+            if ((remaining.len() as i64) == 0) {
                 return diagnostics.clone();
             };
             let pending = build_name_set(remaining.clone());
@@ -652,7 +652,7 @@ pub fn topo_resolve_loop(
                     })
                     .collect::<Vec<_>>(),
             );
-            let blocked = ((ready.clone().len() as i64) == 0);
+            let blocked = ((ready.len() as i64) == 0);
             let batch = if blocked.clone() {
                 remaining.clone()
             } else {
@@ -763,7 +763,7 @@ pub fn resolve_func_sigs(
                         .iter()
                         .cloned()
                         .filter_map(|item| {
-                            if (((item.params.clone().len() as i64) > 0)
+                            if (((item.params.len() as i64) > 0)
                                 && (item.body.clone() != std::option::Option::None))
                             {
                                 std::option::Option::Some(item)

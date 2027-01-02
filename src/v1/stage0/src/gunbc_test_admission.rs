@@ -99,32 +99,29 @@ pub fn test_selection_batch_route(selection: Rc<TestOperandSelection>) -> Rc<Tes
             seen: s,
             ..
         } => {
-            if ((((c.clone().len() as i64) > 0) && ((n.clone().len() as i64) == 0))
-                && ((e.clone().len() as i64) == 0))
-            {
+            if ((((c.len() as i64) > 0) && ((n.len() as i64) == 0)) && ((e.len() as i64) == 0)) {
                 Rc::new(TestBatchRoute::ClaimBatch)
             } else {
-                if ((((n.clone().len() as i64) > 0) && ((c.clone().len() as i64) == 0))
-                    && ((e.clone().len() as i64) == 0))
+                if ((((n.len() as i64) > 0) && ((c.len() as i64) == 0)) && ((e.len() as i64) == 0))
                 {
                     Rc::new(TestBatchRoute::NativeBatch)
                 } else {
-                    if ((((e.clone().len() as i64) > 0) && ((n.clone().len() as i64) == 0))
-                        && ((c.clone().len() as i64) == 0))
+                    if ((((e.len() as i64) > 0) && ((n.len() as i64) == 0))
+                        && ((c.len() as i64) == 0))
                     {
                         Rc::new(TestBatchRoute::InstrumentRegistryBatch {
-                            exact: (e.clone().len() as i64),
+                            exact: (e.len() as i64),
                         })
                     } else {
-                        if ((((n.clone().len() as i64) == 0) && ((c.clone().len() as i64) == 0))
-                            && ((e.clone().len() as i64) == 0))
+                        if ((((n.len() as i64) == 0) && ((c.len() as i64) == 0))
+                            && ((e.len() as i64) == 0))
                         {
                             Rc::new(TestBatchRoute::NoOperandsSelected)
                         } else {
                             Rc::new(TestBatchRoute::MixedBatch {
-                                native: (n.clone().len() as i64),
-                                claim: (c.clone().len() as i64),
-                                exact: (e.clone().len() as i64),
+                                native: (n.len() as i64),
+                                claim: (c.len() as i64),
+                                exact: (e.len() as i64),
                             })
                         }
                     }
@@ -354,7 +351,7 @@ pub fn admit_test_source_roots(
             cause: Rc::new(TestSourceRootRefusal::SourceRootsOnNonClaimBatch),
         })
     } else {
-        if ((given.clone().len() as i64) == 0) {
+        if ((given.len() as i64) == 0) {
             Rc::new(TestSourceRootsAdmission::TestSourceRootsGranted {
                 roots: default_roots.clone(),
             })

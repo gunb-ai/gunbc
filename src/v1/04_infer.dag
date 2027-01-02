@@ -4027,7 +4027,10 @@ fn optional_produced_at_required_declared(declared: v1.std.core.Node, produced: 
     && declared_name != ""
     && !v1.compiler.infer_types.type_node_is_callable(n: declared)
     && !v1.compiler.infer_types.type_node_is_callable(n: produced)
-    && !direct_call_formal_has_unbound_type_variable(n: declared)
+    && (!direct_call_formal_has_unbound_type_variable(n: declared)
+      || (collection_algebra_after_peel(n: declared, scope: scope) != none
+        && (produced.return_cardinality == v1.std.core.CardOptional
+          || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: produced, env: scope.type_env))))
 }
 
 fn optional_at_required_obligation_diags(obligation: DeclaredTypeObligation, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.ErrorNode> {
@@ -4045,15 +4048,21 @@ fn optional_at_required_obligation_diags(obligation: DeclaredTypeObligation, sco
   } else { [] }
 }
 
-fn side_is_collection_after_peel(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> Bool {
+fn collection_algebra(n: v1.std.core.Node, si: Map<String, v1.std.core.NewlineIndex>) -> String? {
+  let carrier = v1.compiler.infer_types.collection_carrier_node(n: n)
+  if v1.compiler.infer_types.node_is_element_collection(n: carrier, source_indices: si)
+      || v1.compiler.infer_types.node_is_keyed_collection(n: carrier, source_indices: si) {
+    Present { value: v1.compiler.infer_types.canonical_template_name(n: carrier, source_indices: si) }
+  } else { none }
+}
+
+fn collection_algebra_after_peel(n: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> String? {
   let si = scope.type_env.source_indices
-  if v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: si)
-      || v1.compiler.infer_types.node_is_keyed_collection(n: n, source_indices: si) {
-    true
-  } else {
-    let peeled = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: n, env: scope.type_env, module_name: scope.module_name)
-    v1.compiler.infer_types.node_is_element_collection(n: peeled, source_indices: si)
-      || v1.compiler.infer_types.node_is_keyed_collection(n: peeled, source_indices: si)
+  match collection_algebra(n: n, si: si) {
+    Present { value: algebra } => Present { value: algebra }
+    Absent =>
+      let peeled = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: n, env: scope.type_env, module_name: scope.module_name)
+      collection_algebra(n: peeled, si: si)
   }
 }
 
@@ -4087,14 +4096,14 @@ fn side_is_established_non_collection_identity(n: v1.std.core.Node, scope: v1.co
 }
 
 fn collection_versus_established_identity(declared: v1.std.core.Node, produced: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> Bool {
-  let declared_is_collection = side_is_collection_after_peel(n: declared, scope: scope)
-  let produced_is_collection = side_is_collection_after_peel(n: produced, scope: scope)
-  if declared_is_collection == produced_is_collection {
-    false
-  } else if produced_is_collection {
-    side_is_established_non_collection_identity(n: declared, scope: scope)
-  } else {
-    side_is_established_non_collection_identity(n: produced, scope: scope)
+  let formal = collection_algebra_after_peel(n: declared, scope: scope)
+  let actual = collection_algebra_after_peel(n: produced, scope: scope)
+  match formal {
+    Present { value: expected } => match actual {
+      Present { value: found } => expected != found
+      Absent => side_is_established_non_collection_identity(n: produced, scope: scope)
+    }
+    Absent => actual != none && side_is_established_non_collection_identity(n: declared, scope: scope)
   }
 }
 
@@ -5451,6 +5460,23 @@ fn direct_call_optional_payload_diags(formal: v1.std.core.Node, actual_expr: v1.
   }
 }
 
+fn matched_call_diagnostics(
+  plan: List<v1.std.core.ResolvedCallFormal>,
+  typed_args: List<v1.std.core.Node>,
+  check: fn(v1.std.core.ResolvedFormal, v1.std.core.Node) -> List<v1.std.core.ErrorNode>
+) -> List<v1.std.core.ErrorNode> {
+  plan |> flat_map(app =>
+    match app.matched_argument_index {
+      Present { value: index } =>
+        match typed_args |> skip(index) |> first {
+          Present { value: arg } => check(app.formal, v1.std.core.arg_value(n: arg))
+          Absent => []
+        }
+      Absent => []
+    }
+  )
+}
+
 fn direct_call_structured_application_mismatch_diags(
   plan: List<v1.std.core.ResolvedCallFormal>,
   typed_args: List<v1.std.core.Node>,
@@ -5459,43 +5485,33 @@ fn direct_call_structured_application_mismatch_diags(
   let type_env = scope.type_env
   let module_name = scope.module_name
   let source_indices = type_env.source_indices
-  flat_map(
-    plan,
-    app =>
-      let formal_subst = app.formal.declared_type
-      let formal = app.formal.declaration_bound_conformance
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          let actual_expr = v1.std.core.arg_value(n: ta)
-          let host_into_sequence = !v1.compiler.infer_types.type_node_is_callable(n: formal)
-            && v1.compiler.infer_env.host_text_into_structural_sequence(
-              formal: formal,
-              actual: v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: v1.compiler.infer_types.resolved_type(n: actual_expr), env: type_env, module_name: module_name),
-              unpeeled_actual: v1.compiler.infer_types.resolved_type(n: actual_expr),
-              env: type_env)
-          if host_into_sequence {
-            [text_crossing_route_error(expected: formal, got: v1.compiler.infer_types.resolved_type(n: actual_expr), route: "unicode_scalar_unfold", si: source_indices, span: actual_expr.span, module_name: module_name)]
-          } else if !direct_call_formal_has_unbound_type_variable(n: app.formal.substitution_basis)
-            && (literal_introduction_type_mismatch(formal: formal, actual_expr: actual_expr, scope: scope)
-            || structured_application_site_type_mismatch_with_peeled(
-              formal: formal_subst,
-              formal_peeled: formal,
-              formal_structural_name: carried_structural_type_name(n: formal, source_indices: source_indices, depth: 0),
-              actual_expr: actual_expr,
-              scope: scope)
-            || direct_call_structured_record_literal_resolved_type_mismatch(
-              formal: formal, substitution_basis: app.formal.substitution_basis, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)) {
-            let actual_raw = v1.compiler.infer_types.resolved_type(n: actual_expr)
-            let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
-            [text_crossing_or_type_mismatch_error(expected: formal, got: actual, env: type_env, span: actual_expr.span, module_name: module_name)]
-          } else {
-            direct_call_optional_payload_diags(formal: formal_subst, actual_expr: actual_expr, scope: scope)
-          }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    let formal_subst = resolved.declared_type
+    let formal = resolved.declaration_bound_conformance
+    let host_into_sequence = !v1.compiler.infer_types.type_node_is_callable(n: formal)
+      && v1.compiler.infer_env.host_text_into_structural_sequence(
+        formal: formal,
+        actual: v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: v1.compiler.infer_types.resolved_type(n: actual_expr), env: type_env, module_name: module_name),
+        unpeeled_actual: v1.compiler.infer_types.resolved_type(n: actual_expr),
+        env: type_env)
+    if host_into_sequence {
+      [text_crossing_route_error(expected: formal, got: v1.compiler.infer_types.resolved_type(n: actual_expr), route: "unicode_scalar_unfold", si: source_indices, span: actual_expr.span, module_name: module_name)]
+    } else if !direct_call_formal_has_unbound_type_variable(n: resolved.substitution_basis)
+      && (literal_introduction_type_mismatch(formal: formal, actual_expr: actual_expr, scope: scope)
+      || structured_application_site_type_mismatch_with_peeled(
+        formal: formal_subst,
+        formal_peeled: formal,
+        formal_structural_name: carried_structural_type_name(n: formal, source_indices: source_indices, depth: 0),
+        actual_expr: actual_expr,
+        scope: scope)
+      || direct_call_structured_record_literal_resolved_type_mismatch(
+        formal: formal, substitution_basis: resolved.substitution_basis, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices)) {
+      let actual_raw = v1.compiler.infer_types.resolved_type(n: actual_expr)
+      let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
+      [text_crossing_or_type_mismatch_error(expected: formal, got: actual, env: type_env, span: actual_expr.span, module_name: module_name)]
+    } else {
+      direct_call_optional_payload_diags(formal: formal_subst, actual_expr: actual_expr, scope: scope)
+    }
   )
 }
 
@@ -5570,33 +5586,23 @@ fn direct_call_argument_inhabitance_diags(
   typed_args: List<v1.std.core.Node>,
   scope: v1.compiler.infer_queries.InferScope
 ) -> List<v1.std.core.ErrorNode> {
-  flat_map(
-    plan,
-    app =>
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          if v1.compiler.infer_types.type_node_is_callable(n: app.formal.declared_type) || type_node_is_arrow(n: expression_value_type(e: v1.std.core.arg_value(n: ta))) { [] } else {
-            let actual_expr = v1.std.core.arg_value(n: ta)
-            declared_type_obligation_diags(
-              obligation: DeclaredTypeObligation {
-                position: PositionDirectCallArgument,
-                subject: app.formal.parameter_identity,
-                declared: if direct_call_formal_has_unbound_type_variable(n: app.formal.declared_type) {
-                  app.formal.substitution_basis
-                } else {
-                  app.formal.declared_type
-                },
-                produced: v1.compiler.infer_types.resolved_type(n: actual_expr),
-                span: actual_expr.span
-              },
-              scope: scope
-            )
-          }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    if v1.compiler.infer_types.type_node_is_callable(n: resolved.declared_type) || type_node_is_arrow(n: expression_value_type(e: actual_expr)) { [] } else {
+      declared_type_obligation_diags(
+        obligation: DeclaredTypeObligation {
+          position: PositionDirectCallArgument,
+          subject: resolved.parameter_identity,
+          declared: if direct_call_formal_has_unbound_type_variable(n: resolved.declared_type) {
+            resolved.substitution_basis
+          } else {
+            resolved.declared_type
+          },
+          produced: v1.compiler.infer_types.resolved_type(n: actual_expr),
+          span: actual_expr.span
+        },
+        scope: scope
+      )
+    }
   )
 }
 
@@ -5606,50 +5612,40 @@ fn direct_call_generic_type_argument_inhabitance_diags(
   scope: v1.compiler.infer_queries.InferScope
 ) -> List<v1.std.core.ErrorNode> {
   let source_indices = scope.type_env.source_indices
-  flat_map(
-    plan,
-    app =>
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          let actual_expr = v1.std.core.arg_value(n: ta)
-          let actual = v1.compiler.infer_types.resolved_type(n: actual_expr)
-          if exposure_is_application(exposure: exposure_view_for_node(n: app.formal.declared_type, source_indices: source_indices))
-            && exposure_is_application(exposure: exposure_view_for_node(n: actual, source_indices: source_indices))
-            && (app.formal.declared_type.children |> count) > 0
-            && (app.formal.declared_type.children |> count) == (actual.children |> count)
-            && v1.std.core.authored_name_at(source_indices: source_indices, node: app.formal.declared_type)
-              == v1.std.core.authored_name_at(source_indices: source_indices, node: actual) {
-            flat_map(
-              app.formal.declared_type.children |> enumerate,
-              declared_pair =>
-                match app.formal.substitution_basis.children |> skip(declared_pair.first) |> first {
-                  Present { value: raw_declared_child } =>
-                    match actual.children |> skip(declared_pair.first) |> first {
-                      Present { value: produced_child } =>
-                        if applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: raw_declared_child), scope: scope)
-                          && applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: produced_child), scope: scope) {
-                          declared_type_obligation_diags(
-                            obligation: DeclaredTypeObligation {
-                              position: PositionGenericTypeArgument,
-                              subject: app.formal.parameter_identity,
-                              declared: v1.compiler.infer_types.child_type_node(ch: declared_pair.second),
-                              produced: v1.compiler.infer_types.child_type_node(ch: produced_child),
-                              span: actual_expr.span
-                            },
-                            scope: scope
-                          )
-                        } else { [] }
-                      Absent => []
-                    }
-                  Absent => []
-                }
-            )
-          } else { [] }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    let actual = v1.compiler.infer_types.resolved_type(n: actual_expr)
+    if exposure_is_application(exposure: exposure_view_for_node(n: resolved.declared_type, source_indices: source_indices))
+      && exposure_is_application(exposure: exposure_view_for_node(n: actual, source_indices: source_indices))
+      && (resolved.declared_type.children |> count) > 0
+      && (resolved.declared_type.children |> count) == (actual.children |> count)
+      && v1.std.core.authored_name_at(source_indices: source_indices, node: resolved.declared_type)
+        == v1.std.core.authored_name_at(source_indices: source_indices, node: actual) {
+      flat_map(
+        resolved.declared_type.children |> enumerate,
+        declared_pair =>
+          match resolved.substitution_basis.children |> skip(declared_pair.first) |> first {
+            Present { value: raw_declared_child } =>
+              match actual.children |> skip(declared_pair.first) |> first {
+                Present { value: produced_child } =>
+                  if applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: raw_declared_child), scope: scope)
+                    && applied_type_argument_child_judgeable(child: v1.compiler.infer_types.child_type_node(ch: produced_child), scope: scope) {
+                    declared_type_obligation_diags(
+                      obligation: DeclaredTypeObligation {
+                        position: PositionGenericTypeArgument,
+                        subject: resolved.parameter_identity,
+                        declared: v1.compiler.infer_types.child_type_node(ch: declared_pair.second),
+                        produced: v1.compiler.infer_types.child_type_node(ch: produced_child),
+                        span: actual_expr.span
+                      },
+                      scope: scope
+                    )
+                  } else { [] }
+                Absent => []
+              }
+            Absent => []
+          }
+      )
+    } else { [] }
   )
 }
 
@@ -6235,45 +6231,35 @@ fn direct_call_arg_mismatch_diags(
   module_name: String
 ) -> List<v1.std.core.ErrorNode> {
   let source_indices = type_env.source_indices
-  flat_map(
-    plan,
-    app =>
-      let formal = app.formal.declaration_bound_conformance
-      match app.matched_argument_index {
-        Present { value: arg_index } => match typed_args |> skip(arg_index) |> first {
-        Present { value: ta } =>
-          let actual_expr = v1.std.core.arg_value(n: ta)
-          if match actual_expr.expr_data {
-            v1.std.core.ExprRecordLit { parent_enum: _ } => true
-            _ => false
-          } {
-            []
-          } else {
-          let actual_raw = expression_value_type(e: actual_expr)
-          let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
-          let formal_text = if formal_code_point_view(formal: app.formal, env: type_env) != none { std.coercion.CodePointSequence } else { v1.compiler.infer_env.text_representation_by_identity(n: formal, env: type_env) }
-          let actual_text = argument_text_representation(value: actual_expr, type_env: type_env)
-          let unjudged = text_unjudged_advisories(a: formal_text, b: actual_text, position: "a call argument", span: actual_expr.span, module_name: module_name)
-          concat(unjudged, if v1.compiler.infer_env.text_representations_cross(a: formal_text, b: actual_text) {
-            [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("text representation crossing at a call argument: declared ", v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices), ", produced ", v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices), " -- host text and a code-point sequence (FreeMonoid<Char>) meet only through the Unicode scalar unfold, which is applied to a host value at a code-point formal; a code-point sequence has no declared route into host text"), span: actual_expr.span }, module_name: module_name)]
-          } else if text_representations_both_code_point(a: formal_text, b: actual_text) {
-            []
-          } else if direct_call_arg_type_mismatch(
-            formal: formal, substitution_basis: app.formal.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices) {
-            [type_mismatch_error(
-              expected: v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices),
-              got: v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices),
-              span: actual_expr.span,
-              module_name: module_name
-            )]
-          } else {
-            []
-          })
-          }
-        Absent => []
-        }
-        Absent => []
-      }
+  matched_call_diagnostics(plan: plan, typed_args: typed_args, check: (resolved, actual_expr) =>
+    let formal = resolved.declaration_bound_conformance
+    if match actual_expr.expr_data {
+      v1.std.core.ExprRecordLit { parent_enum: _ } => true
+      _ => false
+    } {
+      []
+    } else {
+      let actual_raw = expression_value_type(e: actual_expr)
+      let actual = v1.compiler.infer_resolve.expand_nominal_alias_rhs(n: actual_raw, env: type_env, module_name: module_name)
+      let formal_text = if formal_code_point_view(formal: resolved, env: type_env) != none { std.coercion.CodePointSequence } else { v1.compiler.infer_env.text_representation_by_identity(n: formal, env: type_env) }
+      let actual_text = argument_text_representation(value: actual_expr, type_env: type_env)
+      let unjudged = text_unjudged_advisories(a: formal_text, b: actual_text, position: "a call argument", span: actual_expr.span, module_name: module_name)
+      concat(unjudged, if v1.compiler.infer_env.text_representations_cross(a: formal_text, b: actual_text) {
+        [v1.std.core.make_error_node(diagnostic: v1.std.core.InternalError { message: concat("text representation crossing at a call argument: declared ", v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices), ", produced ", v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices), " -- host text and a code-point sequence (FreeMonoid<Char>) meet only through the Unicode scalar unfold, which is applied to a host value at a code-point formal; a code-point sequence has no declared route into host text"), span: actual_expr.span }, module_name: module_name)]
+      } else if text_representations_both_code_point(a: formal_text, b: actual_text) {
+        []
+      } else if direct_call_arg_type_mismatch(
+        formal: formal, substitution_basis: resolved.substitution_basis, actual: actual, actual_expr: actual_expr, type_env: type_env, module_name: module_name, source_indices: source_indices) {
+        [type_mismatch_error(
+          expected: v1.compiler.infer_types.node_type_shape(n: formal, source_indices: source_indices),
+          got: v1.compiler.infer_types.node_type_shape(n: actual, source_indices: source_indices),
+          span: actual_expr.span,
+          module_name: module_name
+        )]
+      } else {
+        []
+      })
+    }
   )
 }
 
@@ -11846,44 +11832,28 @@ fn maybe_insert_match_field_relation(fp_acc: Map<String, std.induction.SubValueR
 }
 
 fn build_per_field_for_let(val: v1.std.core.Node, binding_name: String, ctx: DescentContext) -> Map<String, Map<String, std.induction.SubValueRelation>> {
-  match val.expr_data {
+  let callee = match val.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let callee = v1.std.core.expr_call_func_at(texpr: val, source_indices: ctx.type_env.source_indices)
-      match v1.compiler.infer_sigs.func_sig_for_derivation(lookup: descent_callee_sig(ctx: ctx, name: callee)) {
-        v1.compiler.infer_sigs.DerivedFromSig { sig: sig } =>
-          if sig.output_provenance |> count > 1 {
-            let return_type = sig.inferred
-            let field_map = return_type.children |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
-              let idx = pair.first
-              let field_node = pair.second
-              let fname = v1.std.core.authored_name_at(source_indices: ctx.type_env.source_indices, node: field_node)
-              maybe_insert_output_field_relation(acc: acc, idx: idx, fname: fname, sig: sig, val: val, ctx: ctx)
-            )
-            if map_keys(field_map) |> count > 0 {
-              map_insert(ctx.per_field_vars, binding_name, field_map)
-            } else { ctx.per_field_vars }
-          } else { ctx.per_field_vars }
-        v1.compiler.infer_sigs.NoDerivableSig { reason: _ } => ctx.per_field_vars
-      }
+      v1.std.core.expr_call_func_at(texpr: val, source_indices: ctx.type_env.source_indices)
     v1.std.core.ExprMethodCall { method_semantics: _ } =>
-      let callee = v1.std.core.expr_method_name_at(texpr: val, source_indices: ctx.type_env.source_indices)
-      match v1.compiler.infer_sigs.func_sig_for_derivation(lookup: descent_callee_sig(ctx: ctx, name: callee)) {
-        v1.compiler.infer_sigs.DerivedFromSig { sig: sig } =>
-          if sig.output_provenance |> count > 1 {
-            let return_type = sig.inferred
-            let field_map = return_type.children |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
-              let idx = pair.first
-              let field_node = pair.second
-              let fname = v1.std.core.authored_name_at(source_indices: ctx.type_env.source_indices, node: field_node)
-              maybe_insert_output_field_relation(acc: acc, idx: idx, fname: fname, sig: sig, val: val, ctx: ctx)
-            )
-            if map_keys(field_map) |> count > 0 {
-              map_insert(ctx.per_field_vars, binding_name, field_map)
-            } else { ctx.per_field_vars }
-          } else { ctx.per_field_vars }
-        v1.compiler.infer_sigs.NoDerivableSig { reason: _ } => ctx.per_field_vars
-      }
-    _ => ctx.per_field_vars
+      v1.std.core.expr_method_name_at(texpr: val, source_indices: ctx.type_env.source_indices)
+    _ => return ctx.per_field_vars
+  }
+  match v1.compiler.infer_sigs.func_sig_for_derivation(lookup: descent_callee_sig(ctx: ctx, name: callee)) {
+    v1.compiler.infer_sigs.DerivedFromSig { sig: sig } =>
+      if sig.output_provenance |> count > 1 {
+        let return_type = sig.inferred
+        let field_map = return_type.children |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
+          let idx = pair.first
+          let field_node = pair.second
+          let fname = v1.std.core.authored_name_at(source_indices: ctx.type_env.source_indices, node: field_node)
+          maybe_insert_output_field_relation(acc: acc, idx: idx, fname: fname, sig: sig, val: val, ctx: ctx)
+        )
+        if map_keys(field_map) |> count > 0 {
+          map_insert(ctx.per_field_vars, binding_name, field_map)
+        } else { ctx.per_field_vars }
+      } else { ctx.per_field_vars }
+    v1.compiler.infer_sigs.NoDerivableSig { reason: _ } => ctx.per_field_vars
   }
 }
 

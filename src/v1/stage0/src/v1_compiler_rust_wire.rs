@@ -16,7 +16,7 @@ pub fn map_literal_key_is_string(
     map_type_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
-    match map_type_node.children.clone().first().cloned() {
+    match map_type_node.children.first().cloned() {
         Some(key_child) => is_rust_string_like(key_child.clone(), source_indices),
         std::option::Option::None => false,
     }
@@ -401,10 +401,10 @@ pub fn wire_policy_for_declared_encoding(
             naming: naming,
             ..
         } => {
-            if ((payload_arm_names.clone().len() as i64) == 0) {
+            if ((payload_arm_names.len() as i64) == 0) {
                 wire_policy_for_naming(coproduct_name.clone(), arm_names.clone(), naming.clone())
             } else {
-                match payload_arm_names.clone().first().cloned() {
+                match payload_arm_names.first().cloned() {
     std::option::Option::None => rust_serde_error_policy(["CoproductWireContract StringVariant requires a nullary-only coproduct: ", (coproduct_name).as_str()].concat()),
     Some(arm) => rust_serde_error_policy(["CoproductWireContract StringVariant cannot carry the payload of arm ", ([(arm).as_str(), ([" of coproduct ", (coproduct_name).as_str()].concat()).as_str()].concat()).as_str()].concat()),
 }
@@ -415,7 +415,7 @@ pub fn wire_policy_for_declared_encoding(
             naming,
             ..
         } => {
-            if ((payload_arm_names.clone().len() as i64) == 0) {
+            if ((payload_arm_names.len() as i64) == 0) {
                 rust_serde_error_policy(["CoproductWireContract InternallyTaggedObject carries no payload for the nullary coproduct: ", (coproduct_name).as_str()].concat())
             } else {
                 wire_policy_internally_tagged(
@@ -463,11 +463,11 @@ pub fn resolve_local_coproduct_wire_policy(
                 })
                 .collect::<Vec<_>>(),
         );
-        if ((rows.clone().len() as i64) == 0) {
+        if ((rows.len() as i64) == 0) {
             std::option::Option::None
         } else {
-            if ((rows.clone().len() as i64) == 1) {
-                match rows.clone().first().cloned() {
+            if ((rows.len() as i64) == 1) {
+                match rows.first().cloned() {
                     std::option::Option::None => std::option::Option::None,
                     Some(row) => Some(wire_policy_for_declared_encoding(
                         coproduct_name.clone(),
@@ -553,7 +553,7 @@ pub fn declared_coproduct_wire_policy(
             {
                 let mut __result = std::vec::Vec::new();
                 for child in item.children.clone().iter().cloned() {
-                    if ((child.children.clone().len() as i64) != 0) {
+                    if ((child.children.len() as i64) != 0) {
                         __result.push(child);
                     }
                 }
@@ -576,7 +576,7 @@ pub fn declared_coproduct_wire_policy(
             std::option::Option::None => match unreadable_wire_row_problem(wire.clone()) {
                 Some(why) => Some(rust_serde_error_policy(why.clone())),
                 std::option::Option::None => {
-                    if ((payload_arm_names.clone().len() as i64) == 0) {
+                    if ((payload_arm_names.len() as i64) == 0) {
                         match wire.module_encoding.clone() {
                             Some(encoding) => Some(wire_policy_for_declared_encoding(
                                 coproduct_name.clone(),
