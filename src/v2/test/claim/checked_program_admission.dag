@@ -285,17 +285,123 @@ test fn door_admits_a_discharging_program() -> Bool {
   v2.test.claim.checked_program_admission.cpa_accepted(o: v2.test.claim.checked_program_admission.cpa_door_program())
 }
 
-test fn admitted_carrier_evaluates() -> Bool {
-  match v2.test.claim.checked_program_admission.cpa_door_value() {
+data cpa_entry_eval_source : String = "module cpa_entry_eval\n\nfn add(x: Int, y: Int) -> Int {\n  x + y\n}\n\nfn five() -> Int {\n  add(x: 2, y: 3)\n}\n\nfn six() -> Int {\n  add(x: 4, y: 2)\n}\n"
+
+fn cpa_target_search(name: v2.std.node.Symbol, frontier: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match frontier {
+    std.algebra.Empty => std.optional.optional_absent()
+    _ => match cpa_target_level(name: name, nodes: frontier) {
+      std.optional.Present { value: found } => std.optional.optional_present(value: found)
+      std.optional.Absent => cpa_target_search(name: name, frontier: cpa_target_next(nodes: frontier, acc: std.algebra.Empty))
+    }
+  }
+}
+
+fn cpa_target_level(name: v2.std.node.Symbol, nodes: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
+  match nodes {
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: node, tail: rest } =>
+      match v2.std.node.named_edge_target_lookup(children: node.children, name: name) {
+        v2.std.node.Found { target: target } => std.optional.optional_present(value: target)
+        _ => cpa_target_level(name: name, nodes: rest)
+      }
+  }
+}
+
+fn cpa_target_next(nodes: std.types.List<v2.std.node.Node>, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  match nodes {
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: node, tail: rest } => cpa_target_next(nodes: rest, acc: cpa_edge_targets(edges: node.children, acc: acc))
+  }
+}
+
+fn cpa_edge_targets(edges: std.types.List<v2.std.node.Edge>, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  match edges {
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: edge, tail: rest } => cpa_edge_targets(edges: rest, acc: std.algebra.list_snoc_item(xs: acc, item: edge.target))
+  }
+}
+
+fn cpa_named_target(name: v2.std.node.Symbol, program: v2.compiler.checked_program.CheckedProgram) -> std.optional.Optional<v2.std.node.Node> {
+  cpa_target_search(name: name, frontier: std.algebra.Cons { head: v2.compiler.checked_program.checked_program_root(program: program), tail: std.algebra.Empty })
+}
+
+fn cpa_runtime_int(value: v2.std.runtime.RuntimeValue) -> std.optional.Optional<Int> {
+  match value {
+    v2.std.runtime.RuntimePrimitive { value: p } => match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+      v2.std.diagnostic.Accepted { value: magnitude, diagnostics: _ } => std.optional.optional_present(value: magnitude)
+      v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    }
+    _ => std.optional.optional_absent()
+  }
+}
+
+fn cpa_list_concat(xs: std.types.List<v2.std.node.Node>, ys: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  match ys {
+    std.algebra.Empty => xs
+    std.algebra.Cons { head: y, tail: rest } => cpa_list_concat(xs: std.algebra.list_snoc_item(xs: xs, item: y), ys: rest)
+  }
+}
+
+fn cpa_application_nodes(root: v2.std.node.Node, module_name: v2.std.node.Symbol, callee: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  v2.std.node.fold_node(
+    n: root,
+    algebra: v2.std.node.NodeFold {
+      init: fn(n0) {
+        match v2.compiler.infer.infer_application_callee_use(node: n0) {
+          std.optional.Absent => []
+          std.optional.Present { value: use_node } =>
+            match v2.std.qualified_name.declaration_reference_path_optional(node: use_node) {
+              std.optional.Absent => []
+              std.optional.Present { value: path } =>
+                if path == std.algebra.Cons { head: module_name, tail: std.algebra.Cons { head: callee, tail: std.algebra.Empty } } { [n0] } else { [] }
+            }
+        }
+      },
+      step: fn(acc, _e, child) { cpa_list_concat(xs: acc, ys: child) }
+    }
+  )
+}
+
+fn cpa_member_call(program: v2.compiler.checked_program.CheckedProgram, member: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match cpa_named_target(name: member, program: program) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: arrow } => match cpa_application_nodes(root: arrow, module_name: ^cpa_entry_eval, callee: ^add) {
+      std.algebra.Cons { head: call, tail: std.algebra.Empty } => std.optional.optional_present(value: call)
+      _ => std.optional.optional_absent()
+    }
+  }
+}
+
+fn cpa_member_int(program: v2.compiler.checked_program.CheckedProgram, member: v2.std.node.Symbol, expected: Int) -> Bool {
+  match cpa_member_call(program: program, member: member) {
     std.optional.Absent => false
-    std.optional.Present { value: program } =>
-      v2.test.claim.checked_program_admission.cpa_accepted(
-        o: v2.compiler.eval.eval(
-          program: program,
-          interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
-          inputs: v2.compiler.eval.inputs_root_only(root: v2.compiler.checked_program.checked_program_root(program: program))
-        )
-      )
+    std.optional.Present { value: call } => match v2.compiler.eval.eval(
+      program: program,
+      interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+      inputs: v2.compiler.eval.inputs_root_only(root: call)
+    ) {
+      v2.std.diagnostic.Accepted { value: rv, diagnostics: _ } => match cpa_runtime_int(value: rv) {
+        std.optional.Present { value: n } => n == expected
+        std.optional.Absent => false
+      }
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    }
+  }
+}
+
+test fn admitted_carrier_evaluates() -> Bool {
+  match v2.test.lens_common.checked_program_fixture.claim_checked_program(
+    fixture: v2.test.lens_common.checked_program_fixture.claim_source_fixture(
+      source_text: v2.test.claim.checked_program_admission.cpa_entry_eval_source,
+      file_path: "src/v2/test/claim/checked_program_admission.dag",
+      compilation_unit: ^cpa_entry_eval_cu
+    )
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      v2.test.claim.checked_program_admission.cpa_member_int(program: program, member: ^five, expected: 5)
+        && v2.test.claim.checked_program_admission.cpa_member_int(program: program, member: ^six, expected: 6)
   }
 }
 
