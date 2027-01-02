@@ -1,7 +1,7 @@
 module test.claim.pipeline_transport_emit_rest_shell_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn w_rest_uses_transport_method() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re1a\n\nimport extdeps.transports.rest { RestResult }\n\nservice test.Svc {\n  config {\n    endpoint: \"https://api.example.com\"\n  }\n  operation GetItems {\n    output { items: List<String> }\n    transport rest { method: GET, path: \"/items\" }\n    response {\n      200 => List<String>\n    }\n    mock_response {\n      200 => [\"a\"] \"items\"\n    }\n  }\n}\n"))
@@ -113,15 +113,39 @@ fn w_shell_single_unkeyed_field_keeps_whole_stdout() -> gunbc.instruments.multi_
 }
 
 fn w_shell_unmodeled_output_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")),
+      rendered_path: "src/re4d.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TransportEmissionNotModeled", subject: "test.Shell.Run")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4d\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"stderr\", out: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")),
+      emitted_file: "src/re4d.rs",
+      includes: ["pub async fn run(&self, cmd: String) -> std::result::Result<(String, String), std::boxed::Box<dyn std::error::Error>> {\n        if self.dry_run.is_dry_run() {\n            eprintln!(\"[dry-run] Run\");\npanic!(\"no mock data available for dry-run operation: Run\")\n} else {\n            let output = std::process::Command::new(\"sh\")\n    .arg(\"-c\")\n    .arg(&format!(\"{}\", cmd))\n    .current_dir(self.working_dir.as_deref().unwrap_or(\".\"))\n    .output()?;\nlet stdout = String::from_utf8_lossy(&output.stdout).to_string();\nlet stderr = String::from_utf8_lossy(&output.stderr).to_string();\nOk((stderr.clone(), stdout.clone()))\n}\n}"],
+      excludes: ["not_a_channel", "compile_error!("])
+  ])
 }
 
 fn w_shell_single_field_authored_unknown_key_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 1)
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"not_a_channel\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")),
+      rendered_path: "src/re4f.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TransportEmissionNotModeled", subject: "test.Shell.Run")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4f\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { first: String from \"stdout\" }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")),
+      emitted_file: "src/re4f.rs",
+      includes: ["pub async fn run(&self, cmd: String) -> std::result::Result<(String), std::boxed::Box<dyn std::error::Error>> {\n        if self.dry_run.is_dry_run() {\n            eprintln!(\"[dry-run] Run\");\npanic!(\"no mock data available for dry-run operation: Run\")\n} else {\n            let output = std::process::Command::new(\"sh\")\n    .arg(\"-c\")\n    .arg(&format!(\"{}\", cmd))\n    .current_dir(self.working_dir.as_deref().unwrap_or(\".\"))\n    .output()?;\nlet stdout = String::from_utf8_lossy(&output.stdout).to_string();\nOk(stdout.clone())\n}\n}"],
+      excludes: ["not_a_channel", "stderr", "compile_error!("])
+  ])
 }
 
 fn w_shell_unkeyed_field_emits_no_diagnostic() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")), classes: ["TransportEmissionNotModeled"], k: 0)
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module re4h\n\nservice test.Shell {\n  config {}\n  operation Run {\n    input { cmd: String }\n    output { result: String }\n    transport shell { argv: [\"sh\", \"-c\", \"\{cmd\}\"] }\n  }\n}\n")),
+    emitted_file: "src/re4h.rs",
+    includes: ["pub async fn run(&self, cmd: String) -> std::result::Result<(String), std::boxed::Box<dyn std::error::Error>> {\n        if self.dry_run.is_dry_run() {\n            eprintln!(\"[dry-run] Run\");\npanic!(\"no mock data available for dry-run operation: Run\")\n} else {\n            let output = std::process::Command::new(\"sh\")\n    .arg(\"-c\")\n    .arg(&format!(\"{}\", cmd))\n    .current_dir(self.working_dir.as_deref().unwrap_or(\".\"))\n    .output()?;\nlet stdout = String::from_utf8_lossy(&output.stdout).to_string();\nOk(stdout.clone())\n}\n}"],
+    excludes: ["not_a_channel", "stderr", "compile_error!("])
 }
 
 fn w_shell_single_field_authored_known_key_binds() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
