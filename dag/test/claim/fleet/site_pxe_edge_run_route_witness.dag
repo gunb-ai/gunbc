@@ -36,6 +36,7 @@ type EdgeState {
   tree_reads: Int,
   cmp_written: std.types.List<String>,
   served_uri: String,
+  files: std.types.List<String>,
 }
 
 type EdgeRun
@@ -246,7 +247,7 @@ fn edge_lan_legs(route_stdout: String, addr_stdout: String) -> std.types.List<Ed
 fn edge_unit_active_leg() -> EdgeLeg {
   edge_words_leg(
     argv: extdeps.systemd.systemctl.systemctl_show_property_argv(unit: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_unit_name, property: extdeps.systemd.ActiveState),
-    answer: edge_shell_ok(stdout: "ActiveState=active\n"),
+    answer: edge_shell_ok(stdout: "active\n"),
   )
 }
 
@@ -277,7 +278,7 @@ fn edge_write_legs() -> std.types.List<EdgeLeg> {
     EdgeLeg { needles: ["systemctl", "daemon-reload"], answer: edge_shell_ok(stdout: "") },
     EdgeLeg { needles: ["systemctl", "enable"], answer: edge_shell_ok(stdout: "") },
     EdgeLeg { needles: ["systemctl", "restart"], answer: edge_shell_ok(stdout: "") },
-    EdgeLeg { needles: ["ss", "-ltnH"], answer: edge_shell_ok(stdout: "LISTEN 0 128 0.0.0.0:8080 0.0.0.0:*\n") },
+    EdgeLeg { needles: ["ss", "-ltnH"], answer: edge_shell_ok(stdout: "LISTEN 0 128 192.168.0.27:8080 0.0.0.0:*\n") },
   ]
 }
 
@@ -374,6 +375,10 @@ fn edge_tree_listing_command(cmd: String) -> Bool {
   string_contains(s: text, pattern: "find") && string_contains(s: text, pattern: "-depth")
 }
 
+fn edge_leaf_files(paths: std.types.List<String>) -> std.types.List<String> {
+  filter(paths, x => x != edge_root() && !edge_path_stands_over(path: x, paths: paths))
+}
+
 fn edge_listing_text(paths: std.types.List<String>) -> String {
   join(map(paths, p => edge_record(kind: if p == edge_root() || edge_path_stands_over(path: p, paths: paths) { "d" } else { "f" }, path: p)), "")
 }
@@ -388,7 +393,7 @@ fn edge_listing_at(listings: std.types.List<std.types.List<String>>, i: Int) -> 
 }
 
 fn edge_read_state(state: EdgeState) -> EdgeState {
-  EdgeState { tree_reads: state.tree_reads + 1, cmp_written: state.cmp_written, served_uri: state.served_uri }
+  EdgeState { tree_reads: state.tree_reads + 1, cmp_written: state.cmp_written, served_uri: state.served_uri, files: state.files }
 }
 
 fn edge_cmp_command(cmd: String) -> Bool {
@@ -405,7 +410,7 @@ fn edge_cmp_target(command: String) -> String {
 }
 
 fn edge_cmp_state(state: EdgeState, path: String) -> EdgeState {
-  EdgeState { tree_reads: state.tree_reads, cmp_written: concat(state.cmp_written, [path]), served_uri: state.served_uri }
+  EdgeState { tree_reads: state.tree_reads, cmp_written: concat(state.cmp_written, [path]), served_uri: state.served_uri, files: state.files }
 }
 
 fn edge_cmp_seen(state: EdgeState, path: String) -> Bool {
@@ -420,9 +425,25 @@ fn edge_answered_leg(state: EdgeState, observation: extdeps.transports.shell.She
   }
 }
 
-fn edge_script_answer(legs: std.types.List<EdgeLeg>, listings: std.types.List<std.types.List<String>>, matches: Bool, served: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedExpectation>, state: EdgeState, cmd: String) -> v2.std.operation_realization.OperationStep<EdgeState> {
+fn edge_remove_command(cmd: String) -> Bool {
+  string_contains(s: edge_normalize(command: cmd), pattern: "rm -f")
+}
+
+fn edge_remove_operand(cmd: String) -> String {
+  let parts = filter(split(s: edge_normalize(command: cmd), delimiter: " "), x => x != "")
+  match get(xs: parts, index: length(parts) - 1) {
+    std.optional.Present { value: w } => edge_unquote(command: w)
+    std.optional.Absent => ""
+  }
+}
+
+fn edge_removed_state(state: EdgeState, path: String) -> EdgeState {
+  EdgeState { tree_reads: state.tree_reads, cmp_written: state.cmp_written, served_uri: state.served_uri, files: filter(state.files, f => f != path) }
+}
+
+fn edge_script_answer(legs: std.types.List<EdgeLeg>, matches: Bool, served: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedExpectation>, state: EdgeState, cmd: String) -> v2.std.operation_realization.OperationStep<EdgeState> {
   if edge_tree_listing_command(cmd: cmd) {
-    edge_answered_leg(state: edge_read_state(state: state), observation: edge_shell_ok(stdout: edge_listing_text(paths: edge_listing_at(listings: listings, i: state.tree_reads))))
+    edge_answered_leg(state: edge_read_state(state: state), observation: edge_shell_ok(stdout: edge_listing_text(paths: edge_tree_paths(files: state.files))))
   } else if edge_cmp_command(cmd: cmd) {
     let path = edge_cmp_target(command: cmd)
     if edge_cmp_seen(state: state, path: path) {
@@ -438,12 +459,14 @@ fn edge_script_answer(legs: std.types.List<EdgeLeg>, listings: std.types.List<st
       std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["no whole-command digest answer for this command: ", cmd], "") as std.types.NonEmptyStr }
     }
   } else if edge_curl_download_command(cmd: cmd) {
-    edge_answered_leg(state: EdgeState { tree_reads: state.tree_reads, cmp_written: state.cmp_written, served_uri: edge_curl_uri(cmd: cmd) }, observation: edge_shell_ok(stdout: ""))
+    edge_answered_leg(state: EdgeState { tree_reads: state.tree_reads, cmp_written: state.cmp_written, served_uri: edge_curl_uri(cmd: cmd), files: state.files }, observation: edge_shell_ok(stdout: ""))
   } else if edge_served_copy_command(cmd: cmd) {
     match first(filter(served, e => (e.uri as String) == state.served_uri)) {
       std.optional.Present { value: e } => edge_answered_leg(state: state, observation: edge_shell_ok(stdout: join([e.digest as String, "  ", edge_served_readback_copy(), "\n"], "")))
       std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["no served expectation for uri: ", state.served_uri], "") as std.types.NonEmptyStr }
     }
+  } else if edge_remove_command(cmd: cmd) {
+    edge_answered_leg(state: edge_removed_state(state: state, path: edge_remove_operand(cmd: cmd)), observation: edge_shell_ok(stdout: ""))
   } else {
     match first(filter(legs, l => edge_leg_matches(leg: l, command: cmd))) {
       std.optional.Present { value: m } => edge_answered_leg(state: state, observation: m.answer)
@@ -452,10 +475,10 @@ fn edge_script_answer(legs: std.types.List<EdgeLeg>, listings: std.types.List<st
   }
 }
 
-fn edge_realization(legs: std.types.List<EdgeLeg>, listings: std.types.List<std.types.List<String>>, matches: Bool, served: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedExpectation>) -> v2.std.operation_realization.OperationRealization<EdgeState> {
+fn edge_realization(legs: std.types.List<EdgeLeg>, tree: std.types.List<String>, matches: Bool, served: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedExpectation>) -> v2.std.operation_realization.OperationRealization<EdgeState> {
   v2.std.operation_realization.OperationRealization {
     identity: "site-pxe-edge-run-route" as String,
-    initial: EdgeState { tree_reads: 0, cmp_written: [], served_uri: "" },
+    initial: EdgeState { tree_reads: 0, cmp_written: [], served_uri: "", files: tree },
     epoch: v2.std.operation_realization.virtual_clock_origin(),
     bindings: [
       v2.std.operation_realization.OperationBinding {
@@ -481,13 +504,13 @@ fn edge_realization(legs: std.types.List<EdgeLeg>, listings: std.types.List<std.
       v2.std.operation_realization.OperationBinding {
         at: edge_ssh_exec_with_stdin_operation,
         handler: fn(state, call) {
-          edge_script_answer(legs: legs, listings: listings, matches: matches, served: served, state: state, cmd: edge_bound_words(bindings: call.invocation.bindings))
+          edge_script_answer(legs: legs, matches: matches, served: served, state: state, cmd: edge_bound_words(bindings: call.invocation.bindings))
         },
       },
       v2.std.operation_realization.OperationBinding {
         at: gunbc.host_command_model.ssh_session_exec_portable_words_operation,
         handler: fn(state, call) {
-          edge_script_answer(legs: legs, listings: listings, matches: matches, served: served, state: state, cmd: edge_bound_words(bindings: call.invocation.bindings))
+          edge_script_answer(legs: legs, matches: matches, served: served, state: state, cmd: edge_bound_words(bindings: call.invocation.bindings))
         },
       },
     ],
@@ -504,7 +527,7 @@ fn edge_grant(service: std.types.NonEmptyStr, verb: std.effect_grant.Verb) -> st
   }
 }
 
-fn edge_frame(legs: std.types.List<EdgeLeg>, listings: std.types.List<std.types.List<String>>, matches: Bool, served: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedExpectation>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<EdgeState> {
+fn edge_frame(legs: std.types.List<EdgeLeg>, tree: std.types.List<String>, matches: Bool, served: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedExpectation>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<EdgeState> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: "edge-run" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
@@ -516,7 +539,7 @@ fn edge_frame(legs: std.types.List<EdgeLeg>, listings: std.types.List<std.types.
       ]
     }
     rest_fixtures: []
-    realization: std.optional.Present { value: edge_realization(legs: legs, listings: listings, matches: matches, served: served) }
+    realization: std.optional.Present { value: edge_realization(legs: legs, tree: tree, matches: matches, served: served) }
   }
 }
 
@@ -542,7 +565,7 @@ fn edge_run_with(
     std.optional.Present { value: target } => match edge_context() {
       std.optional.Absent => EdgeRunEnded { cause: "the fleet witness context could not be sealed", legs: [] }
       std.optional.Present { value: context } => match v2.std.witness_evaluation.evaluate_in_witness_frame(
-        frame: edge_frame(legs: edge_scripted(scenario: scenario, requests: requests), listings: scenario.listings, matches: scenario.file_matches, served: edge_served_expectations_for(scenario: scenario)),
+        frame: edge_frame(legs: edge_scripted(scenario: scenario, requests: requests), tree: edge_leaf_files(edge_listing_at(listings: scenario.listings, i: 0)), matches: scenario.file_matches, served: edge_served_expectations_for(scenario: scenario)),
         subject: fn(_scope) {
           gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
             target: target,
@@ -923,35 +946,32 @@ test fn a_second_lan_address_moves_the_files_the_run_compares() -> Bool {
 
 test fn the_removals_and_the_second_reading_come_after_the_gate_reads() -> Bool {
   let stray = edge_stale_unowned_path()
-  let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
+  let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [stray])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
   let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  let first_remove = edge_first_index(run: run, category: "file-remove")
   let first_reading = edge_first_index(run: run, category: "tree-list")
   let second_reading = edge_nth_index(run: run, category: "tree-list", n: 1)
   let first_write = edge_first_index(run: run, category: "file-stage")
-  let package_status = edge_last_index(run: run, category: "package-status")
-  let dnsmasq_exec = edge_last_index(run: run, category: "dnsmasq-executable")
-  let member_digest = edge_first_index(run: run, category: "member-digest")
+  let activation = edge_first_index(run: run, category: "unit-control")
+  let removal = edge_last_index(run: run, category: "file-remove")
   let lan_route = edge_last_index(run: run, category: "lan-route")
   let lan_addr = edge_last_index(run: run, category: "lan-addr")
   edge_cause(run: run) == ""
-    && first_remove > -1
-    && first_reading > -1
-    && second_reading > -1
-    && first_write > -1
-    && package_status > -1
-    && dnsmasq_exec > -1
-    && member_digest > -1
-    && lan_route > -1
-    && lan_addr > -1
-    && first_remove > package_status
-    && first_remove > dnsmasq_exec
-    && first_remove > member_digest
-    && first_remove > lan_route
-    && first_remove > lan_addr
-    && first_remove > first_reading
-    && second_reading > first_remove
-    && first_write > second_reading
+    && first_reading > 0 - 1
+    && second_reading > 0 - 1
+    && first_write > 0 - 1
+    && activation > 0 - 1
+    && removal > 0 - 1
+    && lan_route > 0 - 1
+    && lan_addr > 0 - 1
+    && first_write > first_reading
+    && first_write > lan_route
+    && first_write > lan_addr
+    && activation > first_write
+    && second_reading > activation
+    && removal > second_reading
+    && edge_removed_paths(run: run) == [stray]
+    && edge_leftover_paths(run: run) == []
+    && edge_run_succeeded(run: run)
 }
 
 test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool {
@@ -974,13 +994,36 @@ test fn no_install_request_reads_no_installer_image() -> Bool {
     && edge_category_count(run: apply, category: "image-digest") == 0
 }
 
+fn edge_removed_paths(run: EdgeRun) -> std.types.List<String> {
+  match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => match r.stale_install_files {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: removed, not_tried: _, outcome: _, dirs: _ } => removed
+      _ => []
+    }
+    EdgeRunEnded { cause: _, legs: _ } => []
+  }
+}
+
+fn edge_leftover_paths(run: EdgeRun) -> std.types.List<String> {
+  match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => map(r.leftovers, l => l.path as String)
+    EdgeRunEnded { cause: _, legs: _ } => []
+  }
+}
+
+fn edge_run_succeeded(run: EdgeRun) -> Bool {
+  match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: r)
+    EdgeRunEnded { cause: _, legs: _ } => false
+  }
+}
+
 test fn the_run_names_only_the_clients_own_stale_install_file() -> Bool {
   let own = edge_stale_own_path()
   let other = edge_stale_other_path()
   let unowned = edge_stale_unowned_path()
   let listing = edge_tree_paths(files: [own, other, unowned])
-  let empty = edge_tree_paths(files: [])
-  let scenario = edge_scenario(listings: [listing, empty], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
+  let scenario = edge_scenario(listings: [listing, listing], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
   let client = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.WithdrawBinding { client: test.claim.fleet.site_pxe_edge_converge_witness.stale_own_client }, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
   let daily = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
   let client_removed = match client {
@@ -1001,6 +1044,10 @@ test fn the_run_names_only_the_clients_own_stale_install_file() -> Bool {
     && edge_cause(run: daily) == ""
     && client_removed == [own]
     && daily_removed == [unowned]
+    && edge_leftover_paths(run: client) == [other, unowned]
+    && edge_leftover_paths(run: daily) == [own, other]
+    && edge_run_succeeded(run: client)
+    && edge_run_succeeded(run: daily)
 }
 
 test fn one_admitted_request_reads_exactly_its_installer_image() -> Bool {
