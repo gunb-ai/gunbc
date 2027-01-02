@@ -1,17 +1,72 @@
 module test.claim.generic_sibling_bound_argument_witness
 
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
 data sibling_bound_pair_source: String = "module test.claim.sibling_bound_pair_probe\nimport std.types { Int, String }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn sb_pair<U>(a: U, b: U) -> U { a }\nfn probe() -> SbItem { sb_pair(a: SbItem { v: 1 }, b: sb_other()) }\n"
+
+data sibling_bound_pair_twin_source: String = "module test.claim.sibling_bound_pair_probe\nimport std.types { Int, String }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn sb_pair<U>(a: U, b: U) -> U { a }\nfn probe() -> SbItem { sb_pair(a: SbItem { v: 1 }, b: SbItem { v: 2 }) }\n"
+
+data concrete_formal_twin_source: String = "module test.claim.concrete_formal_probe\nimport std.types { Int, String }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn sb_take(b: SbItem) -> SbItem { b }\nfn probe() -> SbItem { sb_take(b: SbItem { v: 2 }) }\n"
+
+data sibling_bound_snoc_algebra_twin_source: String = "module test.claim.sibling_bound_snoc_probe\nimport std.types { List, Int, String }\nimport std.algebra { list_snoc_item }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn probe(xs: List<SbItem>) -> List<SbItem> { list_snoc_item(xs: xs, item: SbItem { v: 2 }) }\n"
+
+data sibling_bound_snoc_inhabitant_source: String = "module test.claim.sibling_bound_snoc_probe\nimport std.types { List, Int, String }\nimport std.algebra { list_snoc_item }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn probe(xs: List<SbItem>) -> List<SbItem> { list_snoc_item(xs: xs, item: sb_other()) }\n"
 
 data sibling_bound_snoc_source: String = "module test.claim.sibling_bound_snoc_probe\nimport std.types { List, Int, String }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn probe(xs: List<SbItem>) -> List<SbItem> { list_snoc_item(xs: xs, item: sb_other()) }\n"
 
 data concrete_formal_source: String = "module test.claim.concrete_formal_probe\nimport std.types { Int, String }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn sb_take(b: SbItem) -> SbItem { b }\nfn probe() -> SbItem { sb_take(b: sb_other()) }\n"
 
 test data sibling_bound_mismatch_is_refused_or_counted_never_silent: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sibling_bound_pair_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "DeclaredTypeInhabitanceUndecided"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_sibling_bound_argument_witness.sibling_bound_pair_source)),
+          rendered_path: "src/test_claim_sibling_bound_pair_probe.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'b'")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_sibling_bound_argument_witness.sibling_bound_pair_twin_source)),
+          emitted_file: "src/test_claim_sibling_bound_pair_probe.rs",
+          includes: ["pub fn sb_other() -> Rc<SbOther> {\n    Rc::new(SbOther {\n    w: \"o\".to_string(),\n})\n}\n\npub fn sb_pair<U: Clone>(a: U, b: U) -> U {\n    a\n}\n\npub fn probe() -> SbItem {\n    sb_pair(SbItem {\n    v: 1,\n}, SbItem {\n    v: 2,\n})\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
+  )
 
 test data the_same_mismatch_at_a_concrete_formal_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concrete_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_sibling_bound_argument_witness.concrete_formal_source)),
+          rendered_path: "src/test_claim_concrete_formal_probe.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'b'")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_sibling_bound_argument_witness.concrete_formal_twin_source)),
+          emitted_file: "src/test_claim_concrete_formal_probe.rs",
+          includes: ["pub fn sb_other() -> Rc<SbOther> {\n    Rc::new(SbOther {\n    w: \"o\".to_string(),\n})\n}\n\npub fn sb_take(b: SbItem) -> SbItem {\n    b\n}\n\npub fn probe() -> SbItem {\n    sb_take(SbItem {\n    v: 2,\n})\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
+  )
 
 test data sibling_bound_snoc_mismatch_is_refused_or_counted_never_silent: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sibling_bound_snoc_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "DeclaredTypeInhabitanceUndecided"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+test data a_list_item_of_another_record_type_is_refused_at_the_call_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_sibling_bound_argument_witness.sibling_bound_snoc_inhabitant_source)),
+          rendered_path: "src/test_claim_sibling_bound_snoc_probe.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'item'")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.generic_sibling_bound_argument_witness.sibling_bound_snoc_algebra_twin_source)),
+          emitted_file: "src/test_claim_sibling_bound_snoc_probe.rs",
+          includes: ["pub fn sb_other() -> Rc<SbOther> {\n    Rc::new(SbOther {\n    w: \"o\".to_string(),\n})\n}\n\npub fn probe(xs: Rc<Vec<SbItem>>) -> Rc<Vec<SbItem>> {\n    crate::std_algebra::list_snoc_item(xs, SbItem {\n    v: 2,\n})\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
+  )
