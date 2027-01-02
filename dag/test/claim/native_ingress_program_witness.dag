@@ -64,12 +64,10 @@ fn nipw_run(entry_source: String, peers: std.types.List<gunbc.instruments.multi_
 }
 
 fn nipw_refused_naming(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("NativeIngressProgramRefused"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
+    rendered_path: "nipw/serve.dag",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NativeIngressProgramRefused", subject: subject)]
   )
 }
 
@@ -121,7 +119,7 @@ test fn a_program_reference_to_a_module_outside_the_source_pool_refuses_at_closu
 
 test fn a_program_reference_to_a_field_rather_than_the_whole_declaration_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: "DeclarationRef \{ module_path: \"nipw.serve\", decl_name: \"program\", field: NamedField \{ field_name: \"handler\" \} \}", ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "not the whole declaration"
+    subject: "nipw.serve compiler_pipeline_entry: the program reference names nipw.serve.program at field [NamedField], not the whole declaration"
   )
 }
 
@@ -130,14 +128,14 @@ test fn a_descriptor_typed_by_a_homonym_of_the_program_type_refuses() -> gunbc.i
   let src = concat("module nipw.serve\nimport std.decl_ref \{ DeclarationRef, WholeDeclaration \}\nimport std.compiler_entry \{ CompilerEntryDriver, NativeIngressDriver \}\nimport nipw.lookalike \{ NativeIngressProgram \}\nimport extdeps.http.server \{ ServeWireResponse \}\nimport gunbc.http_ingress \{ HttpIngressAdmission, HttpIngressRefused \}\n",
     concat(descriptor, concat("data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver \{ program: ", concat(nipw_program_ref(), concat(" \}\n", concat(nipw_ingress, nipw_default_handler()))))))
   nipw_refused_naming(fixture: nipw_run(entry_source: src, peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/lookalike.dag", content: nipw_program_lookalike_source)]),
-    subject: "whose declared type is not std.compiler_entry NativeIngressProgram"
+    subject: "nipw.serve.program: the program reference names a data declaration whose declared type is not std.compiler_entry NativeIngressProgram"
   )
 }
 
 test fn a_binding_reference_naming_the_descriptor_itself_refuses_as_the_wrong_kind() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let descriptor = nipw_descriptor(module_path: "nipw.serve", binding: nipw_ref(module_path: "nipw.serve", decl_name: "program"), handler: nipw_ref(module_path: "nipw.serve", decl_name: "handle"), startup: "Absent")
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: descriptor, driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "the binding constructor names nipw.serve.program, which is not a function"
+    subject: "nipw.serve.program: the binding constructor names nipw.serve.program, which is not a function"
   )
 }
 
@@ -146,21 +144,21 @@ test fn a_constructor_returning_a_homonym_admission_refuses() -> gunbc.instrumen
     concat(nipw_default_descriptor(module_path: "nipw.serve"), concat("data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver \{ program: ", concat(nipw_program_ref(), concat(" \}\n",
     concat("fn ingress(handler: String, listener: String, cpu_limit_ms: Int) -> HttpIngressAdmission \{\n  HttpIngressRefused \{ reason: listener \}\n\}\n", nipw_default_handler()))))))
   nipw_refused_naming(fixture: nipw_run(entry_source: src, peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/lookalike.dag", content: nipw_admission_lookalike_source)]),
-    subject: "not gunbc.http_ingress HttpIngressAdmission"
+    subject: "nipw.serve.program: the binding constructor returns HttpIngressAdmission, not gunbc.http_ingress HttpIngressAdmission"
   )
 }
 
 test fn an_effectful_binding_constructor_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let ingress = "fn ingress(handler: String, listener: String, cpu_limit_ms: Int) -> HttpIngressAdmission \{\n  let r = Clock.Now()\n  HttpIngressRefused \{ reason: r.timestamp \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_program_ref(), ingress: ingress, handler: nipw_default_handler(), extra: "", imports: "import extdeps.clock \{ Clock \}\n"), peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/clock.dag", content: nipw_clock_source)]),
-    subject: "the binding constructor demands effects"
+    subject: "nipw.serve.program: the binding constructor demands effects; it describes deployment intent and must be pure, so it can never lend the handler's capabilities to itself"
   )
 }
 
 test fn a_constructor_argument_argv_cannot_supply_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let ingress = "fn ingress(handler: String, listener: String, verbose: Bool) -> HttpIngressAdmission \{\n  HttpIngressRefused \{ reason: listener \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_program_ref(), ingress: ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "binding constructor argument verbose is Bool"
+    subject: "nipw.serve.program: binding constructor argument verbose is Bool; a native binding reads only String and Int arguments from argv"
   )
 }
 
@@ -175,7 +173,7 @@ test fn a_handler_whose_request_parameters_are_not_the_legacy_set_composes_with_
 test fn a_handler_request_parameter_whose_type_no_fact_carries_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let handler = "fn handle(method: String, path: String, attempt: Int) -> ServeWireResponse \{\n  ServeWireResponse \{ status: attempt, body: path \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: handler, extra: "", imports: ""), peers: []),
-    subject: "handler parameter attempt is Int; a request fact is text"
+    subject: "nipw.serve.program: handler parameter attempt is Int; a request fact is text (String or std.types CommitSha) or the request's header list (List<extdeps.http.server ServeRequestHeader>)"
   )
 }
 
@@ -185,7 +183,7 @@ test fn a_startup_whose_payload_is_not_the_handlers_trailing_parameter_refuses()
   let handler = "fn handle(method: String, path: String, body: String, tailscale_identity: String, authorization: String, release_revision: String, n: Int) -> ServeWireResponse \{\n  ServeWireResponse \{ status: n, body: path \}\n\}\n"
   let boot = "fn boot(executable_octets: List<Int>) -> NativeServeStartup<String> \{\n  NativeServeStartupPassed \{ line: \"ok\", value: \"ok\" \}\n\}\n"
   nipw_refused_naming(fixture: nipw_run(entry_source: nipw_with(descriptor: descriptor, driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: handler, extra: boot, imports: ""), peers: []),
-    subject: "the handler's trailing parameter is Int but the startup passes String"
+    subject: "nipw.serve.program: the handler's trailing parameter is Int but the startup passes String"
   )
 }
 
@@ -224,17 +222,15 @@ test fn a_program_reference_built_from_a_homonym_of_declaration_ref_refuses() ->
   let homonym = "nipw.lookalike.DeclarationRef \{ module_path: \"nipw.serve\", decl_name: \"program\", field: nipw.lookalike.WholeDeclaration \}"
   nipw_refused_naming(fixture: nipw_run_with_compiler_entry(entry_source: nipw_qualified_source(driver_program: homonym), compiler_entry: nipw_homonym_ref_entry_source,
     peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/lookalike.dag", content: nipw_homonym_ref_source)]),
-    subject: "the program reference is not a std.decl_ref DeclarationRef literal"
+    subject: "nipw.serve compiler_pipeline_entry: the program reference is not a std.decl_ref DeclarationRef literal; a native ingress program names its declarations, it does not compute them"
   )
 }
 
 fn nipw_provider_unavailable(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("GeneratedProviderUnavailable"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: subject), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
+    rendered_path: "nipw/serve.dag",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "GeneratedProviderUnavailable", subject: subject)]
   )
 }
 
