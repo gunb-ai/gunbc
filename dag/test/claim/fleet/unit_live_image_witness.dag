@@ -2,15 +2,35 @@ module test.claim.fleet.unit_live_image_witness
 
 data unit_hex: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 data unit_other_hex: std.types.NonEmptyStr = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-data unit_standing_path: std.types.NonEmptyStr = "/srv/bmc/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso"
 data unit_other_path: std.types.NonEmptyStr = "/srv/bmc/other.iso"
-data unit_record_path: std.types.NonEmptyStr = "/srv/bmc/.records/abc.json"
+
+fn unit_export_dir() -> std.types.NonEmptyStr {
+  gunbc.host.boot_medium.bmc_boot_image_export.dir as std.types.NonEmptyStr
+}
+
+fn unit_standing_path() -> std.types.NonEmptyStr {
+  match unit_derived_input() {
+    std.optional.Present { value: i } =>
+      gunbc.machine_intake.boot_image_fetch.boot_image_published_path(
+        export_dir: unit_export_dir(),
+        image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: i.image_stem, output_digest: unit_hex),
+      )
+    std.optional.Absent => "no build input" as std.types.NonEmptyStr
+  }
+}
+
+fn unit_record_path() -> std.types.NonEmptyStr {
+  match unit_derived_input() {
+    std.optional.Present { value: i } => extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: unit_export_dir(), input: i)
+    std.optional.Absent => "no build input" as std.types.NonEmptyStr
+  }
+}
 
 fn unit_built(key: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt {
   extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt {
     build_key: key,
-    output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: unit_hex, path: unit_standing_path),
-    image_name: "gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso" as std.types.NonEmptyStr,
+    output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: unit_hex, path: unit_standing_path()),
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: "gunbc-unit-ubuntu-24.04.3-x86_64" as std.types.NonEmptyStr, output_digest: unit_hex),
   }
 }
 
@@ -22,7 +42,7 @@ fn unit_size_at(count: Int, path: std.types.NonEmptyStr) -> gunbc.provisioning.s
 }
 
 fn standing_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  unit_size_at(count: 2000000000, path: unit_standing_path)
+  unit_size_at(count: 2000000000, path: unit_standing_path())
 }
 
 fn borrowed_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
@@ -32,7 +52,7 @@ fn borrowed_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImag
 fn unreadable_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
   gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
     answer: "nope /srv/bmc/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso\n",
-    path: unit_standing_path,
+    path: unit_standing_path(),
   )
 }
 
@@ -70,7 +90,7 @@ fn john_row() -> gunbc.fleet.unit_live_image.UnitLiveImageUnit {
 }
 
 fn standing_resolution(key: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolution {
-  gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: unit_built(key: key), path: unit_standing_path }
+  gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: unit_built(key: key), path: unit_standing_path() }
 }
 
 fn observed_of(unit: gunbc.fleet.unit_live_image.UnitLiveImageUnit, asked: std.types.NonEmptyStr, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> gunbc.fleet.unit_live_image.UnitLiveImageObservation {
@@ -248,7 +268,7 @@ test fn an_image_never_built_names_the_free_room() -> Bool {
     observation: observed_of(
       unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
       asked: "abc" as std.types.NonEmptyStr,
-      resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path },
+      resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path() },
       size: standing_size(),
       room: room_with(bytes: 1234567890),
     ),
@@ -265,7 +285,7 @@ test fn an_unreadable_room_says_so() -> Bool {
     observation: observed_of(
       unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
       asked: "abc" as std.types.NonEmptyStr,
-      resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path },
+      resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path() },
       size: standing_size(),
       room: unreadable_room(),
     ),
@@ -278,7 +298,7 @@ test fn a_recorded_image_whose_file_is_gone_is_its_own_answer() -> Bool {
   let observation = observed_of(
     unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
-    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: unit_standing_path, recorded: unit_hex },
+    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: unit_standing_path(), recorded: unit_hex },
     size: standing_size(),
     room: room_with(bytes: 1234567890),
   )
@@ -297,7 +317,7 @@ test fn a_record_that_disagrees_with_the_file_admits_nothing() -> Bool {
   let observation = observed_of(
     unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
-    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path, recorded: unit_hex, observed: unit_other_hex },
+    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path(), recorded: unit_hex, observed: unit_other_hex },
     size: standing_size(),
     room: room_with(bytes: 1),
   )
@@ -316,7 +336,7 @@ test fn a_record_naming_no_digest_is_reported_as_unreadable() -> Bool {
   let observation = observed_of(
     unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
-    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: unit_standing_path, recorded: "nope" as std.types.NonEmptyStr },
+    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: unit_standing_path(), recorded: "nope" as std.types.NonEmptyStr },
     size: standing_size(),
     room: room_with(bytes: 1),
   )
@@ -333,7 +353,7 @@ test fn a_file_answering_no_digest_is_reported_as_unreadable() -> Bool {
   let observation = observed_of(
     unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
-    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path, recorded: unit_hex, observed: "junk" as std.types.NonEmptyStr },
+    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path(), recorded: unit_hex, observed: "junk" as std.types.NonEmptyStr },
     size: standing_size(),
     room: room_with(bytes: 1),
   )
@@ -501,7 +521,7 @@ test fn the_not_built_sentence_is_written_once_in_the_text_function() -> Bool {
     observation: observed_of(
       unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
       asked: "abc" as std.types.NonEmptyStr,
-      resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path },
+      resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path() },
       size: standing_size(),
       room: room_with(bytes: 1234567890),
     ),
@@ -589,9 +609,9 @@ fn john_facts(publication: gunbc.provisioning.seeded_install_media_publish.Seede
 }
 
 test fn the_published_image_names_its_path_name_and_measured_size() -> Bool {
-  match john_facts(publication: john_publication_at(path: unit_standing_path, size: unit_size_at(count: 2000000000, path: unit_standing_path))) {
+  match john_facts(publication: john_publication_at(path: unit_standing_path(), size: unit_size_at(count: 2000000000, path: unit_standing_path()))) {
     gunbc.fleet.unit_live_image.PublicationFacts { path: p, image_name: n, size: s } =>
-      p == unit_standing_path
+      p == unit_standing_path()
         && n == ("gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso" as std.types.NonEmptyStr)
         && std.measure.byte_size_count(b: s) == 2000000000
     gunbc.fleet.unit_live_image.PublicationFactsMissing => false
@@ -599,14 +619,14 @@ test fn the_published_image_names_its_path_name_and_measured_size() -> Bool {
 }
 
 test fn a_size_measured_at_another_file_gives_the_entry_no_facts() -> Bool {
-  match john_facts(publication: john_publication_at(path: unit_standing_path, size: unit_size_at(count: 2000000000, path: "/srv/bmc/other.iso"))) {
+  match john_facts(publication: john_publication_at(path: unit_standing_path(), size: unit_size_at(count: 2000000000, path: "/srv/bmc/other.iso"))) {
     gunbc.fleet.unit_live_image.PublicationFactsMissing => true
     _ => false
   }
 }
 
 test fn an_unreadable_size_gives_the_entry_no_facts() -> Bool {
-  match john_facts(publication: john_publication_at(path: unit_standing_path, size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "no answer" })) {
+  match john_facts(publication: john_publication_at(path: unit_standing_path(), size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "no answer" })) {
     gunbc.fleet.unit_live_image.PublicationFactsMissing => true
     _ => false
   }
@@ -622,11 +642,11 @@ test fn a_refused_publication_gives_the_entry_no_facts() -> Bool {
 test fn the_already_published_image_gives_the_entry_its_facts() -> Bool {
   let standing = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished {
     built: unit_built(key: "abc" as std.types.NonEmptyStr),
-    path: unit_standing_path,
-    size: unit_size_at(count: 2000000000, path: unit_standing_path),
+    path: unit_standing_path(),
+    size: unit_size_at(count: 2000000000, path: unit_standing_path()),
   }
   match john_facts(publication: standing) {
-    gunbc.fleet.unit_live_image.PublicationFacts { path: p, size: s } => p == unit_standing_path && std.measure.byte_size_count(b: s) == 2000000000
+    gunbc.fleet.unit_live_image.PublicationFacts { path: p, size: s } => p == unit_standing_path() && std.measure.byte_size_count(b: s) == 2000000000
     gunbc.fleet.unit_live_image.PublicationFactsMissing => false
   }
 }
@@ -639,7 +659,7 @@ fn image_built() -> gunbc.fleet.unit_live_image.UnitLiveImageBuild {
   gunbc.fleet.unit_live_image.UnitLiveImageBuild {
     unit: unit_row_with_speed_reading(reading: recorded_sol_rates()),
     asked_build_key: "abc" as std.types.NonEmptyStr,
-    publication: john_publication_at(path: unit_standing_path, size: unit_size_at(count: 2000000000, path: unit_standing_path)),
+    publication: john_publication_at(path: unit_standing_path(), size: unit_size_at(count: 2000000000, path: unit_standing_path())),
     receipt: std.optional.Absent,
   }
 }
@@ -857,12 +877,12 @@ fn unit_publication_real() -> std.optional.Optional<gunbc.provisioning.seeded_in
         value: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
           built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(
             input: input,
-            output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: unit_hex, path: unit_standing_path),
+            output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: unit_hex, path: unit_standing_path()),
           ),
-          path: unit_standing_path,
+          path: unit_standing_path(),
           work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-unit-live-image.runner" },
           staging_residue: std.optional.Absent,
-          size: unit_size_at(count: unit_image_bytes, path: unit_standing_path),
+          size: unit_size_at(count: unit_image_bytes, path: unit_standing_path()),
         },
       }
   }
@@ -905,8 +925,7 @@ type UnitCopyScript sole_constructor {
   standing: Bool
   free_bytes: std.types.NonEmptyStr
   size_bytes: std.types.NonEmptyStr
-  copy_hex: std.types.NonEmptyStr
-  staged_hex: std.types.NonEmptyStr
+  image_content: String
   pull_fails: Bool
   push_fails: Bool
   stray: Bool
@@ -917,13 +936,12 @@ type UnitCopyScript sole_constructor {
   file_gone: Bool
 }
 
-fn unit_script(standing: Bool, free: std.types.NonEmptyStr, size: std.types.NonEmptyStr, hex: std.types.NonEmptyStr, staged: std.types.NonEmptyStr, pull_bad: Bool, push_bad: Bool, stray: Bool, placed: Bool, scratch_lost: Bool, room_bad: Bool) -> UnitCopyScript {
+fn unit_script(standing: Bool, free: std.types.NonEmptyStr, size: std.types.NonEmptyStr, content: String, pull_bad: Bool, push_bad: Bool, stray: Bool, placed: Bool, scratch_lost: Bool, room_bad: Bool) -> UnitCopyScript {
   UnitCopyScript {
     standing: standing,
     free_bytes: free,
     size_bytes: size,
-    copy_hex: hex,
-    staged_hex: staged,
+    image_content: content,
     pull_fails: pull_bad,
     push_fails: push_bad,
     stray: stray,
@@ -936,7 +954,7 @@ fn unit_script(standing: Bool, free: std.types.NonEmptyStr, size: std.types.NonE
 }
 
 fn unit_good_base() -> UnitCopyScript {
-  unit_script(standing: true, free: "9000000000", size: "2000000000", hex: unit_hex, staged: unit_hex, pull_bad: false, push_bad: false, stray: false, placed: false, scratch_lost: false, room_bad: false)
+  unit_script(standing: true, free: "9000000000", size: "2000000000", content: unit_model_image_content(), pull_bad: false, push_bad: false, stray: false, placed: false, scratch_lost: false, room_bad: false)
 }
 
 fn unit_script_with_stray(base: UnitCopyScript, stray: Bool) -> UnitCopyScript {
@@ -944,8 +962,7 @@ fn unit_script_with_stray(base: UnitCopyScript, stray: Bool) -> UnitCopyScript {
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: stray,
@@ -962,8 +979,7 @@ fn unit_script_with_push(base: UnitCopyScript, push_bad: Bool) -> UnitCopyScript
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: push_bad,
     stray: base.stray,
@@ -980,8 +996,7 @@ fn unit_script_with_pull(base: UnitCopyScript, pull_bad: Bool) -> UnitCopyScript
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: pull_bad,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -998,8 +1013,7 @@ fn unit_script_with_free(base: UnitCopyScript, free: std.types.NonEmptyStr, room
     standing: base.standing,
     free_bytes: free,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -1016,8 +1030,7 @@ fn unit_script_with_scratch(base: UnitCopyScript, scratch_lost: Bool) -> UnitCop
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -1034,8 +1047,7 @@ fn unit_script_with_placed(base: UnitCopyScript, placed: Bool) -> UnitCopyScript
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -1047,13 +1059,12 @@ fn unit_script_with_placed(base: UnitCopyScript, placed: Bool) -> UnitCopyScript
   }
 }
 
-fn unit_script_with_staged_hex(base: UnitCopyScript, staged: std.types.NonEmptyStr) -> UnitCopyScript {
+fn unit_script_with_image_content(base: UnitCopyScript, content: String) -> UnitCopyScript {
   UnitCopyScript {
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: staged,
+    image_content: content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -1070,8 +1081,7 @@ fn unit_script_with_standing(base: UnitCopyScript, standing: Bool) -> UnitCopySc
     standing: standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -1104,7 +1114,7 @@ fn unit_script_pull_failed() -> UnitCopyScript {
 }
 
 fn unit_script_wrong_digest() -> UnitCopyScript {
-  unit_script_with_staged_hex(base: unit_good_base(), staged: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" as std.types.NonEmptyStr)
+  unit_script_with_image_content(base: unit_good_base(), content: unit_model_other_content())
 }
 
 fn unit_script_room_small() -> UnitCopyScript {
@@ -1128,8 +1138,7 @@ fn unit_script_with_removal_failure(base: UnitCopyScript) -> UnitCopyScript {
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -1146,8 +1155,7 @@ fn unit_script_with_file_gone(base: UnitCopyScript, gone: Bool) -> UnitCopyScrip
     standing: base.standing,
     free_bytes: base.free_bytes,
     size_bytes: base.size_bytes,
-    copy_hex: base.copy_hex,
-    staged_hex: base.staged_hex,
+    image_content: base.image_content,
     pull_fails: base.pull_fails,
     push_fails: base.push_fails,
     stray: base.stray,
@@ -1360,15 +1368,15 @@ fn unit_model_image_content() -> String {
 
 fn unit_model_of(s: UnitCopyScript) -> UnitModel {
   let export_dir = gunbc.host.boot_medium.bmc_boot_image_export.dir as String
-  let record_dir = gunbc.filesystem_model.fs_parent(path: unit_record_path as String)
+  let record_dir = gunbc.filesystem_model.fs_parent(path: unit_record_path() as String)
   let export0 = unit_fs_add_dir(unit_fs_add_dir(unit_fs_add_dir(unit_empty_filesystem, "/srv", "root"), export_dir, "root"), record_dir, "root")
   let export1 = if s.standing && !s.file_gone {
-    unit_fs_put(export0, unit_standing_path as String, unit_model_image_content(), "root", unit_world_file_mode)
+    unit_fs_put(export0, unit_standing_path() as String, s.image_content, "root", unit_world_file_mode)
   } else {
     export0
   }
   let export2 = if s.standing || s.file_gone {
-    unit_fs_put(export1, unit_record_path as String, unit_record_body(), "root", unit_world_file_mode)
+    unit_fs_put(export1, unit_record_path() as String, concat(unit_hex as String, "\n"), "root", unit_world_file_mode)
   } else {
     export1
   }
@@ -1506,15 +1514,19 @@ fn unit_model_content_of(m: UnitModel, host: String, path: String) -> String {
 
 fn unit_model_size_of(m: UnitModel, host: String, path: String) -> String {
   let content = unit_model_content_of(m: m, host: host, path: path)
-  if path == (unit_standing_path as String) || (starts_with(s: path, prefix: gunbc.host.boot_medium.bmc_boot_image_export.dir as String) && ends_with(s: path, suffix: ".iso")) {
+  if path == (unit_standing_path() as String) || (starts_with(s: path, prefix: gunbc.host.boot_medium.bmc_boot_image_export.dir as String) && ends_with(s: path, suffix: ".iso")) {
     m.script.size_bytes as String
   } else {
     to_string(value: std.measure.byte_size_count(b: gunbc.filesystem_model.content_bytes(s: content)))
   }
 }
 
-fn unit_model_digest_at(m: UnitModel, path: String) -> String {
-  if starts_with(s: path, prefix: unit_served_root()) { m.script.staged_hex as String } else { m.script.copy_hex as String }
+fn unit_model_digest_at(m: UnitModel, host: String, path: String) -> String {
+  if unit_model_content_of(m: m, host: host, path: path) == unit_model_image_content() { unit_hex as String } else { unit_other_hex as String }
+}
+
+fn unit_model_other_content() -> String {
+  "gunbc unit live image fixture bytes that are not the recorded image"
 }
 
 fn unit_model_find(m: UnitModel, host: String, words: std.types.List<String>) -> UnitModelAnswer {
@@ -1656,7 +1668,7 @@ fn unit_model_answer(m: UnitModel, host: String, words: std.types.List<String>) 
     }
   } else if tool == "sha256sum" {
     if gunbc.filesystem_model.fs_exists(fs: fs, path: target) {
-      unit_answer(m: m, code: 0, out: join([unit_model_digest_at(m: m, path: target), "  ", target, "\n"], ""), err: "")
+      unit_answer(m: m, code: 0, out: join([unit_model_digest_at(m: m, host: host, path: target), "  ", target, "\n"], ""), err: "")
     } else {
       unit_answer(m: m, code: 1, out: "", err: join(["sha256sum: ", target, ": No such file or directory"], ""))
     }
@@ -2019,7 +2031,7 @@ test fn unit_diag_the_frame_returns_the_stage() -> Bool {
 
 test fn unit_diag_the_route_holds_a_pull() -> Bool {
   let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
-  unit_index_of(steps: unit_run_steps(run: run), tool: "scp", needle: unit_standing_path as String) >= 0
+  unit_index_of(steps: unit_run_steps(run: run), tool: "scp", needle: unit_standing_path() as String) >= 0
 }
 
 test fn unit_diag_the_route_holds_a_room_reading() -> Bool {
@@ -2054,14 +2066,14 @@ test fn unit_diag_the_observe_sees_a_standing_image() -> Bool {
 test fn unit_diag_the_observe_route_reads_the_record_and_the_size() -> Bool {
   let run = unit_stage_in_frame(s: unit_script_standing(), mode: gunbc.fleet.unit_live_image.ObserveOnly)
   let w = unit_run_steps(run: run)
-  unit_index_of(steps: w, tool: "cat", needle: unit_record_path as String) >= 0
-    && unit_index_of(steps: w, tool: "wc", needle: unit_standing_path as String) >= 0
+  unit_index_of(steps: w, tool: "cat", needle: unit_record_path() as String) >= 0
+    && unit_index_of(steps: w, tool: "wc", needle: unit_standing_path() as String) >= 0
 }
 
 test fn the_recorded_route_pulls_reads_the_room_pushes_stages_the_pushed_file_then_removes_both_scratch_dirs() -> Bool {
   let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
   let w = unit_run_steps(run: run)
-  let pull = unit_index_of(steps: w, tool: "scp", needle: unit_standing_path as String)
+  let pull = unit_index_of(steps: w, tool: "scp", needle: unit_standing_path() as String)
   let room = unit_index_of(steps: w, tool: "df", needle: edge_scratch_dir as String)
   let push = unit_index_of(steps: w, tool: "scp", needle: edge_scratch_dir as String)
   let staged_pushed = unit_index_of(steps: w, tool: "install", needle: pushed_edge_file as String)
@@ -2138,7 +2150,7 @@ test fn observe_with_a_speed_reads_the_record_the_size_and_the_room_and_writes_n
 test fn the_observe_reads_land_on_the_hosts_the_copy_uses() -> Bool {
   let g = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
   let gw = unit_run_steps(run: g)
-  let export_host = unit_step_host(step: unit_step_of(steps: gw, tool: "scp", needle: unit_standing_path as String))
+  let export_host = unit_step_host(step: unit_step_of(steps: gw, tool: "scp", needle: unit_standing_path() as String))
   let edge_host = unit_step_host(step: unit_step_of(steps: gw, tool: "scp", needle: edge_scratch_dir as String))
   let o = unit_stage_in_frame(s: unit_script_standing(), mode: gunbc.fleet.unit_live_image.ObserveOnly)
   match unit_run_stage(run: o) {
@@ -2442,12 +2454,12 @@ test fn an_image_that_was_never_built_reaches_the_build_and_copies_nothing() -> 
 test fn every_copy_command_lands_on_the_host_that_owns_its_side() -> Bool {
   let run = unit_stage_in_frame(s: unit_script_good(), mode: gunbc.fleet.unit_live_image.BuildAndCopyToEdge)
   let w = unit_run_steps(run: run)
-  let pull_host = unit_step_host(step: unit_step_of(steps: w, tool: "scp", needle: unit_standing_path as String))
+  let pull_host = unit_step_host(step: unit_step_of(steps: w, tool: "scp", needle: unit_standing_path() as String))
   let push_host = unit_step_host(step: unit_step_of(steps: w, tool: "scp", needle: edge_scratch_dir as String))
   pull_host != ""
     && push_host != ""
     && pull_host != push_host
-    && unit_index_of_on(steps: w, tool: "wc", needle: unit_standing_path as String, host: pull_host) >= 0
+    && unit_index_of_on(steps: w, tool: "wc", needle: unit_standing_path() as String, host: pull_host) >= 0
     && unit_index_of_on(steps: w, tool: "mktemp", needle: gunbc.fleet.unit_live_image.unit_live_image_scratch_prefix as String, host: push_host) >= 0
     && unit_index_of_on(steps: w, tool: "df", needle: edge_scratch_dir as String, host: push_host) >= 0
     && unit_index_of_on(steps: w, tool: "install", needle: pushed_edge_file as String, host: push_host) >= 0
