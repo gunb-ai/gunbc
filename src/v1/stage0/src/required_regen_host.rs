@@ -111,7 +111,7 @@ fn compile_stage0(
         Rc::new(source_files),
         RenderTarget::Rust,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        packages.rows.clone(),
+        packages.clone(),
     );
     if let Some(message) =
         stage0_self_compile_refusal_message("v2 self-compile".to_string(), result.clone())
@@ -170,30 +170,17 @@ fn compile_stage0(
     Ok((result, names.into_iter().collect()))
 }
 
-/// THE PACKAGE GRAPH THE EMITTED TREE WILL BE BUILT UNDER, READ FROM THAT TREE: its partition rows
-/// and the host shell node (`gunbc.stage0.stage0_executable_assembly_generated`) above them.
+/// The package graph the emitted tree will be built under, read from that tree:
+/// `gunbc.stage0.stage0_emitted_edge_admission::stage0_emitted_tree_packages`. The same function is
+/// compiled into this binary, but that copy is the predecessor's, so a change that adds a module or
+/// a row is judged by the rows its own sources declare. An unreadable answer refuses.
 ///
-/// The admission above maps each emitted edge through partition rows. The rows it must use are the
-/// ones this emission's own corpus DECLARES -- `v2.workflow.rust_crate_partition`
-/// `stage0_partition_crate_rows`, folded into the generated shape by
-/// `gunbc.stage0.stage0_crate_partition_emit` `generated_partition_crate_rows_as_declared`, read
-/// from the same source roots `regen_input_sources` walks -- because those are the rows the
-/// candidate mirror is rendered from and the crate layout it will be built under. Two predecessors
-/// were wrong the same way one step apart. The rows COMPILED INTO THIS BINARY are the
-/// predecessor's, and so is the committed `data` of
-/// `gunbc.stage0.stage0_crate_partition_generated`: that carrier is a SNAPSHOT, refreshed by
-/// `gunbc stage0 emit-partition-crates --wet` in the install step of the very run whose
-/// admission has already refused. #12185 moved this reader off the compiled copy and left it on the
-/// snapshot, which is right exactly when the change needs no new row -- and is the whole of DEFECT 4
-/// of gunbc.recurring_failure_mode.adding_a_seed_module_refuses_convergence_on_an_unowned_lib_rs
-/// when it does. An unreadable or ill-shaped fold refuses; it never falls back to the carrier, and
-/// never to the compiled rows.
 /// THE CORPUS THE DECLARED PACKAGE GRAPH IS INDEXED OVER: the two roots the `.dag` authority
 /// `gunbc.ci.ci_layer_roots::witness_layer_roots` declares, joined to the round's workspace.
 ///
 /// WHY THIS IS NOT `regen_source_roots()`. The package graph answers "which stage0 crate owns this
 /// emitted module", and the authority for that is the FOLD of the authored partition --
-/// `v2.workflow.rust_crate_partition::stage0_partition_crate_rows`, which lives under `src/v2`. The
+/// `gunbc.stage0.stage0_crate_partition::stage0_partition_crate_rows`. The
 /// seed's regen corpus is `src/v1` plus `dag`, and a test of `regen_source_roots` pins `src/v2` out
 /// of it: the seed must not COMPILE v2 modules, and `src/v1` and `src/v2` collide on twelve last
 /// segments, so pooling them re-binds bare cross-module references (that collision is why
@@ -219,20 +206,17 @@ fn emitted_tree_packages(
 ) -> Result<Rc<crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages>, String>
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
-    use crate::v1_interpreter::{self, str_value, ExecutionMode};
-    const SHELL_NAME: &str =
-        "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name";
-    const SHELL_DEPS: &str = "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies";
+    use crate::v1_interpreter::{self, ExecutionMode};
     const DECLARED_PACKAGES: &str =
-        "gunbc.stage0.stage0_crate_partition_emit.stage0_emitted_tree_packages_as_declared";
+        "gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_tree_packages";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()
-        .map(|root| Path::new(root).join("gunbc/stage0/stage0_crate_partition_emit.dag"))
+        .map(|root| Path::new(root).join("gunbc/stage0/stage0_emitted_edge_admission.dag"))
         .find(|path| path.is_file())
         .ok_or_else(|| {
             format!(
-                "refusal: gunbc.stage0.stage0_crate_partition_emit is under no corpus source root \
+                "refusal: gunbc.stage0.stage0_emitted_edge_admission is under no corpus source root \
                  {roots:?}, so the emitted tree's package graph cannot be read"
             )
         })?;
@@ -249,73 +233,22 @@ fn emitted_tree_packages(
     // the index" -- which is why the round peaked in a child while the orchestrator alone was
     // charged for the memory.
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.begin");
-    let (graph, indices) = resolve_orchestrator_model(
-        &roots,
-        &entry.to_string_lossy(),
-        &[SHELL_NAME, SHELL_DEPS, DECLARED_PACKAGES],
-    )
-    .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
+    let (graph, indices) =
+        resolve_orchestrator_model(&roots, &entry.to_string_lossy(), &[DECLARED_PACKAGES])
+            .map_err(|e| {
+                format!("refusal: the emitted tree's package graph did not resolve: {e}")
+            })?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.end");
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
     // The wire encoder's tag policy and the mirror's `#[serde(...)]` attributes come from the same
     // emitter, so the row shape and the kind variants are not restated here, and a row or kind this
     // binary's mirror cannot represent refuses as undecodable rather than being guessed.
-    fn decode_with_args<T: serde::de::DeserializeOwned>(
-        ctx: &v1_interpreter::InterpContext,
-        name: &str,
-        args: &[(Option<String>, ModelValue)],
-    ) -> Result<T, String> {
-        let value = v1_interpreter::evaluate_entry(ctx, name, args)
-            .map_err(|e| format!("refusal: {name} did not evaluate: {e}"))?;
-        let wire = super::value_to_wire_json(&value, ctx)
-            .map_err(|e| format!("refusal: {name} did not wire-encode: {e}"))?;
-        serde_json::from_value(wire).map_err(|e| format!("refusal: {name} did not decode: {e}"))
-    }
-    fn decode<T: serde::de::DeserializeOwned>(
-        ctx: &v1_interpreter::InterpContext,
-        name: &str,
-    ) -> Result<T, String> {
-        decode_with_args(ctx, name, &[])
-    }
-    let host_shell_package_name: String = decode(&ctx, SHELL_NAME)?;
-    let host_shell_dependencies: im::Vector<String> = decode(&ctx, SHELL_DEPS)?;
-    report_cgroup_memory_diagnostic("parent.emitted_tree.decode.shell");
-    // THE PACKAGE GRAPH IS THE CHANGE'S OWN, NOT THE CARRIER'S SNAPSHOT.
-    //
-    // This call site used to decode `generated_partition_crate_rows` -- the committed `data` of
-    // `gunbc.stage0.stage0_crate_partition_generated`. #12185 had already moved it off the rows
-    // compiled into this binary, which broke #12171's deadlock for changes that needed no new row,
-    // but the carrier is a SNAPSHOT that `gunbc stage0 emit-partition-crates --wet` refreshes
-    // in the install step of the same run. So the one change class that needs a new row was still
-    // adjudicated against its predecessor: `ppy-16358` refused a generation-0 seed rebuild with
-    // `Stage0EmittedEdgesNotCovered` naming `v1_compiler_rest_cause_text` on five endpoints while
-    // that module's row sat authored in `src/v2/workflow/rust_crate_partition.dag` and
-    // unsnapshotted, and nothing was installed.
-    //
-    // The rows now come from `stage0_emitted_tree_packages_as_declared`, which folds them out of
-    // the authored partition in the module that RENDERS the carrier from that same fold -- so the
-    // reader and the writer cannot disagree, and the carrier is left being what its own note calls
-    // it: a generated rendering. An unreadable or ill-shaped fold refuses here exactly as an
-    // unreadable row set did; there is no fallback to the carrier or to compiled rows. The host
-    // shell identity is still read from its own carrier and passed in as an argument: that carrier
-    // is a different projection (`v2.compiler.self_host.stage0_executable_assembly`), a module
-    //-adding change never moves the shell, and the sibling is named in the ledger row rather than
-    // silently widened to cover it.
-    let declared_dependencies: Vec<String> = host_shell_dependencies.iter().cloned().collect();
-    let packages: Stage0EmittedTreePackages = decode_with_args(
-        &ctx,
-        DECLARED_PACKAGES,
-        &[
-            (
-                Some("host_shell_package_name".to_string()),
-                str_value(&host_shell_package_name),
-            ),
-            (
-                Some("host_shell_dependencies".to_string()),
-                model_string_list(&declared_dependencies),
-            ),
-        ],
-    )?;
+    let value = v1_interpreter::evaluate_entry(&ctx, DECLARED_PACKAGES, &[])
+        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not evaluate: {e}"))?;
+    let wire = super::value_to_wire_json(&value, &ctx)
+        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not wire-encode: {e}"))?;
+    let packages: Stage0EmittedTreePackages = serde_json::from_value(wire)
+        .map_err(|e| format!("refusal: {DECLARED_PACKAGES} did not decode: {e}"))?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.decode.end");
     Ok(Rc::new(packages))
 }
@@ -687,15 +620,6 @@ fn resolve_orchestrator_model(
     resolved
 }
 
-type ModelValue = crate::v1_interpreter::Value;
-
-fn model_string_list(xs: &[String]) -> ModelValue {
-    use crate::v1_interpreter::str_value;
-    ModelValue::List(Rc::new(
-        xs.iter().map(str_value).collect::<Vec<ModelValue>>().into(),
-    ))
-}
-
 /// THE ONE WAY a boundary outcome is rendered from the partition a change AUTHORS: fold the rows
 /// the change declared (through the host bridge, `emitted_tree_packages`, which asks the model over
 /// the corpus `declared_partition_corpus_roots` projects) and hand them to the renderer that takes
@@ -703,8 +627,8 @@ fn model_string_list(xs: &[String]) -> ModelValue {
 /// `Cargo.toml` goes through here — the partition-generation move above, and the built seed's own
 /// `--emit-partition-crates` producer in `partition_crate_boundary_host`.
 ///
-/// WHY NOT THE COMPILED-IN ROWS. `stage0_crate_boundary_emit_outcome()` renders from the snapshot
-/// `gunbc.stage0.stage0_crate_partition_generated` that the RUNNING binary was built with, which on
+/// WHY NOT THE COMPILED-IN ROWS. `stage0_crate_boundary_emit_outcome()` renders from the
+/// `gunbc.stage0.stage0_crate_partition` rows that the RUNNING binary was built with, which on
 /// a change that authors a row is the PREDECESSOR's partition: the new module is invisible to it, so
 /// it reports no divergence for the crate root that has to gain that module, the round installs
 /// nothing there, and the stage build then fails with E0432 on `crate::<new_module>`. srv1's
@@ -718,6 +642,7 @@ pub(crate) fn boundary_outcome_from_declared_partition(
     Ok(
         (*crate::v1_compiler_stage0_crates::partition_crate_boundary_emit_outcome_over(
             packages.rows.clone(),
+            packages.host_shell_dependencies.clone(),
             crate::v1_compiler_stage0_crates::stage0_foundation_runtime_dependencies(),
         ))
         .clone(),
@@ -897,29 +822,33 @@ mod tests {
         let seed_text = r#"module v1.compiler.seed_host_policy
 import provider.used { answer }
 
-data seed_rust_module_inputs: List<String> = ["provider.host"]
+data seed_rust_module_inputs: List<String> = ["provider.host", "v1.tests.claim.direct"]
 data result: Int = answer
 "#;
-        let host_text = "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n";
-        let leaf_text = "module provider.leaf\ndata base: Int = 42\n";
-        let provider_text = "module provider.used\n\ndata answer: Int = 41\n";
-        let root = super::super::test_source_tree(
-            &workspace_root(),
+        let selected = [
+            ("dag/provider/host.dag", "module provider.host\nfn from_rust() -> Int { provider.leaf.base }\n"),
+            ("dag/provider/leaf.dag", "module provider.leaf\ndata base: Int = 42\n"),
+            ("dag/provider/used.dag", "module provider.used\n\ndata answer: Int = 41\n"),
+            ("src/v1/claimant.dag", "module v1.tests.claimant\ndata untouched: Int = 2\n"),
+            ("src/v1/fixture.dag", seed_text),
+            ("src/v1/tests/claim/direct.dag", "module v1.tests.claim.direct\nimport v1.tests.claim.reached { probe }\ndata answer: Int = probe\n"),
+            ("src/v1/tests/claim/reached.dag", "module v1.tests.claim.reached\ndata probe: Int = 1\n"),
+        ];
+        let root = super::super::test_source_tree(&workspace_root(), &selected);
+        super::super::write_test_files(
+            &root,
             &[
-                ("src/v1/fixture.dag", seed_text),
-                ("dag/provider/used.dag", provider_text),
-                ("dag/provider/host.dag", host_text),
-                ("dag/provider/leaf.dag", leaf_text),
                 (
                     "dag/provider/other.dag",
                     "module provider.other\n\ndata unused: Int = 0\n",
                 ),
+                (
+                    "src/v1/other.dag",
+                    "module v1.tests.claim.unused\ndata unused: Int = 3\n",
+                ),
             ],
         );
         let seed = root.join("src/v1/fixture.dag");
-        let provider = root.join("dag/provider/used.dag");
-        let host = root.join("dag/provider/host.dag");
-        let leaf = root.join("dag/provider/leaf.dag");
 
         let before = super::super::entry_resolve::whole_pool_index_builds_on_this_thread();
         let sources = super::super::regen_input_sources(&root);
@@ -930,18 +859,20 @@ data result: Int = answer
         )
         .unwrap();
         let missing = super::super::regen_input_sources(&root);
-        fs::write(&seed, seed_text.replace(r#"["provider.host"]"#, "[]")).unwrap();
+        fs::write(
+            &seed,
+            seed_text.replace(r#"["provider.host", "v1.tests.claim.direct"]"#, "[]"),
+        )
+        .unwrap();
         let empty = super::super::regen_input_sources(&root);
         assert!(missing.unwrap_err().contains("provider.missing"));
         assert!(empty.unwrap_err().contains("seed_rust_module_inputs"));
         assert_eq!(
             sources.unwrap(),
-            [
-                (module_index_path_key(&host), host_text.to_owned()),
-                (module_index_path_key(&leaf), leaf_text.to_owned()),
-                (module_index_path_key(&provider), provider_text.to_owned()),
-                (module_index_path_key(&seed), seed_text.to_owned()),
-            ]
+            selected.map(|(relative, text)| (
+                module_index_path_key(&root.join(relative)),
+                text.to_owned()
+            ))
         );
         assert_eq!(builds, 0, "the reference emitter built a whole-pool index");
     }

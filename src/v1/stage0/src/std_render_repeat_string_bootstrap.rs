@@ -3,8 +3,6 @@
 
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -15,22 +13,18 @@ pub fn repeat_string_loop(
 ) -> String {
     {
         loop {
-            #[allow(unused_mut)]
-            let mut acc = __tco_loop_acc;
-            #[allow(unused_mut)]
-            let mut s = __tco_loop_s;
-            #[allow(unused_mut)]
-            let mut remaining = __tco_loop_remaining;
+            let acc = __tco_loop_acc;
+            let s = __tco_loop_s;
+            let remaining = __tco_loop_remaining;
             if (remaining.clone() <= 0) {
                 break acc.clone();
             } else {
                 {
-                    let __tco_0 = [(acc).as_str(), (s).as_str()].concat();
-                    let __tco_1 = s.clone();
-                    let __tco_2 = v1_rt::int_sub(remaining, 1);
-                    __tco_loop_acc = __tco_0;
-                    __tco_loop_s = __tco_1;
-                    __tco_loop_remaining = __tco_2;
+                    (__tco_loop_acc, __tco_loop_s, __tco_loop_remaining) = (
+                        [(acc).as_str(), (s).as_str()].concat(),
+                        s.clone(),
+                        v1_rt::int_sub(remaining, 1),
+                    );
                     continue;
                 }
             }

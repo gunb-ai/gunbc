@@ -1,0 +1,65 @@
+module gunbc.serving.card_admission
+
+
+data busy_seconds_needed: std.nat.Nat = 300
+
+type BoardReading { peak: gunbc.serving.card_temperature.BoardPeak?, allowed: std.nat.Nat? }
+
+type CardReading { settled: std.nat.Nat, in_speed_table: std.nat.Nat, setup_peak: std.nat.Nat, boards: std.types.List<BoardReading> }
+
+fn in_speed_table(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.nat.Nat {
+  fold(flat_map(gunbc.serving.request_count.published_cells(setup: setup), c => match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: _, returned: _, card: r } => match r { std.optional.Present { value: v } => [v.hottest], std.optional.Absent => [] }
+    _ => []
+  }), init: 0, f: (most, t) => std.nat.nat_max(a: most, b: t))
+}
+
+fn setup_peak(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, peaks: std.types.List<gunbc.serving.card_temperature.BoardPeak>) -> std.nat.Nat {
+  let boards = flat_map(filter(gunbc.serving.serving_deployment.serving_deployments, d => d.setup.key == setup.key), d => map(d.boards, b => b as String))
+  fold(filter(peaks, p => any(boards, b => b == p.board)), init: 0, f: (most, p) => std.nat.nat_max(a: most, b: p.celsius))
+}
+
+fn reading_from(d: gunbc.serving.serving_deployment.ServingDeployment, peaks: std.types.List<gunbc.serving.card_temperature.BoardPeak>) -> CardReading {
+  let cards = flat_map(gunbc.fleet.power_rule_parts.parts_of(hosts: [gunbc.serving.serving_deployment.host_of(d: d)]), m => m.cards)
+  CardReading { settled: gunbc.serving.request_count.deployed(setup: d.setup), in_speed_table: in_speed_table(setup: d.setup), setup_peak: setup_peak(setup: d.setup, peaks: peaks), boards: map(d.boards, b => BoardReading {
+    peak: first(filter(peaks, p => p.board == (b as String))),
+    allowed: match first(filter(cards, c => c.board == b)) { std.optional.Present { value: c } => std.checked_arithmetic.checked_int_to_nat(n: std.measure.celsius_count(c: c.part.hottest)), std.optional.Absent => std.optional.Absent },
+  }) }
+}
+
+fn reading_of(d: gunbc.serving.serving_deployment.ServingDeployment) -> CardReading { reading_from(d: d, peaks: gunbc.serving.card_temperature_20261231.peaks) }
+
+fn board_objections(r: BoardReading) -> std.types.List<String> {
+  match r.peak {
+    std.optional.Absent => ["a card's own temperature under work has not been read"]
+    std.optional.Present { value: p } => match r.allowed {
+      std.optional.Absent => [concat(p.board, ": the temperature its maker allows has not been read")]
+      std.optional.Present { value: a } => if p.celsius > a { [join([p.board, " reached ", to_string(p.celsius), " C and may work at ", to_string(a), " C"], "")] }
+        else if p.busy_seconds < busy_seconds_needed { [join([p.board, " was read for only ", to_string(p.busy_seconds), " busy seconds"], "")] } else { [] }
+    }
+  }
+}
+
+fn behind_the_speed_table(r: CardReading) -> std.types.List<String> {
+  if r.setup_peak < r.in_speed_table { [join(["its benchmark read ", to_string(r.in_speed_table), " C, above the published peak of ", to_string(r.setup_peak), " C"], "")] } else { [] }
+}
+
+fn objections(r: CardReading) -> std.types.List<String> {
+  concat(if r.settled == 0 { ["no number of requests is settled at which its longest reply finishes in time"] } else { [] }, concat(flat_map(r.boards, b => board_objections(r: b)), behind_the_speed_table(r: r)))
+}
+
+fn held_if_refused(d: gunbc.serving.serving_deployment.ServingDeployment, why: std.types.List<String>) -> gunbc.serving.serving_deployment.ServingDeployment {
+  if count(why) == 0 || !gunbc.serving.serving_deployment.takes_traffic(d: d) { d } else { with_traffic(d: d, traffic: gunbc.serving.serving_deployment.TrafficHeld { since: concat("not admitted: ", join(why, "; ")) as std.types.NonEmptyStr }) }
+}
+
+fn with_traffic(d: gunbc.serving.serving_deployment.ServingDeployment, traffic: gunbc.serving.serving_deployment.Traffic) -> gunbc.serving.serving_deployment.ServingDeployment {
+  gunbc.serving.serving_deployment.ServingDeployment { machine: d.machine, card: d.card, boards: d.boards, setup: d.setup, port: d.port, install: d.install, keeps: d.keeps, retiring: d.retiring, traffic: traffic }
+}
+
+fn admitted(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
+  map(roster, d => held_if_refused(d: d, why: objections(r: reading_of(d: d))))
+}
+
+fn kept_out(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<String> {
+  map(filter(admitted(roster: roster), d => gunbc.serving.serving_deployment.has_router_row(d: d) && !gunbc.serving.serving_deployment.takes_traffic(d: d)), d => gunbc.serving.serving_deployment.deployment_name(d: d))
+}

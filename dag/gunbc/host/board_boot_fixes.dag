@@ -1,0 +1,254 @@
+module gunbc.host.board_boot_fixes
+
+
+data gib: Int = 1073741824
+
+type RootRange {
+  device: std.types.NonEmptyStr
+  first: Int
+  last: Int
+}
+
+type FirmwareDataRegion {
+  region: std.types.NonEmptyStr
+  table: std.types.NonEmptyStr
+  length: std.types.NonEmptyStr
+  field: std.types.NonEmptyStr
+}
+
+type TableHeading {
+  shipped: std.types.NonEmptyStr
+  corrected: std.types.NonEmptyStr
+}
+
+type BoardBootFix {
+  board_name: std.types.NonEmptyStr
+  firmware_version: std.types.NonEmptyStr
+  ranges: std.types.List<RootRange>
+  heading: TableHeading
+  firmware_data: FirmwareDataRegion
+  recognised: std.content_hash.Sha256DigestHex
+  console: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
+  kernel: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
+}
+
+data h8dg6_firmware_3_5c: BoardBootFix = BoardBootFix {
+  board_name: "H8DG6/H8DGi",
+  firmware_version: "3.5c",
+  ranges: [
+    RootRange { device: "PC40", first: 576 * gib, last: 640 * gib - 1 },
+    RootRange { device: "PCI0", first: 512 * gib, last: 544 * gib - 1 },
+  ],
+  heading: TableHeading {
+    shipped: "DefinitionBlock (\"\", \"DSDT\", 1, \"1BC11\", \"1BC11000\", 0x00000000)",
+    corrected: "DefinitionBlock (\"\", \"DSDT\", 1, \"1BC11\", \"1BC11000\", 0x00000002)",
+  },
+  firmware_data: FirmwareDataRegion { region: "BIOS", table: "OEMB", length: "0xFF", field: "Field (BIOS, ByteAcc, NoLock, Preserve)" },
+  recognised: "5a4000c0c5b7983263d054c45d3242167572ae6bcadc3debf7fa8600c481cdaf",
+  console: [
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "earlycon", value: "uart8250,io,0x3e8,115200n8" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "tty0" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS2,115200n8" },
+  ],
+  kernel: [
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "pcie_port_pm", value: "off" },
+    extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "modprobe.blacklist", value: "nouveau,nvidiafb" },
+  ],
+}
+
+data board_boot_fixes: std.types.List<BoardBootFix> = [h8dg6_firmware_3_5c]
+
+type BoardStart
+  = StartsAsShipped
+  | StartsCorrected { fix: BoardBootFix }
+  | CorrectionWithheld { firmware_known: std.types.NonEmptyStr, firmware_found: std.types.NonEmptyStr }
+
+fn board_start(board_name: std.types.NonEmptyStr, firmware_version: std.types.NonEmptyStr) -> BoardStart {
+  let of_board = filter(board_boot_fixes, f => (f.board_name as String) == (board_name as String))
+  match filter(of_board, f => (f.firmware_version as String) == (firmware_version as String)).first() {
+    std.optional.Present { value: fix } => StartsCorrected { fix: fix }
+    std.optional.Absent => match of_board.first() {
+      std.optional.Absent => StartsAsShipped
+      std.optional.Present { value: other } => CorrectionWithheld { firmware_known: other.firmware_version, firmware_found: firmware_version }
+    }
+  }
+}
+
+type TableCorrection
+  = TableCorrected { source: String }
+  | TableCorrectionRefused { cause: std.types.NonEmptyStr }
+
+type TablePlace
+  = OutsideEveryRoot
+  | InRoot { range: RootRange }
+  | InRootAddresses { range: RootRange }
+  | AtFirmwareFields
+  | InFirmwareFields
+  | AtUnreadField
+
+type TableWalk {
+  place: TablePlace
+  lines: std.types.List<String>
+  headings: Int
+  regions: Int
+  fields: Int
+  filled: std.types.List<String>
+}
+
+data table_indent: String = "    "
+data root_indent: String = "        "
+data root_part_indent: String = "            "
+data address_indent: String = "                "
+
+fn emit(walk: TableWalk, line: String) -> TableWalk {
+  TableWalk { place: walk.place, lines: append(walk.lines, items: [line]), headings: walk.headings, regions: walk.regions, fields: walk.fields, filled: walk.filled }
+}
+
+fn moved_to(walk: TableWalk, place: TablePlace) -> TableWalk {
+  TableWalk { place: place, lines: walk.lines, headings: walk.headings, regions: walk.regions, fields: walk.fields, filled: walk.filled }
+}
+
+fn region_opening(data_region: FirmwareDataRegion) -> String {
+  concat(table_indent, "OperationRegion (", data_region.region as String, ", SystemMemory, 0x")
+}
+
+fn up_to(text: String, delimiter: String) -> String {
+  match split(s: text, delimiter: delimiter).first() {
+    std.optional.Present { value: part } => part
+    std.optional.Absent => ""
+  }
+}
+
+fn shifted_offset(line: String) -> String? {
+  let opening = concat(root_indent, "Offset (")
+  if !starts_with(s: line, prefix: opening) {
+    std.optional.Present { value: line }
+  } else {
+    let number = up_to(text: substring(s: line, start: opening.length(), end: line.length()), delimiter: ")")
+    match extdeps.numeric.base16.base16_word_value(word: join(std.algebra.skip(xs: split(s: number, delimiter: "0x"), n: 1), ""), max_digits: 4) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: bytes } =>
+        if line == concat(root_indent, extdeps.firmware.acpi_source_language.field_offset(bytes: bytes)) {
+          std.optional.Present { value: concat(root_indent, extdeps.firmware.acpi_source_language.field_offset(bytes: bytes + extdeps.firmware.acpi_source_language.table_header_bytes)) }
+        } else {
+          std.optional.Absent
+        }
+    }
+  }
+}
+
+fn opens_root(range: RootRange, line: String) -> Bool {
+  line == concat(root_indent, "Device (", range.device as String, ")") || line == concat(root_indent, "Scope (", range.device as String, ")")
+}
+
+fn outside_step(fix: BoardBootFix, walk: TableWalk, line: String) -> TableWalk {
+  let firmware_data = fix.firmware_data
+  if line == (fix.heading.shipped as String) {
+    let w = emit(walk: walk, line: fix.heading.corrected as String)
+    TableWalk { place: w.place, lines: w.lines, headings: w.headings + 1, regions: w.regions, fields: w.fields, filled: w.filled }
+  } else if starts_with(s: line, prefix: region_opening(data_region: firmware_data)) && ends_with(s: line, suffix: concat(", ", firmware_data.length as String, ")")) {
+    let w = emit(walk: walk, line: concat(table_indent, extdeps.firmware.acpi_source_language.data_table_region(region: firmware_data.region, signature: firmware_data.table)))
+    TableWalk { place: w.place, lines: w.lines, headings: w.headings, regions: w.regions + 1, fields: w.fields, filled: w.filled }
+  } else if line == concat(table_indent, firmware_data.field as String) {
+    moved_to(walk: emit(walk: walk, line: line), place: AtFirmwareFields)
+  } else {
+    match filter(fix.ranges, r => opens_root(range: r, line: line)).first() {
+      std.optional.Present { value: range } => moved_to(walk: emit(walk: walk, line: line), place: InRoot { range: range })
+      std.optional.Absent => emit(walk: walk, line: line)
+    }
+  }
+}
+
+fn table_step(fix: BoardBootFix, walk: TableWalk, line: String) -> TableWalk {
+  match walk.place {
+    AtUnreadField => walk
+    OutsideEveryRoot => outside_step(fix: fix, walk: walk, line: line)
+    AtFirmwareFields => moved_to(walk: emit(walk: emit(walk: walk, line: line), line: concat(root_indent, extdeps.firmware.acpi_source_language.field_offset(bytes: extdeps.firmware.acpi_source_language.table_header_bytes))), place: InFirmwareFields)
+    InFirmwareFields =>
+      if line == concat(table_indent, "}") {
+        let w = emit(walk: walk, line: line)
+        TableWalk { place: OutsideEveryRoot, lines: w.lines, headings: w.headings, regions: w.regions, fields: w.fields + 1, filled: w.filled }
+      } else {
+        match shifted_offset(line: line) {
+          std.optional.Present { value: shifted } => emit(walk: walk, line: shifted)
+          std.optional.Absent => moved_to(walk: walk, place: AtUnreadField)
+        }
+      }
+    InRoot { range } =>
+      if line == concat(root_part_indent, "Name (CRS, ResourceTemplate ()") {
+        moved_to(walk: emit(walk: walk, line: line), place: InRootAddresses { range: range })
+      } else if line == concat(root_indent, "}") {
+        moved_to(walk: emit(walk: walk, line: line), place: OutsideEveryRoot)
+      } else {
+        emit(walk: walk, line: line)
+      }
+    InRootAddresses { range } =>
+      if line == concat(root_part_indent, "})") {
+        let added = extdeps.firmware.acpi_source_language.prefetchable_bus_memory(first: range.first, last: range.last, indent: address_indent)
+        TableWalk { place: InRoot { range: range }, lines: append(append(walk.lines, items: added), items: [line]), headings: walk.headings, regions: walk.regions, fields: walk.fields, filled: append(walk.filled, items: [range.device as String]) }
+      } else {
+        emit(walk: walk, line: line)
+      }
+  }
+}
+
+type RecognisableTable {
+  body: String
+  without_the_moving_address: String
+}
+
+fn recognisable_table(fix: BoardBootFix, shipped: String) -> RecognisableTable? {
+  let opening = region_opening(data_region: fix.firmware_data)
+  let from_heading = split(s: shipped, delimiter: fix.heading.shipped as String)
+  let after_heading = join(std.algebra.skip(xs: from_heading, n: 1), fix.heading.shipped as String)
+  let around_address = split(s: after_heading, delimiter: opening)
+  match get(xs: around_address, index: 1) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: rest } => {
+      let digits = up_to(text: rest, delimiter: ",")
+      match extdeps.numeric.base16.base16_word_value(word: digits, max_digits: 8) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: _ } =>
+          if from_heading.length() == 2 && around_address.length() == 2 {
+            std.optional.Present { value: RecognisableTable {
+              body: concat(fix.heading.shipped as String, after_heading),
+              without_the_moving_address: join([fix.heading.shipped as String, up_to(text: after_heading, delimiter: opening), opening, substring(s: rest, start: digits.length(), end: rest.length())], ""),
+            } }
+          } else {
+            std.optional.Absent
+          }
+      }
+    }
+  }
+}
+
+fn table_digest(table: RecognisableTable) -> String {
+  std.content_hash.sha256_hex_of_text(text: table.without_the_moving_address)
+}
+
+fn corrected_table(fix: BoardBootFix, shipped: String) -> TableCorrection {
+  match recognisable_table(fix: fix, shipped: shipped) {
+    std.optional.Absent => TableCorrectionRefused { cause: not_the_recorded_table }
+    std.optional.Present { value: table } =>
+      if table_digest(table: table) == (fix.recognised as String) {
+        corrected_body(fix: fix, body: table.body)
+      } else {
+        TableCorrectionRefused { cause: not_the_recorded_table }
+      }
+  }
+}
+
+data not_the_recorded_table: std.types.NonEmptyStr = "this is not the hardware table this correction was written for"
+
+fn corrected_body(fix: BoardBootFix, body: String) -> TableCorrection {
+  let start = TableWalk { place: OutsideEveryRoot, lines: [], headings: 0, regions: 0, fields: 0, filled: [] }
+  let walk = fold(split(s: body, delimiter: "\n"), init: start, f: (acc, line) => table_step(fix: fix, walk: acc, line: line))
+  let wanted = map(fix.ranges, r => r.device as String)
+  if walk.headings != 1 || walk.regions != 1 || walk.fields != 1 {
+    TableCorrectionRefused { cause: "the firmware's data region was not found exactly once" }
+  } else if walk.filled.length() != wanted.length() || any(wanted, d => filter(walk.filled, f => f == d).length() != 1) {
+    TableCorrectionRefused { cause: "a PCI root's address list was not found exactly once" }
+  } else {
+    TableCorrected { source: join(walk.lines, "\n") }
+  }
+}

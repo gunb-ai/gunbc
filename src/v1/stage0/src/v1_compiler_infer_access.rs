@@ -3,14 +3,9 @@
 
 pub use crate::std_types::SourceSpan;
 pub use crate::v1_compiler_infer_types::TextJudgment;
-use crate::v1_compiler_infer_types::TextJudgment::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CompilerDiagnostic::*;
-use crate::v1_std_core::InferredNode::*;
 pub use crate::v1_std_core::{CompilerDiagnostic, ErrorNode, InferredNode, NewlineIndex, Node};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 

@@ -115,6 +115,7 @@ fn router_dev_init_lines(state_dir: String, model_alias: String, policy: gunbc.s
     "ROUTER_KEYS = \{}",
     "for line in (slurp(dir .. '/client_keys') or ''):gmatch('[^\\r\\n]+') do ROUTER_KEYS[line] = true end",
     "ROUTER_UPSTREAMS = cjson.decode(slurp(dir .. '/upstreams.json') or '[]') or \{}",
+    gunbc.serving.reading_cost.rows_without_reading_line,
   ], gunbc.serving.router_turn_rules.carry_totals_lines(), gunbc.serving.router_turn_rules.carry_names_lines(route_root: router_route_key_root()), [
     "do",
     "  local present = \{}",
@@ -567,7 +568,7 @@ fn router_dev_stats_lines() -> std.types.List<String> {
     "  local value_micro = state:get(k .. 'value_micro')",
     "  return \{",
     "    name = name, state = listed, model = u and u.model or state:get(k .. 'model'), billing = billing,",
-    "    tier = u and (u.tier or 0) or 0, cap = (u and listed == 'in_service') and (u.cap or 0) or 0,",
+    "    tier = u and (u.tier or 0) or 0, cap = (u and listed == 'in_service') and (u.cap or 0) or 0, retain = u and u.retain or cjson.null,",
     "    active = retired_into and 0 or (u and active(u) or (state:get('active:' .. name) or 0)), retired_into = retired_into or cjson.null,",
     "    unavailable = state:get('unavailable:' .. name) and true or false,",
     "    requests = state:get(k .. 'requests') or 0,",
@@ -1188,13 +1189,15 @@ fn setup_preference(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
   }
 }
 
+data room_kept: std.types.NonEmptyStr = "turns is 1, held for a card out of service whose benchmark settles no number" as std.types.NonEmptyStr
+
 fn requests_basis(requests: std.nat.Nat) -> std.types.NonEmptyStr {
   join(["turns is ", std.nat.nat_to_decimal_string(value: requests), ", calculated from the card benchmark of ", gunbc.serving.request_count.latest.date], "") as std.types.NonEmptyStr
 }
 
 fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployment) -> RouterDevUpstream {
   let certificate = gunbc.serving.serving_deployment.installed_unit(d: d).certificate
-  let requests = gunbc.serving.request_count.deployed(setup: d.setup)
+  let requests = gunbc.serving.serving_deployment.requests_routed(d: d)
   RouterDevUpstream {
     name: gunbc.serving.serving_deployment.deployment_name(d: d),
     turn: gunbc.serving.router_card_turns.card_turn(setup: d.setup),
@@ -1208,7 +1211,7 @@ fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployme
     retiring_names: gunbc.serving.serving_deployment.earlier_names(d: d), in_service: gunbc.serving.serving_deployment.takes_traffic(d: d) && requests > 0,
     retention: RetentionAdmitted { conversations: gunbc.serving.serving_deployment.conversations_kept(d: d) },
     effort_effects: weights_effort_rules(weights: d.setup.serves.weights),
-    capacity_rests_on: map(concat([requests_basis(requests: requests)], gunbc.serving.serving_deployment.stands_for(d: d)), o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
+    capacity_rests_on: map(concat([if gunbc.serving.request_count.deployed(setup: d.setup) == 0 { room_kept } else { requests_basis(requests: requests) }], gunbc.serving.serving_deployment.stands_for(d: d)), o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
   }
 }
 
@@ -1244,7 +1247,7 @@ fn router_dev_first_party_of(roster: std.types.List<gunbc.serving.serving_deploy
   }
 }
 
-fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.serving_deployment.serving_deployments, facts: gunbc.serving.serving_layout.fleet_facts) }
+fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.card_admission.admitted(roster: gunbc.serving.serving_deployment.serving_deployments), facts: gunbc.serving.serving_layout.fleet_facts) }
 
 fn starting_turn_seconds(u: RouterDevUpstream) -> std.types.List<Int> {
   match u.turn {
@@ -1354,24 +1357,24 @@ type RouterInstalledFileObservation {
 
 data srv1_router_nginx_conf_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/nginx.conf" as std.types.NonEmptyStr,
-  read_on_utc: "2026-12-28T03:14Z" as std.types.NonEmptyStr,
-  read_context: "Read after the generated file with the card cleanup went live at 03:13Z" as std.types.NonEmptyStr,
+  read_on_utc: "2027-01-02T03:26Z" as std.types.NonEmptyStr,
+  read_context: "Read after the generated file that reports each row's kept conversations went live at 03:26Z" as std.types.NonEmptyStr,
   instrument: "sha256sum on srv1; the Lua was read as text" as std.types.NonEmptyStr,
-  sha256_computed_on_host: "07d0bf45de2e285d585cb0973c475523ce73870456e86eaafeb3c870e93900c2" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "5c593d515a89e19d996c5373834bfa2a2656a734d4d0fae3908c57571501e9a6" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_config"),
     how_bytes_reach_the_host: "router_dev_config at the router_dev_srv1_site; staged by router_dev_srv1_write_candidate and written in place by router_dev_srv1_write_config." as std.types.NonEmptyStr,
   },
   comparison: ByteIdenticalToRender,
-  why_it_differs: "It does not differ.",
+  why_it_differs: "It does not differ: the live file is the render.",
 }
 
 data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
   host_path: "/home/briansrls/router/upstreams.json" as std.types.NonEmptyStr,
-  read_on_utc: "2026-12-31T04:39Z" as std.types.NonEmptyStr,
-  read_context: "Read after each card was given the number of requests its benchmark supports, srv3-1 the last at 04:39Z" as std.types.NonEmptyStr,
+  read_on_utc: "2027-01-02T03:00Z" as std.types.NonEmptyStr,
+  read_context: "Read after dan, ken and john were given the stores their replays choose, john-0 the last at 02:59Z" as std.types.NonEmptyStr,
   instrument: "sha256sum on srv1; the row fields were read with the keys masked" as std.types.NonEmptyStr,
-  sha256_computed_on_host: "d155911dfe4e72b6b123faa81c5ddfe2d24649f2a513ddbebf63186801f966e9" as std.types.NonEmptyStr,
+  sha256_computed_on_host: "1c818f99adbd748ae32fe1becb6b01f66239f5e979108d6ad4243f26a4da1560" as std.types.NonEmptyStr,
   rendered_by: RenderedBy {
     declaration: std.decl_ref.decl_ref(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_first_party"),
     how_bytes_reach_the_host: "router_dev_first_party through router_dev_first_party_for_roster; its keyless bytes are written by router_dev_srv1_write_first_party_upstreams for the deploy to join keys into." as std.types.NonEmptyStr,
@@ -1379,7 +1382,7 @@ data srv1_router_upstreams_json_observation: RouterInstalledFileObservation = Ro
   comparison: DigestIdentifiesTheFileOnly {
     why: "The live file carries the per-upstream keys the deploy joins in by name, which are secrets and are in no row; so this digest identifies the live row set and cannot be compared with router_dev_first_party_json. What IS comparable -- the per-row fields the render does produce -- is accounted for row by row in srv1_router_live_rows." as std.types.NonEmptyStr,
   },
-  why_it_differs: "It adds each row's key, and lionel's rows carry an older text about the machine. Every other field is the rendered one.",
+  why_it_differs: "It adds each row's key, and the away and held marks on ken's and john's rows. Every other field is the rendered one.",
 }
 
 data srv1_router_boot_unit_observation: RouterInstalledFileObservation = RouterInstalledFileObservation {
@@ -1422,16 +1425,16 @@ type RouterLiveRow {
 data srv1_router_live_rows: std.types.List<RouterLiveRow> = [
   RouterLiveRow { name: "srv1-0", host: "srv1.tailecbe08.ts.net", port: 18000, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm"] },
   RouterLiveRow { name: "srv1-1", host: "srv1.tailecbe08.ts.net", port: 18001, cap: 4, retain: 28, in_service: true, retiring: ["srv1-vllm-1"] },
-  RouterLiveRow { name: "dan-1", host: "dan.tailecbe08.ts.net", port: 18081, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-1", "h11-03"] },
-  RouterLiveRow { name: "dan-0", host: "dan.tailecbe08.ts.net", port: 18082, cap: 1, retain: 4, in_service: true, retiring: ["dan-strata-0", "h11-83"] },
-  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 1, retain: 6, in_service: true, retiring: ["ken"] },
-  RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 1, retain: 6, in_service: true, retiring: ["john"] },
+  RouterLiveRow { name: "dan-1", host: "dan.tailecbe08.ts.net", port: 18081, cap: 1, retain: 8, in_service: true, retiring: ["dan-strata-1", "h11-03"] },
+  RouterLiveRow { name: "dan-0", host: "dan.tailecbe08.ts.net", port: 18082, cap: 1, retain: 8, in_service: true, retiring: ["dan-strata-0", "h11-83"] },
+  RouterLiveRow { name: "ken-0", host: "ken.tailecbe08.ts.net", port: 18081, cap: 1, retain: 8, in_service: true, retiring: ["ken"] },
+  RouterLiveRow { name: "john-0", host: "john.tailecbe08.ts.net", port: 18081, cap: 1, retain: 8, in_service: true, retiring: ["john"] },
   RouterLiveRow { name: "srv3-0", host: "srv3.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-0", "srv3-strata", "h11-c1"] },
   RouterLiveRow { name: "srv3-1", host: "srv3.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-1"] },
   RouterLiveRow { name: "srv4-0", host: "srv4.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-0", "srv4-strata"] },
   RouterLiveRow { name: "srv4-1", host: "srv4.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-1"] },
-  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-0"] },
-  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-1"] },
+  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-0"] },
+  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-1"] },
   RouterLiveRow { name: "lionel-2", host: "lionel.tailecbe08.ts.net", port: 18082, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-2"] },
 ]
 

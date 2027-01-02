@@ -1,9 +1,25 @@
 module test.claim.host.network_install_host_reader_witness
 
 
+data host_021171_reader_fixture_disk: gunbc.provisioning.install_target_disk.TargetDiskReading = gunbc.provisioning.install_target_disk.DiskReported {
+  host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+  device: "nvme0n1" as std.types.NonEmptyStr,
+  reported_serial: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr },
+  reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+  installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: host_021171_answer_id_serial }, id_serial_short: std.optional.Present { value: host_021171_reported_serial }, id_model: std.optional.Present { value: host_021171_reported_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
+  source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+  captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+  read_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant,
+}
+
+fn target_reported_serial_text(target: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> String {
+  extdeps.storage.device_identification.device_identification_token_text(token: gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: target))
+}
+
 fn with_host_021171_target(apply: fn(gunbc.provisioning.install_target_disk.InstallTargetDisk) -> Bool) -> Bool {
   match gunbc.provisioning.install_target_disk.admit_install_target_disk(
-    reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
+    reading: host_021171_reader_fixture_disk,
+    architecture: extdeps.toolchain.types.X86_64,
     decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
     window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
   ) {
@@ -12,10 +28,10 @@ fn with_host_021171_target(apply: fn(gunbc.provisioning.install_target_disk.Inst
   }
 }
 
-test fn w_host_021171_s_committed_row_still_authorizes_the_nvme_it_reported() -> Bool {
+test fn w_the_admitting_fixture_row_authorizes_the_nvme_it_reported() -> Bool {
   with_host_021171_target(apply: target =>
     (target.device as String) == "nvme0n1"
-      && extdeps.storage.device_identification.device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
+      && target_reported_serial_text(target: target) == host_021171_reported_serial
   )
 }
 
@@ -41,6 +57,10 @@ fn installed_block_report(serial: String, model: String) -> String {
     )
   )
 }
+
+data host_021171_answer_id_model: String = "WD_Green_SN350_1TB_2G0C"
+
+data host_021171_answer_id_serial: String = test.fixture.installer_udev_answer.composed_namespace_serial(model: host_021171_answer_id_model, sn: host_021171_reported_serial)
 
 data host_021171_reported_serial: String = "25466Q801557"
 data host_021171_reported_model: String = "WD Green SN350 1TB 2G0C"
@@ -361,10 +381,35 @@ test fn p_the_admitted_target_is_the_nvme_device() -> Bool {
   with_host_021171_target(apply: target => (target.device as String) == "nvme0n1")
 }
 
-test fn p_the_admitted_pin_carries_the_reported_serial() -> Bool {
+test fn p_the_admitted_target_keeps_the_reported_sn_as_its_identity() -> Bool {
   with_host_021171_target(
-    apply: target => extdeps.storage.device_identification.device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
+    apply: target => target_reported_serial_text(target: target) == host_021171_reported_serial
   )
+}
+
+test fn p_the_admitted_pin_carries_the_installers_id_serial_not_the_sn() -> Bool {
+  with_host_021171_target(
+    apply: target =>
+      extdeps.storage.installer_disk_serial.installer_disk_serial_text(serial: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target))) == host_021171_answer_id_serial
+        && host_021171_answer_id_serial != host_021171_reported_serial
+  )
+}
+
+test fn w_the_committed_host_021171_row_is_refused_for_want_of_the_installers_answer() -> Bool {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(
+    reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
+    architecture: extdeps.toolchain.types.X86_64,
+    decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
+    window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+  ) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: _ } => false
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerReadingNotTaken { device: device, read_to_do: read_to_do } =>
+        (device as String) == "nvme0n1"
+          && std.algebra.string_contains(s: read_to_do as String, pattern: "udevadm info --query=property --name=/dev/nvme0n1")
+      _ => false
+    }
+  }
 }
 
 test fn p_the_block_parse_finds_the_root_on_the_positive_capture() -> Bool {
@@ -519,5 +564,116 @@ test fn w_a_never_dispatched_link_leg_reads_the_macs_unread() -> Bool {
       gunbc.provisioning.network_install_receipt.InterfaceMacsUnread { reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "never dispatched")
       gunbc.provisioning.network_install_receipt.InterfaceMacsObserved { macs: _ } => false
     }
+  )
+}
+
+fn row_answered(report: std.optional.Optional<String>, answer_model: std.optional.Optional<String>) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Present { value: host_021171_reported_serial as std.types.NonEmptyStr },
+    reported_model: match report {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: text } => std.optional.Present { value: text as std.types.NonEmptyStr }
+    },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: host_021171_answer_id_serial }, id_serial_short: std.optional.Present { value: host_021171_reported_serial }, id_model: answer_model, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+    read_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant,
+  }
+}
+
+fn row_answered_without_a_model(report: std.optional.Optional<String>) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: "sda" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Present { value: host_021171_reported_serial as std.types.NonEmptyStr },
+    reported_model: match report {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: text } => std.optional.Present { value: text as std.types.NonEmptyStr }
+    },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.answer_stating(
+      device: "sda" as std.types.NonEmptyStr,
+      devpath: "/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda" as std.types.NonEmptyStr,
+      device_type: std.optional.Present { value: "disk" },
+      id_serial: std.optional.Present { value: join(["WDC WD10EZEX", host_021171_reported_serial], "_") },
+      id_serial_short: std.optional.Present { value: host_021171_reported_serial },
+      id_model: std.optional.Absent,
+      id_nsid: std.optional.Absent,
+      udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
+    ) },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+    read_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant,
+  }
+}
+
+fn with_target_from(
+  disk: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  apply: fn(gunbc.provisioning.install_target_disk.InstallTargetDisk) -> Bool
+) -> Bool {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(
+    reading: disk,
+    architecture: extdeps.toolchain.types.X86_64,
+    decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
+    window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
+  ) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } => apply(target)
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => false
+  }
+}
+
+fn root_was_read(readings: gunbc.provisioning.network_install_receipt.NetworkInstallReadings) -> Bool {
+  match readings.host.root {
+    gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => true
+    gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+    gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: _ } => false
+  }
+}
+
+fn root_was_refused(readings: gunbc.provisioning.network_install_receipt.NetworkInstallReadings) -> Bool {
+  match readings.host.root {
+    gunbc.provisioning.network_install_receipt.InstalledRootRead { source: _, chain: _, disk_serial: _, created_at: _ } => false
+    gunbc.provisioning.network_install_receipt.InstalledRootUnbacked { source: _ } => false
+    gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } => std.algebra.string_contains(s: why as String, pattern: "not the disk this run authorized")
+  }
+}
+
+test fn w_the_right_host_with_another_spelling_of_the_model_is_read_as_installed() -> Bool {
+  with_target_from(
+    disk: row_answered(report: std.optional.Present { value: host_021171_reported_model }, answer_model: std.optional.Present { value: host_021171_answer_id_model }),
+    apply: target => root_was_read(readings: reading_with(target: target, host_legs: host_021171_legs()))
+  )
+}
+
+test fn w_a_host_printing_another_model_is_refused_when_the_answer_named_no_model() -> Bool {
+  with_target_from(
+    disk: row_answered_without_a_model(report: std.optional.Present { value: host_021171_reported_model }),
+    apply: target => root_was_refused(readings: reading_with(
+      target: target,
+      host_legs: legs(
+        machine_id: installed_machine_id,
+        block: installed_block_report(serial: host_021171_reported_serial, model: "WD Green SN350 500G 2G0C"),
+        record_text: installer_record_mtime,
+        record_exit: 0,
+        created: root_birth_time_seconds
+      )
+    ))
+  )
+}
+
+test fn w_a_target_without_a_reported_model_skips_the_model_comparison() -> Bool {
+  with_target_from(
+    disk: row_answered(report: std.optional.Absent, answer_model: std.optional.Present { value: host_021171_answer_id_model }),
+    apply: target => root_was_read(readings: reading_with(
+      target: target,
+      host_legs: legs(
+        machine_id: installed_machine_id,
+        block: installed_block_report(serial: host_021171_reported_serial, model: "WD Green SN350 500G 2G0C"),
+        record_text: installer_record_mtime,
+        record_exit: 0,
+        created: root_birth_time_seconds
+      )
+    ))
   )
 }

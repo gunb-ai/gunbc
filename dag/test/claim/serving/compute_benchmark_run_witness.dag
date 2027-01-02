@@ -33,7 +33,7 @@ test fn every_remote_word_is_portable() -> Bool {
   let run = gunbc.serving.compute_benchmark_records.OwedRun { prompt: std.measure.token_count(count: 47000), width: 4, returns_after_another: true, output: std.measure.token_count(count: 512), why: gunbc.serving.compute_benchmark_records.NothingSaved }
   let b = bench()
   let steps = concat(concat(gunbc.instruments.compute_benchmark_run.leave_router_steps(b: b), gunbc.instruments.compute_benchmark_run.take_out_steps(b: b)), concat(put_back_steps(b: b, hold: gunbc.instruments.compute_benchmark_run.EngineTaken),
-    concat(b.start, gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl"))))
+    concat(concat(b.start, [gunbc.instruments.compute_benchmark_run.cards_read(b: b)]), gunbc.instruments.compute_benchmark_run.measure_steps(b: b, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, run: run, kit: "", output: "/tmp/gunbc-compute-AAAAAAAA/run.jsonl"))))
   all(steps, s => all(s.argv, w => gunbc.typed_argv_token.typed_argv_portable_argv_token(token: w)))
 }
 
@@ -43,7 +43,7 @@ fn owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -
 }
 
 test fn an_unmeasured_setup_owes_its_ends_and_the_middle_only_where_weights_spill() -> Bool {
-  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 6
+  owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == 2 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == 4 && owed_at_first(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == 6
 }
 
 fn restarts(b: gunbc.instruments.compute_benchmark_run.Bench) -> Bool { gunbc.serving.benchmark_engine.empty_cache(kind: b.measured.kind) == gunbc.serving.benchmark_engine.RestartEmptiesCache }
@@ -158,7 +158,15 @@ test fn a_sampler_that_keeps_running_is_reported_even_when_the_engine_was_never_
   })
 }
 
-fn answers(step: gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome { gunbc.instruments.compute_benchmark_run.Done { output: "text" } }
+type ListedCards { next: std.nat.Nat, text: String }
+
+fn listing(ids: std.types.List<String>) -> String { fold(ids, init: ListedCards { next: 0, text: "" }, f: (l, id) => ListedCards { next: l.next + 1, text: join([l.text, "GPU ", to_string(l.next), ": Tesla T10 (UUID: ", id, ")\n"], "") }).text }
+
+fn answers(step: gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  gunbc.instruments.compute_benchmark_run.Done { output: if step == gunbc.instruments.compute_benchmark_run.cards_read(b: bench()) { listing(ids: map(bench().boards, k => k.uuid)) } else { "text" } }
+}
+
+fn lists_other_cards(step: gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome { gunbc.instruments.compute_benchmark_run.Done { output: "text" } }
 
 fn loses_the_last(step: gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome { if has(step: step, words: ["/tmp/r.jsonl"]) { gunbc.instruments.compute_benchmark_run.Stopped { step: "cat", reason: "lost" } } else { answers(step: step) } }
 
@@ -170,6 +178,8 @@ fn files_fetched(act: fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.
 }
 
 test fn nothing_is_saved_when_the_last_file_cannot_be_fetched() -> Bool { files_fetched(act: loses_the_last) == 0 && files_fetched(act: answers) == 4 }
+
+test fn nothing_is_saved_when_the_machine_lists_other_cards() -> Bool { files_fetched(act: lists_other_cards) == 0 }
 
 test fn the_old_receipt_goes_first_and_the_new_one_comes_last() -> Bool {
   let file = gunbc.instruments.compute_benchmark_run.SavedFile { path: "x.jsonl", content: "rows" }
@@ -185,7 +195,7 @@ test fn a_field_the_engine_does_not_report_stays_named_as_declared() -> Bool {
 
 fn drafting_with(seats: String) -> String { if seats == "1" { "one request only" } else { "never" } }
 
-fn card() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.card_74c35a_0, facts: gunbc.serving.serving_layout.fleet_facts) }
+fn card() -> gunbc.instruments.compute_benchmark_run.Bench { gunbc.instruments.compute_benchmark_run.with_requests(b: gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.card_74c35a_0, facts: gunbc.serving.serving_layout.fleet_facts), requests: 2) }
 
 fn live(seats: String, cap: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
   step => gunbc.instruments.compute_benchmark_run.Done {
@@ -272,12 +282,14 @@ test fn a_card_another_change_holds_is_not_touched() -> Bool {
   ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: refuses, b: card(), seats: seats(3, 3))) == "the card was not claimed: held"
 }
 
+fn kept_out_words() -> std.types.List<String> { ["kept-out=lionel-0", "kept-out=lionel-1", "kept-out=lionel-2"] }
+
 fn row_edits(former: std.types.List<String>) -> std.types.List<std.types.List<String>> { map(filter(gunbc.instruments.compute_benchmark_run.undo_steps(b: card(), former: former), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set || s.payload == gunbc.instruments.compute_benchmark_run.router_live), s => std.algebra.skip(xs: s.argv, n: 2)) }
 
 test fn a_card_goes_back_exactly_as_it_was_found() -> Bool {
   let row = card().router.row
-  row_edits(former: was(state: "in")) == [[row, "in", "1", "6"], ["-", row, "serving", "1"]]
-    && row_edits(former: was(state: "out")) == [[row, "hold", "1", "6"], ["-", row, "withdrawn"]]
+  row_edits(former: was(state: "in")) == [concat([row, "in", "1", "6"], kept_out_words()), ["-", row, "serving", "1", "6"]]
+    && row_edits(former: was(state: "out")) == [concat([row, "hold", "1", "6"], kept_out_words()), ["-", row, "withdrawn"]]
 }
 
 test fn a_card_that_took_traffic_again_is_emptied_before_it_is_put_back() -> Bool {
@@ -293,7 +305,7 @@ test fn a_card_that_took_traffic_again_is_emptied_before_it_is_put_back() -> Boo
 test fn the_running_router_is_asked_about_every_change() -> Bool {
   let asked = fn(change) { map(filter(gunbc.instruments.compute_benchmark_run.router_change(b: card(), change: change), s => s.payload == gunbc.instruments.compute_benchmark_run.router_live), s => s.argv) }
   let words = fn(wanted) { [concat(["python3", "-I", "-", card().router.row], wanted)] }
-  asked(["out"]) == words(["resting"]) && asked(["hold"]) == words(["resting"]) && asked(["in", "2", "6"]) == words(["serving", "2"])
+  asked(["out"]) == words(["resting"]) && asked(["hold"]) == words(["resting"]) && asked(["in", "2", "6"]) == words(["serving", "2", "6"])
 }
 
 fn router_says(row: String, live_state: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
@@ -371,8 +383,58 @@ fn same(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c {
 
 fn differs(c: gunbc.instruments.compute_benchmark_run.Compared) -> Bool { match c { gunbc.instruments.compute_benchmark_run.Differs { reason: _ } => true, _ => false } }
 
+test fn a_trial_that_changes_how_the_engine_drafts_is_not_run_in_service() -> Bool {
+  let ran = fn(b) { gunbc.instruments.compute_benchmark_run.Stopped { step: "ran", reason: "" } }
+  let tried = fn(n) { ending(o: gunbc.instruments.compute_benchmark_run.in_its_mode(b: card(), requests: n, run: ran)) }
+  tried(3) == "ran" && tried(1) == "that many requests changes how the engine drafts"
+}
+
 test fn an_engine_that_drafts_otherwise_than_its_setup_says_is_refused() -> Bool {
   let running = fn(drafting) { reports(facts: ["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", "2", "int8", drafting], power: "40.00 W") }
   let checked = fn(drafting) { gunbc.instruments.compute_benchmark_run.compare(act: running(drafting), b: card()) }
   same(checked("never")) && differs(checked("one request only")) && differs(checked("in batches")) && differs(checked("unreported"))
+}
+
+test fn a_restart_is_only_for_a_card_that_drafts_as_its_own_number_of_requests_would() -> Bool {
+  let asked = fn(n, drafting) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: reports(facts: ["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", n, "int8", drafting], power: "40.00 W"), b: card(), seats: seats(1, 1))) }
+  asked("2", "never") == "the card could not be emptied, so its engine was left running" && asked("4", "never") == "the card could not be emptied, so its engine was left running"
+    && all([asked("2", "one request only"), asked("4", "in batches"), asked("2", "in batches"), asked("2", "unreported")], e => e == "more than the number of requests differs, so nothing was changed")
+}
+
+fn refused_card() -> gunbc.instruments.compute_benchmark_run.Bench {
+  let b = card()
+  gunbc.instruments.compute_benchmark_run.Bench {
+    setup: b.setup, login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit,
+    measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner, boards: b.boards, kept_out: concat(b.kept_out, [b.router.row]), kept: b.kept,
+  }
+}
+
+fn asked_of_the_router(steps: std.types.List<gunbc.instruments.compute_benchmark_run.Step>) -> std.types.List<String> {
+  flat_map(filter(steps, s => s.payload == gunbc.instruments.compute_benchmark_run.router_set), s => s.argv.skip(n: 3).take(n: 1))
+}
+
+fn states_asked(b: gunbc.instruments.compute_benchmark_run.Bench) -> std.types.List<String> {
+  concat(asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: "in")), asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.undo_steps(b: b, former: was(state: "in"))))
+}
+
+fn state_written(b: gunbc.instruments.compute_benchmark_run.Bench, state: String) -> std.types.List<String> { asked_of_the_router(steps: gunbc.instruments.compute_benchmark_run.router_edit(b: b, change: [state, "1", "1"], wanted: ["serving", "1"])) }
+
+test fn no_command_returns_a_refused_card_to_the_router() -> Bool { states_asked(b: card()) == ["in", "in"] && states_asked(b: refused_card()) == ["hold", "hold"] }
+
+test fn changing_only_its_limits_does_not_leave_a_refused_card_in() -> Bool {
+  state_written(b: card(), state: "keep") == ["keep"] && state_written(b: refused_card(), state: "keep") == ["hold"] && state_written(b: refused_card(), state: "out") == ["out"]
+}
+
+test fn an_engine_still_recovers_while_its_card_is_refused() -> Bool { touches_engine(steps: gunbc.instruments.compute_benchmark_run.undo_steps(b: refused_card(), former: was(state: "in")), b: refused_card()) }
+
+test fn every_router_change_names_all_rows_that_stay_out() -> Bool {
+  let asked = fn(state) { flat_map(filter(gunbc.instruments.compute_benchmark_run.router_edit(b: card(), change: [state, "1", "1"], wanted: ["serving", "1"]), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set), s => s.argv.skip(n: 3)) }
+  all(["in", "out", "hold", "keep"], s => asked(s) == concat([s, "1", "1"], kept_out_words()))
+}
+
+test fn a_recording_names_the_cards_the_machine_lists() -> Bool {
+  let known = [gunbc.instruments.compute_benchmark_run.KnownBoard { board: "a", uuid: "GPU-1" }, gunbc.instruments.compute_benchmark_run.KnownBoard { board: "b", uuid: "GPU-2" }]
+  let named = fn(ids) { map(gunbc.instruments.compute_benchmark_run.cards_listed(listed: listing(ids: ids), boards: known), c => join([to_string(c.card), c.board], "=")) }
+  named(["GPU-1", "GPU-2"]) == ["0=a", "1=b"] && named(["GPU-2", "GPU-1"]) == ["0=b", "1=a"] && named(["GPU-3", "GPU-1", "GPU-2"]) == ["1=a", "2=b"]
+    && all([["GPU-1"], ["GPU-1", "GPU-3"], ["GPU-1", "GPU-1"], ["GPU-1", "GPU-2", "GPU-2"], []], ids => count(named(ids)) == 0)
 }

@@ -633,9 +633,10 @@ fn retention_div28(i: Int) -> Int {
 }
 
 fn retention_garbage_entry_text(i: Int) -> String {
+  let digits = std.integer.int_to_decimal_string(i)
   join([
-    "{\"id\": ", std.integer.int_to_decimal_string(i),
-    ", \"key\": \"release-bins-r", std.integer.int_to_decimal_string(i),
+    "{\"id\": ", digits,
+    ", \"key\": \"release-bins-r", digits,
     "\", \"ref\": \"refs/heads/main\", \"created_at\": \"not-a-timestamp\"}",
   ], "")
 }
@@ -660,9 +661,10 @@ test fn release_bins_retention_refuses_an_unparseable_timestamp() -> Bool {
 }
 
 fn retention_family_entry_text_frac(i: Int) -> String {
+  let digits = std.integer.int_to_decimal_string(i)
   join([
-    "{\"id\": ", std.integer.int_to_decimal_string(i),
-    ", \"key\": \"release-bins-r", std.integer.int_to_decimal_string(i),
+    "{\"id\": ", digits,
+    ", \"key\": \"release-bins-r", digits,
     "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2026-", std.integer.int_to_decimal_string(std.integer.int_add(retention_div28(i), 1)),
     "-", std.integer.int_to_decimal_string(std.integer.int_add(std.integer.int_sub(i, std.integer.int_mul(retention_div28(i), 28)), 1)), "T00:00:00.000Z\"}",
   ], "")
@@ -741,9 +743,10 @@ test fn release_bins_retention_orders_mixed_timestamp_shapes() -> Bool {
 
 fn retention_tie_entry_text(id: Int) -> String {
   let frac = if std.integer.int_eq(id, 1) { "100" } else { "900" }
+  let digits = std.integer.int_to_decimal_string(id)
   join([
-    "{\"id\": ", std.integer.int_to_decimal_string(id),
-    ", \"key\": \"release-bins-t", std.integer.int_to_decimal_string(id),
+    "{\"id\": ", digits,
+    ", \"key\": \"release-bins-t", digits,
     "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2025-12-31T23:59:59.", frac, "Z\"}",
   ], "")
 }
@@ -781,9 +784,10 @@ test fn release_bins_retention_orders_within_a_second_by_fraction() -> Bool {
 }
 
 fn retention_family_entry_text(i: Int) -> String {
+  let digits = std.integer.int_to_decimal_string(i)
   join([
-    "{\"id\": ", std.integer.int_to_decimal_string(i),
-    ", \"key\": \"release-bins-r", std.integer.int_to_decimal_string(i),
+    "{\"id\": ", digits,
+    ", \"key\": \"release-bins-r", digits,
     "\", \"ref\": \"refs/heads/main\", \"created_at\": \"2026-", std.integer.int_to_decimal_string(std.integer.int_add(retention_div28(i), 1)), "-", std.integer.int_to_decimal_string(std.integer.int_add(std.integer.int_sub(i, std.integer.int_mul(retention_div28(i), 28)), 1)), "T00:00:00Z\"}",
   ], "")
 }
@@ -867,9 +871,10 @@ test fn release_bins_retention_paged_delete_reaches_past_one_page() -> Bool {
 }
 
 fn retention_prref_entry_text(i: Int) -> String {
+  let digits = std.integer.int_to_decimal_string(i)
   join([
-    "{\"id\": ", std.integer.int_to_decimal_string(i),
-    ", \"key\": \"release-bins-p", std.integer.int_to_decimal_string(i),
+    "{\"id\": ", digits,
+    ", \"key\": \"release-bins-p", digits,
     "\", \"ref\": \"refs/pull/4321/head\", \"created_at\": \"2027-", std.integer.int_to_decimal_string(std.integer.int_add(retention_div28(std.integer.int_sub(i, 90000)), 1)), "-", std.integer.int_to_decimal_string(std.integer.int_add(std.integer.int_sub(std.integer.int_sub(i, 90000), std.integer.int_mul(retention_div28(std.integer.int_sub(i, 90000)), 28)), 1)), "T00:00:00Z\"}",
   ], "")
 }

@@ -462,9 +462,11 @@ test fn verdict_text_names_the_offending_path_of_a_closure_touch() -> Bool {
   )
 }
 
-test fn verdict_text_names_the_exit_code_of_a_failed_merge_base_read() -> Bool {
-  let t = gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.MergeBaseUnreadable { exit_code: 128, stderr: "not a git repository" } })
-  std.algebra.string_contains(s: t, pattern: "rc=128") && std.algebra.string_contains(s: t, pattern: "not a git repository")
+test fn verdict_text_of_a_failed_merge_base_read_is_the_fixed_sentence_and_the_exit_code() -> Bool {
+  let low = gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.MergeBaseUnreadable { exit_code: 129 } })
+  let high = gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.MergeBaseUnreadable { exit_code: 193 } })
+  low == "git merge-base could not be read (rc=129); refusing (fail_closed, never widen on a failed read)"
+    && high == "git merge-base could not be read (rc=193); refusing (fail_closed, never widen on a failed read)"
 }
 
 test fn verdict_text_refuses_a_missing_attribution_source_without_fabricating_one() -> Bool {

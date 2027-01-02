@@ -19,7 +19,12 @@ type Bench {
   model: String
   sampler: Sampler
   as_owner: std.types.List<String>
+  boards: std.types.List<KnownBoard>
+  kept_out: std.types.List<String>
+  kept: gunbc.serving.kept_conversations.KeptStore?
 }
+
+type KnownBoard { board: String, uuid: String }
 
 type Sampler
   = NvidiaSampler { cards: std.types.List<String> }
@@ -55,6 +60,10 @@ fn sampler_of(d: gunbc.serving.serving_deployment.ServingDeployment, boards: std
   }
 }
 
+fn known_boards(d: gunbc.serving.serving_deployment.ServingDeployment, boards: std.types.List<product.placement_supply.PhysicalAssetIdentity>, facts: gunbc.serving.serving_layout.FleetFacts) -> std.types.List<KnownBoard> {
+  map(boards, b => KnownBoard { board: b as String, uuid: match gunbc.serving.serving_deployment.board_uuid(host: gunbc.serving.serving_deployment.host_of(d: d), board: b, seen: facts.boards) { std.optional.Present { value: u } => u as String, std.optional.Absent => "unread" } })
+}
+
 fn as_owner_of(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<String> {
   match gunbc.serving.serving_deployment.installed_unit(d: d).run_as { std.optional.Present { value: owner } => ["sudo", "-n", "-u", owner], std.optional.Absent => [] }
 }
@@ -75,6 +84,7 @@ fn deployment_bench(d: gunbc.serving.serving_deployment.ServingDeployment, facts
     setup: d.setup, login: login, router: row_of(d: d), serving_unit: unit, serving: engine,
     checks: [command(login: login, argv: ["systemctl", "is-active", unit]), command(login: login, argv: concat(as_owner, ["test", "-r", engine.key_file])), command(login: login, argv: ["sudo", "-n", "true"])],
     start: start, bench_unit: unit, measured: engine, model: d.setup.serves.name as String, sampler: sampler_of(d: d, boards: d.boards, facts: facts), as_owner: as_owner,
+    boards: known_boards(d: d, boards: d.boards, facts: facts), kept_out: kept_out_rows, kept: gunbc.serving.serving_deployment.kept_store(d: d),
   }
 }
 
@@ -107,6 +117,7 @@ fn one_card_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment
     bench_unit: concat("qwen4-g", to_string(card)),
     measured: local_engine(setup: setup, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key", launch: join([server.launch, to_string(card), "-p", seats, "-c", context, ".json"], "")),
     model: server.answers_to, sampler: sampler_of(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), as_owner: usual.as_owner,
+    boards: known_boards(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), kept_out: usual.kept_out, kept: std.optional.Absent,
   }
 }
 
@@ -123,6 +134,7 @@ fn trial_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment, s
       engine_step(login: usual.login, as_owner: usual.as_owner, engine: trial, act: gunbc.serving.benchmark_engine.wait_ready),
     ],
     bench_unit: unit, measured: trial, model: setup.serves.name as String, sampler: usual.sampler, as_owner: usual.as_owner,
+    boards: usual.boards, kept_out: usual.kept_out, kept: usual.kept,
   }
 }
 
@@ -154,9 +166,13 @@ data benches: std.types.List<Bench> = concat(map(running_deployments, r => r.ben
 
 fn command(login: String, argv: std.types.List<String>) -> Step { Step { login: login, argv: argv, payload: "" } }
 
-data router_set: String = "import fcntl,json,os,sys\np=os.path.expanduser('~/router/upstreams.json')\nlock=open(p+'.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX)\nd=json.load(open(p))\nr=[u for u in d if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nstate=sys.argv[2]\nassert state in ('in','out','hold','keep'),'state'\nassert state!='out' or r[0]['in_service'],'row already out'\nif state!='keep': r[0]['in_service']=state=='in'\nif len(sys.argv)>3: r[0]['cap']=int(sys.argv[3])\nif len(sys.argv)>4: r[0]['retain']=int(sys.argv[4])\nopen(p,'w').write(json.dumps(d,indent=1,ensure_ascii=False)+chr(10))\nprint(sys.argv[1],sys.argv[2])\n"
+data kept_out_rows: std.types.List<String> = gunbc.serving.card_admission.kept_out(roster: gunbc.serving.serving_deployment.serving_deployments)
 
-data router_live: String = "import json,os,ssl,sys,time,urllib.request as u\nname,want=sys.argv[1],sys.argv[2]; cap=int(sys.argv[3]) if len(sys.argv)>3 else None\nh=os.path.expanduser('~/.config/gunbc-router/'); key=open(h+'client.key').read().strip(); trust=ssl.create_default_context(cafile=h+'server.pem')\ndef row():\n d=json.load(u.urlopen(u.Request('https://srv1.tailecbe08.ts.net:18443/router/stats',headers=\{'Authorization':'Bearer '+key}),timeout=10,context=trust))\n r=[x for x in d['usage_by_route']['routes'] if x['name']==name]\n assert len(r)==1,'row'\n return r[0]['state'],r[0]['cap'],r[0]['active']\nstart=time.monotonic()\nwhile True:\n state,has,active=row(); right=cap is None or has==cap\n taken=\{'resting':state=='resting','withdrawn':state=='resting','serving':state=='in_service' and right}[want]\n if taken and (want!='resting' or active==0): print(state,has,active); sys.exit(0)\n waited=time.monotonic()-start\n if not taken and waited>30: sys.exit('the running router has not taken the change: '+' '.join(map(str,(state,has,active))))\n if waited>1200: sys.exit('still busy after 20 minutes')\n time.sleep(2)\n"
+data kept_out_word: String = "kept-out="
+
+data router_set: String = "import fcntl,json,os,sys\na=[x for x in sys.argv if not x.startswith('kept-out=')]\nkept=[x[9:] for x in sys.argv if x.startswith('kept-out=')]\np=os.path.expanduser('~/router/upstreams.json')\nlock=open(p+'.lock','w'); fcntl.flock(lock,fcntl.LOCK_EX)\nd=json.load(open(p))\nr=[u for u in d if u['name']==a[1]]\nassert len(r)==1,'row'\nstate=a[2]\nassert state in ('in','out','hold','keep'),'state'\nassert state!='out' or r[0]['in_service'],'row already out'\nif state!='keep': r[0]['in_service']=state=='in'\nfor u in d:\n    if u['name'] in kept: u['in_service']=False\nif len(a)>3: r[0]['cap']=int(a[3])\nif len(a)>4: r[0]['retain']=int(a[4])\nopen(p,'w').write(json.dumps(d,indent=1,ensure_ascii=False)+chr(10))\nprint(a[1],a[2])\n"
+
+data router_live: String = "import json,os,ssl,sys,time,urllib.request as u\nname,want=sys.argv[1],sys.argv[2]; limits=[int(x) for x in sys.argv[3:5]]\nh=os.path.expanduser('~/.config/gunbc-router/'); key=open(h+'client.key').read().strip(); trust=ssl.create_default_context(cafile=h+'server.pem')\ndef row():\n d=json.load(u.urlopen(u.Request('https://srv1.tailecbe08.ts.net:18443/router/stats',headers=\{'Authorization':'Bearer '+key}),timeout=10,context=trust))\n r=[x for x in d['usage_by_route']['routes'] if x['name']==name]\n assert len(r)==1,'row'\n return r[0]['state'],(r[0]['cap'],r[0].get('retain')),r[0]['active']\nstart=time.monotonic()\nwhile True:\n state,has,active=row(); right=list(has[:len(limits)])==limits\n taken=\{'resting':state=='resting','withdrawn':state=='resting','serving':state=='in_service' and right}[want]\n if taken and (want!='resting' or active==0): print(state,*has,active); sys.exit(0)\n waited=time.monotonic()-start\n if not taken and waited>30: sys.exit('the running router has not taken the change: '+' '.join(map(str,(state,*has,active))))\n if waited>1200: sys.exit('still busy after 20 minutes')\n time.sleep(2)\n"
 
 data router_cap: String = "import json,os,sys\nr=[u for u in json.load(open(os.path.expanduser('~/router/upstreams.json'))) if u['name']==sys.argv[1]]\nassert len(r)==1,'row'\nprint(r[0]['cap'],r[0]['retain'],'in' if r[0]['in_service'] else 'out')\n"
 
@@ -180,8 +196,12 @@ fn router_steps(b: Bench, state: String) -> std.types.List<Step> { router_change
 fn router_change(b: Bench, change: std.types.List<String>) -> std.types.List<Step> { router_edit(b: b, change: change, wanted: live_words(change: change)) }
 
 fn router_edit(b: Bench, change: std.types.List<String>, wanted: std.types.List<String>) -> std.types.List<Step> {
+  if any(b.kept_out, r => r == b.router.row) && !any(change.take(n: 1), w => w == "out") { router_written(b: b, change: concat(["hold"], change.skip(n: 1)), wanted: ["withdrawn"]) } else { router_written(b: b, change: change, wanted: wanted) }
+}
+
+fn router_written(b: Bench, change: std.types.List<String>, wanted: std.types.List<String>) -> std.types.List<Step> {
   if b.router.row == "" { [] } else { [
-    Step { login: b.router.login, argv: concat(["python3", "-", b.router.row], change), payload: router_set },
+    Step { login: b.router.login, argv: concat(["python3", "-", b.router.row], concat(change, map(b.kept_out, r => concat(kept_out_word, r)))), payload: router_set },
     command(login: b.router.login, argv: ["docker", "exec", "gunbc-router", "openresty", "-t"]),
     command(login: b.router.login, argv: ["docker", "exec", "gunbc-router", "openresty", "-s", "reload"]),
     live_step(b: b, wanted: wanted),
@@ -192,7 +212,7 @@ fn live_step(b: Bench, wanted: std.types.List<String>) -> Step { Step { login: b
 
 fn live_words(change: std.types.List<String>) -> std.types.List<String> {
   match change {
-    std.algebra.Cons { head: state, tail: limits } => if state == "in" { concat(["serving"], limits.take(n: 1)) } else { ["resting"] }
+    std.algebra.Cons { head: state, tail: limits } => if state == "in" { concat(["serving"], limits.take(n: 2)) } else { ["resting"] }
     _ => ["resting"]
   }
 }
@@ -290,6 +310,13 @@ fn only_seats(engine: std.types.List<String>) -> Bool {
   any(engine, l => starts_with(s: l, prefix: "seats declared ")) && all(engine, l => known(l) && (starts_with(s: l, prefix: "seats declared ") || starts_with(s: l, prefix: "drafting declared ")))
 }
 
+fn seats_seen(facts: String) -> std.nat.Nat {
+  match get(xs: split(s: std.algebra.trim(s: facts), delimiter: "\n"), index: 3) {
+    std.optional.Present { value: v } => match parse_int(s: std.algebra.trim(s: v)) { std.optional.Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) { std.optional.Present { value: k } => k, std.optional.Absent => 0 }, std.optional.Absent => 0 }
+    std.optional.Absent => 0
+  }
+}
+
 fn compare(act: fn(Step) -> Outcome, b: Bench) -> Compared {
   match act(engine_step(login: b.login, as_owner: b.as_owner, engine: b.measured, act: gunbc.serving.benchmark_engine.print_facts)) {
     Stopped { step: s, reason: r } => NotRead { step: s, reason: r }
@@ -299,7 +326,7 @@ fn compare(act: fn(Step) -> Outcome, b: Bench) -> Compared {
         let engine = concat(gunbc.serving.benchmark_engine.disagreements(declared: b.setup.configuration, reported: facts), gunbc.serving.compute_benchmark_records.drafting_disagreement(declared: b.setup.drafting, facts: facts))
         let power = if power_limits_of(report: limits) == map(b.setup.power_limits, w => to_string(w)) { [] } else { [concat("power limits reported ", join(power_limits_of(report: limits), " "))] }
         let reason = join(concat(engine, power), "\n")
-        if count(engine) + count(power) == 0 { Same { facts: join([facts, limits], "\n") } } else if count(power) == 0 && only_seats(engine: engine) { OnlySeatsDiffer { reason: reason } } else { Differs { reason: reason } }
+        if count(engine) + count(power) == 0 { Same { facts: join([facts, limits], "\n") } } else if count(power) == 0 && only_seats(engine: engine) && count(gunbc.serving.compute_benchmark_records.drafting_disagreement(declared: gunbc.serving.compute_benchmark_coverage.drafting_at(setup: b.setup, seats: seats_seen(facts: facts)), facts: facts)) == 0 { OnlySeatsDiffer { reason: reason } } else { Differs { reason: reason } }
       }
     }
   }
@@ -307,7 +334,10 @@ fn compare(act: fn(Step) -> Outcome, b: Bench) -> Compared {
 
 fn verify(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
   match compare(act: act, b: b) {
-    Same { facts: f } => Done { output: f }
+    Same { facts: f } => match keeps_as_declared(act: act, b: b) {
+      Done { output: _ } => Done { output: f }
+      Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+    }
     OnlySeatsDiffer { reason: r } => Stopped { step: "the running setup is not the declared one", reason: r }
     Differs { reason: r } => Stopped { step: "the running setup is not the declared one", reason: r }
     NotRead { step: s, reason: r } => Stopped { step: s, reason: r }
@@ -383,11 +413,48 @@ type Fetched
   = AllFetched { files: std.types.List<SavedFile> }
   | FetchStopped { step: String, reason: String }
 
+fn card_listed(line: String, boards: std.types.List<KnownBoard>) -> std.types.List<gunbc.serving.card_temperature.NamedCard> {
+  let words = filter(split(s: line, delimiter: " "), w => w != "")
+  let position = replace(s: gunbc.fleet.part_heat_recordings.field(fields: words, at: 1), from: ":", to: "")
+  let uuid = match last(words) { std.optional.Present { value: w } => replace(s: w, from: ")", to: ""), std.optional.Absent => "" }
+  flat_map(filter(boards, b => b.uuid == uuid), b => gunbc.serving.card_temperature.named_card(word: join([position, b.board], "=")))
+}
+
+fn cards_listed(listed: String, boards: std.types.List<KnownBoard>) -> std.types.List<gunbc.serving.card_temperature.NamedCard> {
+  let cards = flat_map(split(s: listed, delimiter: "\n"), l => card_listed(line: std.algebra.trim(s: l), boards: boards))
+  if count(cards) == count(boards) && gunbc.serving.card_temperature.each_once(cards: cards) { cards } else { [] }
+}
+
+fn cards_read(b: Bench) -> Step {
+  match b.sampler {
+    NvidiaSampler { cards: _ } => command(login: b.login, argv: ["nvidia-smi", "-L"])
+    AmdgpuSampler { bus: bus } => command(login: b.login, argv: ["test", "-r", amdgpu_metrics_path(bus: bus)])
+    NoCardFound { deployment: d } => no_card(deployment: d)
+  }
+}
+
+fn with_its_cards(act: fn(Step) -> Outcome, b: Bench, text: String) -> Outcome {
+  match act(cards_read(b: b)) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: listed } => {
+      let cards = match b.sampler { AmdgpuSampler { bus: _ } => map(b.boards.take(n: 1), k => gunbc.serving.card_temperature.NamedCard { card: 0, board: k.board }), _ => cards_listed(listed: listed, boards: b.boards) }
+      if count(cards) == 0 { Stopped { step: "the machine does not list each card this recording is for once", reason: listed } } else { Done { output: gunbc.serving.card_temperature.with_boards(cards: cards, text: text) } }
+    }
+  }
+}
+
+fn fetched(act: fn(Step) -> Outcome, b: Bench, path: String, telemetry: Bool) -> Outcome {
+  match act(command(login: b.login, argv: owned(b: b, argv: ["cat", path]))) {
+    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+    Done { output: text } => if telemetry { with_its_cards(act: act, b: b, text: text) } else { Done { output: text } }
+  }
+}
+
 fn fetch_all(act: fn(Step) -> Outcome, b: Bench, remote: String, local: String) -> Fetched {
   let ends = [{ from: ".after_warm.prom", to: ".engine.json" }, { from: ".gpu.txt", to: ".gpu.txt" }, { from: ".heat.txt", to: ".heat.txt" }, { from: "", to: "" }]
   fold(ends, init: AllFetched { files: [] }, f: (acc, e) => match acc {
     FetchStopped { step: _, reason: _ } => acc
-    AllFetched { files: have } => match act(command(login: b.login, argv: owned(b: b, argv: ["cat", concat(remote, e.from)]))) {
+    AllFetched { files: have } => match fetched(act: act, b: b, path: concat(remote, e.from), telemetry: e.to == ".gpu.txt") {
       Stopped { step: s, reason: r } => FetchStopped { step: s, reason: r }
       Done { output: text } => AllFetched { files: concat(have, [SavedFile { path: concat(local, e.to), content: text }]) }
     }
@@ -590,6 +657,7 @@ fn with_requests(b: Bench, requests: std.nat.Nat) -> Bench {
       configuration: gunbc.serving.benchmark_engine.EngineConfiguration { model: c.model, version: c.version, context: c.context, seats: requests, kv_cache: c.kv_cache },
     },
     login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit, measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner,
+    boards: b.boards, kept_out: b.kept_out, kept: b.kept,
   }
 }
 
@@ -608,8 +676,26 @@ fn drain_step(b: Bench) -> Step { engine_step(login: b.login, as_owner: b.as_own
 
 fn change_steps(b: Bench, requests: std.nat.Nat) -> std.types.List<Step> {
   concat([
-    launch_step(b: b, program: gunbc.serving.benchmark_engine.write_requests, words: [to_string(requests)]),
+    launch_step(b: b, program: gunbc.serving.benchmark_engine.write_requests, words: concat([to_string(requests)], kept_words(b: b))),
   ], restart_steps(b: b))
+}
+
+fn kept_words(b: Bench) -> std.types.List<String> {
+  match b.kept { std.optional.Present { value: k } => gunbc.serving.kept_conversations.engine_words(store: k), std.optional.Absent => [] }
+}
+
+fn kept_limit(b: Bench, requests: std.nat.Nat) -> std.types.List<String> {
+  match b.kept { std.optional.Present { value: k } => [to_string(requests), to_string(k.conversations)], std.optional.Absent => router_limits(kind: b.serving.kind, requests: requests) }
+}
+
+fn keeps_as_declared(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
+  match b.kept {
+    std.optional.Absent => Done { output: "" }
+    std.optional.Present { value: _ } => match act(Step { login: b.login, argv: owned(b: b, argv: concat(["python3", "-I", "-", b.measured.launch, b.measured.url], filter(kept_words(b: b), w => starts_with(s: w, prefix: "--")))), payload: gunbc.serving.benchmark_engine.read_kept }) {
+      Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+      Done { output: seen } => if words_of(line: seen) == kept_words(b: b) { Done { output: seen } } else { Stopped { step: "the engine keeps another store than declared", reason: join([std.algebra.trim(s: seen), " instead of ", join(kept_words(b: b), " ")], "") } }
+    }
+  }
 }
 
 type Seats {
@@ -629,10 +715,10 @@ fn limits_of(former: std.types.List<String>) -> std.types.List<String> { filter(
 
 fn router_back(b: Bench, former: std.types.List<String>) -> std.types.List<Step> {
   let served = served_before(former: former)
-  router_edit(b: b, change: concat([if served { "in" } else { "hold" }], limits_of(former: former)), wanted: live_wanted(served: served, cap: limits_of(former: former).take(n: 1)))
+  router_edit(b: b, change: concat([if served { "in" } else { "hold" }], limits_of(former: former)), wanted: live_wanted(served: served, limits: limits_of(former: former)))
 }
 
-fn live_wanted(served: Bool, cap: std.types.List<String>) -> std.types.List<String> { if served { concat(["serving"], cap) } else { ["withdrawn"] } }
+fn live_wanted(served: Bool, limits: std.types.List<String>) -> std.types.List<String> { if served { concat(["serving"], limits) } else { ["withdrawn"] } }
 
 fn undo_steps(b: Bench, former: std.types.List<String>) -> std.types.List<Step> {
   concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.put_requests_back, words: [])], concat(restart_steps(b: b), router_back(b: b, former: former)))
@@ -669,7 +755,7 @@ fn restart_with(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.ty
   }
   match changed {
     Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: undo_steps(b: b, former: former)), step: concat("put back after: ", s), reason: r)
-    Done { output: _ } => match execute_all(act: act, steps: router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: seats.router)))) {
+    Done { output: _ } => match execute_all(act: act, steps: router_change(b: b, change: concat(["in"], kept_limit(b: b, requests: seats.router)))) {
       Stopped { step: s, reason: r } => undone(undo: empty_and_undo(act: act, b: b, former: former), step: concat("put back after: ", s), reason: r)
       Done { output: row } => AsBefore { outcome: Done { output: row } }
     }
@@ -688,15 +774,18 @@ fn drain_and_restart(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: s
 }
 
 fn change_limits(act: fn(Step) -> Outcome, b: Bench, limits: std.types.List<String>, former: std.types.List<String>) -> Finished {
-  match execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], limits), wanted: live_wanted(served: served_before(former: former), cap: limits.take(n: 1)))) {
+  match execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], limits), wanted: live_wanted(served: served_before(former: former), limits: limits))) {
     Done { output: row } => AsBefore { outcome: Done { output: row } }
-    Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], limits_of(former: former)), wanted: live_wanted(served: served_before(former: former), cap: limits_of(former: former).take(n: 1)))), step: concat("put back after: ", s), reason: r)
+    Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], limits_of(former: former)), wanted: live_wanted(served: served_before(former: former), limits: limits_of(former: former)))), step: concat("put back after: ", s), reason: r)
   }
 }
 
 fn change_claimed(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Finished {
   match compare(act: act, b: with_requests(b: b, requests: seats.engine)) {
-    Same { facts: _ } => change_limits(act: act, b: b, limits: router_limits(kind: b.serving.kind, requests: seats.router), former: former)
+    Same { facts: _ } => match keeps_as_declared(act: act, b: b) {
+      Done { output: _ } => change_limits(act: act, b: b, limits: kept_limit(b: b, requests: seats.router), former: former)
+      Stopped { step: s, reason: why } => if s == "the engine keeps another store than declared" { drain_and_restart(act: act, b: b, seats: seats, former: former) } else { AsBefore { outcome: Stopped { step: s, reason: why } } }
+    }
     OnlySeatsDiffer { reason: _ } => drain_and_restart(act: act, b: b, seats: seats, former: former)
     Differs { reason: r } => AsBefore { outcome: Stopped { step: "more than the number of requests differs, so nothing was changed", reason: r } }
     NotRead { step: s, reason: r } => AsBefore { outcome: Stopped { step: s, reason: r } }
@@ -753,11 +842,33 @@ fn for_deployment(deployment: String, run: fn(Bench) -> Outcome) -> std.process.
   }
 }
 
-fn sampler_check(b: Bench) -> Step {
+fn sampler_read(b: Bench, seconds: std.nat.Nat, heat: String) -> Step {
   match b.sampler {
-    NvidiaSampler { cards: cards } => command(login: b.login, argv: concat(["nvidia-smi", "dmon"], concat(cards, ["-s", "pucvm", "-c", "2", "-o", "DT"])))
-    AmdgpuSampler { bus: bus } => Step { login: b.login, argv: ["python3", "-I", "-", amdgpu_metrics_path(bus: bus), "/dev/stdout", "/dev/stdout", "2"], payload: extdeps.linux.amdgpu_gpu_metrics.sampler_program() }
+    NvidiaSampler { cards: cards } => command(login: b.login, argv: concat(["nvidia-smi", "dmon"], concat(cards, ["-s", "pucvm", "-c", to_string(seconds), "-o", "DT"])))
+    AmdgpuSampler { bus: bus } => Step { login: b.login, argv: ["python3", "-I", "-", amdgpu_metrics_path(bus: bus), "/dev/stdout", heat, to_string(seconds)], payload: extdeps.linux.amdgpu_gpu_metrics.sampler_program() }
     NoCardFound { deployment: d } => no_card(deployment: d)
+  }
+}
+
+fn sampler_check(b: Bench) -> Step { sampler_read(b: b, seconds: 2, heat: "/dev/stdout") }
+
+fn saved_recording(deployment: String, text: String) -> Outcome {
+  match gunbc.serving.card_temperature.recording_of(text: text) {
+    std.optional.Absent => Stopped { step: deployment, reason: "the recording does not read every one of its cards" }
+    std.optional.Present { value: r } => save(path: join(["target/temperature-", deployment, "-", to_string(r.from), ".txt"], ""), content: text)
+  }
+}
+
+fn record_temperature(deployment: String, seconds: Int) -> std.process.ProcessExit {
+  match std.checked_arithmetic.checked_int_to_nat(n: seconds) {
+    std.optional.Absent => std.process.exit_failure(reason: "that is not a number of seconds")
+    std.optional.Present { value: n } => for_deployment(deployment: deployment, run: b => with_known_hosts(run: act => match act(sampler_read(b: b, seconds: n, heat: "/dev/null")) {
+      Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+      Done { output: card } => match with_its_cards(act: act, b: b, text: card) {
+        Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
+        Done { output: text } => saved_recording(deployment: deployment, text: text)
+      }
+    }))
   }
 }
 
@@ -775,6 +886,29 @@ fn check_setup(setup: String) -> std.process.ProcessExit {
 }
 
 fn restore_setup(setup: String) -> std.process.ProcessExit { for_setup(setup: setup, run: b => with_known_hosts(run: act => restore(act: act, b: b))) }
+
+type ReadFile { path: String, recording: gunbc.serving.card_temperature.Recording? }
+
+fn read_file(path: String) -> ReadFile { ReadFile { path: path, recording: gunbc.serving.card_temperature.recording_of(text: extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).content) } }
+
+fn unpublishable(d: gunbc.serving.serving_deployment.ServingDeployment, peaks: std.types.List<gunbc.serving.card_temperature.BoardPeak>) -> std.types.List<String> {
+  let unread = filter(d.boards, b => gunbc.serving.serving_deployment.takes_traffic(d: d) && !any(peaks, p => p.board == (b as String)))
+  map(concat(map(unread, b => concat("no recording of ", b as String)), gunbc.serving.card_admission.behind_the_speed_table(r: gunbc.serving.card_admission.reading_from(d: d, peaks: peaks))), w => join([gunbc.serving.serving_deployment.deployment_name(d: d), w], ": "))
+}
+
+fn publish_temperatures(date: String, runs: String) -> std.process.ProcessExit {
+  let files = map(split(runs, separator: ";"), p => read_file(path: p))
+  let unreadable = flat_map(files, f => match f.recording { std.optional.Present { value: _ } => [], std.optional.Absent => [concat("not every named card can be read: ", f.path)] })
+  let recordings = flat_map(files, f => match f.recording { std.optional.Present { value: r } => [r], std.optional.Absent => [] })
+  let routed = filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d))
+  let boards = flat_map(routed, d => map(d.boards, b => b as String))
+  let twice = map(filter(boards, b => gunbc.serving.card_temperature.overlapping(recordings: gunbc.serving.card_temperature.of_board(recordings: recordings, board: b))), b => concat("recordings that share seconds: ", b))
+  let peaks = flat_map(boards, b => gunbc.serving.card_temperature.joined(recordings: recordings, board: b))
+  let why = concat(unreadable, concat(twice, flat_map(routed, d => unpublishable(d: d, peaks: peaks))))
+  if count(why) > 0 { std.process.exit_failure(reason: join(why, "\n")) } else {
+    exit_of(o: save(path: join(["dag/gunbc/serving/card_temperature_", date, ".dag"], ""), content: gunbc.serving.card_temperature.peaks_text(date: date, peaks: peaks)))
+  }
+}
 
 fn measured_setups() -> std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup> { flat_map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => gunbc.serving.compute_benchmark_coverage.ways_to_run(setup: s)) }
 
@@ -818,8 +952,15 @@ fn trial_requests(act: fn(Step) -> Outcome, b: Bench, requests: Int, published: 
   if requests < published { Stopped { step: "fewer than the router sends", reason: to_string(published) } } else { change_requests(act: act, b: b, seats: Seats { engine: requests, router: published }) }
 }
 
+fn in_its_mode(b: Bench, requests: Int, run: fn(Bench) -> Outcome) -> Outcome {
+  match std.checked_arithmetic.checked_int_to_nat(n: requests) {
+    std.optional.Present { value: n } => if gunbc.serving.compute_benchmark_coverage.drafting_at(setup: b.setup, seats: n) == b.setup.drafting { run(b) } else { Stopped { step: "that many requests changes how the engine drafts", reason: "measure it as a setup of its own, out of the router" } }
+    std.optional.Absent => Stopped { step: "that is not a number of requests", reason: to_string(requests) }
+  }
+}
+
 fn try_requests(deployment: String, requests: Int) -> std.process.ProcessExit {
-  for_deployment(deployment: deployment, run: b => at_published(b: b, run: (act, n) => trial_requests(act: act, b: b, requests: requests, published: n)))
+  for_deployment(deployment: deployment, run: c => in_its_mode(b: c, requests: requests, run: b => at_published(b: b, run: (act, n) => trial_requests(act: act, b: b, requests: requests, published: n))))
 }
 
 fn deployed_as_published(act: fn(Step) -> Outcome, b: Bench, published: std.nat.Nat) -> Outcome {
@@ -827,9 +968,11 @@ fn deployed_as_published(act: fn(Step) -> Outcome, b: Bench, published: std.nat.
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
     Done { output: facts } => match router_row(act: act, b: b) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-      Done { output: row } => if b.router.row != "" && !starts_with(s: row, prefix: concat(to_string(published), " ")) {
+      Done { output: row } => if b.router.row != "" && !starts_with(s: row, prefix: concat(join(kept_limit(b: b, requests: published), " "), " ")) {
         Stopped { step: "the router does not send the published number", reason: join([std.algebra.trim(s: row), " instead of ", to_string(published)], "") }
-      } else if b.router.row == "" { Done { output: facts } } else { act(live_step(b: b, wanted: live_wanted(served: any(words_of(line: row), w => w == "in"), cap: [to_string(published)]))) }
+      } else if b.router.row == "" { Done { output: facts } } else if any(words_of(line: row), w => w == "in") && any(b.kept_out, r => r == b.router.row) {
+        Stopped { step: "the router file has a card in service that is to stay out", reason: b.router.row }
+      } else { act(live_step(b: b, wanted: live_wanted(served: any(words_of(line: row), w => w == "in"), limits: kept_limit(b: b, requests: published)))) }
     }
   }
 }

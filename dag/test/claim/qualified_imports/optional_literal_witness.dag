@@ -12,19 +12,45 @@ test fn the_qualified_presence_constructor_inhabits_an_optional_record_field() -
 }
 
 test fn a_foreign_presence_constructor_does_not_inhabit_the_optional_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module foreign_optional\ntype Cost = Low | High\ntype Other = Missing | Present { value: Cost }\ntype Shape { cost: Cost? }\nfn inspect() -> Shape { { cost: foreign_optional.Present { value: Low } } }\n")
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+        source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module foreign_optional\ntype Cost = Low | High\ntype Other = Missing | Present { value: Cost }\ntype Shape { cost: Cost? }\nfn inspect() -> Shape { { cost: foreign_optional.Present { value: Low } } }\n")
+      ),
+      rendered_path: "src/foreign_optional.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Coproduct(Other)")
+      ]
     ),
-    rendered_path: "src/foreign_optional.rs",
-    rows: [
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Coproduct(Other)")
-    ]
-  )
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+        source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module foreign_optional\ntype Cost = Low | High\ntype Other = Missing | Present { value: Cost }\ntype Shape { cost: Cost? }\nfn inspect() -> Shape { { cost: std.optional.Present { value: Low } } }\n")
+      ),
+      emitted_file: "src/foreign_optional.rs",
+      includes: ["fn inspect"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_qualified_optional_constructor_fills_the_field_exactly_once() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+      fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/optional.dag",
+          content: "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "consumer.dag",
+          content: "module consumer\ntype Cost = Low | High\ntype Shape { cost: Cost? }\nfn known() -> Shape { Shape { cost: std.optional.Present { value: Low } } }\nfn unknown() -> Shape { Shape { cost: std.optional.Absent } }\n"
+        )
+      ],
+      entry: "consumer.dag"
+    ),
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
       modules: [
         gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
@@ -42,4 +68,5 @@ test fn a_qualified_optional_constructor_fills_the_field_exactly_once() -> gunbc
     includes: ["cost: Some(Cost::Low)", "cost: std::option::Option::None"],
     excludes: ["Some(Some(", "Some(std::option::Option::None)", "compile_error!"]
   )
-}
+
+  ])}

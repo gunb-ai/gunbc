@@ -123,8 +123,9 @@ fn short_anchor_figures() -> gunbc.serving.serving_replica_profile.ReplicaFigure
 
 fn short_anchor_srv4_namings() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
   let plan = test.claim.serving.card_fixtures.srv4
-  map(plan.deployments, d => gunbc.serving.router_dev_policy.router_dev_card_naming(d: d, row: test.claim.serving.card_fixtures.row(p: plan, card: d.card),
-    profile: gunbc.serving.serving_replica_profile.card_profile(plan: plan, row: test.claim.serving.card_fixtures.row(p: plan, card: d.card), figures: short_anchor_figures())))
+  map(plan.deployments, d => let card_row = test.claim.serving.card_fixtures.row(p: plan, card: d.card)
+    gunbc.serving.router_dev_policy.router_dev_card_naming(d: d, row: card_row,
+      profile: gunbc.serving.serving_replica_profile.card_profile(plan: plan, row: card_row, figures: test.claim.serving.router_host_keyed_witness.short_anchor_figures())))
 }
 
 test fn witness_srv4_card_rows_serve_on_their_long_context_reading() -> Bool {
@@ -248,8 +249,8 @@ test fn witness_every_row_carries_the_speeds_of_its_own_benchmark() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      count(rs) > 0 && all(rs, u => match u.turn {
-        std.optional.Present { value: t } => std.measure.tokens_per_second_count(r: t.prefill) > 0 && std.measure.second_count(s: t.reply) > 0
+      any(rs, u => u.in_service) && all(filter(rs, u => u.in_service), u => match u.turn {
+        std.optional.Present { value: t } => std.measure.milli_tokens_per_second_count(r: t.reading.cold) >= 1000 && t.reading.short != std.optional.Absent && std.measure.second_count(s: t.reply) > 0
         std.optional.Absent => false
       })
   }

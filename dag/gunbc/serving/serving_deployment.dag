@@ -35,6 +35,7 @@ type EngineInstall
 type KeptConversations
   = AsManyAsRequests
   | KeepsConversations { count: std.nat.Nat, read: std.types.NonEmptyStr }
+  | KeepsByReplay { replay: gunbc.serving.kept_conversations.KeptReplay }
 
 type Traffic
   = TakesTraffic
@@ -110,8 +111,17 @@ fn served_variant(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) 
   gunbc.serving.served_layers.ServedVariant { family: setup.serves.family, weights: setup.serves.weights, kv_cache: std.optional.Present { value: setup.configuration.kv_cache as String } }
 }
 
+fn requests_routed(d: ServingDeployment) -> std.nat.Nat {
+  let settled = gunbc.serving.request_count.deployed(setup: d.setup)
+  if takes_traffic(d: d) { settled } else { std.nat.nat_max(a: 1, b: settled) }
+}
+
 fn conversations_kept(d: ServingDeployment) -> std.nat.Nat {
-  match d.keeps { KeepsConversations { count: n, read: _ } => n, AsManyAsRequests => gunbc.serving.request_count.deployed(setup: d.setup) }
+  match d.keeps { KeepsConversations { count: n, read: _ } => n, KeepsByReplay { replay: r } => gunbc.serving.kept_conversations.chosen(replay: r).conversations, AsManyAsRequests => requests_routed(d: d) }
+}
+
+fn kept_store(d: ServingDeployment) -> gunbc.serving.kept_conversations.KeptStore? {
+  match d.keeps { KeepsByReplay { replay: r } => std.optional.Present { value: gunbc.serving.kept_conversations.chosen(replay: r) }, _ => std.optional.Absent }
 }
 
 fn has_router_row(d: ServingDeployment) -> Bool { d.traffic != NoRouterRow }
@@ -121,7 +131,7 @@ fn takes_traffic(d: ServingDeployment) -> Bool { d.traffic == TakesTraffic }
 fn engine_runs(d: ServingDeployment) -> Bool { match d.traffic { TrafficHeld { since: _ } => false, _ => true } }
 
 fn stands_for(d: ServingDeployment) -> std.types.List<std.types.NonEmptyStr> {
-  concat(match d.keeps { KeepsConversations { count: _, read: r } => [r], AsManyAsRequests => [] }, match d.traffic { TrafficHeld { since: s } => [s], _ => [] })
+  concat(match d.keeps { KeepsConversations { count: _, read: r } => [r], KeepsByReplay { replay: r } => [r.read_from], AsManyAsRequests => [] }, match d.traffic { TrafficHeld { since: s } => [s], _ => [] })
 }
 
 type FoundBoard {
@@ -198,10 +208,12 @@ fn r9700_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetId
   ServingDeployment {
     machine: machine_6ce85c, card: card, boards: [board], setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, port: port,
     install: by_hand(unit: join(["h11-strata@", bus, ".service"], ""), launch: join(["/home/briansrls/strata-pool/cfg-", bus, ".json"], ""), key_file: "/home/briansrls/strata-pool/api_key", run_as: std.optional.Present { value: "briansrls" }),
-    keeps: KeepsConversations { count: 4, read: "retain is the engine's --conversation-cache-slots 4: read it from the running engine" as std.types.NonEmptyStr },
+    keeps: KeepsByReplay { replay: gunbc.serving.kept_conversations.dan_r9700_replay },
     retiring: retiring, traffic: TakesTraffic,
   }
 }
+
+data held_for_heat: std.types.NonEmptyStr = "out of service since 2026-12-31T21:27Z: under steady work it reaches 83 C and falls to its lowest clocks for minutes, so its longest reply takes about 72 minutes and would be cut off; back only after gunbc.serving.card_admission admits what is measured on it" as std.types.NonEmptyStr
 
 fn lionel_card(card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, port: std.nat.Nat, traffic: Traffic) -> ServingDeployment {
   let c = to_string(card)
@@ -216,7 +228,7 @@ data cards_e2d4b7: ServingDeployment = ServingDeployment {
   machine: machine_e2d4b7, card: 0, setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, port: 18081,
   boards: [gunbc.fleet.fleet_asset_identity.gpu_board_11, gunbc.fleet.fleet_asset_identity.gpu_board_12, gunbc.fleet.fleet_asset_identity.gpu_board_13],
   install: by_hand(unit: "ken-strata.service", launch: "/home/ubuntu/strata-pool/cfg-ken.json", key_file: "/home/ubuntu/strata-pool/api_key", run_as: nobody()),
-  keeps: KeepsConversations { count: 6, read: "retain is the engine's six conversation-cache slots, trimmed 2026-11-19: read it from the running engine" as std.types.NonEmptyStr },
+  keeps: KeepsByReplay { replay: gunbc.serving.kept_conversations.ken_replay },
   retiring: ["ken"], traffic: TakesTraffic,
 }
 
@@ -224,7 +236,7 @@ data cards_ba61f9: ServingDeployment = ServingDeployment {
   machine: machine_ba61f9, card: 0, setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, port: 18081,
   boards: [gunbc.fleet.fleet_asset_identity.gpu_board_14, gunbc.fleet.fleet_asset_identity.gpu_board_15, gunbc.fleet.fleet_asset_identity.gpu_board_16],
   install: by_hand(unit: "john-strata.service", launch: "/home/ubuntu/strata-pool/cfg-john3.json", key_file: "/home/ubuntu/strata-pool/api_key", run_as: nobody()),
-  keeps: KeepsConversations { count: 6, read: "retain is set by hand, 2026-11-27: read it from the running engine" as std.types.NonEmptyStr },
+  keeps: KeepsByReplay { replay: gunbc.serving.kept_conversations.john_replay },
   retiring: ["john"], traffic: TakesTraffic,
 }
 
@@ -244,7 +256,7 @@ data serving_deployments: std.types.List<ServingDeployment> = [
   t10_6ce85c,
   cards_e2d4b7,
   cards_ba61f9,
-  lionel_card(card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_20, port: 18083, traffic: TakesTraffic),
-  lionel_card(card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_21, port: 18081, traffic: TakesTraffic),
+  lionel_card(card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_20, port: 18083, traffic: TrafficHeld { since: held_for_heat }),
+  lionel_card(card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_21, port: 18081, traffic: TrafficHeld { since: held_for_heat }),
   lionel_card(card: 2, board: gunbc.fleet.fleet_asset_identity.gpu_board_22, port: 18082, traffic: TrafficHeld { since: "out of service since 2026-12-27T18:22:39Z, when the machine's temperature guard stopped its engine at 90 C under real work with every fan at full speed: back only after a run under load that stays below that" as std.types.NonEmptyStr }),
 ]

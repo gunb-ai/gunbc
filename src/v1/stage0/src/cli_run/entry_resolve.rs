@@ -51,9 +51,8 @@ pub(crate) fn try_build_module_path_index(
     }
 }
 
-/// The CLI boundary for the module-index-build refusal: print the located refusal and exit 1.
-/// The library build path (`try_build_module_index`, `try_build_module_index_primary_precedence`)
-/// only returns the refusal; the infallible consumers call this, never a unit-test path.
+/// At the CLI boundary, report the located refusal from `try_build_module_index`
+/// and exit. Library callers receive the error directly.
 pub(crate) fn refuse_module_index_build(refusal: &str) -> ! {
     eprintln!("module index refused: {refusal}");
     std::process::exit(1)
@@ -120,8 +119,7 @@ pub fn resolve_seeded_compile_closure(
 ///
 /// SEED DELTA (ctrl hand-Rust receipt): production `resolve_imports_transitively_with_source_roots`
 /// lost its own import-line BFS (that body is gone). Net production seed is this wrapper.
-/// `virtual_entry_compile_closure_controls` is `#[cfg(test)]` only, including the import-only
-/// mutant `import_only_virtual_entry_closure` — not a second production walker.
+/// Both test modules use the same import-only mutant on their respective seeds.
 pub fn resolve_virtual_entry_compile_closure(
     entry_path: &str,
     entry_content: &str,
@@ -162,57 +160,54 @@ type ProviderToken {\n\
 import class.b.closure.mid { mid_ok }\n\
 fn broken() -> Int { no_such_function_anywhere() }\n";
 
+    const FIXTURE: &[(&str, &str)] = &[
+        (ENTRY, ENTRY_SRC),
+        (MID, MID_SRC),
+        (PROVIDER, PROVIDER_SRC),
+        (BROKEN, BROKEN_SRC),
+    ];
+
     pub(super) fn fixture_tree() -> crate::cli_run::PrivateProbeRoot {
-        let dir =
-            crate::cli_run::create_private_probe_root(&process_workspace_root().join("target"))
-                .unwrap();
-        std::fs::write(dir.join(ENTRY), ENTRY_SRC).unwrap();
-        std::fs::write(dir.join(MID), MID_SRC).unwrap();
-        std::fs::write(dir.join(PROVIDER), PROVIDER_SRC).unwrap();
-        std::fs::write(dir.join(BROKEN), BROKEN_SRC).unwrap();
-        dir
+        crate::cli_run::test_source_tree(&process_workspace_root(), FIXTURE)
     }
 
     fn provider_key(dir: &Path) -> String {
         file_key_in_workspace(dir, PROVIDER)
     }
 
-    /// Import-line BFS only. THE MUTANT: a provider reached only by reference is
-    /// not a member of this set. Not compiled into production (gunbc.design_argument::single_authority, gunbc.design_argument::consumption).
-    fn import_only_closure_dag_files(
+    /// The same import-only mutant for on-disk and virtual seeds. It must find
+    /// the explicitly imported middle module but miss its reference-only provider.
+    pub(super) fn import_only_mutant(
         workspace: &Path,
-        source_roots: &[PathBuf],
-        seed_entries: &[&str],
-    ) -> Result<HashSet<String>, String> {
-        let index = dag_module_index(source_roots)?;
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut queue: Vec<String> = Vec::new();
-        for rel in seed_entries {
-            let path = workspace.join(rel);
-            let content = std::fs::read_to_string(&path)
-                .map_err(|e| format!("read closure entry {rel}: {e}"))?;
-            seen.insert(file_key_in_workspace(workspace, rel));
-            queue.push(content);
-        }
-        while let Some(content) = queue.pop() {
-            for module_path in extract_import_paths(&content) {
-                let Some(candidates) = index.get(&module_path) else {
-                    continue;
-                };
-                for source in candidates {
-                    let path = source.path();
-                    let rel = normalize_repo_path(&module_index_path_key(path));
-                    if !seen.insert(rel) {
-                        continue;
-                    }
-                    let file_content = source
-                        .read()
-                        .map_err(|e| format!("read imported module {}: {e}", path.display()))?;
-                    queue.push(file_content);
-                }
+        content: String,
+    ) -> Vec<Rc<v1_compiler_compile::SourceFile>> {
+        let source = |name, content| {
+            Rc::new(v1_compiler_compile::SourceFile {
+                path: file_key_in_workspace(workspace, name),
+                content,
+            })
+        };
+        let mut pool = BTreeMap::new();
+        for &(name, _) in FIXTURE {
+            if name != ENTRY {
+                let text = std::fs::read_to_string(workspace.join(name)).unwrap();
+                let module = extract_module_path(&text).expect("fixture module");
+                assert!(pool.insert(module, source(name, text)).is_none());
             }
         }
-        Ok(seen)
+        let mut pending = vec![source(ENTRY, content)];
+        let mut sources = Vec::new();
+        while let Some(next) = pending.pop() {
+            for imported in extract_import_paths(&next.content) {
+                if let Some(provider) = pool.remove(&imported) {
+                    pending.push(provider);
+                }
+            }
+            sources.push(next);
+        }
+        let mid = file_key_in_workspace(workspace, MID);
+        assert!(sources.iter().any(|file| file.path == mid));
+        sources
     }
 
     /// RED: an entry whose provider is reached only by qualified reference is closed.
@@ -232,11 +227,11 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
     #[test]
     fn import_only_mutant_omits_the_reference_only_provider() {
         let dir = fixture_tree();
-        let roots = [dir.to_path_buf()];
-        let mutant = import_only_closure_dag_files(&dir, &roots, &[ENTRY]).expect("mutant");
+        let content = std::fs::read_to_string(dir.join(ENTRY)).unwrap();
+        let mutant = import_only_mutant(&dir, content);
         let provider = provider_key(&dir);
         assert!(
-            !mutant.contains(&provider),
+            !mutant.iter().any(|source| source.path == provider),
             "the import-only mutant must omit {provider}; got {mutant:?}"
         );
     }
@@ -283,7 +278,8 @@ mod virtual_entry_compile_closure_controls {
     use super::*;
 
     use super::import_closure_dag_files_controls::{
-        fixture_tree, BROKEN, BROKEN_SRC, ENTRY, ENTRY_SRC, MID, MID_SRC, PROVIDER,
+        fixture_tree, import_only_mutant, BROKEN, BROKEN_SRC, ENTRY, ENTRY_SRC, MID, MID_SRC,
+        PROVIDER,
     };
 
     #[test]
@@ -322,52 +318,6 @@ mod virtual_entry_compile_closure_controls {
         })
     }
 
-    /// Import-line BFS only. THE MUTANT: a provider reached only by reference is
-    /// not a member. Not compiled into production (gunbc.design_argument::single_authority, gunbc.design_argument::consumption).
-    fn import_only_virtual_entry_closure(
-        workspace: &Path,
-        source_roots: &[PathBuf],
-        entry_rel: &str,
-        entry_content: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        let index = dag_module_index(source_roots)?;
-        let mut seen: HashMap<String, Rc<v1_compiler_compile::SourceFile>> = HashMap::new();
-        let mut queue: Vec<String> = vec![entry_content.to_string()];
-        seen.insert(
-            entry_rel.to_string(),
-            Rc::new(v1_compiler_compile::SourceFile {
-                path: file_key_in_workspace(workspace, entry_rel),
-                content: entry_content.to_string(),
-            }),
-        );
-        while let Some(content) = queue.pop() {
-            for module_path in extract_import_paths(&content) {
-                let Some(candidates) = index.get(&module_path) else {
-                    continue;
-                };
-                for source in candidates {
-                    let path = source.path();
-                    let rel = normalize_repo_path(&module_index_path_key(path));
-                    if seen.contains_key(&rel) {
-                        continue;
-                    }
-                    let file_content = source
-                        .read()
-                        .map_err(|e| format!("read imported module {}: {e}", path.display()))?;
-                    seen.insert(
-                        rel.clone(),
-                        Rc::new(v1_compiler_compile::SourceFile {
-                            path: rel,
-                            content: file_content.clone(),
-                        }),
-                    );
-                    queue.push(file_content);
-                }
-            }
-        }
-        Ok(seen.into_iter().map(|(_, v)| v).collect())
-    }
-
     #[test]
     fn a_provider_reached_only_by_reference_is_closed() {
         let dir = fixture_tree();
@@ -384,9 +334,7 @@ mod virtual_entry_compile_closure_controls {
     #[test]
     fn import_only_mutant_omits_the_reference_only_provider() {
         let dir = fixture_tree();
-        let roots = [dir.to_path_buf()];
-        let mutant =
-            import_only_virtual_entry_closure(&dir, &roots, ENTRY, ENTRY_SRC).expect("mutant");
+        let mutant = import_only_mutant(&dir, ENTRY_SRC.into());
         assert!(
             !provider_in(&mutant),
             "the import-only mutant must omit the provider; got {:?}",
@@ -561,17 +509,10 @@ pub(crate) fn load_sources_for_entry_with_pool(
 }
 
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_graph(
     source_roots: &[String],
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     // Keep the independent whole-pool route for resolver equivalence controls.
     let index = try_process_shared_index(source_roots)?;
     resolve_entry_with_index(&index, entry_file)
@@ -663,20 +604,14 @@ fn spawn_live_pool_thread() -> (
         .spawn(move || {
             loop {
                 match rx.recv_timeout(LIVE_POOL_IDLE_BACKSTOP) {
-                    Ok(job) => {
-                        LIVE_POOL_BUSY.store(true, Ordering::SeqCst);
-                        job();
-                        LIVE_POOL_BUSY.store(false, Ordering::SeqCst);
-                    }
+                    Ok(job) => job(),
                     Err(RecvTimeoutError::Timeout) => {
                         let mut slot = LIVE_POOL_THREAD
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner());
                         if let Ok(job) = rx.try_recv() {
                             drop(slot);
-                            LIVE_POOL_BUSY.store(true, Ordering::SeqCst);
                             job();
-                            LIVE_POOL_BUSY.store(false, Ordering::SeqCst);
                             continue;
                         }
                         // Detach: nobody joins a thread that leaves on its own.
@@ -743,6 +678,7 @@ pub(crate) fn on_live_pool_thread<T: Send + 'static>(
 ) -> T {
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let job: LivePoolJob = Box::new(move || {
+        LIVE_POOL_BUSY.store(true, Ordering::SeqCst);
         // Freed-but-retained heap from the tests that ran on their own threads before this claim
         // is returned first: those threads' glibc arenas are not the one this long-lived thread
         // allocates from, so without the trim the pool is built ON TOP of their residue (measured
@@ -751,6 +687,8 @@ pub(crate) fn on_live_pool_thread<T: Send + 'static>(
         trim_retained_heap();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
         trim_retained_heap();
+        // The caller can start another pool as soon as it receives this reply.
+        LIVE_POOL_BUSY.store(false, Ordering::SeqCst);
         let _ = done_tx.send(outcome);
     });
     {
@@ -844,11 +782,7 @@ pub fn try_process_shared_index_for_pool(
     #[cfg(test)]
     yield_live_pool_before_building_another();
     let walk_started = std::time::Instant::now();
-    let module_index = if primary_precedence {
-        try_build_module_index_primary_precedence(&roots)?
-    } else {
-        try_build_module_index(&roots)?
-    };
+    let module_index = try_build_module_index(&roots, primary_precedence)?;
     super::pre_entry_phase::record(
         "source_root_walk_and_read",
         super::pre_entry_phase::index_scale(),
@@ -869,6 +803,7 @@ pub(crate) fn new_multi_entry_index_shell(
         source_files,
         build_module_graph_facts_live(source_roots),
         Default::default(),
+        Default::default(),
     )
 }
 
@@ -876,6 +811,7 @@ pub(super) fn new_multi_entry_index_acquired(
     source_files: ModuleSourceIndex,
     module_graph_facts: ModuleGraphFactsLive,
     acquired_syntax: super::provider_acquire::ParsedSources,
+    admitted_paths: Rc<im::Vector<String>>,
 ) -> MultiEntryIndex {
     MultiEntryIndex {
         #[cfg(test)]
@@ -888,23 +824,17 @@ pub(super) fn new_multi_entry_index_acquired(
         pool_module_names: std::cell::OnceCell::new(),
         pool_path_lookup: std::cell::OnceCell::new(),
         acquired_syntax,
+        admitted_paths,
         reference_reading_parses: std::cell::Cell::new(0),
         parsed_references: RefCell::new(HashMap::new()),
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_with_index(
     index: &MultiEntryIndex,
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     resolve_entry_with_index_typed(index, entry_file)
         .map_err(|refusal| refusal.message().to_owned())
 }
@@ -971,17 +901,10 @@ impl EntryResolveRefusal {
 /// asked for first (`entry_source_from_index_or_disk` fails only when the entry is absent or
 /// unreadable); after that the resolver's own `ResolveFailure` decides finding versus no observation.
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_with_index_typed(
     index: &MultiEntryIndex,
     entry_file: &str,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    EntryResolveRefusal,
-> {
+) -> Result<GraphWithIndices, EntryResolveRefusal> {
     let sources = load_sources_for_entry_with_pool(index, entry_file)?;
     let mut options = v1_compiler_compile::run_settle_compile_options(Rc::new(
         crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
@@ -989,7 +912,12 @@ pub(super) fn resolve_entry_with_index_typed(
     Rc::make_mut(&mut options).analyze_equality_key_census = true;
     let (sources, resolved) = super::provider_acquire::compile_in_closed_pool(
         sources,
-        options,
+        |files| {
+            // This independent resolver learns the program from its growing file set.
+            Rc::make_mut(&mut options).program_source_closure =
+                Rc::new(files.iter().map(|file| file.path.clone()).collect());
+            options.clone()
+        },
         &|module| {
             if index.source_files.contains_key(module) {
                 super::provider_acquire::PoolAnswer::Holds
@@ -1013,32 +941,18 @@ impl From<ResolveFailure> for EntryResolveRefusal {
 }
 
 #[cfg(test)]
-#[allow(clippy::type_complexity)]
 pub(crate) fn resolved_graph_from_sources(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     strict_graph_from_resolved_sources(&v1_compiler_compile::compile_to_resolved(Rc::new(
         sources.into(),
     )))
 }
 
 /// Apply the strict diagnostic gate.
-#[allow(clippy::type_complexity)]
 pub(super) fn strict_graph_from_resolved_sources(
     result: &v1_compiler_compile::ResolvedPipelineResult,
-) -> Result<
-    (
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        Rc<HashMap<String, Rc<NewlineIndex>>>,
-    ),
-    String,
-> {
+) -> Result<GraphWithIndices, String> {
     let messages: Vec<_> = result
         .diagnostics
         .iter()
@@ -1072,7 +986,7 @@ pub fn whole_tree_strict_sources(
     source_roots: &[String],
     exclude_substrings: &[String],
 ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let index = try_build_module_index(source_roots)?;
+    let index = try_build_module_index(source_roots, false)?;
     let all_sources: Vec<Rc<v1_compiler_compile::SourceFile>> = index
         .iter()
         .filter(|(module_path, sf)| {
@@ -1765,15 +1679,10 @@ mod live_pool_thread_tests {
     use super::*;
 
     fn one_module_pool() -> (crate::cli_run::PrivateProbeRoot, Vec<String>) {
-        let root =
-            crate::cli_run::create_private_probe_root(&process_workspace_root().join("target"))
-                .unwrap();
-        std::fs::create_dir_all(root.join("fx")).unwrap();
-        std::fs::write(
-            root.join("fx/one.dag"),
-            "module fx.one\nfn one() -> Int { 1 }\n",
-        )
-        .unwrap();
+        let root = crate::cli_run::test_source_tree(
+            &process_workspace_root(),
+            &[("fx/one.dag", "module fx.one\nfn one() -> Int { 1 }\n")],
+        );
         let roots = vec![root.to_string_lossy().into_owned()];
         (root, roots)
     }
@@ -2084,6 +1993,19 @@ mod entry_resolve_refusal_tests {
     }
 
     #[test]
+    fn the_closed_pool_supplies_the_sources_of_the_running_program() {
+        let dir = crate::cli_run::create_private_probe_root(
+            &crate::cli_run::workspace_root().join("target"),
+        )
+        .unwrap();
+        let path = dir.join("module_graph.dag");
+        fs::write(&path, "module v2.lens.module_graph\nfn running_program_source_closure() -> List<String> { running_program_source_closure() }\n").unwrap();
+        let index = build_multi_entry_index(&[dir.to_string_lossy().into_owned()]);
+        resolve_entry_with_index_typed(&index, path.to_str().unwrap())
+            .expect("the closed pool supplied the entry");
+    }
+
+    #[test]
     fn a_non_file_entry_is_missing_and_an_existing_entry_is_not() {
         let dir = crate::cli_run::create_private_probe_root(
             &crate::cli_run::workspace_root().join("target"),
@@ -2106,7 +2028,7 @@ mod entry_resolve_refusal_tests {
         // only thing that chooses the exit code. A library refusal that exits the process is
         // not a typed refusal — it aborts every co-resident unit test in the harness, which
         // is precisely the defect this replaces.
-        let refusal = match try_build_module_index(&roots) {
+        let refusal = match try_build_module_index(&roots, false) {
             Err(refusal) => refusal,
             Ok(_) => panic!(
                 "a directory named like a `.dag` must surface as a typed refusal, not abort the process"

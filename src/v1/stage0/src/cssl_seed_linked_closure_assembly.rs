@@ -119,7 +119,7 @@ fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {
 /// OF THE COMMITTED SEED `lib.rs`. That arm replaced a member's emitted bytes with
 /// `pub use v1_compiler::{mod}::*` when the seed's `lib.rs` text carried a matching `pub mod`
 /// line — a second authority over seed mod-tree membership, text-parsed from a file whose modeled
-/// authority is `v2.compiler.self_host.stage0_crate_layout`. The `repo_root` PARAMETER went with
+/// authority is `gunbc.stage0.stage0_crate_layout`. The `repo_root` PARAMETER went with
 /// it, so no assembly input can derive the seed `lib.rs` location.
 /// `closure_compiler_mod_stays_emit_retained` stays enrolled as the regression control for that
 /// climb (gunbc.design_argument::guarantee_ladder (dissolution on climb)): a compiler-family closure member keeps its emitted bytes and never

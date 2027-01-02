@@ -40,12 +40,6 @@ type TcoFrame {
   depth: Int
 }
 
-type TcoReassignInput {
-  args: List<v1.std.core.Node>
-  scope: v1.compiler.infer_queries.InferScope
-  depth: Int
-}
-
 fn collect_type_names_from_node(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let self_name = if n.ident_span != none { [v1.std.core.authored_name_at(source_indices: source_indices, node: n)] } else { [] }
   let child_names = n.children |> flat_map(child => collect_type_names_from_node(n: child, source_indices: source_indices))
@@ -233,17 +227,24 @@ fn order_typed_call_args(args: List<v1.std.core.Node>, func: String, scope: v1.c
   }
 }
 
-fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: String, call_semantics: v1.std.core.CallSemantics?, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
+fn args_in_formal_order(args: List<v1.std.core.Node>, call_semantics: v1.std.core.CallSemantics?) -> List<v1.std.core.Node>? {
   match call_semantics {
     Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } } =>
-      plan |> flat_map(app => match app.matched_argument_index {
-        Present { value: argument_index } => match args |> skip(argument_index) |> first {
-          Present { value: arg } => [arg]
+      Present { value: plan |> flat_map(app => match app.matched_argument_index {
+          Present { value: argument_index } => match args |> skip(argument_index) |> first {
+            Present { value: arg } => [arg]
+            Absent => []
+          }
           Absent => []
-        }
-        Absent => []
-      })
-    _ => order_typed_call_args(args: args, func: func, scope: scope)
+        }) }
+    _ => Absent
+  }
+}
+
+fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: String, call_semantics: v1.std.core.CallSemantics?, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
+  match args_in_formal_order(args: args, call_semantics: call_semantics) {
+    Present { value: ordered } => ordered
+    Absent => order_typed_call_args(args: args, func: func, scope: scope)
   }
 }
 
@@ -1435,55 +1436,6 @@ fn emit_unified_service_def(
   }
 }
 
-type ExprCategory
-  = ExprCatLeaf
-  | ExprCatCompound
-  | ExprCatControlFlow
-  | ExprCatBinding
-  | ExprCatService
-  | ExprCatNone
-
-fn classify_expr(texpr: v1.std.core.Node) -> ExprCategory {
-  match texpr.expr_data {
-    v1.std.core.ExprLiteral { value: _ } => ExprCatLeaf
-    v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } => ExprCatLeaf
-    v1.std.core.ExprError { kind: _, message: _ } => ExprCatLeaf
-    v1.std.core.ExprVar { binding_kind: _ } => ExprCatLeaf
-    v1.std.core.ExprFieldAccess { summary: _ } => ExprCatCompound
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => ExprCatCompound
-    v1.std.core.ExprMethodCall { method_semantics: _ } => ExprCatCompound
-    v1.std.core.ExprRecordLit { parent_enum: _ } => ExprCatCompound
-    v1.std.core.ExprListLit => ExprCatCompound
-    v1.std.core.ExprBinOp { op: _, algebra_field: _ } => ExprCatCompound
-    v1.std.core.ExprUnaryOp { op: _ } => ExprCatCompound
-    v1.std.core.ExprLambda => ExprCatCompound
-    v1.std.core.ExprStringInterp => ExprCatCompound
-    v1.std.core.ExprCast => ExprCatCompound
-    v1.std.core.ExprIndex => ExprCatCompound
-    v1.std.core.ExprSlice => ExprCatCompound
-    v1.std.core.ExprMatch => ExprCatControlFlow
-    v1.std.core.ExprIf => ExprCatControlFlow
-    v1.std.core.ExprForEach => ExprCatControlFlow
-    v1.std.core.ExprBlock => ExprCatControlFlow
-    v1.std.core.ExprLet => ExprCatBinding
-    v1.std.core.ExprReturn => ExprCatControlFlow
-    v1.std.core.NoExprData => ExprCatNone
-  }
-}
-
-type FuncBodyShape
-  = FuncBodyLet { name: String, value: v1.std.core.Node, rest: v1.std.core.Node? }
-  | FuncBodyBlock { stmts: List<v1.std.core.Node> }
-  | FuncBodyExpr { expr: v1.std.core.Node }
-
-type TcoExprShape
-  = TcoCall { func: String, args: List<v1.std.core.Node> }
-  | TcoIf { condition: v1.std.core.Node, then_branch: v1.std.core.Node, else_branch: v1.std.core.Node? }
-  | TcoMatch { scrutinee: v1.std.core.Node, arms: List<v1.std.core.Node> }
-  | TcoLet { name: String, value: v1.std.core.Node, body: v1.std.core.Node? }
-  | TcoBlock { stmts: List<v1.std.core.Node> }
-  | TcoOther { expr: v1.std.core.Node }
-
 fn is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity, body: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
   match v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: id) {
     Present { value: info } => info.is_self_recursive && info.has_non_tail_self_call == false
@@ -1508,42 +1460,41 @@ fn tco_loop_slot_name(param_name: String) -> String {
 fn tco_loop_iteration_lets(params: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, depth: Int) -> String {
   params |> map(p =>
     let n = v1.std.core.param_node_name_at(n: p, source_indices: source_indices)
-    let authored = v1.compiler.emit_core_support.emit_ident(name: n, target: v1.compiler.artifact.Rust)
     let slot = v1.compiler.emit_core_support.emit_ident(name: tco_loop_slot_name(param_name: n), target: v1.compiler.artifact.Rust)
     concat(
       v1.compiler.emit_core_support.make_indent(level: depth),
-      "#[allow(unused_mut)]\n",
-      v1.compiler.emit_core_support.make_indent(level: depth),
-      "let mut ",
-      authored,
-      " = ",
-      slot,
-      ";\n"
+      emit_let_binding(name: n, value: slot, target: v1.compiler.artifact.Rust),
+      "\n"
     )
   ) |> join(separator: "")
 }
 
-fn tco_reassign_core(
-  ordered_args: List<String>,
-  param_names: List<String>,
-  temp_var_prefix: String,
-  temp_decl_prefix: String,
-  temp_assign_op: String,
-  stmt_terminator: String,
-  continue_str: String,
-  line_prefix: String
-) -> List<String> {
-  let temp_lets = ordered_args |> enumerate |> map(pair =>
-    concat(line_prefix, temp_decl_prefix, temp_var_prefix, v1.compiler.emit_core_support.to_string(value: pair.first), temp_assign_op, pair.second, stmt_terminator))
-  let assigns = param_names |> enumerate |> map(pair =>
-    concat(line_prefix, pair.second, " = ", temp_var_prefix, v1.compiler.emit_core_support.to_string(value: pair.first), stmt_terminator))
-  concat(temp_lets, assigns, [concat(line_prefix, continue_str)])
+fn rust_tco_reassign(ordered_args: List<String>, param_names: List<String>, continue_str: String) -> String {
+  if param_names |> count == 0 { continue_str }
+  else {
+    let slots = param_names |> join(separator: ", ")
+    let values = ordered_args |> join(separator: ", ")
+    let assignment = if param_names |> count == 1 { concat(slots, " = ", values) }
+      else { concat("(", slots, ") = (", values, ")") }
+    concat(assignment, ";\n", continue_str)
+  }
+}
+
+fn tco_call_args(call: v1.std.core.Node) -> List<v1.std.core.Node> {
+  match call.expr_data {
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match args_in_formal_order(args: call.children, call_semantics: cs) {
+        Present { value: ordered } => ordered
+        Absent => call.children
+      }
+    _ => call.children
+  }
 }
 
 fn emit_shared_tco_expr(
   frame: TcoFrame,
   fn_name: String,
-  emit_self_call_reassign: fn(v1.compiler.emit.TcoReassignInput) -> String,
+  emit_self_call_reassign: fn(v1.compiler.emit.TcoFrame) -> String,
   emit_non_self_call: fn(TcoFrame) -> String,
   emit_if: fn(TcoFrame) -> String,
   emit_match: fn(TcoFrame) -> String,
@@ -1555,7 +1506,7 @@ fn emit_shared_tco_expr(
   match frame.expr.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
       if v1.std.core.expr_call_func_at(texpr: frame.expr, source_indices: si) == fn_name {
-        emit_self_call_reassign(TcoReassignInput { args: frame.expr.children, scope: frame.scope, depth: frame.depth })
+        emit_self_call_reassign(frame)
       } else {
         emit_non_self_call(frame)
       }
@@ -1720,14 +1671,19 @@ fn shared_tco_block(
 fn shared_tco_reassign(
   ordered_args: List<String>,
   param_names: List<String>,
-  spec: v1.compiler.languages.LanguageSpec
+  target: v1.compiler.artifact.RenderTarget
 ) -> String {
-  let all_lines = tco_reassign_core(
-    ordered_args: ordered_args, param_names: param_names,
-    temp_var_prefix: spec.tco.temp_var_prefix, temp_decl_prefix: spec.tco.temp_decl_prefix,
-    temp_assign_op: spec.tco.temp_assign_op, stmt_terminator: spec.block_syntax.stmt_terminator,
-    continue_str: spec.tco.continue_str, line_prefix: "")
-  all_lines |> join(separator: "\n")
+  let spec = v1.compiler.emit_core_support.language_spec(target: target)
+  let tco = spec.tco
+  if target_is_rust(target: target) {
+    rust_tco_reassign(ordered_args: ordered_args, param_names: param_names, continue_str: tco.continue_str)
+  } else {
+    let temp_lets = ordered_args |> enumerate |> map(pair =>
+      concat(tco.temp_decl_prefix, tco.temp_var_prefix, v1.compiler.emit_core_support.to_string(value: pair.first), tco.temp_assign_op, pair.second, spec.block_syntax.stmt_terminator))
+    let assigns = param_names |> enumerate |> map(pair =>
+      concat(pair.second, " = ", tco.temp_var_prefix, v1.compiler.emit_core_support.to_string(value: pair.first), spec.block_syntax.stmt_terminator))
+    concat(temp_lets, assigns, [tco.continue_str]) |> join(separator: "\n")
+  }
 }
 
 fn unified_tco_recurse(expr: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope, depth: Int,
@@ -1756,7 +1712,7 @@ fn emit_unified_tco_expr(
     frame: frame,
     fn_name: fn_name,
     emit_self_call_reassign: input => emit_typed_tco_reassign_shared(
-      args: input.args, params: params, target: target,
+      args: tco_call_args(call: input.expr), params: params, target: target,
       recurse: child => recurse_expr(child, input.scope, input.depth),
       source_indices: input.scope.type_env.source_indices),
     emit_non_self_call: frame => shared_tco_non_self_call(
@@ -1959,27 +1915,6 @@ fn emit_unified_typed_func_body(body: v1.std.core.Node, target: v1.compiler.arti
   }
 }
 
-fn is_tco_candidate(texpr: v1.std.core.Node, func_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match texpr.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices) == func_name
-    v1.std.core.ExprReturn =>
-      is_tco_candidate(texpr: v1.std.core.return_value(texpr: texpr), func_name: func_name, source_indices: source_indices)
-    v1.std.core.ExprIf =>
-      let then_cand = is_tco_candidate(texpr: v1.std.core.if_then_branch(texpr: texpr), func_name: func_name, source_indices: source_indices)
-      let else_cand = match v1.std.core.if_else_branch(texpr: texpr) { Present { value: e } => is_tco_candidate(texpr: e, func_name: func_name, source_indices: source_indices)  Absent => false }
-      then_cand || else_cand
-    v1.std.core.ExprMatch =>
-      v1.std.core.match_arm_nodes(texpr: texpr) |> any(arm_node => is_tco_candidate(texpr: v1.std.core.arm_body(n: arm_node), func_name: func_name, source_indices: source_indices))
-    v1.std.core.ExprLet =>
-      match v1.std.core.let_body(texpr: texpr) { Present { value: b } => is_tco_candidate(texpr: b, func_name: func_name, source_indices: source_indices)  Absent => false }
-    v1.std.core.ExprBlock =>
-      texpr.children |> any(s => is_tco_candidate(texpr: s, func_name: func_name, source_indices: source_indices))
-    v1.std.core.NoExprData =>
-      texpr.children |> any(child => is_tco_candidate(texpr: child, func_name: func_name, source_indices: source_indices))
-    _ => false
-  }
-}
-
 fn emit_export_ident(name: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   match spec.visibility {
@@ -2013,11 +1948,6 @@ fn apply_bridge_method_overrides(name: String, overrides: Map<String, String>) -
 fn emit_let_binding(name: String, value: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   v1.compiler.emit_core_support.apply_type_template2(template: spec.annotations.let_binding_inferred, arg0: v1.compiler.emit_core_support.emit_ident(name: name, target: target), arg1: value)
-}
-
-fn emit_let_binding_annotated(name: String, type_str: String, value: String, target: v1.compiler.artifact.RenderTarget) -> String {
-  let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  v1.compiler.emit_core_support.apply_type_template3(template: spec.annotations.let_binding_annotated, arg0: v1.compiler.emit_core_support.emit_ident(name: name, target: target), arg1: type_str, arg2: value)
 }
 
 fn emit_return(value: String, target: v1.compiler.artifact.RenderTarget) -> String {
@@ -2547,17 +2477,6 @@ fn emit_expr_var_shared(expr: v1.std.core.Node, target: v1.compiler.artifact.Ren
   if n == "none" { emit_keyword(key: "null", target: target) }
   else if n == "true" || n == "false" { emit_keyword(key: n, target: target) }
   else { v1.compiler.emit_core_support.emit_ident(name: n, target: target) }
-}
-
-fn emit_expr_field_access_shared(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, emit_field: fn(v1.std.core.Node) -> String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  if v1.compiler.infer_service.is_typed_service_call_receiver(receiver: expr, source_indices: source_indices) {
-    match v1.compiler.infer_service.extract_typed_service_name(receiver: expr, source_indices: source_indices) {
-      Present { value: svc_name } => v1.compiler.emit_core_support.service_var_name(service_name: svc_name)
-      Absent => emit_field(expr)
-    }
-  } else {
-    emit_field(expr)
-  }
 }
 
 type RepresentationCarrier
@@ -3547,7 +3466,7 @@ fn emit_typed_tco_reassign_shared(args: List<v1.std.core.Node>, params: List<v1.
     recurse(av)
   )
   let param_names = pairs |> map(pair => v1.compiler.emit_core_support.emit_ident(name: v1.std.core.param_node_name_at(n: pair.second, source_indices: source_indices), target: target))
-  shared_tco_reassign(ordered_args: ordered_args, param_names: param_names, spec: v1.compiler.emit_core_support.language_spec(target: target))
+  shared_tco_reassign(ordered_args: ordered_args, param_names: param_names, target: target)
 }
 
 fn seed_bindings(key: String, value: String) -> Map<String, String> {

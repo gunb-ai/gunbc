@@ -51,7 +51,7 @@ type PartitionPolicy {
   target_crate_count: Int
 }
 
-data crate_partition_declared_core_target: Int = 17
+data crate_partition_declared_core_target: Int = 18
 
 type ExplicitPartition {
   assignment: Map<ModuleId, CompilationUnitId>
@@ -79,31 +79,9 @@ type ResolvePartitionOutcome
     }
   | ResolvePartitionRefused { cause: ResolvePartitionRefusalCause }
 
-type Stage0PartitionCrateKind
-  = Stage0FoundationCrate
-  | Stage0LayeredCoreCrate
-  | Stage0EmitCoreCrate
-
-type Stage0PartitionCrateRow {
+type UnitCrateRow {
   unit_id: CompilationUnitId
-  package_name: String
-  crate_dir: String
-  kind: Stage0PartitionCrateKind
-  modules: std.types.List<String>
-  reexport_packages: std.types.List<String>
-  carries_non_empty_wrappers: Bool
-}
-
-fn stage0_partition_crate_row_to_owner_input(row: Stage0PartitionCrateRow) -> gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwnerRow {
-  gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionOwnerRow {
-    package_name: row.package_name,
-    kind: match row.kind {
-      Stage0FoundationCrate => gunbc.stage0.stage0_partition_package_graph.PartitionModuleBearingFoundation
-      Stage0LayeredCoreCrate => gunbc.stage0.stage0_partition_package_graph.PartitionModuleBearingLayeredCore
-      Stage0EmitCoreCrate => gunbc.stage0.stage0_partition_package_graph.PartitionEmitCore
-    },
-    modules: row.modules
-  }
+  row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow
 }
 
 fn stage0_module_id(basename: String) -> ModuleId {
@@ -143,13 +121,9 @@ fn emitted_target_reach(modules: std.types.List<ModuleId>, edges: std.types.List
   }
   let transposed = std.graph.build_adjacency_views(names: names, graph: forward_as_reverse)
   emitted |> fold(init: empty_map(), f: (acc, edge) =>
-    match edge.to {
-      gunbc.rust_emitted_edge.EmittedCrateRootTarget => acc
-      gunbc.rust_emitted_edge.EmittedModuleTarget { module: target } =>
-        match std.algebra.map_lookup(m: acc, key: target) {
-          std.optional.Present { value: _ } => acc
-          std.optional.Absent => map_insert(acc, target, reached_set(views: transposed, start: target))
-        }
+    match std.algebra.map_lookup(m: acc, key: edge.to) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => map_insert(acc, edge.to, reached_set(views: transposed, start: edge.to))
     }
   )
 }
@@ -163,45 +137,41 @@ fn emitted_edge_merge_step(
   match acc.refusal {
     std.optional.Present { value: _ } => acc
     std.optional.Absent =>
-      match edge.to {
-        gunbc.rust_emitted_edge.EmittedCrateRootTarget => acc
-        gunbc.rust_emitted_edge.EmittedModuleTarget { module: target } =>
-          if edge.from == target {
-            acc
-          } else if !string_member(set: module_set, key: edge.from) || !string_member(set: module_set, key: target) {
-            EmittedEdgeMergeFold {
-              edges: acc.edges,
-              present: acc.present,
-              refusal: std.optional.optional_present(value: EmittedEdgeEndpointOutsideDag { from: edge.from, to: target })
-            }
-          } else {
-            let target_reaches_source = match std.algebra.map_lookup(m: reach, key: target) {
-              std.optional.Present { value: reached } => string_member(set: reached, key: edge.from)
-              std.optional.Absent => false
-            }
-            if target_reaches_source {
-              EmittedEdgeMergeFold {
-                edges: acc.edges,
-                present: acc.present,
-                refusal: std.optional.optional_present(value: EmitterReverseEdge {
-                  from: stage0_module_id(basename: edge.from),
-                  to: stage0_module_id(basename: target),
-                  provenance: edge.provenance
-                })
-              }
-            } else if string_member(set: acc.present, key: module_dag_edge_key(from: edge.from, to: target)) {
-              acc
-            } else {
-              EmittedEdgeMergeFold {
-                edges: acc.edges |> list_push(ModuleDagEdge {
-                  from: stage0_module_id(basename: edge.from),
-                  to: stage0_module_id(basename: target)
-                }),
-                present: map_insert(acc.present, module_dag_edge_key(from: edge.from, to: target), true),
-                refusal: std.optional.Absent
-              }
-            }
+      if edge.from == edge.to {
+        acc
+      } else if !string_member(set: module_set, key: edge.from) || !string_member(set: module_set, key: edge.to) {
+        EmittedEdgeMergeFold {
+          edges: acc.edges,
+          present: acc.present,
+          refusal: std.optional.optional_present(value: EmittedEdgeEndpointOutsideDag { from: edge.from, to: edge.to })
+        }
+      } else {
+        let target_reaches_source = match std.algebra.map_lookup(m: reach, key: edge.to) {
+          std.optional.Present { value: reached } => string_member(set: reached, key: edge.from)
+          std.optional.Absent => false
+        }
+        if target_reaches_source {
+          EmittedEdgeMergeFold {
+            edges: acc.edges,
+            present: acc.present,
+            refusal: std.optional.optional_present(value: EmitterReverseEdge {
+              from: stage0_module_id(basename: edge.from),
+              to: stage0_module_id(basename: edge.to),
+              provenance: edge.provenance
+            })
           }
+        } else if string_member(set: acc.present, key: module_dag_edge_key(from: edge.from, to: edge.to)) {
+          acc
+        } else {
+          EmittedEdgeMergeFold {
+            edges: acc.edges |> list_push(ModuleDagEdge {
+              from: stage0_module_id(basename: edge.from),
+              to: stage0_module_id(basename: edge.to)
+            }),
+            present: map_insert(acc.present, module_dag_edge_key(from: edge.from, to: edge.to), true),
+            refusal: std.optional.Absent
+          }
+        }
       }
   }
 }
@@ -466,11 +436,11 @@ fn unit_dep_closure(
   }
 }
 
-fn unit_package_name(rows: std.types.List<Stage0PartitionCrateRow>, unit_id: CompilationUnitId) -> std.optional.Optional<String> {
+fn unit_package_name(rows: std.types.List<UnitCrateRow>, unit_id: CompilationUnitId) -> std.optional.Optional<String> {
   rows |> fold(init: std.optional.Absent, f: (acc, row) =>
     match acc {
       std.optional.Present { value: _ } => acc
-      std.optional.Absent => if row.unit_id == unit_id { std.optional.optional_present(value: row.package_name) } else { std.optional.Absent }
+      std.optional.Absent => if row.unit_id == unit_id { std.optional.optional_present(value: row.row.package_name) } else { std.optional.Absent }
     }
   )
 }
@@ -481,8 +451,8 @@ type DerivedDepPackages
 
 fn derived_dep_packages(
   edges: std.types.List<UnitDepEdge>,
-  rows: std.types.List<Stage0PartitionCrateRow>,
-  row: Stage0PartitionCrateRow
+  rows: std.types.List<UnitCrateRow>,
+  row: UnitCrateRow
 ) -> DerivedDepPackages {
   unit_dep_closure(
     edges: edges,

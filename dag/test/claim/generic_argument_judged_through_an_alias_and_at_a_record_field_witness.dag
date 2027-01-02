@@ -23,64 +23,44 @@ fn gajr_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixtur
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn gajr_refused_once(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-      fixture: gajr_fixture(source: source),
-      classes: ["TypeMismatch"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 1
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: gajr_fixture(source: source),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 1,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-    ),
-  ])
+fn gajr_refused_named(source: String, rendered_path: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.gajr_fixture(source: source),
+    rendered_path: rendered_path,
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: subject)],
+  )
 }
 
-test fn a_wrong_element_through_an_alias_at_a_declared_return_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gajr_refused_once(source: alias_wrong_element_at_return_source)
-}
+test data a_wrong_element_through_an_alias_at_a_declared_return_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.gajr_refused_named(source: test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.alias_wrong_element_at_return_source, rendered_path: "src/probe_gajr_alias_return.rs", subject: "Node(Seq<Primitive(Int)>)")
 
-test fn a_wrong_element_through_an_alias_at_a_record_field_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gajr_refused_once(source: alias_wrong_element_at_field_source)
-}
+test data a_wrong_element_through_an_alias_at_a_record_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.gajr_refused_named(source: test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.alias_wrong_element_at_field_source, rendered_path: "src/probe_gajr_alias_field.rs", subject: "Node(Seq<Primitive(Int)>)")
 
-test fn a_wrong_element_through_an_alias_at_a_cons_tail_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gajr_refused_once(source: alias_wrong_element_at_cons_tail_source)
-}
+test data a_wrong_element_through_an_alias_at_a_cons_tail_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.gajr_refused_named(source: test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.alias_wrong_element_at_cons_tail_source, rendered_path: "src/probe_gajr_alias_tail.rs", subject: "Node(Seq<Primitive(Int)>)")
 
-test fn a_wrong_generic_coproduct_argument_at_a_record_field_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gajr_refused_once(source: generic_coproduct_wrong_argument_at_field_source)
-}
+test data a_wrong_generic_coproduct_argument_at_a_record_field_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.gajr_refused_named(source: test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.generic_coproduct_wrong_argument_at_field_source, rendered_path: "src/probe_gajr_opt_field.rs", subject: "Node(Opt<Primitive(Int)>)")
 
-test fn matching_generic_arguments_through_an_alias_and_at_a_record_field_are_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+test data matching_generic_arguments_through_an_alias_and_at_a_record_field_are_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gajr_fixture(source: matching_arguments_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    emitted_file: "src/probe_gajr_ok.rs",
+    includes: ["pub fn ret_right_elem(v: Seq<String>) -> Seq<String> {\n    v\n}", "pub fn box_right_elem(v: Seq<String>) -> Rc<BoxS> {\n    Rc::new(BoxS {\n    s: v.clone(),\n})\n}", "pub fn cons_right_tail(t: Seq<Seq<String>>, d: Seq<String>) -> Seq<Seq<String>> {\n    Rc::new({ let mut __cons_v = (*t.clone()).clone(); __cons_v.insert(0, d.clone()); __cons_v })\n}", "pub fn box_o_right(v: Rc<Opt<String>>) -> Rc<BoxO> {\n    Rc::new(BoxO {\n    s: v.clone(),\n})\n}"],
+    excludes: ["compile_error!("],
   )
-}
 
-test fn a_reordering_alias_is_judged_by_its_substituted_arguments_at_a_declared_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gajr_refused_once(source: reordered_alias_wrong_arguments_at_return_source)
-}
+test data a_reordering_alias_is_judged_by_its_substituted_arguments_at_a_declared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.gajr_refused_named(source: test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.reordered_alias_wrong_arguments_at_return_source, rendered_path: "src/probe_gajr_swap_return.rs", subject: "Node(Swap<Primitive(Int),Primitive(String)>)")
 
-test fn a_reordering_alias_is_judged_by_its_substituted_arguments_at_a_record_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gajr_refused_once(source: reordered_alias_wrong_arguments_at_field_source)
-}
+test data a_reordering_alias_is_judged_by_its_substituted_arguments_at_a_record_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.gajr_refused_named(source: test.claim.generic_argument_judged_through_an_alias_and_at_a_record_field_witness.reordered_alias_wrong_arguments_at_field_source, rendered_path: "src/probe_gajr_swap_field.rs", subject: "Node(Swap<Primitive(Int),Primitive(String)>)")
 
-test fn a_reordering_alias_whose_substituted_arguments_match_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+test data a_reordering_alias_whose_substituted_arguments_match_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gajr_fixture(source: reordered_alias_arguments_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    emitted_file: "src/probe_gajr_swap_ok.rs",
+    includes: ["pub fn ret_swap_right(v: Swap<i64, String>) -> Rc<Duo<String, i64>> {\n    v\n}", "pub fn box_swap_right(v: Swap<i64, String>) -> Rc<BoxD> {\n    Rc::new(BoxD {\n    d: v.clone(),\n})\n}"],
+    excludes: ["compile_error!("],
   )
-}

@@ -96,7 +96,7 @@ test fn witness_red_control_widen_on_absent_rejected_by_gate() -> Bool {
     && gunbc.host.host_phase_status.host_phase_verdict_gate_accepts(verdict: authority, observation: none)
 }
 
-data departed_host_fixture: HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvDeparted)
+data departed_host_fixture: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvDeparted)
 
 test fn witness_reconcile_covers_upsert_teardown_and_noop() -> Bool {
   let at_desired = cell_fixture(
@@ -197,7 +197,7 @@ fn cell_label_is_shared(c: gunbc.host.host_phase_status.HostPhaseCellStatus) -> 
   l == "P0:host-identity-converge" || l == "P0:reach-secrets-network" || l == "P2:compute-fabric-enroll" || l == "P5:assimilation-complete-gate"
 }
 
-fn step_is_guest_adoption(s: HostStandupStep) -> Bool {
+fn step_is_guest_adoption(s: gunbc.host.host_standup.HostStandupStep) -> Bool {
   match s.phase {
     Prefix { phase: ProviderGuestAdopted } => true
     Prefix { phase: _ } => false
@@ -205,7 +205,7 @@ fn step_is_guest_adoption(s: HostStandupStep) -> Bool {
   }
 }
 
-fn step_is_inference_serving_provision(s: HostStandupStep) -> Bool {
+fn step_is_inference_serving_provision(s: gunbc.host.host_standup.HostStandupStep) -> Bool {
   match s.phase {
     Prefix { phase: _ } => false
     Assimilation { phase: gunbc.host.host_standup.InferenceServingProvision } => true
@@ -213,7 +213,7 @@ fn step_is_inference_serving_provision(s: HostStandupStep) -> Bool {
   }
 }
 
-fn owned_bmc_full_program_steps() -> List<HostStandupStep> {
+fn owned_bmc_full_program_steps() -> List<gunbc.host.host_standup.HostStandupStep> {
   filter(gunbc.host.host_standup.host_standup_spine, s => !step_is_guest_adoption(s: s) && !step_is_inference_serving_provision(s: s))
 }
 
@@ -332,7 +332,7 @@ test fn witness_ci_only_and_guest_ci_programs_do_not_select_the_provision_phase(
     && !any(filter(gunbc.host.host_standup.host_standup_spine, s => step_is_inference_serving_provision(s: s)), s => gunbc.host.host_assimilation_program.step_serves_participation(step: s, wanted: gunbc.fleet.fleet_enrollment.CiRunnerParticipation))
 }
 
-fn spine_steps_all_claimed(spine: List<HostStandupStep>, enrollments: List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>, awaiting: List<gunbc.host.host_standup.HostStandupAssimilationPhase>) -> Bool {
+fn spine_steps_all_claimed(spine: List<gunbc.host.host_standup.HostStandupStep>, enrollments: List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>, awaiting: List<gunbc.host.host_standup.HostStandupAssimilationPhase>) -> Bool {
   let unclaimed = filter(spine, s => !any(enrollments, e => gunbc.host.host_assimilation_program.step_in_program(step: s, intent: e)))
   filter(unclaimed, s => !gunbc.host.host_assimilation_program.step_phase_awaits_a_real_enrollment(step: s, awaiting: awaiting)).length() == 0
 }

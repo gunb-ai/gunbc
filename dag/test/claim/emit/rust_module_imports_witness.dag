@@ -1,0 +1,92 @@
+module test.claim.emit.rust_module_imports_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn a_module_prelude_depends_only_on_the_runtime() -> Bool {
+  let rt = gunbc.rust_emitted_edge.rust_runtime_prelude_module
+  let edges = gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: "consumer")
+  (edges |> count) == 1
+    && (edges |> all(e => e.from == "consumer" && e.to == rt && match e.provenance {
+      gunbc.rust_emitted_edge.RuntimePrelude => true
+      _ => false
+    }))
+    && (gunbc.rust_emitted_edge.rust_prelude_emitted_edges(module: rt) |> count) == 0
+}
+
+fn rendered_module(source: String, includes: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(concat("module import_probe\n", source, "\n"))
+    ),
+    emitted_file: "src/import_probe.rs",
+    includes: includes,
+    excludes: ["compile_error!", "use crate::NonEmpty", "::*;", "record-shaped carrier has no realization"]
+  )
+}
+
+test data local_constructors_and_patterns_name_the_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rendered_module(
+    source: "type Mode = Busy | Idle\nfn begin() -> Mode { Busy }\nfn advance(m: Mode) -> Mode { match m { Busy => Idle Idle => Busy } }",
+    includes: ["pub fn begin() -> Mode", "Mode::Busy", "Mode::Idle => Mode::Busy"]
+  )
+
+test data a_variant_named_set_constructs_its_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rendered_module(
+    source: "type Move = Set { code: Int } | Skip\nfn build(n: Int) -> Move { Set { code: n } }",
+    includes: ["pub fn build(", "Rc::new(Move::Set \{"]
+  )
+
+test data a_variant_named_map_constructs_its_enum: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rendered_module(
+    source: "type Move = Map { code: Int } | Skip\nfn build(n: Int) -> Move { Map { code: n } }",
+    includes: ["pub fn build(", "Rc::new(Move::Map \{"]
+  )
+
+test data a_bare_alias_has_the_storage_of_the_enum_owning_the_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rendered_module(
+    source: "type Phase = Start | Next { code: Int }\ntype Alias = Start\nfn unwrap(value: Alias) -> Phase { value }",
+    includes: ["pub type Alias = Rc<Phase>;", "pub fn unwrap(value: Alias) -> Rc<Phase>"]
+  )
+
+test data importing_the_enum_is_enough_to_resolve_the_unit_arm_alias: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rendered_module(
+    source: "import std.measure { Quantity }\ntype Alias = Time\nfn unwrap(value: Alias) -> Quantity { value }",
+    includes: ["pub use crate::std_measure::\{Quantity}", "pub type Alias = crate::std_measure::Quantity;", "pub fn unwrap(value: Alias) -> Quantity"]
+  )
+
+test data the_declared_type_keeps_its_name_beside_a_same_spelled_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rendered_module(
+    source: "type Phase = Start | End\ntype Start { code: Int }\ntype Alias = Start\nfn unwrap(value: Alias) -> Start { value }",
+    includes: ["pub struct Start \{", "pub type Alias = Start;", "pub fn unwrap(value: Alias) -> Start"]
+  )
+
+test data a_type_parameter_is_not_an_arm_alias: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  rendered_module(
+    source: "type Phase = Start | End\ntype MyAlias<Start> = Start\nfn unwrap(n: MyAlias<Int>) -> Int { n }",
+    includes: ["pub type MyAlias<Start> = Start;", "pub fn unwrap("]
+  )
+
+fn qualified_signature(imports: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "a.dag", content: "module a\ntype UserId { number: Int }\n"),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "b.dag", content: "module b\ntype UserId { number: Int }\n"),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "p.dag",
+          content: concat("module p\n", imports, "\nfn read(id: a.UserId) -> a.UserId { id }\nfn ids(xs: List<a.UserId>) -> List<a.UserId> { xs }\nfn issue() -> a.UserId { a.UserId { number: 1 } }\n")
+        )
+      ],
+      entry: "p.dag"
+    ),
+    emitted_file: "src/p.rs",
+    includes: ["fn read(id: crate::a::UserId) -> crate::a::UserId", "fn ids(xs: Rc<Vec<crate::a::UserId>>) -> Rc<Vec<crate::a::UserId>>", "crate::a::UserId {"],
+    excludes: ["fn read(id: crate::b::UserId)", "Rc<Vec<crate::b::UserId>>"]
+  )
+}
+
+test data qualified_signature_before_a_listed_homonym_keeps_its_owner: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  qualified_signature("import a\nimport b { UserId }")
+
+test data qualified_signature_after_a_listed_homonym_keeps_its_owner: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  qualified_signature("import b { UserId }\nimport a")

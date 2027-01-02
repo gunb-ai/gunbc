@@ -1119,73 +1119,41 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
 /// A span's offset when it names the file the record came from; `None` otherwise, so a
 /// synthetic span renders as the path alone rather than as a fabricated `1:1`.
 fn span_offset_in(location: &SourceLocation, rel_path: &str) -> Option<i64> {
-    if location.file == rel_path
-        || location.file.ends_with(rel_path)
-        || rel_path.ends_with(&location.file)
-    {
-        Some(location.offset)
-    } else {
-        None
-    }
+    (location.file.ends_with(rel_path) || rel_path.ends_with(&location.file))
+        .then_some(location.offset)
 }
 
-/// Read a source file only when a finding needs a location. Use the seed
-/// span renderer even for trivia-only streams, which have no source index.
+/// An unlocated finding names only its path. For a known start, let the
+/// compiler distinguish missing source, trivia and a position in a token stream.
 pub fn render_finding(
     workspace: &std::path::Path,
     finding: &DeclarationIntegrityFinding,
 ) -> String {
-    let located = match finding.offset {
-        Some(offset) => match std::fs::read_to_string(workspace.join(&finding.rel_path)) {
+    let path = &finding.rel_path;
+    let located = if let Some(offset) = finding.offset {
+        let span = Rc::new(SourceSpan {
+            file: path.clone(),
+            start: offset,
+            end: offset,
+        });
+        match std::fs::read_to_string(workspace.join(path)) {
             Ok(content) => {
                 let tokens = crate::v1_compiler_tokenize::tokenize(
                     content.clone(),
-                    finding.rel_path.clone(),
+                    path.clone(),
                     crate::extdeps_languages_dag_syntax::dag_parse_environment(),
                 );
-                let index = crate::v1_std_core::build_newline_index(
-                    finding.rel_path.clone(),
-                    content.clone(),
-                );
-                let mut source_indices: im::HashMap<
-                    String,
-                    std::rc::Rc<crate::v1_std_core::NewlineIndex>,
-                > = im::HashMap::new();
-                source_indices.insert(finding.rel_path.clone(), index);
-                let span = crate::v1_std_core::SourceSpan {
-                    file: finding.rel_path.clone(),
-                    // A finding carries ONE offset: the site's start. End is the same boundary --
-                    // the renderer's start arm is what an author reads, and the authority, not this
-                    // number, decides whether a position exists at all.
-                    start: offset,
-                    end: offset,
-                };
-                // THE STREAM SAYS WHETHER THE FILE HAS ANY LEXEME; the authority says what that
-                // means, in its own words. This module never formats a position.
+                let index = crate::v1_std_core::build_newline_index(path.clone(), content);
                 crate::v1_compiler_tokenize::render_span_location_in_stream(
-                    std::rc::Rc::new(span),
+                    span,
                     tokens,
-                    std::rc::Rc::new(source_indices),
+                    Rc::new(im::hashmap! { path.clone() => index }),
                 )
             }
-            // THE FILE COULD NOT BE READ, so there is genuinely no source index for it. That is
-            // the authority's `NoSourceIndex` cause, and it renders as
-            // `<path>: (no position: no source index for this file)` -- typed, and it keeps the
-            // file name. Not a bare path (which reads as a location with the position missing) and
-            // not a `1:1`.
-            Err(_) => crate::v1_std_core::render_span_location(
-                std::rc::Rc::new(crate::v1_std_core::SourceSpan {
-                    file: finding.rel_path.clone(),
-                    start: offset,
-                    end: offset,
-                }),
-                std::rc::Rc::new(im::HashMap::new()),
-            ),
-        },
-        // NO OFFSET AT ALL: this finding carries no site, so there is no position to render and
-        // nothing to dress one up from. The path alone, as before -- it carries no digit-after-colon
-        // run, so it does not read as a location.
-        None => finding.rel_path.clone(),
+            Err(_) => crate::v1_std_core::render_span_location(span, Rc::default()),
+        }
+    } else {
+        path.clone()
     };
     format!(
         "{} {}: {}",

@@ -25,9 +25,9 @@ fn live_rust(added: std.types.List<String>, stale: std.types.List<String>) -> Li
       emit_population_evidence: gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted }
     } => {
       let tracked = concat(observed, added)
-      let divergent = map(v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_stage0_files(), b => concat("src/", b))
+      let divergent = map(gunbc.stage0.stage0_crate_layout.emitter_produced_divergent_stage0_files(), b => concat("src/", b))
       let compared = filter(crate_relative(paths: emitted), p => !any(divergent, d => d == p))
-      let generated = map(gunbc.stage0.stage0_crate_partition_emit.generated_partition_crate_rows_as_declared(), row => concat(row.crate_dir, "/src/lib.rs"))
+      let generated = map(gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows(), row => concat(row.crate_dir, "/src/lib.rs"))
       let outside = filter(tracked, p => outside_the_seed_crate(path: p) && !any(generated, g => g == p))
       let listed = concat(map(gunbc.stage0.hand_rust_outside_the_seed_crate.hand_rust_outside_the_seed_crate, f => f.repo_path), stale)
       Present { value: LiveRust {

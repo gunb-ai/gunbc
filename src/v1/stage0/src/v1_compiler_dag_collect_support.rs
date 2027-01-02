@@ -3,16 +3,9 @@
 
 pub use crate::std_content_hash::Fnv1a64StructuralDigestHex;
 pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::ExprData::*;
-use crate::v1_std_core::InferredNode::*;
-use crate::v1_std_core::MatchPattern::*;
 pub use crate::v1_std_core::{Connective, ExprData, InferredNode, MatchPattern, Node};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -62,32 +55,29 @@ pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
             __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
         });
         Rc::new(DagCollectAcc {
-            order: Rc::new({
-                let mut __result = Vec::new();
-                for s in ordered_slots.iter() {
-                    __result.push(s.node.clone());
-                }
-                __result
-            }),
+            order: Rc::new(
+                ordered_slots
+                    .iter()
+                    .map(|s| s.node.clone())
+                    .collect::<Vec<_>>(),
+            ),
         })
     }
 }
 
 pub fn dag_node_lists_value_eq(a: Rc<Vec<Rc<Node>>>, b: Rc<Vec<Rc<Node>>>) -> bool {
     (v1_rt::rc_vec_ptr_eq(a.clone(), b.clone())
-        || (((a.clone().len() as i64) == (b.clone().len() as i64)) && {
-            let mut __all = true;
-            for pair in a.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
-                if !(match b.clone().get((pair.0.clone()) as usize).cloned() {
-                    Some(other) => dag_node_value_eq(pair.1.clone(), other.clone()),
-                    std::option::Option::None => false,
-                }) {
-                    __all = false;
-                    break;
-                }
-            }
-            __all
-        }))
+        || (((a.clone().len() as i64) == (b.clone().len() as i64))
+            && a.iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .all(
+                    |pair| match b.clone().get((pair.0.clone()) as usize).cloned() {
+                        Some(other) => dag_node_value_eq(pair.1.clone(), other.clone()),
+                        std::option::Option::None => false,
+                    },
+                )))
 }
 
 pub fn dag_optional_node_value_eq(a: Option<Rc<Node>>, b: Option<Rc<Node>>) -> bool {
@@ -336,13 +326,12 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
                 ]
                 .concat(),
             );
-            let field_hashes = Rc::new({
-                let mut __result = Vec::new();
-                for f in fbs.iter().cloned() {
-                    __result.push(dag_node_surface_fingerprint_rec(f.clone()));
-                }
-                __result
-            });
+            let field_hashes = Rc::new(
+                fbs.iter()
+                    .cloned()
+                    .map(|f| dag_node_surface_fingerprint_rec(f.clone()))
+                    .collect::<Vec<_>>(),
+            );
             v1_rt::hash_combine(base, dag_node_seq_hash(field_hashes))
         }
         Some(crate::v1_std_core::MatchPattern::Wildcard) => {
@@ -353,20 +342,22 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
 
 pub fn dag_node_surface_fingerprint_rec(node: Rc<Node>) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let child_hashes = Rc::new({
-            let mut __result = Vec::new();
-            for c in node.children.clone().iter().cloned() {
-                __result.push(dag_node_surface_fingerprint_rec(c.clone()));
-            }
-            __result
-        });
-        let param_hashes = Rc::new({
-            let mut __result = Vec::new();
-            for p in node.params.clone().iter().cloned() {
-                __result.push(dag_node_surface_fingerprint_rec(p.clone()));
-            }
-            __result
-        });
+        let child_hashes = Rc::new(
+            node.children
+                .clone()
+                .iter()
+                .cloned()
+                .map(|c| dag_node_surface_fingerprint_rec(c.clone()))
+                .collect::<Vec<_>>(),
+        );
+        let param_hashes = Rc::new(
+            node.params
+                .clone()
+                .iter()
+                .cloned()
+                .map(|p| dag_node_surface_fingerprint_rec(p.clone()))
+                .collect::<Vec<_>>(),
+        );
         let with_children = v1_rt::hash_combine(
             dag_node_surface_leaf_mix(node.clone()),
             child_subtree_hash(node.connective.clone(), child_hashes),

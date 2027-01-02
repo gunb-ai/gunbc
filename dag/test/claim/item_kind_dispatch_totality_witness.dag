@@ -6,9 +6,16 @@ data red_source: String = "module kinddispatch.red\ntype FixItemKind = FixTypeDe
 data green_source: String = "module kinddispatch.green\ntype FixItemKind = FixTypeDeclaration | FixFunction | FixDataValue | FixService | FixResource | FixUnrecognized | FixNotAnItem\nfn dispatch(k: FixItemKind) -> String \{\n  match k \{\n    FixTypeDeclaration => \"type\"\n    FixFunction => \"fn\"\n    FixDataValue => \"data\"\n    FixService => \"service\"\n    FixResource => \"resource\"\n    FixUnrecognized => \"unrecognized\"\n    FixNotAnItem => \"not-an-item\"\n  }\n}\n"
 
 test fn a_dispatch_missing_one_item_kind_arm_is_refused_as_non_exhaustive() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["NonExhaustiveMatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.item_kind_dispatch_totality_witness.red_source)),
+    rendered_path: "src/kinddispatch_red.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NonExhaustiveMatch", subject: "(non-exhaustive)")]
+  )
 }
 
 test fn a_dispatch_covering_all_seven_item_kinds_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: green_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.item_kind_dispatch_totality_witness.green_source)),
+    paths: ["src/kinddispatch_green.rs"]
+  )
 }
