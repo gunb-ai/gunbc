@@ -2082,8 +2082,17 @@ fn network_install_attempt_standing_text(standing: gunbc.host.network_install_at
       concat("a closed attempt record stands for the unit: attempt ", record.attempt_id as String)
     gunbc.host.network_install_attempt.SlotUnreadable { cause: cause } =>
       concat("the attempt record for the unit cannot be read: ", cause as String)
-    gunbc.host.network_install_attempt.SlotMalformed { payload: payload } =>
-      concat("the attempt record for the unit is malformed: ", payload)
+    gunbc.host.network_install_attempt.SlotMalformed { payload: payload, asked_unit: asked_unit, found_unit: found_unit } =>
+      match found_unit {
+        std.optional.Present { value: found } =>
+          match asked_unit {
+            std.optional.Present { value: asked } =>
+              concat("the attempt record for the unit names another unit: asked ", asked as String, ", found ", found as String)
+            std.optional.Absent => concat("the attempt record for the unit is malformed: ", payload)
+          }
+        std.optional.Absent => concat("the attempt record for the unit is malformed: ", payload)
+      }
+    gunbc.host.network_install_attempt.SlotNotRead => "the attempt record was not read"
   }
 }
 
