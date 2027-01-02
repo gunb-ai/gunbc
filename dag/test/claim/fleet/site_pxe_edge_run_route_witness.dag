@@ -317,6 +317,15 @@ fn edge_leg_matches(leg: EdgeLeg, command: String) -> Bool {
   all(leg.needles, n => string_contains(s: normalized, pattern: edge_normalize(command: n)))
 }
 
+fn edge_digest_command(cmd: String) -> Bool {
+  starts_with(s: edge_normalize(command: cmd), prefix: "sha256sum ")
+}
+
+fn edge_whole_command_leg(legs: std.types.List<EdgeLeg>, cmd: String) -> std.optional.Optional<EdgeLeg> {
+  let wanted = edge_normalize(command: cmd)
+  first(filter(legs, l => edge_normalize(command: edge_words(argv: l.needles)) == wanted))
+}
+
 fn edge_tree_listing_command(cmd: String) -> Bool {
   let text = edge_normalize(command: cmd)
   string_contains(s: text, pattern: "find") && string_contains(s: text, pattern: "-depth")
@@ -379,6 +388,11 @@ fn edge_script_answer(legs: std.types.List<EdgeLeg>, listings: std.types.List<st
       edge_answered_leg(state: edge_cmp_state(state: state, path: path), observation: edge_shell_ok(stdout: ""))
     } else {
       edge_answered_leg(state: edge_cmp_state(state: state, path: path), observation: edge_shell_failed(exit_code: 1, stderr: ""))
+    }
+  } else if edge_digest_command(cmd: cmd) {
+    match edge_whole_command_leg(legs: legs, cmd: cmd) {
+      std.optional.Present { value: m } => edge_answered_leg(state: state, observation: m.answer)
+      std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["no whole-command digest answer for this command: ", cmd], "") as std.types.NonEmptyStr }
     }
   } else {
     match first(filter(legs, l => edge_leg_matches(leg: l, command: cmd))) {
