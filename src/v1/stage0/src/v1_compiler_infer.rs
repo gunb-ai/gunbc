@@ -6142,9 +6142,7 @@ pub enum DeclarationEquality {
     PlannedEquality {
         plan: Rc<crate::std_operator_realization::EqualityPlan>,
     },
-    RefusedEquality {
-        reason: Rc<EqualityAdmissionRefusal>,
-    },
+    RefusedEquality,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6163,9 +6161,7 @@ pub struct EqualityRound {
 
 pub fn declaration_equality(walk: Rc<EqualityWalk>) -> Rc<DeclarationEquality> {
     match walk.refusal.clone() {
-        Some(reason) => Rc::new(DeclarationEquality::RefusedEquality {
-            reason: reason.clone(),
-        }),
+        Some(_) => Rc::new(DeclarationEquality::RefusedEquality),
         std::option::Option::None => match equality_plan_of_walk(walk.clone()) {
             Some(plan) => Rc::new(DeclarationEquality::PlannedEquality { plan: plan.clone() }),
             std::option::Option::None => Rc::new(DeclarationEquality::TargetEquality),
@@ -6246,9 +6242,7 @@ pub fn revalidate_equality_declaration(
 ) -> Rc<AnalyzedEqualityDeclaration> {
     {
         let reusable = match *(analysis.decision) {
-            crate::v1_compiler_infer::DeclarationEquality::RefusedEquality {
-                reason: _, ..
-            } => false,
+            crate::v1_compiler_infer::DeclarationEquality::RefusedEquality => false,
             _ => analysis
                 .applications
                 .clone()
@@ -39798,9 +39792,9 @@ pub fn equality_synthesized_for(
 ) -> Rc<Vec<Rc<Node>>> {
     {
         match *(analysis.decision) {
-            crate::v1_compiler_infer::DeclarationEquality::RefusedEquality {
-                reason: _, ..
-            } => return Rc::new(vec![]),
+            crate::v1_compiler_infer::DeclarationEquality::RefusedEquality => {
+                return Rc::new(vec![])
+            }
             _ => {}
         }
         let item = analysis.item.clone();
