@@ -2,8 +2,7 @@ module gunbc.apply
 
 
 type ApplyWorkflow
-  = DashboardSrv1
-  | RunnerCapacity
+  = RunnerCapacity
   | ApprovalBrokerDark
 
 type ApplyWorkflowParse
@@ -13,8 +12,6 @@ type ApplyWorkflowParse
 fn parse_apply_workflow(value: String) -> ApplyWorkflowParse {
   if value == "runner-capacity" {
     WorkflowParsed { workflow: RunnerCapacity }
-  } else if value == "dashboard-srv1" {
-    WorkflowParsed { workflow: DashboardSrv1 }
   } else if value == "approval-broker-dark" {
     WorkflowParsed { workflow: ApprovalBrokerDark }
   } else {
@@ -63,12 +60,6 @@ fn apply_dispatch(
 ) -> std.process.ProcessExit {
   match parse_apply_workflow(value: workflow) {
     WorkflowParseRefused { reason: r } => std.process.exit_failure(reason: r)
-    WorkflowParsed { workflow: DashboardSrv1 } =>
-      if mode == "apply" {
-        gunbc.live_deploy.apply.live_deploy_apply_prod_role_wet()
-      } else {
-        std.process.exit_failure(reason: "dashboard-srv1 supports mode=apply only in this increment")
-      }
     WorkflowParsed { workflow: ApprovalBrokerDark } =>
       if mode == "apply" {
         gunbc.live_deploy.apply.approval_broker_dark_install_wet()

@@ -215,34 +215,6 @@ fn dashboard_instance_provider_executable_refusal_detail(instance: HostDashboard
   ], "")
 }
 
-fn dashboard_instance_capability_executable(
-  instance: HostDashboardInstance,
-  cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability,
-) -> std.types.FilePath? {
-  match gunbc.roadmap.roadmap_execution_contract.dispatch_host_realization(
-    environment: instance.execution_environment,
-    capability: cap,
-  ) {
-    std.optional.Present { value: realization } =>
-      std.optional.Present { value: realization.executable }
-    std.optional.Absent => none
-  }
-}
-
-fn dashboard_instance_dispatch_platform_executables(
-  instance: HostDashboardInstance,
-) -> std.types.List<std.types.FilePath> {
-  gunbc.roadmap.roadmap_execution_contract.dispatch_platform_required_capabilities()
-    |> flat_map(cap =>
-      match dashboard_instance_capability_executable(
-        instance: instance,
-        cap: cap,
-      ) {
-        std.optional.Present { value: executable } => [executable]
-        std.optional.Absent => []
-      })
-}
-
 fn dashboard_instance_ownership_marker_path(instance: HostDashboardInstance) -> std.types.FilePath {
   dashboard_ownership_marker_in(root: instance.instance_root, instance_id: instance.instance_id)
 }
@@ -252,14 +224,6 @@ fn dashboard_ownership_marker_in(root: std.types.FilePath, instance_id: std.type
     root: root,
     child: join([".gunbc-dashboard-instance-", instance_id as String], ""),
   )
-}
-
-fn dashboard_instance_checkout_branch(instance: HostDashboardInstance) -> std.types.NonEmptyStr {
-  replace(
-    s: instance.local_origin_publish_ref as String,
-    from: "refs/heads/",
-    to: "",
-  ) as std.types.NonEmptyStr
 }
 
 fn dashboard_instance_apply_workdir(instance: HostDashboardInstance) -> std.types.FilePath {
@@ -322,13 +286,6 @@ data dashboard_instance_health_schema: String = "roadmap-dashboard-instance/v1"
 data dashboard_instance_document_path: std.types.NonEmptyStr = "/instance.json"
 
 data dashboard_instance_id_member: String = "instance_id"
-
-fn dashboard_instance_health_identity_prefix(instance_id: String) -> String {
-  extdeps.languages.json.emit.serialize_json_object_prefix(members: [
-    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: dashboard_instance_health_schema)),
-    extdeps.languages.json.emit.json_kv(key: "instance_id", value: extdeps.languages.json.emit.json_string(s: instance_id)),
-  ])
-}
 
 fn dashboard_named_tmux_server(instance_id: std.types.NonEmptyStr) -> extdeps.tmux.TmuxServerScope {
   extdeps.tmux.NamedTmuxServer { socket_name: instance_id }

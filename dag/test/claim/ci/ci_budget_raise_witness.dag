@@ -11,7 +11,7 @@ fn names(r: gunbc.design_ruling.DesignRuling, want: gunbc.design_ruling.DesignRu
 
 fn fixture_budget_ref() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "test.claim.ci.ci_budget_raise_witness", decl_name: "fixture_step_budget") }
 
-fn serve_entry_budget_ref() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_workflow_steps", decl_name: "gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes") }
+fn cold_reset_budget_ref() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_bmc_cold_reset", decl_name: "mtcollins1_bmc_cold_reset_step_timeout_minutes") }
 
 fn approvals(budget: std.decl_ref.DeclarationRef, introduced: std.nat.Nat, raises: std.types.List<gunbc.ci.ci_budget_raise.BudgetRaiseGrant>) -> gunbc.ci.ci_budget_raise.StepBudgetApprovals {
   gunbc.ci.ci_budget_raise.StepBudgetApprovals { budget: budget, introduced: gunbc.ci.ci_budget_raise.BudgetIntroduction { minutes: m(n: introduced), carried_by: "a fixture step" }, raises: raises }
@@ -46,23 +46,23 @@ fn refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.BudgetAdmission, minutes
 }
 
 test fn a_grant_for_another_budget_does_not_admit() -> Bool {
-  let a = approvals(budget: fixture_budget_ref(), introduced: 35, raises: [gunbc.ci.ci_budget_raise.serve_entry_verdict_step_raised_to_45_minutes_grant])
-  refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 40), approvals: a), minutes: 40, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)
+  let a = approvals(budget: fixture_budget_ref(), introduced: 35, raises: [gunbc.ci.ci_budget_raise.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes_grant])
+  refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 40), approvals: a), minutes: 40, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes)
     && runs_at(minutes: 40, a: a, n: 35)
-    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 30), approvals: a), minutes: 30, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)
-    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 67), approvals: a), minutes: 67, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)
+    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 30), approvals: a), minutes: 30, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes)
+    && refused_naming_the_grant(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 90), approvals: a), minutes: 90, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes)
 }
 
 test fn a_grant_for_the_right_budget_covers_only_its_signed_minutes() -> Bool {
-  let a = approvals(budget: serve_entry_budget_ref(), introduced: 30, raises: [gunbc.ci.ci_budget_raise.serve_entry_verdict_step_raised_to_45_minutes_grant])
-  match gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 45), approvals: a) {
+  let a = approvals(budget: cold_reset_budget_ref(), introduced: 35, raises: [gunbc.ci.ci_budget_raise.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes_grant])
+  match gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 67), approvals: a) {
     gunbc.ci.ci_budget_raise.BudgetAdmitted { minutes: x, coverage: c } =>
-      minutes_equal(x: x, n: 45) && match c { gunbc.ci.ci_budget_raise.CoveredByGrant { grant: g } => minutes_equal(x: g.raised_to, n: 45) && names(r: g.ruling, want: gunbc.design_ruling.serve_entry_verdict_step_raised_to_45_minutes.serve_entry_verdict_step_raised_to_45_minutes)  _ => false }
+      minutes_equal(x: x, n: 67) && match c { gunbc.ci.ci_budget_raise.CoveredByGrant { grant: g } => minutes_equal(x: g.raised_to, n: 67) && names(r: g.ruling, want: gunbc.design_ruling.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes.mtcollins1_bmc_cold_reset_step_raised_to_67_minutes)  _ => false }
     _ => false
   }
-    && runs_at(minutes: 45, a: a, n: 45)
-    && match gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 67), approvals: a) { gunbc.ci.ci_budget_raise.BudgetRaiseUnapproved { minutes: _, highest_approved: h } => minutes_equal(x: h, n: 45)  _ => false }
-    && runs_at(minutes: 67, a: a, n: 45)
+    && runs_at(minutes: 67, a: a, n: 67)
+    && match gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 90), approvals: a) { gunbc.ci.ci_budget_raise.BudgetRaiseUnapproved { minutes: _, highest_approved: h } => minutes_equal(x: h, n: 67)  _ => false }
+    && runs_at(minutes: 90, a: a, n: 67)
     && by_introduction(x: gunbc.ci.ci_budget_raise.budget_admission(minutes: m(n: 30), approvals: a))
 }
 

@@ -454,35 +454,14 @@ test fn empty_spark_roster_does_not_emit_an_empty_choice_or_spark_dispatch_modes
 }
 
 test fn a_step_condition_is_the_wire_value_of_the_mode_it_selects() -> Bool {
-  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy)) == "github.event.inputs.mode == 'dashboard_deploy'"
-    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan) != gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy))
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall)) == "github.event.inputs.mode == 'microvm_controller_install'"
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.FullHostPlan) != gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall))
 }
 
 test fn srv1_root_mutation_jobs_name_the_protected_environment() -> Bool {
-  job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), mode: "dashboard_deploy")
-    && job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), mode: "approval_broker_dark_install")
+  job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), mode: "approval_broker_dark_install")
     && job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), mode: "microvm_controller_install")
     && job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job(), mode: "approval_ntfy_retire")
-}
-
-test fn dashboard_deploy_selects_live_deploy_scope_while_the_plan_modes_do() -> Bool {
-  let deploy_live = match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy)) {
-    std.optional.Absent => false
-    std.optional.Present { value: s } => match s {
-      gunbc.fleet.fleet_converge_scope.LiveDeploy => true
-      gunbc.fleet.fleet_converge_scope.FullHost => false
-      gunbc.fleet.fleet_converge_scope.LaunchEnvironment => false
-      gunbc.fleet.fleet_converge_scope.FabricExecutionCellsOnly => false
-      gunbc.fleet.fleet_converge_scope.FabricAllocationStoreOnly => false
-    gunbc.fleet.fleet_converge_scope.WorkspaceAllocationOnly => false
-    gunbc.fleet.fleet_converge_scope.WorkspaceSlotCommissioningOnly => false
-    }
-  }
-  let plans_present = all(
-    [gunbc.fleet.fleet_converge_workflow.FullHostPlan, gunbc.fleet.fleet_converge_workflow.LaunchEnvironmentPlan, gunbc.fleet.fleet_converge_workflow.AllocationStorePlan, gunbc.fleet.fleet_converge_workflow.WorkspaceCommissioningPlan],
-    m => match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: m) { std.optional.Present { value: _ } => true  std.optional.Absent => false },
-  )
-  deploy_live && plans_present
 }
 
 fn yaml_scalar_text(v: extdeps.languages.yaml.types.YamlValue) -> String {

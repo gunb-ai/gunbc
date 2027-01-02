@@ -371,8 +371,38 @@ fn instance_move_introduces_revision(action: String) -> Bool {
   action == "prepare" || action == "switch" || action == "move"
 }
 
+fn instance_move_admitted_tracking_ref(branch: std.types.NonEmptyStr) -> std.types.GitRef {
+  join(["refs/remotes/origin/", branch as String], "") as std.types.GitRef
+}
+
 fn instance_move_revision_lineage(repository_path: String, revision: String, admitted: std.types.NonEmptyStr) -> extdeps.git.inspect.MergeBaseOutcome {
-  gunbc.live_deploy.pre_swap_admission.observe_merge_base_against_admitted(repository_path: repository_path, left: revision as std.types.GitRef, admitted: admitted)
+  let probe = extdeps.git.inspect.git.Inspect.MergeBase(
+    repository_path: repository_path,
+    left: revision as std.types.GitRef,
+    right: instance_move_admitted_tracking_ref(branch: admitted),
+    expect: gunbc.output_policy.OutcomeIsData,
+  )
+  extdeps.git.inspect.merge_base_outcome(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr)
+}
+
+fn instance_move_revision_off_admitted_branch(revision: String, admitted_ref: std.types.GitRef, outcome: extdeps.git.inspect.MergeBaseOutcome) -> String? {
+  let head = std.algebra.trim(s: revision)
+  match outcome {
+    extdeps.git.inspect.MergeBaseReported { base_hex } => {
+      let base = std.algebra.trim(s: base_hex)
+      if head != "" && base == head {
+        std.optional.Absent
+      } else {
+        std.optional.Present { value: join(["the merge-base of ", head, " and ", admitted_ref as String, " is '", base, "', not the revision"], "") }
+      }
+    }
+    extdeps.git.inspect.NoCommonAncestor =>
+      std.optional.Present { value: join([head, " and ", admitted_ref as String, " share no merge base"], "") }
+    extdeps.git.inspect.MergeBaseRefused { exit_code, stderr } =>
+      std.optional.Present { value: join([
+        "the merge-base of ", head, " and ", admitted_ref as String, " refused (exit ", std.integer.int_to_decimal_string(value: exit_code), "): ", std.algebra.trim(s: stderr),
+      ], "") }
+  }
 }
 
 fn instance_move_lineage_refusal(
@@ -382,17 +412,15 @@ fn instance_move_lineage_refusal(
 ) -> InstanceMoveAdmission? {
   match lineage() {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: outcome } =>
-      match gunbc.live_deploy.pre_swap_admission.detached_head_on_admitted_branch(head: revision, admitted: row.admitted_branch, outcome: outcome) {
-        gunbc.live_deploy.pre_swap_admission.DetachedHeadOnAdmittedBranch { head: _, branch: _ } => std.optional.Absent
-        gunbc.live_deploy.pre_swap_admission.DetachedHeadNotOnAdmittedBranch { head: _, branch: _, cause } => std.optional.Present { value: MoveRevisionOffAdmittedBranch {
-          instance_id: row.instance.instance_id, revision: revision, admitted_ref: gunbc.live_deploy.pre_swap_admission.origin_tracking_ref(branch: row.admitted_branch), cause: cause,
-        } }
-        gunbc.live_deploy.pre_swap_admission.CheckoutNamedBranch { branch } => std.optional.Present { value: MoveRevisionOffAdmittedBranch {
-          instance_id: row.instance.instance_id, revision: revision, admitted_ref: gunbc.live_deploy.pre_swap_admission.origin_tracking_ref(branch: row.admitted_branch),
-          cause: concat("the lineage reading named the branch ", branch),
+    std.optional.Present { value: outcome } => {
+      let admitted_ref = instance_move_admitted_tracking_ref(branch: row.admitted_branch)
+      match instance_move_revision_off_admitted_branch(revision: revision, admitted_ref: admitted_ref, outcome: outcome) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: cause } => std.optional.Present { value: MoveRevisionOffAdmittedBranch {
+          instance_id: row.instance.instance_id, revision: revision, admitted_ref: admitted_ref, cause: cause,
         } }
       }
+    }
   }
 }
 

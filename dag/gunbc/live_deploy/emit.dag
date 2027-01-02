@@ -1288,12 +1288,6 @@ fn live_deploy_systemd_unit_for(spec: gunbc.live_deploy.spec.DeploymentSpec, rev
   std.layout.render(doc: emit_systemd_unit_doc(spec: spec, revision: revision, now_epoch: now_epoch), proto: live_deploy_protocol)
 }
 
-fn deployment_serve_route_command(endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint, enabled: Bool) -> extdeps.exec.command.ArgvCommand {
-  extdeps.sudo.elevation.sudo_elevate_command(
-    command: concat(["tailscale"], if enabled { extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: endpoint) } else { extdeps.tailscale.serve.tailscale_serve_off_argv(endpoint: endpoint) }),
-  )
-}
-
 data live_deploy_remote_mutation_service_op_realization_dissolution_trigger: std.disposition.Disposition = std.disposition.Scaffold {
   dissolves_to: std.disposition.RealizationDispatch,
   bind: std.decl_ref.DeclarationRef {

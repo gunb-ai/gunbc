@@ -35,13 +35,10 @@ type ResolvedHostEffectCell =
   | EffectivePrincipalReadOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, read: extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead }
   | SudoNopasswdExecuteProbeOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdExecuteProbeShape }
   | SudoNopasswdGrantListProbeOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape }
-  | LiveDeployApplyOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan, approval: gunbc.live_deploy.apply_warrant.RouteApproval }
   | LiveDeployRetractOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec }
   | LiveDeployApprovalBrokerDarkInstallOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, spec: gunbc.live_deploy.spec.DeploymentSpec, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease }
   | LiveDeployMicrovmControllerInstallOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, candidate: gunbc.live_deploy.candidate_identity.CandidateRelease, elevated: gunbc.host.host_effect.HostEffectTransport }
   | LiveDeployEnsureDependencyOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, dep: gunbc.live_deploy.spec.DeploymentDependencyStep }
-  | LiveDeployDispatchReadbackOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, port: Int }
-  | LiveDeployServeRouteOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint, enabled: Bool }
   | EnsureActionsRunnerReleaseOnHost { node: gunbc.fleet.fleet_intent.ComputeHost, runner_release: extdeps.github.actions_runner.ActionsRunnerRelease }
   | EnsureRunnerSlotDirectoryOnHost {
       node: gunbc.fleet.fleet_intent.ComputeHost,
@@ -120,8 +117,6 @@ fn resolve_host_os_effect_cell_after_direct_arms(n: gunbc.fleet.fleet_intent.Com
       CodexSupervisedWorkerTurnOnHost { node: n, intent: i, lease_key: k }
     gunbc.host.host_effect.HostIdentityShortHostnameRead =>
       HostnameReadOnHost { node: n }
-    gunbc.host.host_effect.LiveDeployApply { warrant: w } =>
-      LiveDeployApplyOnHost { node: n, spec: w.spec, candidate: w.candidate, plan: w.plan, approval: w.approval }
     gunbc.host.host_effect.LiveDeployRetract { spec: s } =>
       LiveDeployRetractOnHost { node: n, spec: s }
     gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: s, candidate: c } =>
@@ -130,10 +125,6 @@ fn resolve_host_os_effect_cell_after_direct_arms(n: gunbc.fleet.fleet_intent.Com
       LiveDeployMicrovmControllerInstallOnHost { node: n, candidate: c, elevated: e }
     gunbc.host.host_effect.LiveDeployEnsureDependency { dep: d } =>
       LiveDeployEnsureDependencyOnHost { node: n, dep: d }
-    gunbc.host.host_effect.LiveDeployDispatchReadback { port: p } =>
-      LiveDeployDispatchReadbackOnHost { node: n, port: p }
-    gunbc.host.host_effect.LiveDeployServeRoute { endpoint: e, enabled: route_enabled } =>
-      LiveDeployServeRouteOnHost { node: n, endpoint: e, enabled: route_enabled }
     gunbc.host.host_effect.EnsureActionsRunnerRelease { runner_release: r } =>
       EnsureActionsRunnerReleaseOnHost { node: n, runner_release: r }
     gunbc.host.host_effect.EnsureRunnerSlotDirectory { slot: s, artifact: a } =>
@@ -202,8 +193,6 @@ fn resolve_bmc_controller_effect_cell_after_direct_arms(n: gunbc.fleet.fleet_int
       IncompatibleCell { reason: "host_effect: SudoNopasswdGrantListProbe is in-band (typed sudo grant-list probe) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     gunbc.host.host_effect.HostIdentityShortHostnameRead =>
       IncompatibleCell { reason: "host_effect: HostIdentityShortHostnameRead is in-band (shell hostname -s) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
-    gunbc.host.host_effect.LiveDeployApply { warrant: _ } =>
-      IncompatibleCell { reason: "host_effect: LiveDeployApply is in-band (actuator host shell mutation) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     gunbc.host.host_effect.LiveDeployRetract { spec: _ } =>
       IncompatibleCell { reason: "host_effect: LiveDeployRetract is in-band (actuator host shell mutation) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: _, candidate: _ } =>
@@ -212,10 +201,6 @@ fn resolve_bmc_controller_effect_cell_after_direct_arms(n: gunbc.fleet.fleet_int
       IncompatibleCell { reason: "host_effect: LiveDeployMicrovmControllerInstall is in-band (actuator host shell mutation) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     gunbc.host.host_effect.LiveDeployEnsureDependency { dep: _ } =>
       IncompatibleCell { reason: "host_effect: LiveDeployEnsureDependency is in-band (actuator host shell mutation) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
-    gunbc.host.host_effect.LiveDeployDispatchReadback { port: _ } =>
-      IncompatibleCell { reason: "host_effect: LiveDeployDispatchReadback is in-band (actuator host shell readback) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
-    gunbc.host.host_effect.LiveDeployServeRoute { endpoint: _, enabled: _ } =>
-      IncompatibleCell { reason: "host_effect: LiveDeployServeRoute is in-band (actuator host shell mutation) and cannot target BmcController (out-of-band Redfish only); target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     gunbc.host.host_effect.EnsureActionsRunnerRelease { runner_release: _ } =>
       IncompatibleCell { reason: "host_effect: EnsureActionsRunnerRelease is in-band (runner lifecycle on HostOs) and cannot target BmcController; target HostOs instead. Typed mismatch via total fold, gunbc.design_argument::fail_closed." }
     gunbc.host.host_effect.EnsureRunnerSlotDirectory { slot: _, artifact: _ } =>
@@ -266,13 +251,10 @@ fn resolve_host_effect_cell(target: gunbc.host.host_effect.NodeControlPlane, eff
         gunbc.host.host_effect.BootOnceReadBackSleep => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.Srv3ReceiptEmit { lines: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.HostIdentityShortHostnameRead => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
-        gunbc.host.host_effect.LiveDeployApply { warrant: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.LiveDeployRetract { spec: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: _, candidate: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.LiveDeployMicrovmControllerInstall { candidate: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.LiveDeployEnsureDependency { dep: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
-        gunbc.host.host_effect.LiveDeployDispatchReadback { port: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
-        gunbc.host.host_effect.LiveDeployServeRoute { endpoint: _, enabled: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.DeployAccessPreflight {} => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.EnsureActionsRunnerRelease { runner_release: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
         gunbc.host.host_effect.EnsureRunnerSlotDirectory { slot: _, artifact: _ } => IncompatibleCell { reason: "host_effect: RunnerLocalHost admits only ProbeToolchainHomeInterference; fleet-addressed effects require HostOs or BmcController." }
@@ -304,8 +286,6 @@ fn resolve_host_effect_cell(target: gunbc.host.host_effect.NodeControlPlane, eff
           BmcwebSessionLoginOnHost { node: n, request_body_file: f }
         gunbc.host.host_effect.Srv3BmcwebTokenExtract =>
           BmcwebTokenExtractOnHost { node: n }
-        gunbc.host.host_effect.LiveDeployApply { warrant: w } =>
-          LiveDeployApplyOnHost { node: n, spec: w.spec, candidate: w.candidate, plan: w.plan, approval: w.approval }
         gunbc.host.host_effect.LiveDeployRetract { spec: s } =>
           LiveDeployRetractOnHost { node: n, spec: s }
         gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: s, candidate: c } =>
@@ -314,10 +294,6 @@ fn resolve_host_effect_cell(target: gunbc.host.host_effect.NodeControlPlane, eff
           LiveDeployMicrovmControllerInstallOnHost { node: n, candidate: c, elevated: e }
         gunbc.host.host_effect.LiveDeployEnsureDependency { dep: d } =>
           LiveDeployEnsureDependencyOnHost { node: n, dep: d }
-        gunbc.host.host_effect.LiveDeployDispatchReadback { port: p } =>
-          LiveDeployDispatchReadbackOnHost { node: n, port: p }
-        gunbc.host.host_effect.LiveDeployServeRoute { endpoint: e, enabled: route_enabled } =>
-          LiveDeployServeRouteOnHost { node: n, endpoint: e, enabled: route_enabled }
         gunbc.host.host_effect.ProbeToolchainHomeInterference {} =>
           IncompatibleCell { reason: "host_effect: ProbeToolchainHomeInterference is runner-local and cannot name a fleet HostOs; target RunnerLocalHost instead." }
         gunbc.host.host_effect.RedfishAction { action: _ } => resolve_host_os_effect_cell_after_direct_arms(n: n, effect: effect)
@@ -370,13 +346,10 @@ fn resolve_host_effect_cell(target: gunbc.host.host_effect.NodeControlPlane, eff
         gunbc.host.host_effect.BootOnceReadBackSleep => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.Srv3ReceiptEmit { lines: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.HostIdentityShortHostnameRead => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
-        gunbc.host.host_effect.LiveDeployApply { warrant: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.LiveDeployRetract { spec: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: _, candidate: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.LiveDeployMicrovmControllerInstall { candidate: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.LiveDeployEnsureDependency { dep: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
-        gunbc.host.host_effect.LiveDeployDispatchReadback { port: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
-        gunbc.host.host_effect.LiveDeployServeRoute { endpoint: _, enabled: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.DeployAccessPreflight {} => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.EnsureActionsRunnerRelease { runner_release: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
         gunbc.host.host_effect.EnsureRunnerSlotDirectory { slot: _, artifact: _ } => resolve_bmc_controller_effect_cell_after_direct_arms(n: n, effect: effect)
@@ -1176,13 +1149,10 @@ fn realize_provision_codex_runtime(
     gunbc.host.host_effect.BootOnceReadBackSleep => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.Srv3ReceiptEmit { lines: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.HostIdentityShortHostnameRead => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
-    gunbc.host.host_effect.LiveDeployApply { warrant: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployRetract { spec: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: _, candidate: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployMicrovmControllerInstall { candidate: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployEnsureDependency { dep: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
-    gunbc.host.host_effect.LiveDeployDispatchReadback { port: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
-    gunbc.host.host_effect.LiveDeployServeRoute { endpoint: _, enabled: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.DeployAccessPreflight {} => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.EnsureActionsRunnerRelease { runner_release: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.EnsureRunnerSlotDirectory { slot: _, artifact: _ } => realize_provision_codex_runtime_wrong_effect(effect_intent: effect_intent)
@@ -2618,13 +2588,10 @@ fn realize_provision_build_cache(
     gunbc.host.host_effect.BootOnceReadBackSleep => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.Srv3ReceiptEmit { lines: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.HostIdentityShortHostnameRead => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
-    gunbc.host.host_effect.LiveDeployApply { warrant: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployRetract { spec: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: _, candidate: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployMicrovmControllerInstall { candidate: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.LiveDeployEnsureDependency { dep: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
-    gunbc.host.host_effect.LiveDeployDispatchReadback { port: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
-    gunbc.host.host_effect.LiveDeployServeRoute { endpoint: _, enabled: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.DeployAccessPreflight {} => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.EnsureActionsRunnerRelease { runner_release: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
     gunbc.host.host_effect.EnsureRunnerSlotDirectory { slot: _, artifact: _ } => realize_provision_build_cache_wrong_effect(effect_intent: effect_intent)
@@ -3674,27 +3641,6 @@ fn realize_nbd_proxy_session_on_host(
   }
 }
 
-
-fn live_deploy_apply_candidate_locus_refusal(transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
-  match transport {
-    gunbc.host.host_effect.LocalShell => none
-    gunbc.host.host_effect.SshShell { ssh_host: h } =>
-      Present { value: join([
-        "live_deploy apply refused over ssh host=", h,
-        ": the candidate release was observed in the LOCAL deploying checkout, and no modeled source transfer proves the remote tree is that candidate. ",
-        "Emitting the local revision into the remote unit would publish a release identity the process may not be running.",
-      ], "") }
-    gunbc.host.host_effect.FleetSsh { target: t, context: _, kind: _ } =>
-      Present { value: join([
-        "live_deploy apply refused over fleet ssh endpoint=", extdeps.ssh.known_hosts.known_hosts_host_field(address: t.address) as String,
-        ": the candidate release was observed in the LOCAL deploying checkout, and no modeled source transfer proves the remote tree is that candidate. ",
-        "Emitting the local revision into the remote unit would publish a release identity the process may not be running.",
-      ], "") }
-    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
-      Present { value: "live_deploy apply refused over EmitArtifactThenThinRun: the candidate release was observed in the local deploying checkout and no modeled source transfer proves the executing tree is that candidate." }
-  }
-}
-
 fn slot_census_from_process_outcome(host: product.host_identity.HostIdentity, outcome: extdeps.shell.exec.ProcessOutcome) -> gunbc.runner.runner_slot_population_census.SlotCensus {
   match outcome {
     extdeps.shell.exec.ProcessOutputPresent { text: t } =>
@@ -4188,111 +4134,6 @@ fn live_deploy_preamble_verdict(
   }
 }
 
-fn realize_live_deploy_apply_on_host(
-  spec: gunbc.live_deploy.spec.DeploymentSpec,
-  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
-  plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan,
-  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
-  transport: gunbc.host.host_effect.HostEffectTransport,
-  intent: gunbc.host.host_effect.HostEffectIntent,
-  access: gunbc.ci.ci_deploy_access.DeployAccess,
-) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  live_deploy_apply_orchestrate(
-    locus_refusal: live_deploy_apply_candidate_locus_refusal(transport: transport),
-    prepare: fn() { live_deploy_apply_prepared_on_host(spec: spec, plan: plan, approval: approval, transport: transport, intent: intent, access: access) },
-    principal: spec.names.publication_principal,
-    preamble: fn(principal, provisioning) {
-      match provisioning {
-        ProvisionHostUnderApproval => live_deploy_apply_preamble_on_host(access: access, principal: principal)
-        ReadBackHostProvisioning => live_deploy_apply_preamble_read_back_on_host(access: access, principal: principal)
-      }
-    },
-    host: spec.target.host.identity,
-    intent: intent,
-  )
-}
-
-fn live_deploy_apply_preamble_read_back_on_host(access: gunbc.ci.ci_deploy_access.DeployAccess, principal: std.types.NonEmptyStr) -> LiveDeployPreambleVerdict {
-  let grant_legs = std.algebra.list_map(
-    xs: access.privileged_commands,
-    f: pc => PreambleEffect { step: GrantAdmission, effect: gunbc.ci.ci_deploy_access.deploy_access_sudo_probe_effect(cmd: pc) },
-  )
-  let legs = std.algebra.list_append(left: grant_legs, right: [PreambleArgv { step: PrincipalCheck, command: extdeps.tools.id.id_uid_of_command(user: principal) }])
-  let run = live_deploy_preamble_run_legs(legs: legs, access: access)
-  let state = match run { LiveDeployPreambleRun { state: st, observations: _ } => st }
-  live_deploy_preamble_verdict(
-    state: state,
-    cleanup_failure: Absent,
-    scratch: "",
-    principal: gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: access.principal) as String,
-  )
-}
-
-fn deploy_apply_plan_host_cli_requirements_observed(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
-  match plan {
-    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r }
-    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
-      gunbc.live_deploy.apply_legs.deploy_apply_plan_after_host_cli_requirements(
-        plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs },
-        absence: gunbc.host.host_cli_dependency.first_absent_host_cli_dependency(tools: gunbc.live_deploy.apply_legs.deploy_apply_host_cli_requirements(legs: legs)),
-      )
-  }
-}
-
-fn live_deploy_apply_prepared_on_host(
-  spec: gunbc.live_deploy.spec.DeploymentSpec,
-  plan: gunbc.live_deploy.member_identity.ReleaseEffectPlan,
-  approval: gunbc.live_deploy.apply_warrant.RouteApproval,
-  transport: gunbc.host.host_effect.HostEffectTransport,
-  intent: gunbc.host.host_effect.HostEffectIntent,
-  access: gunbc.ci.ci_deploy_access.DeployAccess,
-) -> DeployApplyPrepared {
-  let source_root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
-  let selected = deploy_apply_selected_plan(
-    spec: spec,
-    approval: approval,
-    plan: deploy_apply_plan_host_cli_requirements_observed(plan: gunbc.live_deploy.apply_legs.deploy_apply_plan_legs(
-      spec: spec,
-      plan: plan,
-      source_root: source_root,
-      oidc_now: gunbc.auth.tracker_web_oauth_client.tracker_web_oidc_deploy_now_epoch(),
-    )),
-  )
-  DeployApplyPrepared {
-    plan: selected.plan,
-    provisioning: selected.provisioning,
-    ports: deploy_apply_ports_on_host(spec: spec, principal: access.principal, source_root: source_root, transport: transport, intent: intent),
-  }
-}
-
-fn deploy_apply_spec_risk_class(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.deployment_risk.DeploymentRiskClass {
-  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: spec.instance_id as String) {
-    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: i } => gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_risk_class(instance: i)
-    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => gunbc.deployment_risk.ProdRisk
-  }
-}
-
-type DeployApplyProvisioning
-  = ProvisionHostUnderApproval
-  | ReadBackHostProvisioning
-
-type DeployApplySelectedPlan {
-  plan: gunbc.live_deploy.apply_legs.DeployApplyPlan
-  provisioning: DeployApplyProvisioning
-}
-
-fn deploy_apply_selected_plan(spec: gunbc.live_deploy.spec.DeploymentSpec, approval: gunbc.live_deploy.apply_warrant.RouteApproval, plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> DeployApplySelectedPlan {
-  match plan {
-    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => DeployApplySelectedPlan { plan: gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r }, provisioning: ProvisionHostUnderApproval }
-    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
-      match gunbc.live_deploy.apply_legs.deploy_apply_leg_selection(instance_id: spec.instance_id, legs: legs, risk: deploy_apply_spec_risk_class(spec: spec), approval: approval) {
-        gunbc.live_deploy.apply_legs.ApplyWithoutWitness { legs: read_back } => DeployApplySelectedPlan { plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: read_back }, provisioning: ReadBackHostProvisioning }
-        gunbc.live_deploy.apply_legs.ApplyUnderApproval { legs: full, effect: _ } => DeployApplySelectedPlan { plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: full }, provisioning: ProvisionHostUnderApproval }
-        gunbc.live_deploy.apply_legs.ApplyRefusedWithoutApproval { reason: why } => DeployApplySelectedPlan { plan: gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: "route-approval", reason: why }, provisioning: ProvisionHostUnderApproval }
-      }
-  }
-}
-
 fn live_deploy_retract_candidate_locus_refusal(transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   match transport {
     gunbc.host.host_effect.LocalShell => none
@@ -4594,27 +4435,6 @@ type DeployApplyPorts {
   object_source: fn() -> extdeps.git.partial_clone.ObjectSourceServeAdmission
 }
 
-type DeployApplyPrepared {
-  plan: gunbc.live_deploy.apply_legs.DeployApplyPlan
-  provisioning: DeployApplyProvisioning
-  ports: DeployApplyPorts
-}
-
-fn deploy_apply_ports_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, principal: gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipal, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport, intent: gunbc.host.host_effect.HostEffectIntent) -> DeployApplyPorts {
-  DeployApplyPorts {
-    command: fn(c) { run_argv_over_host_effect_transport(command: c, transport: transport) },
-    provisioned: fn(f) { live_deploy_apply_provisioned_fact_on_host(fact: f, transport: transport) },
-    stdin: fn(c, p) { run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: p, transport: transport) },
-    ensure_directory: fn(t) { live_deploy_apply_ensure_directory_on_host(target: t, transport: transport) },
-    state_directories: fn(r) { live_deploy_apply_state_directories_on_host(spec: spec, revision: r, principal: principal, source_root: source_root, transport: transport) },
-    root_helper_snapshot: fn(locus, spine, r, action) { live_deploy_apply_root_helper_snapshot_on_host(locus: locus, spine: spine, revision: r, action: action, source_root: source_root, executables_root: extdeps.rust.cargo.cargo_default_release_dir(build_root: source_root), transport: transport) },
-    broker_tree: fn(r) { live_deploy_apply_broker_tree_on_host(spec: spec, revision: r, source_root: source_root, transport: transport) },
-    dependency: fn(d) { live_deploy_apply_dependency_on_host(dep: d, transport: transport, intent: intent) },
-    retract: deploy_retract_ports_on_host(transport: transport),
-    object_source: fn() { extdeps.git.partial_clone.observe_object_source_serve(source: source_root) },
-  }
-}
-
 fn live_deploy_apply_provisioned_fact_on_host(fact: gunbc.live_deploy.provisioned_host_fact.ProvisionedHostFact, transport: gunbc.host.host_effect.HostEffectTransport) -> gunbc.live_deploy.provisioned_host_fact.ProvisionedFactReading {
   match gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_without_read(fact: fact) {
     Present { value: r } => r
@@ -4703,13 +4523,6 @@ fn live_deploy_apply_ensure_directory_on_host(target: gunbc.owned_directory.Owne
 type DeployApplyRun
   = ApplyRunOk { legs_run: Int, reports: std.types.List<String> }
   | ApplyRunFailed { step: String, reason: String, legs_run: Int }
-
-fn live_deploy_apply_state_directories_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, principal: gunbc.fleet.fleet_posix_accounts.GroundedPosixPrincipal, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
-  match dark_state_directories_install(i: DarkInstallInputs { spec: spec, revision: revision, principal: principal, source_root: source_root, transport: transport }) {
-    DarkOk => Absent
-    DarkFailed { step: s, reason: r } => Present { value: join(["broker state directories refused at step ", dark_install_step_name(step: s), ": ", r], "") }
-  }
-}
 
 fn live_deploy_apply_root_helper_snapshot_on_host(locus: gunbc.live_deploy.release_locus.HelperLocus, spine: std.types.List<String>, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, action: gunbc.live_deploy.apply_legs.HelperSnapshotAction, source_root: String, executables_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   let tree: gunbc.live_deploy.release_locus.ReleaseLocus = gunbc.live_deploy.release_locus.helper_release_locus_record(locus: locus, spine: spine, revision: revision)
@@ -4811,21 +4624,6 @@ fn deploy_apply_retract_leg_failure(leg: gunbc.live_deploy.retract_legs.DeployRe
   match live_deploy_retract_run_legs(legs: [leg], ports: ports) {
     RetractRunOk { legs_run: _, calls: _ } => Absent
     RetractRunFailed { step: s, reason: r, legs_run: _, calls: _ } => Present { value: join(["retract leg ", s, ": ", r], "") }
-  }
-}
-
-fn live_deploy_apply_broker_tree_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
-  let base_root: String = spec.approval_broker.repo_root as String
-  match approval_broker_tree_install(
-    owner: spec.service.service_user,
-    locus: gunbc.live_deploy.release_locus.release_locus_record(base_root: base_root, revision: revision),
-    source_root: source_root,
-    executables: gunbc.live_deploy.release_locus.approval_broker_release_locus_executables,
-    permitted_extras: approval_broker_sibling_writer_footprint(),
-    transport: one_transport_route(transport: transport),
-  ) {
-    TreeInstallConverged { installed_digest: _, files_installed: _ } => Absent
-    TreeInstallRefused { step: ts, reason: r } => Present { value: join(["broker tree refused at tree step ", tree_install_step_name(step: ts), ": ", r], "") }
   }
 }
 
@@ -4984,59 +4782,6 @@ fn deploy_apply_run_legs_from(legs: std.types.List<gunbc.live_deploy.apply_legs.
 
 fn deploy_apply_run_legs(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, ports: DeployApplyPorts) -> DeployApplyRun {
   deploy_apply_run_legs_from(legs: legs, ports: ports, done: 0, reports: [])
-}
-
-fn live_deploy_apply_verdict(
-  run: DeployApplyRun,
-  host: std.types.NonEmptyStr,
-  intent: gunbc.host.host_effect.HostEffectIntent,
-) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  match run {
-    ApplyRunFailed { step: s, reason: r, legs_run: n } =>
-      std.realization_reconcile.NotConverged {
-        reason: join(["live_deploy apply refused at step ", s, " after ", to_string(n), " completed legs: ", r], ""),
-        applied: intent,
-      }
-    ApplyRunOk { legs_run: _, reports: rs } =>
-      std.realization_reconcile.Converged {
-        evidence: gunbc.host.host_effect.ShellEffectApplied {
-          exit_code: 0,
-          stdout: join(concat(std.algebra.list_map(xs: rs, f: l => join([l, "\n"], "")), [live_deploy_receipt_line(host: host, fold: "apply")]), ""),
-          stderr: "",
-        },
-        applied: intent,
-      }
-  }
-}
-
-fn live_deploy_apply_orchestrate(
-  locus_refusal: std.optional.Optional<String>,
-  prepare: fn() -> DeployApplyPrepared,
-  principal: std.types.NonEmptyStr,
-  preamble: fn(std.types.NonEmptyStr, DeployApplyProvisioning) -> LiveDeployPreambleVerdict,
-  host: std.types.NonEmptyStr,
-  intent: gunbc.host.host_effect.HostEffectIntent,
-) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  match locus_refusal {
-    Present { value: why } => std.realization_reconcile.NotConverged { reason: why, applied: intent }
-    Absent => {
-      let prepared = prepare()
-      match prepared.plan {
-        gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } =>
-          std.realization_reconcile.NotConverged { reason: join(["live_deploy apply refused at step ", s, ": ", r], ""), applied: intent }
-        gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
-          match preamble(principal, prepared.provisioning) {
-            PreambleRefused { step: ps, reason: pr, legs_consumed: _ } =>
-              std.realization_reconcile.NotConverged {
-                reason: join(["live_deploy apply refused at preamble step ", live_deploy_preamble_step_name(step: ps), ": ", pr], ""),
-                applied: intent,
-              }
-            PreambleConverged { principal: _, dropin: _, legs_consumed: _ } =>
-              live_deploy_apply_verdict(run: deploy_apply_run_legs(legs: legs, ports: prepared.ports), host: host, intent: intent)
-          }
-      }
-    }
-  }
 }
 
 type ApprovalBrokerTreeInstallVerdict
@@ -6997,110 +6742,6 @@ fn installed_stderr(installed: RunArgvTransportOutcome) -> String {
   }
 }
 
-fn realize_live_deploy_serve_route_on_host(
-  endpoint: extdeps.tailscale.serve.TailscaleServeEndpoint,
-  enabled: Bool,
-  transport: gunbc.host.host_effect.HostEffectTransport,
-  intent: gunbc.host.host_effect.HostEffectIntent,
-) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  let command = gunbc.live_deploy.emit.deployment_serve_route_command(endpoint: endpoint, enabled: enabled)
-  match run_argv_over_host_effect_transport(command: command, transport: transport) {
-    RunArgvTransportObserved { observed } =>
-      reconcile_shell_exec_observed(observed: observed, intent: intent)
-    RunArgvTransportRefused { reason } =>
-      std.realization_reconcile.NotConverged { reason: reason, applied: intent }
-  }
-}
-
-fn live_deploy_dispatch_readback_verdict(
-  intent: gunbc.host.host_effect.HostEffectIntent,
-  url: String,
-  success: Bool,
-  body: String,
-) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  if !success {
-    std.realization_reconcile.NotConverged { reason: concat("roadmap-site-readback: curl failed url=", url), applied: intent }
-  } else {
-    if !extdeps.languages.json.parse.json_text_parseable(s: body) {
-      std.realization_reconcile.NotConverged { reason: "roadmap-site-readback: dispatch json parse failed", applied: intent }
-    } else {
-      std.realization_reconcile.Converged { evidence: gunbc.host.host_effect.ShellEffectApplied { exit_code: 0, stdout: body, stderr: "" }, applied: intent }
-    }
-  }
-}
-
-fn live_deploy_dispatch_readback_url(port: Int) -> String {
-  concat(concat("http://127.0.0.1:", to_string(port)), gunbc.roadmap.roadmap_site_surface_render.roadmap_site_dispatch_url_path as String)
-}
-
-fn live_deploy_dispatch_readback_argv(port: Int) -> std.types.List<String> {
-  extdeps.http.client.http_client_get_argv(
-    url: live_deploy_dispatch_readback_url(port: port) as std.types.NonEmptyStr,
-    max_time: extdeps.tools.curl.curl_localhost_max_time,
-  )
-}
-
-fn realize_live_deploy_dispatch_readback_on_host(
-  port: Int,
-  transport: gunbc.host.host_effect.HostEffectTransport,
-  intent: gunbc.host.host_effect.HostEffectIntent,
-) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  let url = live_deploy_dispatch_readback_url(port: port)
-  match transport {
-    gunbc.host.host_effect.LocalShell => {
-      let got = extdeps.http.client.http.Client.GetWithin(
-        url: url as std.types.NonEmptyStr,
-        max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: extdeps.tools.curl.curl_localhost_max_time),
-      )
-      live_deploy_dispatch_readback_verdict(
-        intent: intent,
-        url: url,
-        success: got.success,
-        body: got.body,
-      )
-    }
-    gunbc.host.host_effect.SshShell { ssh_host: h } =>
-      match gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: h, argv: live_deploy_dispatch_readback_argv(port: port)) {
-        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
-          live_deploy_dispatch_readback_verdict(
-            intent: intent,
-            url: url,
-            success: r.success,
-            body: r.stdout,
-              )
-          gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => std.realization_reconcile.NotConverged {
-            reason: host_effect_typed_argv_overran_reason(leg_hint: "live-deploy digest readback (ssh)", deadline: d),
-            applied: intent,
-        }
-        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => std.realization_reconcile.NotConverged { reason: why, applied: intent }
-      }
-    gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: kind} =>
-      match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(
-        target: t,
-        context: c,
-        kind: kind,
-        argv: live_deploy_dispatch_readback_argv(port: port),
-      ) {
-        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
-          live_deploy_dispatch_readback_verdict(
-            intent: intent,
-            url: url,
-            success: r.success,
-            body: r.stdout,
-              )
-          gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => std.realization_reconcile.NotConverged {
-            reason: host_effect_typed_argv_overran_reason(leg_hint: "live-deploy digest readback (fleet)", deadline: d),
-            applied: intent,
-        }
-        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => std.realization_reconcile.NotConverged { reason: why, applied: intent }
-      }
-    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } => std.realization_reconcile.NotConverged {
-      reason: "host_effect_apply: LiveDeployDispatchReadback cannot use EmitArtifactThenThinRun transport; typed mismatch.",
-      applied: intent,
-    }
-  }
-}
-
 data ungated_live_deploy_emission_refusal: String = "host_effect_apply: a live-deploy apply, retract or approval-broker dark install is emitted from the applying DeployAccess, which only host_effect_apply_gated carries; the ungated dispatcher refuses rather than naming one"
 
 fn host_effect_apply(target: gunbc.host.host_effect.NodeControlPlane, effect: gunbc.host.host_effect.HostEffect, evidence: std.effects.IdempotencyEvidence, transport: gunbc.host.host_effect.HostEffectTransport) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
@@ -7147,8 +6788,6 @@ fn host_effect_apply(target: gunbc.host.host_effect.NodeControlPlane, effect: gu
       realize_sudo_nopasswd_execute_probe_on_host(probe: p, transport: transport, intent: intent)
     SudoNopasswdGrantListProbeOnHost { node: _, probe: p } =>
       realize_sudo_nopasswd_grant_list_probe_on_host(probe: p, transport: transport, intent: intent)
-    LiveDeployApplyOnHost { node: _, spec: _, candidate: _, plan: _, approval: _ } =>
-      std.realization_reconcile.NotConverged { reason: ungated_live_deploy_emission_refusal, applied: intent }
     LiveDeployRetractOnHost { node: _, spec: _ } =>
       std.realization_reconcile.NotConverged { reason: ungated_live_deploy_emission_refusal, applied: intent }
     LiveDeployApprovalBrokerDarkInstallOnHost { node: _, spec: _, candidate: _ } =>
@@ -7157,10 +6796,6 @@ fn host_effect_apply(target: gunbc.host.host_effect.NodeControlPlane, effect: gu
       realize_microvm_controller_install_on_host(candidate: c, transport: HostEffectElevationRoute { unelevated: transport, elevated: e }, intent: intent)
     LiveDeployEnsureDependencyOnHost { node: _, dep: d } =>
       realize_live_deploy_ensure_dependency_on_host(dep: d, transport: transport, intent: intent)
-    LiveDeployDispatchReadbackOnHost { node: _, port: p } =>
-      realize_live_deploy_dispatch_readback_on_host(port: p, transport: transport, intent: intent)
-    LiveDeployServeRouteOnHost { node: _, endpoint: e, enabled: route_enabled } =>
-      realize_live_deploy_serve_route_on_host(endpoint: e, enabled: route_enabled, transport: transport, intent: intent)
     EnsureActionsRunnerReleaseOnHost { node: _, runner_release: _ } =>
       gunbc.runner.runner_lifecycle_realize.runner_lifecycle_realize_ensure_actions_runner_release(intent: intent)
     EnsureRunnerSlotDirectoryOnHost { node: _, slot: _, artifact: _ } =>
@@ -7300,7 +6935,6 @@ fn deploy_access_check_observed(access: gunbc.ci.ci_deploy_access.DeployAccess) 
 
 fn live_deploy_pre_mutation_access(effect: gunbc.host.host_effect.HostEffect, access: gunbc.ci.ci_deploy_access.DeployAccess) -> gunbc.ci.ci_deploy_access.DeployAccess {
   match effect {
-    gunbc.host.host_effect.LiveDeployApply { warrant: _ } => gunbc.ci.ci_deploy_access.deploy_access_sudoers_install_scope(access: access)
     gunbc.host.host_effect.LiveDeployRetract { spec: _ } => gunbc.ci.ci_deploy_access.deploy_access_sudoers_install_scope(access: access)
     gunbc.host.host_effect.RedfishAction { action: _ } => access
     gunbc.host.host_effect.ConvergePlan { policy: _ } => access
@@ -7325,8 +6959,6 @@ fn live_deploy_pre_mutation_access(effect: gunbc.host.host_effect.HostEffect, ac
     gunbc.host.host_effect.LiveDeployApprovalBrokerDarkInstall { spec: _, candidate: _ } => access
     gunbc.host.host_effect.LiveDeployMicrovmControllerInstall { candidate: _ } => access
     gunbc.host.host_effect.LiveDeployEnsureDependency { dep: _ } => access
-    gunbc.host.host_effect.LiveDeployDispatchReadback { port: _ } => access
-    gunbc.host.host_effect.LiveDeployServeRoute { endpoint: _, enabled: _ } => access
     gunbc.host.host_effect.DeployAccessPreflight {} => access
     gunbc.host.host_effect.EnsureActionsRunnerRelease { runner_release: _ } => access
     gunbc.host.host_effect.EnsureRunnerSlotDirectory { slot: _, artifact: _ } => access
@@ -7395,8 +7027,6 @@ fn host_effect_apply_gated(
           realize_sudo_nopasswd_execute_probe_on_host(probe: p, transport: transport, intent: intent)
         SudoNopasswdGrantListProbeOnHost { node: _, probe: p } =>
           realize_sudo_nopasswd_grant_list_probe_on_host(probe: p, transport: transport, intent: intent)
-        LiveDeployApplyOnHost { node: _, spec: s, candidate: c, plan: p, approval: a } =>
-          realize_live_deploy_apply_on_host(spec: s, candidate: c, plan: p, approval: a, transport: transport, intent: intent, access: access)
         LiveDeployRetractOnHost { node: _, spec: s } =>
           realize_live_deploy_retract_on_host(spec: s, transport: transport, intent: intent, access: access)
         LiveDeployApprovalBrokerDarkInstallOnHost { node: _, spec: s, candidate: c } =>
@@ -7405,10 +7035,6 @@ fn host_effect_apply_gated(
           realize_microvm_controller_install_on_host(candidate: c, transport: HostEffectElevationRoute { unelevated: transport, elevated: e }, intent: intent)
         LiveDeployEnsureDependencyOnHost { node: _, dep: d } =>
           realize_live_deploy_ensure_dependency_on_host(dep: d, transport: transport, intent: intent)
-        LiveDeployDispatchReadbackOnHost { node: _, port: p } =>
-          realize_live_deploy_dispatch_readback_on_host(port: p, transport: transport, intent: intent)
-        LiveDeployServeRouteOnHost { node: _, endpoint: e, enabled: route_enabled } =>
-          realize_live_deploy_serve_route_on_host(endpoint: e, enabled: route_enabled, transport: transport, intent: intent)
         EnsureActionsRunnerReleaseOnHost { node: _, runner_release: _ } =>
           gunbc.runner.runner_lifecycle_realize.runner_lifecycle_realize_ensure_actions_runner_release(intent: intent)
         EnsureRunnerSlotDirectoryOnHost { node: _, slot: _, artifact: _ } =>
@@ -7484,13 +7110,10 @@ fn host_effect_drive_directive(r: std.realization_reconcile.Reconciliation<gunbc
             EffectivePrincipalReadOnHost { node: _, read: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             SudoNopasswdExecuteProbeOnHost { node: _, probe: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             SudoNopasswdGrantListProbeOnHost { node: _, probe: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
-            LiveDeployApplyOnHost { node: _, spec: _, candidate: _, plan: _, approval: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             LiveDeployRetractOnHost { node: _, spec: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             LiveDeployApprovalBrokerDarkInstallOnHost { node: _, spec: _, candidate: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             LiveDeployMicrovmControllerInstallOnHost { node: _, candidate: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             LiveDeployEnsureDependencyOnHost { node: _, dep: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
-            LiveDeployDispatchReadbackOnHost { node: _, port: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
-            LiveDeployServeRouteOnHost { node: _, endpoint: _, enabled: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             EnsureActionsRunnerReleaseOnHost { node: _, runner_release: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             EnsureRunnerSlotDirectoryOnHost { node: _, slot: _, artifact: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))
             EnsureRunnerSystemdTemplateOnHost { node: _, host_label: _ } => not_converged_directive(drive: gunbc.host.host_effect.host_effect_drive(intent: intent))

@@ -46,24 +46,24 @@ test fn a_wire_outside_the_family_is_refused_and_every_member_round_trips() -> B
 }
 
 test fn the_request_asks_for_exactly_the_scopes_the_census_root_grants() -> Bool {
-  fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1").scopes == gunbc.auth.privileged_effect_registry.srv1_root_mutation_approval_root.approved_scopes
+  fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1").scopes == gunbc.auth.privileged_effect_registry.srv1_root_mutation_approval_root.approved_scopes
     && gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approved_scopes == gunbc.auth.privileged_effect_registry.srv1_root_mutation_approval_root.approved_scopes
     && (gunbc.auth.privileged_effect_registry.srv1_root_mutation_approval_row.site.module_path as String) == "gunbc.fleet.srv1_root_mutation_approval_run"
     && (gunbc.auth.privileged_effect_registry.srv1_root_mutation_approval_row.site.decl_name as String) == "srv1_root_mutation_after_gate"
 }
 
 test fn each_job_attempt_files_its_own_escalation() -> Bool {
-  let a = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1").escalation_id
-  let b = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "2").escalation_id
-  let c = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1").escalation_id
-  a != b && a != c && b != c && std.algebra.string_contains(s: a as String, pattern: gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_job_id(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy))
+  let a = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1").escalation_id
+  let b = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "2").escalation_id
+  let c = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall, attempt: "1").escalation_id
+  a != b && a != c && b != c && std.algebra.string_contains(s: a as String, pattern: gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_job_id(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall))
 }
 
 test fn an_approval_admits_its_own_job_and_not_another() -> Bool {
-  let deploy = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1")
-  let install = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1")
-  let approved = gunbc.auth.approval_request_client.PollApproved { revision: gunbc.auth.approval_decision_store.request_revision_of(request: deploy), decided_by: "fixture-operator", decided_at: "2026-10-26T12:00:00Z", execute_by: "2026-10-26T12:30:00Z" }
-  (match gunbc.auth.approval_gate.approval_gate_from_poll(poll: approved, request: deploy, observed_at: "2026-10-26T12:01:00Z") {
+  let job = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1")
+  let install = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall, attempt: "1")
+  let approved = gunbc.auth.approval_request_client.PollApproved { revision: gunbc.auth.approval_decision_store.request_revision_of(request: job), decided_by: "fixture-operator", decided_at: "2026-10-26T12:00:00Z", execute_by: "2026-10-26T12:30:00Z" }
+  (match gunbc.auth.approval_gate.approval_gate_from_poll(poll: approved, request: job, observed_at: "2026-10-26T12:01:00Z") {
     gunbc.auth.approval_gate.GateAdmitted { authorization: _ } => true
     gunbc.auth.approval_gate.GateRefused { cause: _ } => false
   })
@@ -74,13 +74,13 @@ test fn an_approval_admits_its_own_job_and_not_another() -> Bool {
 }
 
 test fn a_refused_gate_fails_the_step_before_any_root_step() -> Bool {
-  let deploy = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1")
+  let job = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1")
   let denied = gunbc.auth.approval_gate.approval_gate_from_poll(
-    poll: gunbc.auth.approval_request_client.PollDenied { revision: gunbc.auth.approval_decision_store.request_revision_of(request: deploy), decided_by: "fixture-operator", decided_at: "2026-10-26T12:00:00Z", reason: "not now" },
-    request: deploy, observed_at: "2026-10-26T12:01:00Z",
+    poll: gunbc.auth.approval_request_client.PollDenied { revision: gunbc.auth.approval_decision_store.request_revision_of(request: job), decided_by: "fixture-operator", decided_at: "2026-10-26T12:00:00Z", reason: "not now" },
+    request: job, observed_at: "2026-10-26T12:01:00Z",
   )
-  let expired = gunbc.auth.approval_gate.approval_gate_from_poll(poll: gunbc.auth.approval_request_client.PollExpired, request: deploy, observed_at: "2026-10-26T12:01:00Z")
-  all([denied, expired], g => match gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_after_gate(gate: g, request: deploy, receipt_path: "fixture-unwritten-receipt.txt") {
+  let expired = gunbc.auth.approval_gate.approval_gate_from_poll(poll: gunbc.auth.approval_request_client.PollExpired, request: job, observed_at: "2026-10-26T12:01:00Z")
+  all([denied, expired], g => match gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_after_gate(gate: g, request: job, receipt_path: "fixture-unwritten-receipt.txt") {
     std.process.ExitSuccess => false
     std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "no root step runs")
   })
@@ -105,8 +105,8 @@ test fn the_receipt_is_uploaded_from_where_it_is_written_outside_the_checkout() 
 }
 
 test fn a_decision_for_one_plan_does_not_admit_another_at_the_same_commit() -> Bool {
-  let plan_a = fixture_selected_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1", plan_hash: "plan-a")
-  let plan_b = fixture_selected_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1", plan_hash: "plan-b")
+  let plan_a = fixture_selected_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1", plan_hash: "plan-a")
+  let plan_b = fixture_selected_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1", plan_hash: "plan-b")
   let approved_a = gunbc.auth.approval_request_client.PollApproved { revision: gunbc.auth.approval_decision_store.request_revision_of(request: plan_a), decided_by: "fixture-operator", decided_at: "2026-10-26T12:00:00Z", execute_by: "2026-10-26T12:30:00Z" }
   std.algebra.string_contains(s: plan_a.purpose as String, pattern: "plan_artifact_hash=plan-a")
     && (match gunbc.auth.approval_gate.approval_gate_from_poll(poll: approved_a, request: plan_a, observed_at: "2026-10-26T12:01:00Z") {
@@ -139,8 +139,8 @@ test fn the_job_approval_admits_the_controller_install_scopes() -> Bool {
 
 test fn another_job_approval_an_unapproved_scope_and_an_empty_scope_list_refuse() -> Bool {
   let install = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1")
-  let deploy = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1")
-  !inherit_with(poll_request: deploy, own: install, required: gunbc.fleet.srv1_root_mutation_approval_run.microvm_controller_install_root_scopes)
+  let job = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall, attempt: "1")
+  !inherit_with(poll_request: job, own: install, required: gunbc.fleet.srv1_root_mutation_approval_run.microvm_controller_install_root_scopes)
     && !inherit_with(poll_request: install, own: install, required: [gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_write_scope(path: ["srv", "outside"])])
     && !inherit_with(poll_request: install, own: install, required: [])
 }
@@ -155,8 +155,8 @@ test fn the_census_row_requires_the_scopes_the_install_authorizes() -> Bool {
 }
 
 test fn the_unanswered_window_refuses_with_the_expiry_the_model_knows() -> Bool {
-  let deploy = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy, attempt: "1")
-  match gunbc.auth.approval_gate.approval_gate_from_poll(poll: gunbc.auth.approval_request_client.PollExpired, request: deploy, observed_at: "2026-10-26T12:31:00Z") {
+  let job = fixture_request(mode: gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall, attempt: "1")
+  match gunbc.auth.approval_gate.approval_gate_from_poll(poll: gunbc.auth.approval_request_client.PollExpired, request: job, observed_at: "2026-10-26T12:31:00Z") {
     gunbc.auth.approval_gate.GateRefused { cause: gunbc.auth.approval_gate.ApprovalExpired } => true
     gunbc.auth.approval_gate.GateRefused { cause: _ } => false
     gunbc.auth.approval_gate.GateAdmitted { authorization: _ } => false

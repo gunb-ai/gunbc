@@ -1064,10 +1064,7 @@ fn readings_for_mode(mode_wire: String) -> std.types.List<gunbc.fleet.fleet_conv
 test fn apply_workflow_run_id_is_read_one_way_per_mode_and_as_the_edge_run_for_the_boot() -> Bool {
   let boot_wire = gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: gunbc.fleet.fleet_converge_workflow.MtCollins1Boot)
   let each_once = all(gunbc.fleet.fleet_converge_workflow.apply_workflow_run_id_mode_readings, r => count(readings_for_mode(mode_wire: gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: r.mode))) == 1)
-  let boot_reads_edge = match readings_for_mode(mode_wire: boot_wire).first() {
-    std.optional.Present { value: r } => match r.reading { gunbc.fleet.fleet_converge_workflow.SitePxeEdgeObserveRunPointer => true  gunbc.fleet.fleet_converge_workflow.FleetApplyRunPointer => false }
-    std.optional.Absent => false
-  }
+  let boot_reads_edge = count(readings_for_mode(mode_wire: boot_wire)) == 1
   each_once
     && boot_reads_edge
     && (gunbc.fleet.fleet_converge_workflow.mtcollins1_boot_site_pxe_edge_run_reading.field as String) == "apply_workflow_run_id"

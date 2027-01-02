@@ -24,10 +24,10 @@ fn uncovered_wires() -> std.types.List<String> {
   filter(map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m)), w => coverage_of(mode: w) == MainOnly)
 }
 
-test fn plan_and_apply_are_covered_dashboard_deploy_is_not_and_the_census_partitions_every_mode() -> Bool {
-  covered_wires().contains("plan") && covered_wires().contains("apply") && !covered_wires().contains("dashboard_deploy")
+test fn plan_and_apply_are_covered_a_root_mutation_is_not_and_the_census_partitions_every_mode() -> Bool {
+  covered_wires().contains("plan") && covered_wires().contains("apply") && !covered_wires().contains("microvm_controller_install")
     && covered_wires().contains("runner_host_file_observe") && covered_wires().contains("runner_host_file_converge")
-    && uncovered_wires().contains("dashboard_deploy")
+    && uncovered_wires().contains("microvm_controller_install")
     && covered_wires().length() + uncovered_wires().length() == gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes.length()
 }
 
@@ -126,13 +126,13 @@ test fn the_grant_wait_holds_no_fleet_runner_and_a_wait_on_srv1_refuses() -> Boo
   }
 }
 
-test fn dashboard_deploy_keeps_the_main_only_route() -> Bool {
-  (match executing_job(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy)) {
+test fn a_root_mutation_keeps_the_main_only_route() -> Bool {
+  (match executing_job(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall)) {
     std.optional.Absent => false
     std.optional.Present { value: j } => !any(j.steps, s => step_id_of(s: s) == "branch_run_grant_await")
       && !j.needs.contains(gunbc.fleet.fleet_converge_workflow.fleet_converge_branch_run_grant_await_job_id as String)
-  }) && !gunbc.fleet.fleet_converge_workflow.fleet_converge_branch_run_grant_wait_if().contains("github.event.inputs.mode == 'dashboard_deploy'")
-    && (match gunbc.auth.branch_dispatch_federation.run_scoped_mode_eligible(mode: "dashboard_deploy", branch: "work/x") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+  }) && !gunbc.fleet.fleet_converge_workflow.fleet_converge_branch_run_grant_wait_if().contains("github.event.inputs.mode == 'microvm_controller_install'")
+    && (match gunbc.auth.branch_dispatch_federation.run_scoped_mode_eligible(mode: "microvm_controller_install", branch: "work/x") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
 }
 
 test fn a_mode_outside_the_relation_gets_no_branch_pool_signin() -> Bool {
