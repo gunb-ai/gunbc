@@ -1,0 +1,50 @@
+module gunbc.serving.kept_conversations
+
+
+type KeptStore {
+  conversations: std.nat.Nat
+  memory: std.measure.Mebibyte
+}
+
+type Replayed {
+  store: KeptStore
+  rereading: std.measure.Second
+}
+
+type KeptReplay {
+  read_from: std.types.NonEmptyStr
+  days: std.nat.Nat
+  before: Replayed
+  larger: std.types.List<Replayed>
+}
+
+data worth_a_larger_store_each_day: std.measure.Second = std.measure.second(count: 900)
+
+fn saves_enough(from: Replayed, to: Replayed, days: std.nat.Nat) -> Bool {
+  std.nat.nat_saturating_sub(a: std.measure.second_count(s: from.rereading), b: std.measure.second_count(s: to.rereading)) >= days * std.measure.second_count(s: worth_a_larger_store_each_day)
+}
+
+fn chosen(replay: KeptReplay) -> KeptStore {
+  fold(replay.larger, init: replay.before, f: (kept, next) => if saves_enough(from: kept, to: next, days: replay.days) { next } else { kept }).store
+}
+
+fn replayed(conversations: std.nat.Nat, gibibytes: std.nat.Nat, rereading: std.nat.Nat) -> Replayed {
+  Replayed { store: KeptStore { conversations: conversations, memory: std.measure.mebibyte(count: gibibytes * 1024) }, rereading: std.measure.second(count: rereading) }
+}
+
+data three_days_of_requests: std.types.NonEmptyStr = "retain is chosen from a replay of this machine's own requests, 2026-12-29 to 2027-01-01, by how long it would spend rereading what it dropped" as std.types.NonEmptyStr
+
+data dan_r9700_replay: KeptReplay = KeptReplay {
+  read_from: three_days_of_requests, days: 3, before: replayed(conversations: 4, gibibytes: 8, rereading: 31296),
+  larger: [replayed(conversations: 8, gibibytes: 12, rereading: 7838), replayed(conversations: 8, gibibytes: 16, rereading: 5843), replayed(conversations: 12, gibibytes: 16, rereading: 5778)],
+}
+
+data john_replay: KeptReplay = KeptReplay {
+  read_from: three_days_of_requests, days: 3, before: replayed(conversations: 6, gibibytes: 12, rereading: 19665),
+  larger: [replayed(conversations: 8, gibibytes: 12, rereading: 18045), replayed(conversations: 8, gibibytes: 16, rereading: 8319), replayed(conversations: 12, gibibytes: 16, rereading: 8270)],
+}
+
+data ken_replay: KeptReplay = KeptReplay {
+  read_from: three_days_of_requests, days: 3, before: replayed(conversations: 6, gibibytes: 12, rereading: 12680),
+  larger: [replayed(conversations: 8, gibibytes: 12, rereading: 11153), replayed(conversations: 8, gibibytes: 16, rereading: 629), replayed(conversations: 12, gibibytes: 16, rereading: 158)],
+}

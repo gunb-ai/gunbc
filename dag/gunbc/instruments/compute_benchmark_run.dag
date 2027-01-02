@@ -21,6 +21,7 @@ type Bench {
   as_owner: std.types.List<String>
   boards: std.types.List<KnownBoard>
   kept_out: std.types.List<String>
+  kept: gunbc.serving.kept_conversations.KeptStore?
 }
 
 type KnownBoard { board: String, uuid: String }
@@ -83,7 +84,7 @@ fn deployment_bench(d: gunbc.serving.serving_deployment.ServingDeployment, facts
     setup: d.setup, login: login, router: row_of(d: d), serving_unit: unit, serving: engine,
     checks: [command(login: login, argv: ["systemctl", "is-active", unit]), command(login: login, argv: concat(as_owner, ["test", "-r", engine.key_file])), command(login: login, argv: ["sudo", "-n", "true"])],
     start: start, bench_unit: unit, measured: engine, model: d.setup.serves.name as String, sampler: sampler_of(d: d, boards: d.boards, facts: facts), as_owner: as_owner,
-    boards: known_boards(d: d, boards: d.boards, facts: facts), kept_out: kept_out_rows,
+    boards: known_boards(d: d, boards: d.boards, facts: facts), kept_out: kept_out_rows, kept: gunbc.serving.serving_deployment.kept_store(d: d),
   }
 }
 
@@ -653,7 +654,7 @@ fn with_requests(b: Bench, requests: std.nat.Nat) -> Bench {
       configuration: gunbc.serving.benchmark_engine.EngineConfiguration { model: c.model, version: c.version, context: c.context, seats: requests, kv_cache: c.kv_cache },
     },
     login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit, measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner,
-    boards: b.boards, kept_out: b.kept_out,
+    boards: b.boards, kept_out: b.kept_out, kept: b.kept,
   }
 }
 
@@ -672,8 +673,36 @@ fn drain_step(b: Bench) -> Step { engine_step(login: b.login, as_owner: b.as_own
 
 fn change_steps(b: Bench, requests: std.nat.Nat) -> std.types.List<Step> {
   concat([
-    launch_step(b: b, program: gunbc.serving.benchmark_engine.write_requests, words: [to_string(requests)]),
+    launch_step(b: b, program: gunbc.serving.benchmark_engine.write_requests, words: concat([to_string(requests)], kept_words(b: b))),
   ], restart_steps(b: b))
+}
+
+fn kept_words(b: Bench) -> std.types.List<String> {
+  match b.kept { std.optional.Present { value: k } => [to_string(std.measure.mebibyte_count(m: k.memory)), to_string(k.conversations)], std.optional.Absent => [] }
+}
+
+fn kept_limit(b: Bench, requests: std.nat.Nat) -> std.types.List<String> {
+  match b.kept { std.optional.Present { value: k } => [to_string(requests), to_string(k.conversations)], std.optional.Absent => router_limits(kind: b.serving.kind, requests: requests) }
+}
+
+fn keeps_as_declared(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
+  match b.kept {
+    std.optional.Absent => Done { output: "" }
+    std.optional.Present { value: _ } => match act(launch_step(b: b, program: gunbc.serving.benchmark_engine.read_kept, words: [b.serving.url])) {
+      Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+      Done { output: seen } => if words_of(line: seen) == kept_words(b: b) { Done { output: seen } } else { Stopped { step: "the engine keeps another store than declared", reason: join([std.algebra.trim(s: seen), " instead of ", join(kept_words(b: b), " ")], "") } }
+    }
+  }
+}
+
+fn verify_all(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
+  match verify(act: act, b: b) {
+    Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+    Done { output: facts } => match keeps_as_declared(act: act, b: b) {
+      Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+      Done { output: _ } => Done { output: facts }
+    }
+  }
 }
 
 type Seats {
@@ -729,11 +758,11 @@ fn empty_and_undo(act: fn(Step) -> Outcome, b: Bench, former: std.types.List<Str
 fn restart_with(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Finished {
   let changed = match execute_all(act: act, steps: change_steps(b: b, requests: seats.engine)) {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-    Done { output: _ } => verify(act: act, b: with_requests(b: b, requests: seats.engine))
+    Done { output: _ } => verify_all(act: act, b: with_requests(b: b, requests: seats.engine))
   }
   match changed {
     Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: undo_steps(b: b, former: former)), step: concat("put back after: ", s), reason: r)
-    Done { output: _ } => match execute_all(act: act, steps: router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: seats.router)))) {
+    Done { output: _ } => match execute_all(act: act, steps: router_change(b: b, change: concat(["in"], kept_limit(b: b, requests: seats.router)))) {
       Stopped { step: s, reason: r } => undone(undo: empty_and_undo(act: act, b: b, former: former), step: concat("put back after: ", s), reason: r)
       Done { output: row } => AsBefore { outcome: Done { output: row } }
     }
@@ -760,7 +789,10 @@ fn change_limits(act: fn(Step) -> Outcome, b: Bench, limits: std.types.List<Stri
 
 fn change_claimed(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Finished {
   match compare(act: act, b: with_requests(b: b, requests: seats.engine)) {
-    Same { facts: _ } => change_limits(act: act, b: b, limits: router_limits(kind: b.serving.kind, requests: seats.router), former: former)
+    Same { facts: _ } => match keeps_as_declared(act: act, b: b) {
+      Done { output: _ } => change_limits(act: act, b: b, limits: kept_limit(b: b, requests: seats.router), former: former)
+      Stopped { step: s, reason: why } => if s == "the engine keeps another store than declared" { drain_and_restart(act: act, b: b, seats: seats, former: former) } else { AsBefore { outcome: Stopped { step: s, reason: why } } }
+    }
     OnlySeatsDiffer { reason: _ } => drain_and_restart(act: act, b: b, seats: seats, former: former)
     Differs { reason: r } => AsBefore { outcome: Stopped { step: "more than the number of requests differs, so nothing was changed", reason: r } }
     NotRead { step: s, reason: r } => AsBefore { outcome: Stopped { step: s, reason: r } }
@@ -938,12 +970,22 @@ fn try_requests(deployment: String, requests: Int) -> std.process.ProcessExit {
   for_deployment(deployment: deployment, run: c => in_its_mode(b: c, requests: requests, run: b => at_published(b: b, run: (act, n) => trial_requests(act: act, b: b, requests: requests, published: n))))
 }
 
+fn kept_and_converged(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
+  match converged(act: act, b: b) {
+    Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+    Done { output: facts } => match keeps_as_declared(act: act, b: b) {
+      Stopped { step: s, reason: why } => Stopped { step: s, reason: why }
+      Done { output: _ } => Done { output: facts }
+    }
+  }
+}
+
 fn deployed_as_published(act: fn(Step) -> Outcome, b: Bench, published: std.nat.Nat) -> Outcome {
-  match converged(act: act, b: with_requests(b: b, requests: if owns_launch(b: b) { published } else { b.setup.configuration.seats })) {
+  match kept_and_converged(act: act, b: with_requests(b: b, requests: if owns_launch(b: b) { published } else { b.setup.configuration.seats })) {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
     Done { output: facts } => match router_row(act: act, b: b) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-      Done { output: row } => if b.router.row != "" && !starts_with(s: row, prefix: concat(to_string(published), " ")) {
+      Done { output: row } => if b.router.row != "" && !starts_with(s: row, prefix: concat(join(kept_limit(b: b, requests: published), " "), " ")) {
         Stopped { step: "the router does not send the published number", reason: join([std.algebra.trim(s: row), " instead of ", to_string(published)], "") }
       } else if b.router.row == "" { Done { output: facts } } else if any(words_of(line: row), w => w == "in") && any(b.kept_out, r => r == b.router.row) {
         Stopped { step: "the router file has a card in service that is to stay out", reason: b.router.row }

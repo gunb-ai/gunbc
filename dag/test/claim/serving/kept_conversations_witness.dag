@@ -1,0 +1,39 @@
+module test.claim.serving.kept_conversations_witness
+
+
+fn option(conversations: std.nat.Nat, gibibytes: std.nat.Nat, rereading: std.nat.Nat) -> gunbc.serving.kept_conversations.Replayed {
+  gunbc.serving.kept_conversations.replayed(conversations: conversations, gibibytes: gibibytes, rereading: rereading)
+}
+
+fn picks(larger: std.types.List<gunbc.serving.kept_conversations.Replayed>) -> std.nat.Nat {
+  gunbc.serving.kept_conversations.chosen(replay: gunbc.serving.kept_conversations.KeptReplay { read_from: "a fixture" as std.types.NonEmptyStr, days: 2, before: option(conversations: 4, gibibytes: 8, rereading: 10000), larger: larger }).conversations
+}
+
+test fn a_larger_store_is_taken_only_when_it_saves_enough_rereading() -> Bool {
+  picks(larger: [option(conversations: 8, gibibytes: 12, rereading: 8200)]) == 8
+    && picks(larger: [option(conversations: 8, gibibytes: 12, rereading: 8201)]) == 4
+    && picks(larger: [option(conversations: 8, gibibytes: 12, rereading: 12000)]) == 4
+    && picks(larger: []) == 4
+}
+
+test fn a_step_that_saves_too_little_does_not_hide_a_later_one_that_saves_enough() -> Bool {
+  picks(larger: [option(conversations: 6, gibibytes: 12, rereading: 9000), option(conversations: 8, gibibytes: 16, rereading: 3000), option(conversations: 12, gibibytes: 24, rereading: 2500)]) == 8
+}
+
+test fn the_router_keeps_what_the_engine_is_given_to_keep() -> Bool {
+  let d = gunbc.serving.serving_deployment.cards_e2d4b7
+  let b = gunbc.instruments.compute_benchmark_run.deployment_bench(d: d, facts: gunbc.serving.serving_layout.fleet_facts)
+  let kept = to_string(gunbc.serving.serving_deployment.conversations_kept(d: d))
+  gunbc.instruments.compute_benchmark_run.kept_limit(b: b, requests: 1) == ["1", kept] && gunbc.instruments.compute_benchmark_run.kept_words(b: b).skip(n: 1) == [kept]
+}
+
+fn answers(seen: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
+  step => gunbc.instruments.compute_benchmark_run.Done { output: if step.payload == gunbc.serving.benchmark_engine.read_kept { seen } else { "" } }
+}
+
+test fn an_engine_that_keeps_another_store_than_declared_is_refused() -> Bool {
+  let b = gunbc.instruments.compute_benchmark_run.deployment_bench(d: gunbc.serving.serving_deployment.cards_e2d4b7, facts: gunbc.serving.serving_layout.fleet_facts)
+  let holds = fn(seen) { match gunbc.instruments.compute_benchmark_run.keeps_as_declared(act: answers(seen: seen), b: b) { gunbc.instruments.compute_benchmark_run.Done { output: _ } => true, gunbc.instruments.compute_benchmark_run.Stopped { step: _, reason: _ } => false } }
+  let declared = join(gunbc.instruments.compute_benchmark_run.kept_words(b: b), " ")
+  holds(concat(declared, "\n")) && !holds("12288 6\n") && !holds("unset unset\n") && !holds("")
+}
