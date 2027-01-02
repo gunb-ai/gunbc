@@ -336,6 +336,23 @@ fn arrival_wet_ended_incomplete_clause(l: gunbc.fleet.convergence_fold.Convergen
   }
 }
 
+fn arrival_wet_fru_capture_row(unit: product.host_identity.HostIdentity, controller_host: std.types.NonEmptyStr, fru_text: String, store_path: std.types.NonEmptyStr) -> gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRow {
+  gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRow {
+    unit: unit,
+    capture_path: store_path,
+    capture_sha256: std.content_hash.sha256_hex_of_text(text: fru_text) as std.types.NonEmptyStr,
+    capture_section: none,
+    attribution: gunbc.machine_intake.mtjade1_access_observation.FruReadIssuedToBoundController { fleet_bound_bmc_address: controller_host },
+    attribution_basis: gunbc.machine_intake.mtjade1_access_observation.altrad8ud_bmc_fru_identity_read_obligation,
+  }
+}
+
+fn arrival_wet_identity_inputs(unit: product.host_identity.HostIdentity, read: gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRead) -> gunbc.machine_intake.arrival_converge.IdentityBindInputs
+  uses fs: std.resources.Filesystem
+{
+  gunbc.machine_intake.arrival_converge.altrad8ud_identity_bind_inputs_with_fru(unit: unit, fru: gunbc.machine_intake.arrival_converge.identity_fru_slot_of(read: read))
+}
+
 fn arrival_wet_netrc_exit(outcome: gunbc.auth.private_secret_file.PrivateSecretFileBracket<std.process.ProcessExit>) -> std.process.ProcessExit {
   match outcome {
     gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: inner } => inner
@@ -407,14 +424,7 @@ fn arrival_wet_archive_subject(
         gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: _observed } => {
           let mint = gunbc.machine_intake.mtjade1_access_observation.mint_committed_bmc_fru_capture(
             text: fru_text,
-            row: gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRow {
-              unit: row.unit,
-              capture_path: fru_store_path,
-              capture_sha256: std.content_hash.sha256_hex_of_text(text: fru_text) as std.types.NonEmptyStr,
-              capture_section: none,
-              attribution: gunbc.machine_intake.mtjade1_access_observation.FruReadIssuedToBoundController { fleet_bound_bmc_address: bmc_host },
-              attribution_basis: gunbc.machine_intake.mtjade1_access_observation.altrad8ud_bmc_fru_identity_read_obligation,
-            },
+            row: arrival_wet_fru_capture_row(unit: row.unit, controller_host: bmc_host, fru_text: fru_text, store_path: fru_store_path),
           )
           match mint {
             gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureObserved { observation: _board } =>
@@ -422,7 +432,7 @@ fn arrival_wet_archive_subject(
                 run: run_wire as gunbc.fleet.convergence_fold.ConvergenceRunId,
                 subject: gunbc.machine_intake.arrival_unit_captures.arrival_step_subject(row: row),
                 read: manager_read,
-                inputs: gunbc.machine_intake.arrival_converge.altrad8ud_identity_bind_inputs_with_fru(unit: row.unit, fru: gunbc.machine_intake.arrival_converge.identity_fru_slot_of(read: mint)),
+                inputs: arrival_wet_identity_inputs(unit: row.unit, read: mint),
               ) {
                 std.optional.Present { value: bound } => ArrivalWetArchiveSubjectBound { subject: bound }
                 std.optional.Absent => ArrivalWetArchiveSubjectUnbound { reason: "this run's captured evidence binds no provisional identity for this unit, so its prior-life archive has no subject to be written under" as std.types.NonEmptyStr }
@@ -511,23 +521,12 @@ fn arrival_wet_prefix_record(
                                       managed_user: managed_user,
                                       published_user: published_user,
                                     } => {
-                                    let fru_row = gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRow {
-                                      unit: row.unit,
-                                      capture_path: captures.fru_store_path,
-                                      capture_sha256: std.content_hash.sha256_hex_of_text(text: captures.fru_text) as std.types.NonEmptyStr,
-                                      capture_section: none,
-                                      attribution: gunbc.machine_intake.mtjade1_access_observation.FruReadIssuedToBoundController { fleet_bound_bmc_address: binding.bmc.host },
-                                      attribution_basis: gunbc.machine_intake.mtjade1_access_observation.altrad8ud_bmc_fru_identity_read_obligation,
-                                    }
-                                    let fru_mint = gunbc.machine_intake.mtjade1_access_observation.mint_committed_bmc_fru_capture(text: captures.fru_text, row: fru_row)
+                                    let fru_mint = gunbc.machine_intake.mtjade1_access_observation.mint_committed_bmc_fru_capture(text: captures.fru_text, row: arrival_wet_fru_capture_row(unit: row.unit, controller_host: binding.bmc.host, fru_text: captures.fru_text, store_path: captures.fru_store_path))
                                     match fru_mint {
                                       gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureRefused { gap: _ } =>
                                         ArrivalRunRefused { reason: "the FRU bytes read back from the store do not decode an identity-grade board area: IdentityBindProvisional has no second source and the door refuses rather than bind a serial on one reading" as std.types.NonEmptyStr }
                                       gunbc.machine_intake.mtjade1_access_observation.BmcFruCaptureObserved { observation: board } => {
-                                        let inputs = gunbc.machine_intake.arrival_converge.altrad8ud_identity_bind_inputs_with_fru(
-                                          unit: row.unit,
-                                          fru: gunbc.machine_intake.arrival_converge.identity_fru_slot_of(read: fru_mint),
-                                        )
+                                        let inputs = arrival_wet_identity_inputs(unit: row.unit, read: fru_mint)
                                         match captures.prior_life {
                                           LiveFacts { facts: facts } => {
                                             let verdict = gunbc.machine_intake.arrival_converge.converge_arrival_through_bmc_secure(
