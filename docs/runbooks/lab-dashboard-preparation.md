@@ -100,8 +100,8 @@ That checkout, and the candidate `plan` rehearses, must also hold the revision's
 
 `move` first reads the instance the way `verify` does (`instance_move_route`):
 
-- The target is already selected and verifies, its confirmation report accepts, and no trigger is recorded as paused: `move` exits 0. Nothing is paused, installed, restarted or rehearsed.
-- The target verifies but triggers are still recorded as paused or its confirmation report is absent, unreadable or does not accept, or the selected units are only pending readiness: `move` runs `confirm`. That waits for the units, installs, restarts or removes the piece acceptor's timer, and resumes the triggers. It restarts no release-bound unit.
+- The target is already selected and verifies, its confirmation report accepts, and the record is closed (`instance_move_record_closed`: no trigger recorded as paused and no open transaction): `move` exits 0. Nothing is paused, installed, restarted or rehearsed.
+- The target verifies but the record is not closed, or its confirmation report is absent, unreadable or does not accept, or the selected units are only pending readiness: `move` runs `confirm`. That waits for the units, installs, restarts or removes the piece acceptor's timer, and resumes the triggers. It restarts no release-bound unit.
 - Otherwise `move` runs `prepare`, `switch` and `confirm` in order.
 
 ## Failure
@@ -118,8 +118,8 @@ The record also carries the open move's transaction: the predecessor and the inc
 A successful run leaves the deployment able to accept its next legitimate move:
 
 - `move` to a release that verifies and was confirmed changes nothing only when the record is closed. If the record still holds a transaction, with no install begun and no trigger paused, `move` runs `confirm`, which closes it; another move is then admitted.
-- Activation credits a serve unit that already runs the selected release only when every release-bound unit runs it too. A unit still running another release is restarted before `confirm` verifies (`instance_move_activation_finish`).
-- A release's `.gunbc-rollback` is written once, by the first move into it, and is never overwritten. A move into a release whose record names another predecessor refuses before triggers pause or an install is recorded, so any other move stays open. That release is entered again only from its recorded predecessor.
+- Activation credits a serve unit that already runs the selected release only when every release-bound unit runs it too. Each unit is observed once and judged by the shared reactivation judgment (`gunbc.live_deploy.release_pair_activation_exec` `exec_reactivation_judgment`). Only a unit it authorizes is restarted before `confirm` verifies (`instance_move_restart_outstanding`). If any unit's invocation moved during its observation, nothing is restarted and the step fails; run `move` again once the units have settled.
+- A release's `.gunbc-rollback` is written once, by the first move into it, and is never overwritten. A move into a release whose record names another predecessor, or whose record is not a regular file, refuses before triggers pause or an install is recorded, so any other move stays open. The same judgment (`instance_move_checkpoint_standing`) decides the check before the switch, the readback after writing the record, and the predecessor a rollback restores. That release is entered again only from its recorded predecessor.
 - A recovery, including the restart and verification of the restored predecessor, accepts a staging link that names another release and removes only its own. A forward `verify` accepts no staging link.
 
 What a failed move does is derived from what a restart would start, not configured per row (`gunbc.convergence_failure_disposition` `convergence_failure_disposition_of_facts`):

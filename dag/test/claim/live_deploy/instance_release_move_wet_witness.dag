@@ -930,7 +930,7 @@ fn transaction_matrix(
     && std.algebra.trim(s: record_text()) == "none"
     && gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: a)
   let from_x = move_of(row: row, current: c, target: b, bootstrap: false)
-  let tree = fn() { text(script: "find \"$1\" -mindepth 1 -printf '%p %m %s\\n' | sort", root: root) }
+  let tree = fn() { text(script: "{ find \"$1\" -mindepth 1 -printf '%p %y %m %s %l\\n'; find \"$1\" -type f -exec sha256sum {} +; } | sort", root: root) }
   let before_gate = tree()
   let gate_reason = exit_reason(e: gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsed(move: from_x, candidate: root))
   let checkpoint_kept = repeat_unchanged
@@ -944,7 +944,24 @@ fn transaction_matrix(
       gunbc.live_deploy.instance_release_move.FenceRoutes { move: subject, route: _ } => subject.current == a && subject.target == c
       gunbc.live_deploy.instance_release_move.FenceRefused { why: _ } => false
     }
-  other_refused && deferred_holds && wrong_rollback_refused && repeat_unchanged && checkpoint_kept
+  let recorded = gunbc.live_deploy.instance_release_move.instance_move_checkpoint_path(move: forward)
+  let linked = checkpoint_kept && sh(script: "mv \"$1\" \"$1.held\" && ln -s .gunbc-rollback.held \"$1\"", root: recorded)
+  let before_linked = tree()
+  let linked_reason = exit_reason(e: gunbc.live_deploy.instance_release_move.instance_move_switch_rehearsed(move: forward, candidate: root))
+  let nonregular_refused = linked
+    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing(move: forward) == gunbc.live_deploy.instance_release_move.CheckpointNotRegular
+    && std.algebra.string_contains(s: linked_reason, pattern: "is occupied by something other than a regular file")
+    && std.algebra.string_contains(s: linked_reason, pattern: "refusing before any effect")
+    && tree() == before_linked
+    && std.algebra.trim(s: record_text()) == "none"
+    && !gunbc.live_deploy.instance_release_move.instance_move_checkpoint(move: forward, create: true)
+    && match gunbc.live_deploy.instance_release_move.instance_move_prior_standing(move: forward) {
+      gunbc.convergence_failure_disposition.PriorDamaged { cause } => std.algebra.string_contains(s: cause, pattern: "not a regular file")
+      _ => false
+    }
+    && sh(script: "unlink \"$1\" && mv \"$1.held\" \"$1\"", root: recorded)
+    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing(move: forward) == gunbc.live_deploy.instance_release_move.CheckpointAgrees
+  other_refused && deferred_holds && wrong_rollback_refused && repeat_unchanged && checkpoint_kept && nonregular_refused
 }
 
 

@@ -609,6 +609,14 @@ fn checkpoint_read(content: String) -> extdeps.filesystem.filesystem_io.Filesyst
   extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: "/c", content: content }
 }
 
+fn checkpoint_present() -> extdeps.filesystem.filesystem_io.FilesystemEntryLookup {
+  extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: "/c" }
+}
+
+fn checkpoint_regular(move: gunbc.live_deploy.instance_release_move.InstanceMove, read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> gunbc.live_deploy.instance_release_move.MoveCheckpointStanding {
+  gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: move, entry: checkpoint_present(), regular: true, read: read)
+}
+
 test fn an_incoming_release_that_already_records_another_predecessor_is_refused_before_any_effect() -> Bool {
   let a = lab_selection(head: rev_a, digest: held)
   let b = lab_selection(head: rev_b, digest: other)
@@ -616,12 +624,16 @@ test fn an_incoming_release_that_already_records_another_predecessor_is_refused_
   let from_a = asked(current: a, target: b)
   let from_x = asked(current: x, target: b)
   let recorded = gunbc.live_deploy.instance_release_move.instance_move_checkpoint_body(move: from_a)
-  let refusal = gunbc.live_deploy.instance_release_move.instance_move_checkpoint_refusal_of(move: from_x, standing: gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_x, read: checkpoint_read(content: recorded)))
-  gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_a, read: checkpoint_read(content: recorded)) == gunbc.live_deploy.instance_release_move.CheckpointAgrees
-    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_x, read: checkpoint_read(content: recorded)) == (gunbc.live_deploy.instance_release_move.CheckpointNamesAnother { predecessor: rev_a })
-    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_x, read: extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: "/c" }) == gunbc.live_deploy.instance_release_move.CheckpointUnwritten
-    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_x, read: extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: "/c", kind: extdeps.filesystem.filesystem_io.FilesystemPermissionDenied, error: "denied" }) == (gunbc.live_deploy.instance_release_move.CheckpointUnread { cause: "denied" })
-    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: asked(current: b, target: b), read: checkpoint_read(content: recorded)) == gunbc.live_deploy.instance_release_move.CheckpointNotOwed
+  let refusal = gunbc.live_deploy.instance_release_move.instance_move_checkpoint_refusal_of(move: from_x, standing: checkpoint_regular(move: from_x, read: checkpoint_read(content: recorded)))
+  let linked = gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_a, entry: checkpoint_present(), regular: false, read: checkpoint_read(content: recorded))
+  checkpoint_regular(move: from_a, read: checkpoint_read(content: recorded)) == gunbc.live_deploy.instance_release_move.CheckpointAgrees
+    && checkpoint_regular(move: from_x, read: checkpoint_read(content: recorded)) == (gunbc.live_deploy.instance_release_move.CheckpointNamesAnother { predecessor: rev_a })
+    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_x, entry: extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: "/c", cause: "No such file or directory" }, regular: false, read: extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: "/c" }) == gunbc.live_deploy.instance_release_move.CheckpointUnwritten
+    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_standing_of(move: from_x, entry: extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: "/c", cause: "lookup refused" }, regular: false, read: checkpoint_read(content: recorded)) == (gunbc.live_deploy.instance_release_move.CheckpointUnread { cause: "lookup refused" })
+    && checkpoint_regular(move: from_x, read: extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: "/c", kind: extdeps.filesystem.filesystem_io.FilesystemPermissionDenied, error: "denied" }) == (gunbc.live_deploy.instance_release_move.CheckpointUnread { cause: "denied" })
+    && checkpoint_regular(move: from_x, read: extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: "/c" }) != gunbc.live_deploy.instance_release_move.CheckpointUnwritten
+    && linked == gunbc.live_deploy.instance_release_move.CheckpointNotRegular
+    && checkpoint_regular(move: asked(current: b, target: b), read: checkpoint_read(content: recorded)) == gunbc.live_deploy.instance_release_move.CheckpointNotOwed
     && match refusal {
       std.optional.Present { value } => std.algebra.string_contains(s: value, pattern: concat("already records its predecessor ", rev_a)) && std.algebra.string_contains(s: value, pattern: "nothing was changed")
       std.optional.Absent => false
@@ -629,4 +641,5 @@ test fn an_incoming_release_that_already_records_another_predecessor_is_refused_
     && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_refusal_of(move: from_x, standing: gunbc.live_deploy.instance_release_move.CheckpointUnwritten) == std.optional.Absent
     && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_refusal_of(move: from_a, standing: gunbc.live_deploy.instance_release_move.CheckpointAgrees) == std.optional.Absent
     && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_refusal_of(move: from_x, standing: gunbc.live_deploy.instance_release_move.CheckpointUnread { cause: "denied" }) != std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_checkpoint_refusal_of(move: from_a, standing: linked) != std.optional.Absent
 }

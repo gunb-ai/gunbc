@@ -864,25 +864,39 @@ type MoveCheckpointStanding
   | CheckpointUnwritten
   | CheckpointAgrees
   | CheckpointNamesAnother { predecessor: String }
+  | CheckpointNotRegular
   | CheckpointUnread { cause: String }
 
-fn instance_move_checkpoint_standing_of(move: InstanceMove, read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> MoveCheckpointStanding {
+fn instance_move_checkpoint_standing_of(
+  move: InstanceMove, entry: extdeps.filesystem.filesystem_io.FilesystemEntryLookup, regular: Bool, read: extdeps.filesystem.filesystem_io.FilesystemExactRead,
+) -> MoveCheckpointStanding {
   if !instance_move_checkpoint_owed(move: move) { CheckpointNotOwed } else {
-    match read {
-      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } =>
-        if content == instance_move_checkpoint_body(move: move) { CheckpointAgrees }
-        else { CheckpointNamesAnother { predecessor: match first(split(s: content, delimiter: "\n")) { std.optional.Present { value } => value  std.optional.Absent => "" } } }
-      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => CheckpointUnwritten
-      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => CheckpointUnread { cause: error }
-      extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => CheckpointUnread { cause: error }
+    match entry {
+      extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => CheckpointUnwritten
+      extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause } => CheckpointUnread { cause: cause }
+      extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } =>
+        if !regular { CheckpointNotRegular } else {
+          match read {
+            extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } =>
+              if content == instance_move_checkpoint_body(move: move) { CheckpointAgrees }
+              else { CheckpointNamesAnother { predecessor: match first(split(s: content, delimiter: "\n")) { std.optional.Present { value } => value  std.optional.Absent => "" } } }
+            extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => CheckpointUnread { cause: "the entry was present when looked up and absent when read" }
+            extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => CheckpointUnread { cause: error }
+            extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => CheckpointUnread { cause: error }
+          }
+        }
     }
   }
 }
 
 fn instance_move_checkpoint_standing(move: InstanceMove) -> MoveCheckpointStanding {
-  let path = instance_move_checkpoint_path(move: move)
-  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-  instance_move_checkpoint_standing_of(move: move, read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+  if !instance_move_checkpoint_owed(move: move) { CheckpointNotOwed } else {
+    let path = instance_move_checkpoint_path(move: move)
+    let entry = gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: path)
+    let regular = gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: path)
+    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+    instance_move_checkpoint_standing_of(move: move, entry: entry, regular: regular, read: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind))
+  }
 }
 
 fn instance_move_checkpoint_refusal_of(move: InstanceMove, standing: MoveCheckpointStanding) -> std.optional.Optional<String> {
@@ -892,6 +906,7 @@ fn instance_move_checkpoint_refusal_of(move: InstanceMove, standing: MoveCheckpo
       "; a move from ", move.current.head as String, " cannot record its own, and the recorded one is kept, so this release is entered only from ", predecessor,
       "; nothing was changed and any other move stays open",
     ], "") }
+    CheckpointNotRegular => std.optional.Present { value: join(["the incoming release's rollback checkpoint at ", instance_move_checkpoint_path(move: move), " is occupied by something other than a regular file, and only the regular file this move writes is admitted; nothing was changed"], "") }
     CheckpointUnread { cause } => std.optional.Present { value: join(["the incoming release's rollback checkpoint at ", instance_move_checkpoint_path(move: move), " could not be read: ", cause, "; nothing was changed"], "") }
     _ => std.optional.Absent
   }
@@ -899,19 +914,15 @@ fn instance_move_checkpoint_refusal_of(move: InstanceMove, standing: MoveCheckpo
 
 fn instance_move_checkpoint(move: InstanceMove, create: Bool) -> Bool {
   let path = instance_move_checkpoint_path(move: move)
-  let body = instance_move_checkpoint_body(move: move)
   let placed = if create {
-    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: body)
+    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: instance_move_checkpoint_body(move: move))
     match extdeps.filesystem.filesystem_io.filesystem_create_new(path: path, success: written.success, error: written.error, error_kind: written.error_kind) {
       extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => true
       extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => true
       _ => false
     }
   } else { true }
-  if !placed || !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: path) { false } else {
-    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-    read.success && read.content == body
-  }
+  placed && instance_move_checkpoint_standing(move: move) == CheckpointAgrees
 }
 
 fn instance_move_selector_decision(
@@ -938,19 +949,17 @@ fn instance_move_rollback_admitted(move: InstanceMove) -> std.optional.Optional<
 }
 
 fn instance_move_prior_standing(move: InstanceMove) -> gunbc.convergence_failure_disposition.PriorStanding {
+  let path = instance_move_checkpoint_path(move: move)
   if move.bootstrap {
     gunbc.convergence_failure_disposition.PriorAbsent { cause: "a fixed install has no recorded pair predecessor" }
   } else {
-    let path = join([move.target.locus, "/", instance_move_checkpoint_name], "")
-    match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: path) {
-      extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => gunbc.convergence_failure_disposition.PriorAbsent { cause: concat("the incoming release holds no record of its predecessor at ", path) }
-      extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause } => gunbc.convergence_failure_disposition.PriorUnobservable { cause: concat("the predecessor record could not be looked up: ", cause) }
-      extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => {
-        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-        if !read.success { gunbc.convergence_failure_disposition.PriorUnobservable { cause: concat("the predecessor record could not be read at ", path) } }
-        else if read.content != instance_move_checkpoint_body(move: move) { gunbc.convergence_failure_disposition.PriorAbsent { cause: concat("the incoming release records a predecessor other than this move's at ", path) } }
-        else { instance_move_predecessor_member(row: move.row, prior: move.current) }
-      }
+    match instance_move_checkpoint_standing(move: move) {
+      CheckpointAgrees => instance_move_predecessor_member(row: move.row, prior: move.current)
+      CheckpointNotOwed => gunbc.convergence_failure_disposition.PriorAbsent { cause: concat("this move changes no release, so no predecessor is recorded at ", path) }
+      CheckpointUnwritten => gunbc.convergence_failure_disposition.PriorAbsent { cause: concat("the incoming release holds no record of its predecessor at ", path) }
+      CheckpointNamesAnother { predecessor } => gunbc.convergence_failure_disposition.PriorAbsent { cause: join(["the incoming release records a predecessor other than this move's at ", path, ": ", predecessor], "") }
+      CheckpointNotRegular => gunbc.convergence_failure_disposition.PriorDamaged { cause: concat("the predecessor record is not a regular file at ", path) }
+      CheckpointUnread { cause } => gunbc.convergence_failure_disposition.PriorUnobservable { cause: join(["the predecessor record could not be read at ", path, ": ", cause], "") }
     }
   }
 }
@@ -2375,11 +2384,15 @@ fn instance_move_unit_answer_of(unit: gunbc.live_deploy.served_ingress.ServedIng
   }
 }
 
-fn instance_move_unit_answer(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, unit: gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer {
-  instance_move_unit_answer_of(unit: unit, run: gunbc.live_deploy.release_pair_activation_exec.exec_observe_instance_activation_reporting(
+fn instance_move_unit_observation(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, unit: gunbc.live_deploy.served_ingress.ServedIngress) -> gunbc.live_deploy.release_pair_activation_exec.PairActivationRun {
+  gunbc.live_deploy.release_pair_activation_exec.exec_observe_instance_activation_reporting(
     unit: unit.unit, expected: gunbc.live_deploy.release_pair_activation.pair_activation_target(selection: selection),
     port: instance_move_unit_port(unit: unit),
-  ))
+  )
+}
+
+fn instance_move_unit_answer(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, unit: gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer {
+  instance_move_unit_answer_of(unit: unit, run: instance_move_unit_observation(selection: selection, unit: unit))
 }
 
 fn instance_move_unit_answers_as(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, unit: gunbc.live_deploy.served_ingress.ServedIngress) -> std.optional.Optional<String> {
@@ -2863,7 +2876,7 @@ fn instance_move_switch_step_on_host(
         entries: instance_move_program_entries(move: move, placement: gunbc.live_deploy.dashboard_release_programs.SelectedPairBinary),
         ),
         units: instance_move_release_units(row: row),
-        answer: fn(u) { instance_move_unit_answer(selection: target, unit: u) },
+        observe: fn(u) { instance_move_unit_observation(selection: target, unit: u) },
         restart: fn(units) { instance_move_run_legs(move: move, legs: instance_move_restart_legs_of(units: units), source_root: candidate) },
       )
       }
@@ -2875,24 +2888,50 @@ fn instance_move_switch_step_on_host(
 fn instance_move_activation_finish(
   run: gunbc.live_deploy.release_pair_activation_exec.ContinuationRun,
   units: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>,
-  answer: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer,
+  observe: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> gunbc.live_deploy.release_pair_activation_exec.PairActivationRun,
   restart: fn(std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>) -> std.optional.Optional<String>,
 ) -> MoveStepResult {
   match run {
     gunbc.live_deploy.release_pair_activation_exec.ContinuationRefused { cause } => StepFailed { why: cause as String }
-    gunbc.live_deploy.release_pair_activation_exec.ActivationCredited { revision: _, restarted } => if restarted { StepDone } else { instance_move_restart_outstanding(units: units, answer: answer, restart: restart) }
-    gunbc.live_deploy.release_pair_activation_exec.ActivationPending { reason: _, restarted } => if restarted { StepDone } else { instance_move_restart_outstanding(units: units, answer: answer, restart: restart) }
-    gunbc.live_deploy.release_pair_activation_exec.ActivationEstablished { revision: _ } => instance_move_restart_outstanding(units: units, answer: answer, restart: restart)
+    gunbc.live_deploy.release_pair_activation_exec.ActivationCredited { revision: _, restarted } => if restarted { StepDone } else { instance_move_restart_outstanding(units: units, observe: observe, restart: restart) }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationPending { reason: _, restarted } => if restarted { StepDone } else { instance_move_restart_outstanding(units: units, observe: observe, restart: restart) }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationEstablished { revision: _ } => instance_move_restart_outstanding(units: units, observe: observe, restart: restart)
+  }
+}
+
+type MoveUnitJudgment {
+  unit: gunbc.live_deploy.served_ingress.ServedIngress
+  judgment: gunbc.live_deploy.release_pair_activation_exec.ReactivationJudgment
+}
+
+fn instance_move_judgment_refused(judged: MoveUnitJudgment) -> Bool {
+  match judged.judgment { gunbc.live_deploy.release_pair_activation_exec.JudgmentRefused { cause: _ } => true  _ => false }
+}
+
+fn instance_move_judgment_restarts(judged: MoveUnitJudgment) -> Bool {
+  match judged.judgment { gunbc.live_deploy.release_pair_activation_exec.JudgmentRestartAuthorized { reason: _ } => true  _ => false }
+}
+
+fn instance_move_judgment_text(judged: MoveUnitJudgment) -> String {
+  match judged.judgment {
+    gunbc.live_deploy.release_pair_activation_exec.JudgmentRefused { cause } => join([judged.unit.unit as String, ": ", cause as String], "")
+    gunbc.live_deploy.release_pair_activation_exec.JudgmentRestartAuthorized { reason } => join([judged.unit.unit as String, ": ", reason as String], "")
+    gunbc.live_deploy.release_pair_activation_exec.JudgmentAwaitReadiness { reason } => join([judged.unit.unit as String, ": ", reason as String], "")
+    gunbc.live_deploy.release_pair_activation_exec.JudgmentEstablished { revision } => join([judged.unit.unit as String, " runs ", revision as String], "")
   }
 }
 
 fn instance_move_restart_outstanding(
   units: std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>,
-  answer: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> MoveUnitAnswer,
+  observe: fn(gunbc.live_deploy.served_ingress.ServedIngress) -> gunbc.live_deploy.release_pair_activation_exec.PairActivationRun,
   restart: fn(std.types.List<gunbc.live_deploy.served_ingress.ServedIngress>) -> std.optional.Optional<String>,
 ) -> MoveStepResult {
-  let outstanding = filter(units, u => match answer(u) { UnitRefused { text: _ } => true  _ => false })
-  if count(outstanding) == 0 { StepDone } else {
+  let judged = map(units, u => MoveUnitJudgment { unit: u, judgment: gunbc.live_deploy.release_pair_activation_exec.exec_reactivation_judgment(activation: observe(u)) })
+  let refused = filter(judged, j => instance_move_judgment_refused(judged: j))
+  let outstanding = map(filter(judged, j => instance_move_judgment_restarts(judged: j)), j => j.unit)
+  if count(refused) > 0 {
+    StepFailed { why: join(["the serve unit already runs the selected release, and no unit was restarted because an observation does not authorize it: ", join(map(refused, j => instance_move_judgment_text(judged: j)), "; "), "; run the move again once the units have settled"], "") }
+  } else if count(outstanding) == 0 { StepDone } else {
     match restart(outstanding) {
       std.optional.Absent => StepDone
       std.optional.Present { value } => StepFailed { why: join(["the serve unit already runs the selected release, and ", join(map(outstanding, u => u.unit as String), ", "), " still runs another one and could not be restarted: ", value], "") }
