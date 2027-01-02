@@ -4,14 +4,10 @@
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_languages_string_literal::StringEscapePair;
 pub use crate::extdeps_uri::UriScheme;
-use crate::extdeps_uri::UriScheme::*;
 pub use crate::std_decl_ref::DeclField;
-use crate::std_decl_ref::DeclField::*;
 pub use crate::std_emit_model::SimpleMethodSpec;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -93,147 +89,67 @@ pub fn python_reserved() -> Rc<Vec<String>> {
 }
 
 pub fn python_reserved_escape_suffix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "_".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "_".to_string()
 }
 
 pub fn python_derive_attribute() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "@dataclass".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "@dataclass".to_string()
 }
 
 pub fn python_default_value() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "None".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "None".to_string()
 }
 
 pub fn python_func_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "def".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "def".to_string()
 }
 
 pub fn python_async_prefix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "async ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "async ".to_string()
 }
 
 pub fn python_struct_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "class".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "class".to_string()
 }
 
 pub fn python_enum_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "class".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "class".to_string()
 }
 
 pub fn python_type_alias_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "".to_string()
 }
 
 pub fn python_param_separator() -> String {
-    thread_local! {
-        static CACHED: String = {
-            ", ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    ", ".to_string()
 }
 
 pub fn python_return_arrow() -> String {
-    thread_local! {
-        static CACHED: String = {
-            " -> ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    " -> ".to_string()
 }
 
 pub fn python_param_type_sep() -> String {
-    thread_local! {
-        static CACHED: String = {
-            ": ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    ": ".to_string()
 }
 
 pub fn python_module_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "".to_string()
 }
 
 pub fn python_import_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "import".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "import".to_string()
 }
 
 pub fn python_import_from_keyword() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "from".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "from".to_string()
 }
 
 pub fn python_source_extension() -> String {
-    thread_local! {
-        static CACHED: String = {
-            ".py".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    ".py".to_string()
 }
 
 pub fn python_module_init() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "__init__.py".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "__init__.py".to_string()
 }
 
 pub fn python_string_types() -> Rc<Vec<String>> {
@@ -265,120 +181,55 @@ pub fn python_method_templates_flat() -> Rc<HashMap<String, String>> {
 }
 
 pub fn python_lambda_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "lambda {0}: {1}".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "lambda {0}: {1}".to_string()
 }
 
 pub fn python_error_expr_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "raise RuntimeError({0})".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "raise RuntimeError({0})".to_string()
 }
 
 pub fn python_list_literal_empty() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "[]".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "[]".to_string()
 }
 
 pub fn python_list_literal_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "[{0}]".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "[{0}]".to_string()
 }
 
 pub fn python_null_coalesce_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "({0} if {0} is not None else {1})".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "({0} if {0} is not None else {1})".to_string()
 }
 
 pub fn python_error_type_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "__EMIT_BUG_{0}__".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "__EMIT_BUG_{0}__".to_string()
 }
 
 pub fn python_type_arg_open() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "[".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "[".to_string()
 }
 
 pub fn python_type_arg_close() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "]".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "]".to_string()
 }
 
 pub fn python_void_type() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "None".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "None".to_string()
 }
 
 pub fn python_tuple_empty() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Tuple".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "Tuple".to_string()
 }
 
 pub fn python_tuple_pair_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Tuple[{0}, {1}]".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "Tuple[{0}, {1}]".to_string()
 }
 
 pub fn python_tuple_multi_template() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "Tuple[{0}]".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "Tuple[{0}]".to_string()
 }
 
 pub fn python_tuple_separator() -> String {
-    thread_local! {
-        static CACHED: String = {
-            ", ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    ", ".to_string()
 }
 
 pub fn python_string_interp_escape_pairs() -> Rc<Vec<Rc<StringEscapePair>>> {

@@ -13,6 +13,7 @@ type GeneratedArtifact
   | BranchRunGrantBrokerWorkflowYamlArtifact
   | GitignoreArtifact
   | GitattributesArtifact
+  | CargoWorkspaceArtifact
   | CargoConfigArtifact
   | DesignArtifact
   | DocsArtifact { projection: DocsProjection }
@@ -21,9 +22,6 @@ type GeneratedArtifact
   | ReleaseBinsConsumerCheckScriptArtifact
   | GeneratedArtifactMergeDriverArtifact
   | RunnerDeployArtifact
-  | Stage0CrateLayoutGeneratedDagArtifact
-  | Stage0CratePartitionGeneratedDagArtifact
-  | Stage0ExecutableAssemblyGeneratedDagArtifact
   | Stage0LinkedPartitionCratesArtifact
   | V1InterpreterDispatchGeneratedRsArtifact
   | EvaluationBudgetConsequenceGeneratedRsArtifact
@@ -90,6 +88,7 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     BranchRunGrantBrokerWorkflowYamlArtifact => ArtifactLocation { directory: ".github/workflows", name: "branch-run-grant-broker.yml" }
     GitignoreArtifact => ArtifactLocation { directory: ".", name: ".gitignore" }
     GitattributesArtifact => ArtifactLocation { directory: ".", name: ".gitattributes" }
+    CargoWorkspaceArtifact => ArtifactLocation { directory: ".", name: "Cargo.toml" }
     CargoConfigArtifact => ArtifactLocation { directory: ".cargo", name: "config.toml" }
     DesignArtifact => ArtifactLocation { directory: ".", name: "DESIGN.md" }
     DocsArtifact { projection } => ArtifactLocation { directory: docs_projection_directory, name: docs_projection_name(projection: projection) }
@@ -116,9 +115,6 @@ fn artifact_location(a: GeneratedArtifact) -> ArtifactLocation {
     RoadmapAuthoritySupersededScenarioRevocationArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-superseded", name: "02-revocation.json" }
     RoadmapAuthoritySupersededScenarioRetiredArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-superseded", name: "03-retired.json" }
     RoadmapAuthorityAbsentNodeAcceptanceArtifact => ArtifactLocation { directory: "fixtures/roadmap_authority/events/roadmap-authority-fixture-absent-node", name: "01-acceptance.json" }
-    Stage0CrateLayoutGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_crate_layout_generated.dag" }
-    Stage0CratePartitionGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_crate_partition_generated.dag" }
-    Stage0ExecutableAssemblyGeneratedDagArtifact => ArtifactLocation { directory: "dag/gunbc/stage0", name: "stage0_executable_assembly_generated.dag" }
     Stage0LinkedPartitionCratesArtifact => ArtifactLocation { directory: "src/v1/stage0", name: "linked_partition_crates.generated.txt" }
     V1InterpreterDispatchGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "v1_interpreter_dispatch_generated.rs" }
     EvaluationBudgetConsequenceGeneratedRsArtifact => ArtifactLocation { directory: "src/v1/stage0/src", name: "evaluation_budget_consequence_generated.rs" }
@@ -167,15 +163,13 @@ fn artifact_is_project_documentation(a: GeneratedArtifact) -> Bool {
     BranchRunGrantBrokerWorkflowYamlArtifact => false
     GitignoreArtifact => false
     GitattributesArtifact => false
+    CargoWorkspaceArtifact => false
     CargoConfigArtifact => false
     GithooksPrePushArtifact => false
     GithooksPreCommitArtifact => false
     ReleaseBinsConsumerCheckScriptArtifact => false
     GeneratedArtifactMergeDriverArtifact => false
     RunnerDeployArtifact => false
-    Stage0CrateLayoutGeneratedDagArtifact => false
-    Stage0CratePartitionGeneratedDagArtifact => false
-    Stage0ExecutableAssemblyGeneratedDagArtifact => false
     Stage0LinkedPartitionCratesArtifact => false
     V1InterpreterDispatchGeneratedRsArtifact => false
     EvaluationBudgetConsequenceGeneratedRsArtifact => false

@@ -3,72 +3,35 @@
 
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn emit_error_bracket_prefix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "error[".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "error[".to_string()
 }
 
 pub fn emit_advisory_bracket_prefix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "advisory[".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "advisory[".to_string()
 }
 
 pub fn emit_error_bare_prefix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "error: ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "error: ".to_string()
 }
 
 pub fn emit_advisory_bare_prefix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "advisory: ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "advisory: ".to_string()
 }
 
 pub fn emit_location_separator() -> String {
-    thread_local! {
-        static CACHED: String = {
-            "]: ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    "]: ".to_string()
 }
 
 pub fn emit_severity_blocking_marker() -> String {
-    thread_local! {
-        static CACHED: String = {
-            " blocking error(s), ".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    " blocking error(s), ".to_string()
 }
 
 pub fn emit_severity_error_suffix() -> String {
-    thread_local! {
-        static CACHED: String = {
-            " error(s)".to_string()
-        };
-    }
-    CACHED.with(|c: &String| c.clone())
+    " error(s)".to_string()
 }
 
 pub fn diagnostic_excerpt(
@@ -80,31 +43,25 @@ pub fn diagnostic_excerpt(
 ) -> String {
     {
         let number = (line.clone()).to_string();
-        let gutter = Rc::new({
-            let mut __result = Vec::new();
-            for ch in Rc::new(number.clone().chars().map(|c| c as i64).collect::<Vec<_>>())
+        let gutter = Rc::new(
+            Rc::new(number.clone().chars().map(|c| c as i64).collect::<Vec<_>>())
                 .iter()
                 .cloned()
-            {
-                __result.push(" ".to_string());
-            }
-            __result
-        })
+                .map(|ch| " ".to_string())
+                .collect::<Vec<_>>(),
+        )
         .join(&"".to_string());
         let points = Rc::new(text.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
-        let prefix = Rc::new({
-            let mut __result = Vec::new();
-            for ch in Rc::new(v1_rt::list_take(
+        let prefix = Rc::new(
+            Rc::new(v1_rt::list_take(
                 &points.clone(),
                 v1_rt::int_sub(column.clone(), 1),
             ))
             .iter()
             .cloned()
-            {
-                __result.push(" ".to_string());
-            }
-            __result
-        })
+            .map(|ch| " ".to_string())
+            .collect::<Vec<_>>(),
+        )
         .join(&"".to_string());
         let remaining = Rc::new(v1_rt::list_skip(
             &points.clone(),
@@ -115,9 +72,8 @@ pub fn diagnostic_excerpt(
         } else {
             v1_rt::int_sub(end_column.clone(), column.clone())
         };
-        let marks = Rc::new({
-            let mut __result = Vec::new();
-            for ch in Rc::new(v1_rt::list_take(
+        let marks = Rc::new(
+            Rc::new(v1_rt::list_take(
                 &remaining.clone(),
                 if (width.clone() > 0) {
                     width.clone()
@@ -127,11 +83,9 @@ pub fn diagnostic_excerpt(
             ))
             .iter()
             .cloned()
-            {
-                __result.push("^".to_string());
-            }
-            __result
-        })
+            .map(|ch| "^".to_string())
+            .collect::<Vec<_>>(),
+        )
         .join(&"".to_string());
         [
             "\n ",

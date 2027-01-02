@@ -54,3 +54,112 @@ test fn off_chain_unimported_arm_refuses() -> gunbc.instruments.multi_module_com
     )
   ])
 }
+
+fn arm_named_like_a_kernel_word(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/provider.dag", content: "module fx.provider\ntype Token = Absent | Here\nfn missing(t: fx.provider.Token) -> Bool { match t { Absent => true Here => false } }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/m.dag", content: consumer + "\nfn read() -> Bool {\n let value = Absent\n fx.provider.missing(t: value)\n}\n")
+    ],
+    entry: "fx/m.dag"
+  )
+}
+
+test fn an_ancestors_arm_outranks_the_kernel_word_of_the_same_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(arm_named_like_a_kernel_word(consumer: "module fx.provider.m"), "src/fx_provider_m.rs", ["Token::Absent"], [])
+}
+
+test fn an_ancestors_type_named_like_a_kernel_arm_keeps_its_own_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module test.fixture.type_named_like_its_arm.probe\nfn read() -> Int {\n let value = Absent\n 1\n}\n")),
+      "src/test_fixture_type_named_like_its_arm_probe.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "reason")]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module test.fixture.type_named_like_its_arm.probe\nfn read() -> Int {\n let value = Here\n 1\n}\n")),
+      "src/test_fixture_type_named_like_its_arm_probe.rs",
+      ["Absent::Here"],
+      []
+    )
+  ])
+}
+
+fn inhabitants_call(module_path: String, parameter: String, type_name: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: join(["module ", module_path, "\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\ntype Beta = BetaOne | BetaTwo\nfn beta_discriminant(s: Beta) -> String { discriminant(v: s) }\nfn read(", parameter, ") -> Int {\n let value = v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^", type_name, ", discriminant_of: beta_discriminant)\n 1\n}\n"], "")))
+}
+
+test fn an_ancestors_arm_named_like_a_root_does_not_hide_a_malformed_inhabitants_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    inhabitants_call(module_path: "test.fixture.arm_named_like_a_root.probe", parameter: "", type_name: "Gamma"),
+    "src/test_fixture_arm_named_like_a_root_probe.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'std' on type 'Marker'"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodExistenceUndecided", subject: "coproduct_nullary_inhabitants"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "coproduct_nullary_inhabitants: requested type ^Gamma does not match the typed discriminator's type Beta")
+    ]
+  )
+}
+
+test fn an_ancestors_arm_named_like_a_root_shadows_a_well_formed_inhabitants_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    inhabitants_call(module_path: "test.fixture.arm_named_like_a_root.probe", parameter: "", type_name: "Beta"),
+    "src/test_fixture_arm_named_like_a_root_probe.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'std' on type 'Marker'"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodExistenceUndecided", subject: "coproduct_nullary_inhabitants")
+    ]
+  )
+}
+
+test fn a_parameter_named_like_a_root_shadows_a_well_formed_inhabitants_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    inhabitants_call(module_path: "fx.inhabitants_call_beside_a_parameter", parameter: "v2: Beta", type_name: "Beta"),
+    "src/fx_inhabitants_call_beside_a_parameter.rs",
+    [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'std' on type 'Beta'"),
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MethodExistenceUndecided", subject: "coproduct_nullary_inhabitants")
+    ]
+  )
+}
+
+fn arm_named_like_a_written_function(use_of_value: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: join(["module test.fixture.arm_named_like_equality.probe\nimport v2.std.node { Node }\ntype Wrap { n: Node }\nfn takes_function(f: fn(Wrap, Wrap) -> Bool) -> Bool { true }\nfn read() -> Bool {\n let value = equality_derivedWrap\n ", use_of_value, "\n}\n"], "")))
+}
+
+test fn an_ancestors_arm_outranks_an_equality_function_the_compiler_writes_under_its_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    arm_named_like_a_written_function(use_of_value: "test.fixture.arm_named_like_equality.takes_arm(t: value)"),
+    "src/test_fixture_arm_named_like_equality_probe.rs",
+    ["Token::equality_derivedWrap"],
+    []
+  )
+}
+
+test fn an_equality_function_the_compiler_writes_is_not_a_value_under_an_ancestors_arm_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    arm_named_like_a_written_function(use_of_value: "takes_function(f: value)"),
+    "src/test_fixture_arm_named_like_equality_probe.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Coproduct(Token)")]
+  )
+}
+
+fn arm_shared_by_imports(imports: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat("module probe_shared_arm\n", imports, "\nfn first(x: test.fixture.shared_arm_first.FirstOwner) -> Int { 1 }\n")))
+}
+
+test fn one_arm_name_in_two_imported_types_is_refused_even_when_nothing_uses_it() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      arm_shared_by_imports(imports: "import test.fixture.shared_arm_first { FirstOwner }\nimport test.fixture.shared_arm_second { SecondOwner }"),
+      "src/probe_shared_arm.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantCollision", subject: "SharedArm")]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      arm_shared_by_imports(imports: "import test.fixture.shared_arm_first { FirstOwner }"),
+      "src/probe_shared_arm.rs",
+      ["fn first("],
+      []
+    )
+  ])
+}

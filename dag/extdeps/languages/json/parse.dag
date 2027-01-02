@@ -25,17 +25,10 @@ type JsonParse =
   | JsonParseFail { at: Int }
 
 fn parse_json_string_at(s: String, i: Int) -> JsonParse {
-  match extdeps.languages.json.grammar.json_text_parse_string(s: s, i: i) {
-    extdeps.languages.json.grammar.JsonTextParseFail { end: e } => JsonParseFail { at: e }
-    extdeps.languages.json.grammar.JsonTextParseOk { end: e } =>
-      match json_unescape_checked(s: substring(s: s, start: i + 1, end: e - 1)) {
-        std.optional.Present { value: decoded } =>
-          JsonParsed {
-            value: extdeps.languages.json.emit.JsonString { value: decoded },
-            next: e,
-          }
-        std.optional.Absent => JsonParseFail { at: i }
-      }
+  match extdeps.languages.json.grammar.json_string_read(s: s, i: i) {
+    extdeps.languages.json.grammar.JsonStringInvalid { end } => JsonParseFail { at: end }
+    extdeps.languages.json.grammar.JsonStringDecoded { text, end } =>
+      JsonParsed { value: extdeps.languages.json.emit.JsonString { value: text }, next: end }
   }
 }
 
@@ -51,10 +44,9 @@ fn parse_json_number_at(s: String, i: Int) -> JsonParse {
 }
 
 fn parse_json_literal_at(s: String, i: Int, lit: String, v: extdeps.languages.json.emit.JsonValue) -> JsonParse {
-  if substring(s: s, start: i, end: i + lit.length()) == lit {
-    JsonParsed { value: v, next: i + lit.length() }
-  } else {
-    JsonParseFail { at: i }
+  match extdeps.languages.json.grammar.json_text_parse_literal(s: s, i: i, lit: lit) {
+    extdeps.languages.json.grammar.JsonTextParseOk { end } => JsonParsed { value: v, next: end }
+    extdeps.languages.json.grammar.JsonTextParseFail { end } => JsonParseFail { at: end }
   }
 }
 
@@ -82,15 +74,15 @@ fn json_object_members_named(members: std.types.List<extdeps.languages.json.emit
 fn json_object_unique_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> JsonMemberLookup {
   match v {
     extdeps.languages.json.emit.JsonObject { members: ms } => {
-      let hits = json_object_members_named(members: ms, key: key)
-      let n = count(hits)
-      if n == 0 {
-        JsonMemberAbsent
-      } else if n == 1 {
-        JsonMemberFound { value: fold(hits, init: extdeps.languages.json.emit.JsonNull, f: (acc, x) => x) }
-      } else {
-        JsonMemberDuplicated { count: n }
-      }
+      fold(ms, init: JsonMemberAbsent, f: (found, member) =>
+        if member.key != key { found } else {
+          match found {
+            JsonMemberAbsent => JsonMemberFound { value: member.value }
+            JsonMemberFound { value: _ } => JsonMemberDuplicated { count: 2 }
+            JsonMemberDuplicated { count: n } => JsonMemberDuplicated { count: n + 1 }
+            JsonMemberNotAnObject => found
+          }
+        })
     }
     extdeps.languages.json.emit.JsonNull => JsonMemberNotAnObject
     extdeps.languages.json.emit.JsonBool { value: _ } => JsonMemberNotAnObject
@@ -110,9 +102,10 @@ fn parse_json_array_elements(s: String, i: Int, acc: std.types.List<extdeps.lang
     JsonParsed { value: v, next: n } => {
       let acc2 = acc |> list_push(v)
       let q = extdeps.languages.json.grammar.json_text_skip_ws(s: s, i: n)
-      if char_at(s: s, pos: q) == "]" {
+      let delimiter = char_at(s: s, pos: q)
+      if delimiter == "]" {
         JsonArrayAccOk { elements: acc2, next: q + 1 }
-      } else if char_at(s: s, pos: q) == "," {
+      } else if delimiter == "," {
         parse_json_array_elements(s: s, i: q + 1, acc: acc2)
       } else {
         JsonArrayAccFail { at: q }
@@ -139,9 +132,9 @@ type JsonObjectAcc =
 
 fn parse_json_object_members(s: String, i: Int, acc: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> JsonObjectAcc {
   let p = extdeps.languages.json.grammar.json_text_skip_ws(s: s, i: i)
-  match parse_json_string_at(s: s, i: p) {
-    JsonParseFail { at: a } => JsonObjectAccFail { at: a }
-    JsonParsed { value: keyval, next: key_end } => {
+  match extdeps.languages.json.grammar.json_string_read(s: s, i: p) {
+    extdeps.languages.json.grammar.JsonStringInvalid { end } => JsonObjectAccFail { at: end }
+    extdeps.languages.json.grammar.JsonStringDecoded { text: key, end: key_end } => {
       let c = extdeps.languages.json.grammar.json_text_skip_ws(s: s, i: key_end)
       if char_at(s: s, pos: c) != ":" {
         JsonObjectAccFail { at: c }
@@ -149,11 +142,12 @@ fn parse_json_object_members(s: String, i: Int, acc: std.types.List<extdeps.lang
         match parse_json_value_at(s: s, i: c + 1) {
           JsonParseFail { at: a } => JsonObjectAccFail { at: a }
           JsonParsed { value: v, next: val_end } => {
-            let acc2 = acc |> list_push(extdeps.languages.json.emit.json_kv(key: json_string_value_or_empty(v: keyval), value: v))
+            let acc2 = acc |> list_push(extdeps.languages.json.emit.json_kv(key: key, value: v))
             let q = extdeps.languages.json.grammar.json_text_skip_ws(s: s, i: val_end)
-            if char_at(s: s, pos: q) == "}" {
+            let delimiter = char_at(s: s, pos: q)
+            if delimiter == "}" {
               JsonObjectAccOk { members: acc2, next: q + 1 }
-            } else if char_at(s: s, pos: q) == "," {
+            } else if delimiter == "," {
               parse_json_object_members(s: s, i: q + 1, acc: acc2)
             } else {
               JsonObjectAccFail { at: q }

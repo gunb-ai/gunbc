@@ -101,6 +101,19 @@ type SiteEdgeServedMember {
 type SiteEdgeChainAudience
   = EveryKnownClient
   | InstallBoundClients
+  | PermanentClients { client: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture }
+
+fn site_edge_chain_client_class(architecture: extdeps.toolchain.types.Architecture, audience: SiteEdgeChainAudience) -> extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture? {
+  let uefi = extdeps.provisioning.dhcp_client_arch.uefi_processor_architecture(arch: architecture)
+  match audience {
+    EveryKnownClient => uefi
+    InstallBoundClients => uefi
+    PermanentClients { client: c } => {
+      let of_architecture = [extdeps.provisioning.dhcp_client_arch.legacy_bios_processor_architecture(arch: architecture), uefi, extdeps.provisioning.dhcp_client_arch.http_boot_processor_architecture(arch: architecture)]
+      if any(of_architecture, k => k == Present { value: c }) { Present { value: c } } else { Absent }
+    }
+  }
+}
 
 type SiteEdgeServedChain sole_constructor {
   architecture: extdeps.toolchain.types.Architecture
@@ -114,7 +127,7 @@ fn site_edge_served_chain(architecture: extdeps.toolchain.types.Architecture, au
   if gunbc.network_boot_delivery.architecture_admitted_for_delivery(arch: architecture) == false {
     Absent
   } else {
-    match extdeps.provisioning.dhcp_client_arch.uefi_processor_architecture(arch: architecture) {
+    match site_edge_chain_client_class(architecture: architecture, audience: audience) {
       Absent => Absent
       Present { value: c } => Present { value: SiteEdgeServedChain { architecture: architecture, client: c, audience: audience, members: members, citation: citation } }
     }
@@ -135,6 +148,7 @@ type SiteEdgeRoster {
   tftp_server_address: extdeps.network.ipv4.Ipv4Address
   known_client_macs: std.types.List<extdeps.network.mac.Eui48Address>
   install_client_macs: std.types.List<extdeps.network.mac.Eui48Address>
+  permanent_client_macs: std.types.List<extdeps.network.mac.Eui48Address>
 }
 
 fn site_edge_roster_chains(roster: SiteEdgeRoster) -> std.types.List<SiteEdgeServedChain> {
@@ -149,8 +163,22 @@ fn site_edge_class_has_install_chain(roster: SiteEdgeRoster, client: extdeps.pro
   any(site_edge_roster_chains(roster: roster), c => c.client == client && c.audience == InstallBoundClients)
 }
 
+fn client_is_permanent(roster: SiteEdgeRoster, mac: extdeps.network.mac.Eui48Address) -> Bool {
+  roster.permanent_client_macs |> any(m => m == mac)
+}
+
+fn site_edge_audience_of_client(roster: SiteEdgeRoster, client: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture, mac: extdeps.network.mac.Eui48Address) -> SiteEdgeChainAudience {
+  if client_is_permanent(roster: roster, mac: mac) {
+    PermanentClients { client: client }
+  } else if client_is_install_bound(roster: roster, mac: mac) && site_edge_class_has_install_chain(roster: roster, client: client) {
+    InstallBoundClients
+  } else {
+    EveryKnownClient
+  }
+}
+
 fn site_edge_chain_for_client(roster: SiteEdgeRoster, client: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture, mac: extdeps.network.mac.Eui48Address) -> SiteEdgeServedChain? {
-  let wanted = if client_is_install_bound(roster: roster, mac: mac) && site_edge_class_has_install_chain(roster: roster, client: client) { InstallBoundClients } else { EveryKnownClient }
+  let wanted = site_edge_audience_of_client(roster: roster, client: client, mac: mac)
   std.list.first_where(xs: site_edge_roster_chains(roster: roster), keep: c => c.client == client && c.audience == wanted)
 }
 
@@ -184,7 +212,7 @@ type SiteEdgeClientAdmission
   | SiteEdgeNotEstablished { standing: gunbc.network_boot_delivery.SitePxeEdgeStanding, unreachable: std.types.List<BootNetworkReachabilityDeficit> }
 
 fn client_is_known(roster: SiteEdgeRoster, mac: extdeps.network.mac.Eui48Address) -> Bool {
-  roster.known_client_macs |> any(m => m == mac)
+  client_is_permanent(roster: roster, mac: mac) || (roster.known_client_macs |> any(m => m == mac))
 }
 
 fn site_edge_tftp_root(roster: SiteEdgeRoster) -> extdeps.uri.Uri {
@@ -261,10 +289,14 @@ data site_edge_known_tag: String = "onboarding-known"
 
 data site_edge_install_tag: String = "onboarding-install"
 
+data site_edge_permanent_tag: String = "network-start"
+
 fn site_edge_chain_tag_matches(roster: SiteEdgeRoster, chain: SiteEdgeServedChain) -> std.types.List<extdeps.formats.dnsmasq.DnsmasqTagMatch> {
-  [extdeps.formats.dnsmasq.DnsmasqTagSet { tag: site_edge_known_tag }] + match chain.audience {
-    InstallBoundClients => [extdeps.formats.dnsmasq.DnsmasqTagSet { tag: site_edge_install_tag }]
-    EveryKnownClient => if site_edge_class_has_install_chain(roster: roster, client: chain.client) { [extdeps.formats.dnsmasq.DnsmasqTagNotSet { tag: site_edge_install_tag }] } else { [] }
+  let known = extdeps.formats.dnsmasq.DnsmasqTagSet { tag: site_edge_known_tag }
+  match chain.audience {
+    PermanentClients { client: _ } => [extdeps.formats.dnsmasq.DnsmasqTagSet { tag: site_edge_permanent_tag }]
+    InstallBoundClients => [known, extdeps.formats.dnsmasq.DnsmasqTagSet { tag: site_edge_install_tag }]
+    EveryKnownClient => if site_edge_class_has_install_chain(roster: roster, client: chain.client) { [known, extdeps.formats.dnsmasq.DnsmasqTagNotSet { tag: site_edge_install_tag }] } else { [known] }
   }
 }
 
@@ -272,6 +304,7 @@ fn site_edge_chain_audience_word(audience: SiteEdgeChainAudience) -> String {
   match audience {
     EveryKnownClient => ""
     InstallBoundClients => " install"
+    PermanentClients { client: _ } => " start"
   }
 }
 
@@ -314,13 +347,18 @@ fn site_edge_proxy_dhcp_directives(network_address: extdeps.network.ipv4.Ipv4Add
     ),
     concat(
       map(roster.known_client_macs, m => extdeps.formats.dnsmasq.DnsmasqDhcpHostSetTag { mac: extdeps.network.mac.render_mac_address(addr: m) as String, tag: site_edge_known_tag })
-        + map(roster.install_client_macs, m => extdeps.formats.dnsmasq.DnsmasqDhcpMacSetTag { mac: extdeps.network.mac.render_mac_address(addr: m) as String, tag: site_edge_install_tag }),
+        + map(roster.install_client_macs, m => extdeps.formats.dnsmasq.DnsmasqDhcpMacSetTag { mac: extdeps.network.mac.render_mac_address(addr: m) as String, tag: site_edge_install_tag })
+        + map(roster.permanent_client_macs, m => extdeps.formats.dnsmasq.DnsmasqDhcpHostSetTag { mac: extdeps.network.mac.render_mac_address(addr: m) as String, tag: site_edge_permanent_tag }),
       [
         extdeps.formats.dnsmasq.DnsmasqEnableTftp,
         extdeps.formats.dnsmasq.DnsmasqTftpRoot { path: tftp_directory as String },
       ],
     ),
   )
+}
+
+fn site_edge_installer_image_path(media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
+  concat("iso/", extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_filename(artifact: media) as String) as std.types.NonEmptyStr
 }
 
 fn site_edge_proxy_dhcp_config(network_address: extdeps.network.ipv4.Ipv4Address, roster: SiteEdgeRoster, tftp_directory: std.types.NonEmptyStr) -> String {
