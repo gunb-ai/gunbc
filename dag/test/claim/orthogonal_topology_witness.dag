@@ -198,8 +198,9 @@ test fn stacked_floors_touch_without_interpenetrating() -> Bool {
 }
 
 test fn identical_spaces_interpenetrate() -> Bool {
-  overlaps(ca: l_space(), cb: l_space()) == 1
-    && match sequence_spaces(cs: [l_space(), l_space()]) {
+  let the_space = test.claim.orthogonal_topology_witness.l_space()
+  test.claim.orthogonal_topology_witness.overlaps(ca: the_space, cb: the_space) == 1
+    && match test.claim.orthogonal_topology_witness.sequence_spaces(cs: [the_space, the_space]) {
          std.orthogonal_geometry.OrthogonalRefused { cause: _ } => false
          std.orthogonal_geometry.OrthogonalReady { value: spaces } =>
            match std.orthogonal_topology.space_complex(spaces: spaces) {
@@ -290,10 +291,12 @@ fn micro_registry() -> std.spatial_frame.SpatialFrameRegistry {
 }
 
 test fn w_metric_folds_refuse_a_frame_they_cannot_label() -> Bool {
+  let the_mm = test.claim.orthogonal_topology_witness.mm_registry()
+  let the_micro = test.claim.orthogonal_topology_witness.micro_registry()
   match l_space() {
     std.orthogonal_geometry.OrthogonalRefused { cause: _ } => false
     std.orthogonal_geometry.OrthogonalReady { value: s } => {
-      let area_refused = match std.orthogonal_topology.space_floor_area(registry: micro_registry(), s: s) {
+      let area_refused = match std.orthogonal_topology.space_floor_area(registry: the_micro, s: s) {
         std.orthogonal_geometry.OrthogonalRefused { cause: c } =>
           match c {
             MillimetreFrameRequiredForMetric { frame: _ } => true
@@ -312,7 +315,7 @@ test fn w_metric_folds_refuse_a_frame_they_cannot_label() -> Bool {
           }
         std.orthogonal_geometry.OrthogonalReady { value: _ } => false
       }
-      let area_answered = match std.orthogonal_topology.space_floor_area(registry: mm_registry(), s: s) {
+      let area_answered = match std.orthogonal_topology.space_floor_area(registry: the_mm, s: s) {
         std.orthogonal_geometry.OrthogonalReady { value: _ } => true
         std.orthogonal_geometry.OrthogonalRefused { cause: _ } => false
       }
@@ -320,11 +323,11 @@ test fn w_metric_folds_refuse_a_frame_they_cannot_label() -> Bool {
         std.spatial_frame.ExtentFrameUnregistered { identity: _ } => true
         std.spatial_frame.ExtentInFrame { length: _ } => false
       }
-      let volume_refused = match std.orthogonal_topology.space_volume(registry: micro_registry(), s: s) {
+      let volume_refused = match std.orthogonal_topology.space_volume(registry: the_micro, s: s) {
         std.orthogonal_geometry.OrthogonalRefused { cause: _ } => true
         std.orthogonal_geometry.OrthogonalReady { value: _ } => false
       }
-      let volume_answered = match std.orthogonal_topology.space_volume(registry: mm_registry(), s: s) {
+      let volume_answered = match std.orthogonal_topology.space_volume(registry: the_mm, s: s) {
         std.orthogonal_geometry.OrthogonalReady { value: v } => std.measure.cubic_millimeter_count(m: v) > 0
         std.orthogonal_geometry.OrthogonalRefused { cause: _ } => false
       }

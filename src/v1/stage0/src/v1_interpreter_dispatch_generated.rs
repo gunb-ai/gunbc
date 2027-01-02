@@ -73,6 +73,7 @@ pub enum EvalBuiltinArm {
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
     FreeCallParsedImportStatements,
+    FreeCallParsedModuleHeads,
     FreeCallNamespaceStructuralObservationAdmissions,
 }
 
@@ -151,6 +152,7 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
+        "parsed_module_heads" => Some(EvalBuiltinArm::FreeCallParsedModuleHeads),
         "namespace_structural_observation_admissions" => Some(EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions),
         _ => None,
     }
@@ -227,6 +229,7 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
+    ("free_call.parsed_module_heads") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedModuleHeads };
     ("free_call.namespace_structural_observation_admissions") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions };
 }
 #[rustfmt::skip]

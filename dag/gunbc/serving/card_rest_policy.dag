@@ -1,0 +1,34 @@
+module gunbc.serving.card_rest_policy
+
+
+type PolicyStanding
+  = Proposed
+  | Approved { ruling: std.decl_ref.DeclarationRef }
+
+type HelperKept { machine: String, command: String, ruling: std.decl_ref.DeclarationRef }
+
+data card_rest_policy: product.part_rest.RestPolicy = product.part_rest.RestPolicy {
+  wake_delay_at_most: std.measure.millisecond(count: 100),
+  slower_by_at_most: std.measure.permille(count: 20),
+}
+
+type Approval { allows: product.part_rest.RestPolicy, ruling: std.decl_ref.DeclarationRef }
+
+data card_rest_approval: Approval = Approval {
+  allows: product.part_rest.RestPolicy { wake_delay_at_most: std.measure.millisecond(count: 100), slower_by_at_most: std.measure.permille(count: 20) },
+  ruling: gunbc.design_ruling.card_rest_may_add_100_ms_a_wake_and_2_percent_2027_01_01.card_rest_may_add_100_ms_a_wake_and_2_percent_2027_01_01.reference,
+}
+
+fn standing_of(policy: product.part_rest.RestPolicy, approval: Approval) -> PolicyStanding {
+  if policy == approval.allows { Approved { ruling: approval.ruling } } else { Proposed }
+}
+
+data card_rest_policy_standing: PolicyStanding = standing_of(policy: card_rest_policy, approval: card_rest_approval)
+
+data helpers_kept: std.types.List<HelperKept> = [HelperKept {
+  machine: "ken",
+  command: "/usr/bin/python3 -I /usr/local/sbin/gpu-rest.py 86 GPU-8327ce9a-6011-f8cf-0012-4af9596c3124,P8,5000 GPU-a56f81eb-df65-ec75-e5ee-06c01ce8509e,P8,5000 GPU-c4177907-3dc8-12be-4146-431ea120f818,P8,5000",
+  ruling: gunbc.design_ruling.ken_keeps_its_card_rest_helper_2027_01_02.ken_keeps_its_card_rest_helper_2027_01_02.reference,
+}]
+
+fn kept_on(machine: String) -> HelperKept? { filter(helpers_kept, k => k.machine == machine).first() }

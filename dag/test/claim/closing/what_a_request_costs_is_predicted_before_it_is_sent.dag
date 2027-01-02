@@ -1,0 +1,51 @@
+module test.claim.closing.what_a_request_costs_is_predicted_before_it_is_sent
+
+
+fn serving() -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
+  filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d) && gunbc.serving.serving_deployment.takes_traffic(d: d))
+}
+
+fn models(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.request_cost.MachineModel> {
+  match gunbc.serving.request_cost.model_of(setup: setup, phases: gunbc.serving.phase_limit_report.rows) { std.optional.Present { value: m } => [m], std.optional.Absent => [] }
+}
+
+test fn every_card_that_takes_traffic_has_a_cost_before_the_request_is_sent() -> Bool {
+  count(serving()) > 0 && all(serving(), d => any(models(setup: d.setup), m => {
+    let c = gunbc.serving.request_cost.before_sending(m: m, r: gunbc.serving.request_cost_report.ordinary)
+    c.reading_ms > 0 && c.writing_ms > 0
+  }))
+}
+
+data checked_setups: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup> = [gunbc.serving.compute_benchmark_coverage.ken_three_t10, gunbc.serving.compute_benchmark_coverage.john_three_cards, gunbc.serving.compute_benchmark_coverage.dan_r9700]
+
+fn seen(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.request_cost.SeenRequests> { filter(gunbc.serving.seen_requests_20270101.rows, r => r.setup.key == setup.key) }
+
+test fn the_prediction_holds_on_real_requests_the_benchmark_never_saw() -> Bool {
+  all(checked_setups, s => any(models(setup: s), m => gunbc.serving.request_cost.holds_on_unseen(m: m, seen: seen(setup: s))))
+}
+
+fn with_writing(m: gunbc.serving.request_cost.MachineModel, writing: std.measure.MilliTokensPerSecond) -> gunbc.serving.request_cost.MachineModel {
+  gunbc.serving.request_cost.MachineModel { setup: m.setup, reading: m.reading, writing: writing, together: m.together, read_watts: m.read_watts, write_watts: m.write_watts, limits: m.limits }
+}
+
+fn passes_with_speed_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, other: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> Bool {
+  any(models(setup: setup), m => any(models(setup: other), o => gunbc.serving.request_cost.holds_on_unseen(m: with_writing(m: m, writing: o.writing), seen: seen(setup: setup))))
+}
+
+test fn another_machines_writing_speed_fails_except_where_it_is_nearer_the_truth() -> Bool {
+  let ken = gunbc.serving.compute_benchmark_coverage.ken_three_t10
+  let john = gunbc.serving.compute_benchmark_coverage.john_three_cards
+  let dan = gunbc.serving.compute_benchmark_coverage.dan_r9700
+  !passes_with_speed_of(setup: ken, other: dan) && !passes_with_speed_of(setup: ken, other: john) && !passes_with_speed_of(setup: john, other: ken) && !passes_with_speed_of(setup: john, other: dan) && !passes_with_speed_of(setup: dan, other: john)
+    && passes_with_speed_of(setup: dan, other: ken)
+}
+
+test fn a_model_that_reads_every_addition_as_a_whole_prompt_fails_the_same_check() -> Bool {
+  all(checked_setups, s => {
+    let lost = map(seen(setup: s), r => gunbc.serving.request_cost.SeenRequests {
+      setup: r.setup, requests: r.requests, written: r.written, read_ms: r.read_ms, wrote_ms: r.wrote_ms,
+      sent: gunbc.serving.request_cost.Request { kept: std.measure.token_count(count: 0), added: std.measure.token_count(count: std.measure.token_count_value(t: r.sent.kept) + std.measure.token_count_value(t: r.sent.added)) },
+    })
+    all(models(setup: s), m => !gunbc.serving.request_cost.holds_on_unseen(m: m, seen: lost))
+  })
+}

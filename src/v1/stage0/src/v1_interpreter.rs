@@ -3744,17 +3744,25 @@ mod cross_claim_memo_tests {
         }
     }
 
-    fn compile_fixture(
-        path: &str,
-        content: String,
+    #[track_caller]
+    fn compile_fixture<P: Into<String>, C: Into<String>>(
+        files: impl IntoIterator<Item = (P, C)>,
     ) -> Rc<crate::v1_compiler_compile::ResolvedPipelineResult> {
-        super::resolve_fixture([(path, content)])
+        let result = super::resolve_fixture(files);
+        assert!(
+            !result.diagnostics.iter().any(|d| {
+                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
+            }),
+            "{:?}",
+            result.diagnostics
+        );
+        result
     }
 
     #[test]
     fn cast_parameters_are_distinct_from_types_and_kernel_carriers() {
         use super::*;
-        let result = compile_fixture(
+        let result = compile_fixture([(
             "pc/m.dag",
             r#"module pc.m
 type Boxed { raw: String }
@@ -3772,13 +3780,8 @@ fn integer() -> Int { number(x: 7.25) }
 fn unrelated() -> String { reject(x: "abc", example: "other") }
 fn shadowed() -> A<String> { "abc" as A<String> }
 fn plain() -> B<String> { "abc" as B<String> }
-"#
-            .into(),
-        );
-        assert!(!result
-            .diagnostics
-            .iter()
-            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+"#,
+        )]);
         let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
         let mut failures = Vec::new();
@@ -3830,7 +3833,7 @@ fn plain() -> B<String> { "abc" as B<String> }
     #[test]
     fn cast_binders_survive_a_second_cast_a_let_and_parameter_defaults() {
         use super::*;
-        let result = compile_fixture(
+        let result = compile_fixture([(
             "pc/m.dag",
             r#"module pc.m
 fn twice<T>(x: T) -> T { (x as T) as T }
@@ -3869,16 +3872,8 @@ fn omitted() -> Int { number(example: 1) }
 fn display() -> String { displayed(example: 1) }
 fn explicit() -> Int { number(example: 1, x: 8) }
 fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
-"#
-            .into(),
-        );
-        assert!(
-            !result.diagnostics.iter().any(|d| {
-                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
-            }),
-            "{:?}",
-            result.diagnostics
-        );
+"#,
+        )]);
         let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let mut failures = Vec::new();
         for (f, expected) in [
@@ -3960,7 +3955,7 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
     #[test]
     fn a_placeholder_and_a_boolean_keep_the_checked_variable_cast_answer() {
         use super::*;
-        let result = compile_fixture(
+        let result = compile_fixture([(
             "pc/m.dag",
             r#"module pc.m
 fn collision<lambda_param>(seed: lambda_param) -> lambda_param {
@@ -3970,12 +3965,8 @@ fn collision<lambda_param>(seed: lambda_param) -> lambda_param {
 fn flag<Bool>(seed: Bool) -> Bool { true as Bool }
 fn untyped() -> Int { collision(seed: 7) }
 fn boolean() -> Bool { flag(seed: false) }
-"#
-            .into(),
-        );
-        assert!(!result.diagnostics.iter().any(|d| {
-            crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
-        }));
+"#,
+        )]);
         let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let untyped = run_in_context_with_args(&ctx, "pc.m.untyped", &[]);
         let boolean = run_in_context_with_args(&ctx, "pc.m.boolean", &[]);
@@ -3989,10 +3980,10 @@ fn boolean() -> Bool { flag(seed: false) }
     #[test]
     fn a_cast_rejects_another_declarations_type_parameter_with_the_same_id() {
         use super::*;
-        let result = compile_fixture(
+        let result = super::resolve_fixture([(
             "pc/m.dag",
-            "module pc.m\nfn same<T>(x: T) -> T { x as T }\nfn other<T>(x: T) -> T { x }\n".into(),
-        );
+            "module pc.m\nfn same<T>(x: T) -> T { x as T }\nfn other<T>(x: T) -> T { x }\n",
+        )]);
         let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let mut work = vec![ctx
             .lookup_fn_node("pc.m.same")
@@ -4044,7 +4035,7 @@ fn boolean() -> Bool { flag(seed: false) }
     fn main_mistypes_a_generic_literal_with_and_without_a_cast() {
         use super::*;
         for parameter in ["T", "U"] {
-            let result = compile_fixture(
+            let result = compile_fixture([(
                 "pc/m.dag",
                 format!(
                     r#"module pc.m
@@ -4066,10 +4057,7 @@ fn without_cast() -> Int {{ direct(seed: 7) }}
 fn typed() -> Int {{ annotated(seed: 7) }}
 "#
                 ),
-            );
-            assert!(!result.diagnostics.iter().any(|d| {
-                crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
-            }));
+            )]);
             let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
             let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
             assert!(matches!(run("without_cast"), Ok(Value::Str(ref s)) if s.as_str() == "abc"));
@@ -4096,7 +4084,7 @@ fn mint() -> Hidden
   = Hidden { raw: "abc" }
 "#;
         let errors = |body: &str| {
-            let result = compile_fixture("pc/m.dag", format!("{header}{body}\n"));
+            let result = super::resolve_fixture([("pc/m.dag", format!("{header}{body}\n"))]);
             result
                 .diagnostics
                 .iter()
@@ -4149,14 +4137,7 @@ fn ticket() -> pc.x.Ticket { "abc" as pc.x.Ticket }
             if !first {
                 inputs.swap(0, 1);
             }
-            let result = resolve_fixture(inputs);
-            assert!(
-                !result.diagnostics.iter().any(|d| {
-                    crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
-                }),
-                "{:?}",
-                result.diagnostics
-            );
+            let result = compile_fixture(inputs);
             let graph = result.graph.as_ref().unwrap();
             // Exercise both orders through the same indexes a run uses.
             let mut modules: Vec<_> = graph.modules.iter().cloned().collect();
@@ -4231,11 +4212,7 @@ fn twice() -> pc.b.B { 7.25 as pc.b.B }
                 "module pc.all\nimport pc.b\nfn number() -> N { 7.25 as N }\n",
             ),
         ];
-        let result = resolve_fixture(files);
-        assert!(!result
-            .diagnostics
-            .iter()
-            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+        let result = compile_fixture(files);
         let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         for (f, expected) in [
             ("pc.m.number", "Int"),
@@ -4275,7 +4252,7 @@ fn twice() -> pc.b.B { 7.25 as pc.b.B }
     #[test]
     fn an_endpoint_cast_with_a_missing_owner_escapes_service_configuration() {
         use super::*;
-        let result = compile_fixture(
+        let result = compile_fixture([(
             "pc/m.dag",
             r#"module pc.m
 service pc.Probe {
@@ -4288,13 +4265,8 @@ service pc.Probe {
     transport rest { method: GET, path: "/{name}" }
   }
 }
-"#
-            .into(),
-        );
-        assert!(!result
-            .diagnostics
-            .iter()
-            .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
+"#,
+        )]);
         let ctx = super::fixture_context(&result, ExecutionMode::Wet);
         let service = result.graph.as_ref().unwrap().modules[0].items[0].clone();
         let operation = service.children[0].clone();
@@ -4363,13 +4335,13 @@ service pc.Probe {
     fn record_refuses_a_secret_returning_shell_operation_before_its_effect() {
         let root = crate::cli_run::test_directory();
         let marker = root.join("record-effect");
-        let result = compile_fixture(
+        let result = super::resolve_fixture([(
             "fixture/record_secret_out.dag",
             format!(
                 "module fixture.record_secret_out\n\ntype Secret nominal_opaque = String\n\nservice fixture.TokenPrint {{\n  operation PrintToken {{\n    requires Network\n    input {{}}\n    output {{\n      access_token: Secret from \"stdout\"\n      success: Bool from \"exit_success\"\n    }}\n    readonly\n    transport shell {{ argv: [\"touch\", \"{}\"] }}\n  }}\n}}\n\nfn witness() -> Bool {{\n  let r = fixture.TokenPrint.PrintToken()\n  r.success\n}}\n",
                 marker.display()
             ),
-        );
+        )]);
         let ctx = super::fixture_context(&result, ExecutionMode::Record);
         match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
@@ -4483,23 +4455,12 @@ service pc.Probe {
     fn distinct_spellings_at_the_same_frame_ordinal_are_not_equal() {
         let left_frame = fresh_ctx();
         let right_frame = fresh_ctx();
-        let left = Value::Variant {
-            type_name: left_frame.sym("Diagnostics"),
-            variant_name: left_frame.sym("None"),
-            fields: Rc::new(vec![]),
-        };
-        let right = Value::Variant {
-            type_name: right_frame.sym("Diagnostics"),
-            variant_name: right_frame.sym("Some"),
-            fields: Rc::new(vec![]),
-        };
+        let left = super::variant_value(&left_frame, "Diagnostics", "None", vec![]);
+        let right = super::variant_value(&right_frame, "Diagnostics", "Some", vec![]);
         assert_ne!(left, right);
 
-        let same_arm_name_from_another_declaration = Value::Variant {
-            type_name: right_frame.sym("OtherDiagnostics"),
-            variant_name: right_frame.sym("None"),
-            fields: Rc::new(vec![]),
-        };
+        let same_arm_name_from_another_declaration =
+            super::variant_value(&right_frame, "OtherDiagnostics", "None", vec![]);
         assert_ne!(left, same_arm_name_from_another_declaration);
     }
 
@@ -6413,6 +6374,7 @@ pub struct InterpreterHost {
     pub declaration: fn(&str, &str, &str) -> Option<OperationArgvDeclaration>,
     pub static_argument: fn(&OperationArgvDeclaration, &Rc<Node>) -> Option<String>,
     pub artifact: fn(&str, &str) -> LexedSource,
+    pub module_heads: fn(&str, &str) -> Rc<crate::std_module_heads::ModuleHeads>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -7600,11 +7562,7 @@ fn declaring_scope_env(
         }
         bindings.insert(
             ctx.sym(&name),
-            Value::Variant {
-                type_name: ctx.sym(&coproduct),
-                variant_name: ctx.sym(&name),
-                fields: Rc::new(vec![]),
-            },
+            variant_value(ctx, &coproduct, &name, vec![]),
         );
     }
     if bindings.is_empty() {
@@ -8597,11 +8555,7 @@ fn eval_var(
         if sym.0 == "Zero" {
             return Ok(Value::Int(0));
         }
-        return Ok(Value::Variant {
-            type_name: ctx.sym(parent_enum),
-            variant_name: ctx.sym(arm),
-            fields: Rc::new(vec![]),
-        });
+        return Ok(variant_value(ctx, parent_enum, arm, vec![]));
     }
 
     // The untyped `none` shorthand denotes the optional's Absent, built by the one constructor
@@ -8677,11 +8631,7 @@ fn eval_var(
                 if let Some(arm) = arm {
                     if arm.children.is_empty() {
                         let ty_name = authored_name_at(ctx.si(), ty.clone());
-                        return Ok(Value::Variant {
-                            type_name: ctx.sym(&ty_name),
-                            variant_name: ctx.sym(&last),
-                            fields: Rc::new(vec![]),
-                        });
+                        return Ok(variant_value(ctx, &ty_name, &last, vec![]));
                     }
                 }
             }
@@ -10515,11 +10465,7 @@ fn raw_payload_patterns_preserve_explicit_wrappers_and_null() {
             parent_identity: Rc::new(VariantParentBeforeInference),
         };
         let matches = |value| match_pattern(&pattern, &value, &ctx).is_some();
-        let variant = |name| Value::Variant {
-            type_name: ctx.sym(parent),
-            variant_name: ctx.sym(name),
-            fields: Rc::new(vec![]),
-        };
+        let variant = |name| variant_value(&ctx, parent, name, vec![]);
         assert!(matches(Value::Bool(false)));
         assert!(matches(variant("Other")));
         assert!(!matches(Value::Null));
@@ -13140,12 +13086,9 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
         .map(|a| eval_expr(&arg_value(a.clone()), env, ctx))
         .collect::<InterpResult<_>>()?;
 
+    // A record's lookup field supplies the map operation, including its optional result.
     if method_name == "lookup" {
-        let key = args
-            .first()
-            .ok_or_else(|| type_error("lookup requires a key argument"))?;
-        let raw = raw_map_lookup(&receiver_val, key, env, ctx)?;
-        return Ok(map_lookup_as_optional(raw, ctx));
+        return eval_algebra_method_inner(&method_name, receiver_val, &args, env, ctx);
     }
 
     if let Value::Record { fields, .. } | Value::Variant { fields, .. } = &receiver_val {
@@ -13296,42 +13239,18 @@ fn extract_field(
     }
 }
 
-/// HAND-RUST GATE explicit deferral (review 50372), covering this function and the
-/// keyed-collection branch dispatching to it in `eval_record_lit`: bounded growth in the seed
-/// interpreter, not a new Rust authority. Every DECISION is modeled and read out of `.dag` —
-/// keyed-collection-ness is `04_types` `node_is_keyed_collection`, key string-likeness is
-/// `05_emit_rust` `map_literal_key_is_string`, the SAME functions the emitter consults about
-/// the same literal: the seed decides nothing, it projects one modeled decision onto its own
-/// `Value` representation. Removing this without grounding that representation reopens the
-/// fork — infer saying map, eval building a record.
+/// HAND-RUST GATE deferral (review 50372, v1-interpreter-delete). This function
+/// and the branch in `eval_record_lit` translate the compiler's literal typing into
+/// interpreter values. Remove both once the value representation follows the
+/// inferred type directly.
 ///
-/// Lane: ROADMAP `v1-interpreter-delete`, counted against
-/// `v1-honest-frontier`; the class is DESIGN's model↔realization fork thread (every primitive
-/// modeled as a coproduct, realized as a native `Value`, reconciled by per-site bridges), of
-/// which this is one bridge repaired, not added.
+/// `node_is_keyed_collection` and `map_literal_key_is_string` are shared with
+/// the emitter. A literal key comes from a field name, so require positive
+/// evidence of a string key before building the map. Report other key types
+/// at the literal. A refusal in a data initializer stops module evaluation.
 ///
-/// Checkable receipt, by execution: `w_map_typed_literal_is_a_map` in
-/// `src/v1/tests/claim/ordinary_frontend_observation_test.dag` goes RED without this code
-/// (`map_keys expects a map, got Record` — the refusal that made the ordinary front end
-/// unreachable); `w_record_literal_is_still_a_record` goes RED if it over-converts. Both are
-/// enrolled on the v1 claim scoped roster, so the deferral is counted, not asserted.
-///
-/// Deletion condition, narrower than the lane's: when a brace literal's representation is
-/// DERIVED from its inferred type rather than reconstructed per consumer — the grounding half
-/// of the thread, the move `#5428` made for the numeric tower — this function deletes outright
-/// and the witness above is REPLACED by one over the grounded representation, not retired.
-///
-/// Build the `Value::Map` a keyed-collection literal denotes. Keys are the authored field
-/// names, and string-likeness must be POSITIVELY established first via
-/// `map_literal_key_is_string` — the function `05_emit_rust` asks about the same literal when
-/// deciding quoted-and-owned vs bare — so interpreter and emitter cannot disagree about one
-/// literal's keys. Anything not established is a typed, located refusal, not a guessed key: a
-/// deny-list of bad key types lets every unlisted one through, the partial refusal that later
-/// fails open (gunbc.design_argument::fail_closed; codex review 50168 caught exactly that shape here). The refusal arm
-/// has no witness: a refusing data initializer stops module evaluation rather than returning a
-/// Bool. That is can-climb-now-but-unbuilt, not cannot-climb — the trigger is an expecting-red
-/// quarantine probe declaring a non-string-keyed map literal, the mechanism named beside the
-/// witnesses in `src/v1/tests/claim/ordinary_frontend_observation_test.dag`.
+/// `//test/claim/frontend_literal_and_compile_witness` checks both the typed
+/// map and the ordinary record, which must still evaluate as a record.
 fn eval_map_lit(
     node: &Rc<Node>,
     map_type: &Rc<Node>,
@@ -14366,6 +14285,20 @@ fn eval_algebra_method_inner(
             what: format!("method '{}'", method),
         });
     };
+    let lookup = || {
+        let key = args
+            .first()
+            .ok_or_else(|| type_error(format!("{method} requires a key argument")))?;
+        raw_map_lookup(&receiver, key, env, ctx).map(|raw| map_lookup_as_optional(raw, ctx))
+    };
+    let keys = |name: &str| {
+        Ok::<_, InterpError>(
+            expect_map(&receiver, name)?
+                .keys()
+                .map(|k| k.key.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
     let list_and_closure = |name: &str| {
         let items = expect_list(&receiver, name)?;
         let f = args
@@ -14384,12 +14317,7 @@ fn eval_algebra_method_inner(
         Ok(Value::Bool(!decisive))
     };
     match arm {
-        eval_algebra_method_inner_arm!("method_call.lookup") => {
-            let key = args
-                .first()
-                .ok_or_else(|| type_error("lookup requires a key argument"))?;
-            raw_map_lookup(&receiver, key, env, ctx).map(|raw| map_lookup_as_optional(raw, ctx))
-        }
+        eval_algebra_method_inner_arm!("method_call.lookup") => lookup(),
 
         eval_algebra_method_inner_arm!("method_call.map") => {
             let (items, f) = list_and_closure("map")?;
@@ -14637,64 +14565,34 @@ fn eval_algebra_method_inner(
             Ok(list_value(items))
         }
 
-        eval_algebra_method_inner_arm!("method_call.map_get") => {
-            let key = args
-                .first()
-                .ok_or_else(|| type_error("map_get requires a key argument"))?;
-            let raw = raw_map_lookup(&receiver, key, env, ctx)?;
-            Ok(map_lookup_as_optional(raw, ctx))
-        }
+        eval_algebra_method_inner_arm!("method_call.map_get") => lookup(),
 
         eval_algebra_method_inner_arm!("method_call.get") => {
             if let Some(items) = non_string_list(&receiver) {
                 let idx = expect_int(args.first(), "get")?;
                 return Ok(list_get_at_optional(&items, idx, ctx));
             }
-            let key = args
-                .first()
-                .ok_or_else(|| type_error("get requires a key argument"))?;
-            raw_map_lookup(&receiver, key, env, ctx).map(|raw| map_lookup_as_optional(raw, ctx))
+            lookup()
         }
 
-        // These 4 arms were absent here but present in the free-function builtin dispatch --
-        // eval_algebra_method_inner (method/pipe calls) and that dispatch (direct calls) are two
-        // diverged surfaces over one builtin set that should be one authority. Pure-eval
-        // logic in scope of ROADMAP HAND kernel D (`v1_interpreter` pure-eval dissolution,
-        // interpreter-kernel-d (plan doc deleted 2026-08-28)): dissolution trigger is the
-        // pure-eval seam (`emit_host` transport wiring) grounding this dispatch into
-        // `v2.compiler.eval`, after which per-builtin arms stop being hand-Rust here.
-        eval_algebra_method_inner_arm!("method_call.map_keys") => {
-            let m = expect_map(&receiver, "map_keys")?;
-            let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-            Ok(list_value(keys))
-        }
-
+        eval_algebra_method_inner_arm!("method_call.map_keys") => Ok(list_value(keys("map_keys")?)),
         eval_algebra_method_inner_arm!("method_call.sorted_map_keys") => {
-            let m = expect_map(&receiver, "sorted_map_keys")?;
-            let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-            Ok(list_value(sorted_map_keys_in_emitted_order(
-                keys,
-                "sorted_map_keys",
-            )?))
+            sorted_map_keys_in_emitted_order(keys("sorted_map_keys")?, "sorted_map_keys")
+                .map(list_value)
         }
-
         eval_algebra_method_inner_arm!("method_call.map_values") => {
             let m = expect_map(&receiver, "map_values")?;
-            let vals: Vec<Value> = m.values().cloned().collect();
-            Ok(list_value(vals))
+            Ok(list_value(m.values().cloned().collect::<Vec<_>>()))
         }
-
         eval_algebra_method_inner_arm!("method_call.map_contains_key") => {
-            let m = expect_map(&receiver, "map_contains_key")?;
+            let map = expect_map(&receiver, "map_contains_key")?;
             let key = args
                 .first()
                 .ok_or_else(|| type_error("map_contains_key requires a key argument"))?;
-            match CanonKey::new(key.clone()) {
-                Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
-                None => Ok(Value::Bool(false)),
-            }
+            Ok(Value::Bool(
+                CanonKey::new(key.clone()).is_some_and(|key| map.contains_key(&key)),
+            ))
         }
-
         eval_algebra_method_inner_arm!("method_call.map_is_empty") => {
             let m = expect_map(&receiver, "map_is_empty")?;
             Ok(Value::Bool(m.is_empty()))
@@ -14707,13 +14605,15 @@ fn eval_algebra_method_inner(
             };
             let key = CanonKey::new(key.clone())
                 .ok_or_else(|| type_error("insert key is not a valid map key (closure/fn/NaN)"))?;
-            Ok(insert_map_entry(ctx, &m, key, value))
+            Ok(insert_map_entry(ctx, m, key, value))
         }
 
         eval_algebra_method_inner_arm!("method_call.merge") => {
             let base = expect_map(&receiver, "merge")?;
-            let overlay = expect_map(args.first().unwrap_or(&Value::Null), "merge")?;
-            Ok(map_value((*overlay).clone().union((*base).clone())))
+            let overlay = expect_map(args.first().unwrap_or(&Value::Null), "merge")?
+                .as_ref()
+                .clone();
+            Ok(map_value(overlay.union(base.as_ref().clone())))
         }
 
         eval_algebra_method_inner_arm!("method_call.replace") => {
@@ -16081,6 +15981,47 @@ fn parsed_import_statements_value(
         ),
     };
     variant_value(ctx, "ParsedImportStatements", arm, vec![field])
+}
+
+fn module_heads_value(heads: &crate::std_module_heads::ModuleHeads, ctx: &InterpContext) -> Value {
+    use crate::std_module_heads::ModuleHeads as H;
+    let (arm, fields) = match heads {
+        H::ModuleHeadsRead {
+            module_path,
+            declarations,
+            body_refusal,
+        } => {
+            let rows = declarations
+                .iter()
+                .map(|d| {
+                    let fields = vec![
+                        ("name", str_value(&d.name)),
+                        ("is_function", Value::Bool(d.is_function)),
+                        ("is_test", Value::Bool(d.is_test)),
+                    ];
+                    record_value(ctx, "ModuleHeadDeclaration", fields)
+                })
+                .collect::<RrbVector<_>>();
+            (
+                "ModuleHeadsRead",
+                vec![
+                    ("module_path", str_value(module_path)),
+                    ("declarations", list_value(rows)),
+                    (
+                        "body_refusal",
+                        match body_refusal {
+                            Some(cause) => optional_present(str_value(cause), ctx),
+                            None => optional_absent(ctx),
+                        },
+                    ),
+                ],
+            )
+        }
+        H::ModuleHeadsRefused { cause } => {
+            ("ModuleHeadsRefused", vec![("cause", str_value(cause))])
+        }
+    };
+    variant_value(ctx, "ModuleHeads", arm, fields)
 }
 
 fn import_statement_parse_cause_value(
@@ -17825,19 +17766,8 @@ fn write_file_owner_only(path: &str, content: &[u8]) -> std::io::Result<()> {
 /// The temporary is removed on every path. Its removal failure is deliberately NOT propagated: it
 /// leaves a stray sibling and does not affect what the target is, and reporting it as a write
 /// failure would say the repository was not created when it was.
-// THE CREATE-NEW REALIZATION IS NOT WRITTEN HERE ANY MORE, AND THAT IS THE POINT.
-//
-// This function used to be a hand-written twin of the Rust source string
-// v1.compiler.emit_rust emitted into every compiled program. One fact, two authorities: review
-// 5089156132 on gunbc#10069 repaired the defect in THIS one while the emitted spelling still
-// opened the target directly, so a failed emitted write left a partial repository the model
-// reported as never created. The two were brought back into agreement by hand, and #10069's own
-// annotation admitted that nothing but review held them there.
-//
-// The implementation now has ONE home, extdeps.filesystem.rust_realization, and both consumers
-// receive its exact bytes: the emitted crate through its lib.rs root, the seed through the
-// committed generated artifact this call resolves to. The regeneration and fixed-point gates
-// refuse drift on that artifact, so the agreement is machine-held rather than review-held.
+// The seed reexports the file transport from v1_rt. Both paths share its staging
+// registry and sequence counter, including when a stage crosses the API boundary.
 use crate::gunbc_file_transport_generated::gunbc_file_link_create_new as link_file_create_new;
 use crate::gunbc_file_transport_generated::gunbc_file_write_create_new as write_file_create_new;
 
@@ -17851,96 +17781,25 @@ use crate::gunbc_file_transport_generated::gunbc_file_write_create_new as write_
 mod write_file_create_new_tests {
     use crate::cli_run::in_fresh_process;
 
-    // ---------------------------------------------------------------------------------------
-    // PROJECTION INTEGRITY, EXECUTED RATHER THAN ASSERTED.
-    //
-    // This module's whole claim is that ONE authority
-    // (extdeps.filesystem.rust_realization rust_file_write_create_new_fn_def) reaches two committed
-    // consumers verbatim. A one-time manual comparison is a receipt about the tree that existed when
-    // someone ran it; it is not enforcement, and external review required this to execute. A future
-    // rustfmt release or a generator edit could reopen the difference without touching the authority
-    // at all, and nothing would say so.
-    //
-    // THIS IS NOT THE FORBIDDEN EQUALITY WITNESS. That pattern pins two independently authored
-    // implementations to each other and calls the agreement a guarantee. There is one implementation
-    // here; this checks that its two PROJECTIONS carry it unchanged, which is necessary precisely
-    // because one of those paths passes through an external canonicalizer this repo does not own.
-    //
-    // The fourth assertion is the load-bearing one: `cargo fmt --all --check` is a declared rung
-    // drop as a merge gate, so nothing else in CI would notice the seed artifact drifting out of
-    // rustfmt's fixed point.
-    fn repo_root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("stage0 crate sits three levels under the repo root")
-            .to_path_buf()
-    }
-
-    // THE BLOCK, NOT THE FUNCTION. Extraction starts at the generated CONSTANT, not at `pub fn`.
-    // Starting at the function would leave a real blind spot the moment the limit became a named
-    // authority: seed renders 1024, v1_rt renders a stale 512, the function bytes match, BOTH
-    // projections compile, this control stays green, and the two behave differently. "It would not
-    // compile without the constant" proves presence, never agreement.
-    const CANONICAL_BLOCK_MARKER: &str = "pub const GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT";
-
-    fn extract_create_new_definition(source: &str, what: &str) -> String {
-        let start = source
-            .find(CANONICAL_BLOCK_MARKER)
-            .unwrap_or_else(|| panic!("{what} does not carry the create-new canonical block"));
-        let rest = &source[start..];
-        let end = rest
-            .find("\n}\n")
-            .unwrap_or_else(|| panic!("{what}'s definition is not brace-terminated"));
-        rest[..end + 3].to_string()
-    }
-
     #[test]
-    fn both_projections_carry_the_one_authority_verbatim() {
-        let root = repo_root();
-        let seed_path = root.join("src/v1/stage0/src/gunbc_file_transport_generated.rs");
-        let runtime_path = root.join("src/v1/stage0/src/v1_rt.rs");
-
-        let seed_src = std::fs::read_to_string(&seed_path).expect("seed projection");
-        let runtime_src = std::fs::read_to_string(&runtime_path).expect("runtime projection");
-
-        let seed = extract_create_new_definition(&seed_src, "the generated seed module");
-        let runtime = extract_create_new_definition(&runtime_src, "emitted v1_rt");
-
-        // (2) exactly once in the runtime projection -- a second copy would be a second authority,
-        // checked for the constant AND the function, since either alone could be duplicated.
-        for marker in [CANONICAL_BLOCK_MARKER, "pub fn gunbc_file_write_create_new"] {
-            assert_eq!(
-                runtime_src.matches(marker).count(),
-                1,
-                "v1_rt must carry {marker} exactly once",
-            );
+    fn the_seed_imports_the_runtime_transport_once() {
+        let seed = include_str!("gunbc_file_transport_generated.rs");
+        let runtime = include_str!("v1_rt.rs");
+        for marker in [
+            "pub const GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT",
+            "pub fn gunbc_file_write_create_new",
+        ] {
+            assert_eq!(runtime.matches(marker).count(), 1);
+            assert!(!seed.contains(marker));
         }
-        // The block really must carry the limit, or the extraction range proves nothing about it.
-        assert!(
-            seed.starts_with(CANONICAL_BLOCK_MARKER),
-            "the compared range must begin at the generated limit, not at the function",
-        );
-        // (3) the two extracted byte ranges are identical
-        assert_eq!(
-            seed, runtime,
-            "the seed artifact and emitted v1_rt must carry byte-identical definitions",
-        );
-
-        // (4) the seed artifact is already at rustfmt's fixed point
-        let fmt = std::process::Command::new("rustfmt")
-            .args(["--edition", "2021", "--emit", "stdout", "--quiet"])
-            .arg(&seed_path)
-            .output()
-            .expect("rustfmt must be available: this check refuses rather than skipping");
-        assert!(fmt.status.success(), "rustfmt failed on the seed artifact");
-        let formatted = String::from_utf8(fmt.stdout).expect("rustfmt output is utf-8");
-        assert_eq!(
-            extract_create_new_definition(&formatted, "rustfmt output"),
-            seed,
-            "the seed artifact must already be at rustfmt's fixed point, or the two projections \
-             will drift the next time a formatter runs over one of them",
-        );
+        let module = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/gunbc_file_transport_generated.rs");
+        let status = std::process::Command::new("rustfmt")
+            .args(["--edition", "2021", "--check"])
+            .arg(module)
+            .status()
+            .expect("check the generated file transport with rustfmt");
+        assert!(status.success());
     }
 
     // A prior process can leave a stale first candidate. Its bytes must survive
@@ -20512,11 +20371,7 @@ fn decode_nullary_coproduct(
     for arm in ty.children.iter() {
         let arm_name = authored_name_at(ctx.si(), arm.clone());
         if data_path_wire_variant_tag(arm_name.clone(), policy.clone()).as_ref() == Some(spelling) {
-            return Ok(Value::Variant {
-                type_name: ctx.sym(name),
-                variant_name: ctx.sym(&arm_name),
-                fields: Rc::new(vec![]),
-            });
+            return Ok(variant_value(ctx, name, &arm_name, vec![]));
         }
     }
     Err(refuse(RestResponseDecodeCause::UnknownSpelling))
@@ -21954,6 +21809,11 @@ fn eval_builtin_inner(
     // The caller has evaluated every argument. The builtin uses their
     // values in call order, even for labeled arguments.
     let argument = |i: usize| args.get(i).map(|(_, value)| value);
+    let map_argument = || match argument(0) {
+        Some(Value::Map(map)) => Some(map),
+        _ => None,
+    };
+    let keys = || map_argument().map(|m| m.keys().map(|k| k.key.clone()).collect::<Vec<_>>());
     // Every reading, including a rejected request, prevents demand reuse.
     let observe_boundary = || {
         note_effect_observation(ctx);
@@ -22367,35 +22227,11 @@ fn eval_builtin_inner(
             _ => Ok(None),
         },
 
-        eval_builtin_inner_arm!("free_call.map_keys") => match argument(0) {
-            Some(Value::Map(m)) => {
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                Ok(Some(list_value(keys)))
-            }
-            _ => Ok(None),
-        },
-
-        eval_builtin_inner_arm!("free_call.sorted_map_keys") => match argument(0) {
-            Some(Value::Map(m)) => {
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                Ok(Some(list_value(sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
-            }
-            _ => Ok(None),
-        },
-
-        eval_builtin_inner_arm!("free_call.map_values") => match argument(0) {
-            Some(Value::Map(m)) => {
-                let vals: Vec<Value> = m.values().cloned().collect();
-                Ok(Some(list_value(vals)))
-            }
-            _ => Ok(None),
-        },
-
+        eval_builtin_inner_arm!("free_call.map_keys") => Ok(keys().map(list_value)),
+        eval_builtin_inner_arm!("free_call.sorted_map_keys") => keys().map(|keys| sorted_map_keys_in_emitted_order(keys, "sorted_map_keys").map(list_value)).transpose(),
+        eval_builtin_inner_arm!("free_call.map_values") => Ok(map_argument().map(|map| list_value(map.values().cloned().collect::<Vec<_>>()))),
         eval_builtin_inner_arm!("free_call.map_contains_key") => match args {
-            [(_, Value::Map(m)), (_, k)] => match CanonKey::new(k.clone()) {
-                Some(ck) => Ok(Some(Value::Bool(m.contains_key(&ck)))),
-                None => Ok(Some(Value::Bool(false))),
-            },
+            [(_, Value::Map(map)), (_, key)] => Ok(Some(Value::Bool(CanonKey::new(key.clone()).is_some_and(|key| map.contains_key(&key))))),
             _ => Ok(None),
         },
 
@@ -22616,6 +22452,12 @@ fn eval_builtin_inner(
             ])))
         },
 
+        eval_builtin_inner_arm!("free_call.parsed_module_heads") => {
+            let file = expect_str(argument(0), name)?;
+            let source = expect_str(argument(1), name)?;
+            Ok(Some(module_heads_value(&(ctx.host.module_heads)(&file, &source), ctx)))
+        },
+
         eval_builtin_inner_arm!("free_call.namespace_structural_observation_admissions") => {
             let file = expect_str(argument(0), name)?;
             let source = expect_str(argument(1), name)?;
@@ -22815,31 +22657,24 @@ mod native_len_tests {
 
 #[cfg(test)]
 mod chars_receiver_tests {
-    use std::rc::Rc;
-
     use super::{
-        expect_str_free_monoid, fresh_ctx, list_value, str_value, InterpContext, InterpError, Value,
+        expect_str_free_monoid, fresh_ctx, list_value, str_value, variant_value, InterpContext,
+        InterpError, Value,
     };
 
     fn empty_string(ctx: &InterpContext) -> Value {
-        Value::Variant {
-            type_name: ctx.sym("String"),
-            variant_name: ctx.sym("Empty"),
-            fields: Rc::new(vec![]),
-        }
+        variant_value(ctx, "String", "Empty", vec![])
     }
 
     fn cons_string(ctx: &InterpContext, text: &str) -> Value {
         let mut cur = empty_string(ctx);
         for cp in text.chars().rev() {
-            cur = Value::Variant {
-                type_name: ctx.sym("String"),
-                variant_name: ctx.sym("Cons"),
-                fields: Rc::new(vec![
-                    (ctx.sym("head"), Value::Int(cp as i64)),
-                    (ctx.sym("tail"), cur),
-                ]),
-            };
+            cur = variant_value(
+                ctx,
+                "String",
+                "Cons",
+                vec![("head", Value::Int(cp as i64)), ("tail", cur)],
+            );
         }
         cur
     }
@@ -22865,20 +22700,15 @@ mod chars_receiver_tests {
     fn chars_receiver_still_refuses_non_strings() {
         let ctx = fresh_ctx();
         // A Cons chain whose head is not a codepoint is not a String.
-        let non_codepoint_chain = Value::Variant {
-            type_name: ctx.sym("String"),
-            variant_name: ctx.sym("Cons"),
-            fields: Rc::new(vec![
-                (ctx.sym("head"), str_value("x")),
-                (ctx.sym("tail"), empty_string(&ctx)),
-            ]),
-        };
+        let non_codepoint_chain = variant_value(
+            &ctx,
+            "String",
+            "Cons",
+            vec![("head", str_value("x")), ("tail", empty_string(&ctx))],
+        );
         // An unrelated variant is not an Empty/Cons chain at all.
-        let optional_some = Value::Variant {
-            type_name: ctx.sym("Optional"),
-            variant_name: ctx.sym("Some"),
-            fields: Rc::new(vec![(ctx.sym("value"), Value::Int(65))]),
-        };
+        let optional_some =
+            variant_value(&ctx, "Optional", "Some", vec![("value", Value::Int(65))]);
         for v in [
             list_value(vec![Value::Int(97)]),
             non_codepoint_chain,
@@ -23346,13 +23176,15 @@ fn raw_map_lookup(
     }
 }
 
-fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<HamtMap<CanonKey, Value>>> {
-    match val {
-        Value::Map(m) => Ok(m.clone()),
+fn expect_map<'a>(
+    value: &'a Value,
+    context: &str,
+) -> InterpResult<&'a Rc<HamtMap<CanonKey, Value>>> {
+    match value {
+        Value::Map(map) => Ok(map),
         _ => Err(type_error(format!(
-            "{} expects a map, got {}",
-            context,
-            val.type_label()
+            "{context} expects a map, got {}",
+            value.type_label()
         ))),
     }
 }
@@ -24080,23 +23912,15 @@ mod shell_completion_trace_tests {
             "a name with nothing behind it is still a commit-deterministic absence"
         );
 
-        let out = hermetic_checkout_input_disposition_under(&dir, "dangling_out");
-        assert!(
-            out.as_ref()
-                .err()
-                .is_some_and(|e| e.contains("exists but does not resolve")),
-            "a dangling symlink to an ABSENT OUTSIDE path must refuse, not be peeled as \
-             absent, got {out:?}"
-        );
-
-        let inside = hermetic_checkout_input_disposition_under(&dir, "dangling_in");
-        assert!(
-            inside
-                .as_ref()
-                .err()
-                .is_some_and(|e| e.contains("exists but does not resolve")),
-            "a dangling symlink inside the checkout must refuse, got {inside:?}"
-        );
+        for path in ["dangling_out", "dangling_in"] {
+            let result = hermetic_checkout_input_disposition_under(&dir, path);
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|error| error.contains("exists but does not resolve")),
+                "unexpected checkout disposition for {path}: {result:?}"
+            );
+        }
 
         // And it must not be defeated by sitting mid-path rather than at the leaf.
         let through = hermetic_checkout_input_disposition_under(&dir, "dangling_out/under.json");
@@ -24117,41 +23941,25 @@ mod shell_completion_trace_tests {
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         std::fs::create_dir_all(dir.join("target")).unwrap();
 
-        let outside = hermetic_checkout_input_disposition_under(&dir, "../absent_outside.txt");
-        assert!(
-            outside
-                .as_ref()
-                .err()
-                .is_some_and(|e| e.contains("outside the checkout root")),
-            "an ABSENT path that resolves outside the root must still refuse as out-of-root, \
-             got {outside:?}"
-        );
+        for path in ["../absent_outside.txt", "/etc/absent_hostname"] {
+            let result = hermetic_checkout_input_disposition_under(&dir, path);
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|error| error.contains("outside the checkout root")),
+                "unexpected checkout disposition for {path}: {result:?}"
+            );
+        }
 
-        let absolute = hermetic_checkout_input_disposition_under(&dir, "/etc/absent_hostname");
-        assert!(
-            absolute
-                .as_ref()
-                .err()
-                .is_some_and(|e| e.contains("outside the checkout root")),
-            "an ABSENT absolute path outside the root must still refuse, got {absolute:?}"
-        );
-
-        let git = hermetic_checkout_input_disposition_under(&dir, ".git/absent_HEAD");
-        assert!(
-            git.as_ref()
-                .err()
-                .is_some_and(|e| e.contains("not commit-deterministic")),
-            "an ABSENT `.git` path must still refuse as non-commit-deterministic, got {git:?}"
-        );
-
-        let target = hermetic_checkout_input_disposition_under(&dir, "target/absent_receipt.txt");
-        assert!(
-            target
-                .as_ref()
-                .err()
-                .is_some_and(|e| e.contains("not commit-deterministic")),
-            "an ABSENT `target` path must still refuse as non-commit-deterministic, got {target:?}"
-        );
+        for path in [".git/absent_HEAD", "target/absent_receipt.txt"] {
+            let result = hermetic_checkout_input_disposition_under(&dir, path);
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|error| error.contains("not commit-deterministic")),
+                "unexpected checkout disposition for {path}: {result:?}"
+            );
+        }
     }
 
     #[test]
@@ -24176,19 +23984,15 @@ mod shell_completion_trace_tests {
         std::fs::create_dir_all(dir.join("target")).unwrap();
         std::fs::write(dir.join(".git/HEAD"), "ref: x\n").unwrap();
         std::fs::write(dir.join("target/receipt.txt"), "r\n").unwrap();
-        let git = hermetic_checkout_input_disposition_under(&dir, ".git/HEAD");
-        assert!(
-            git.err()
-                .is_some_and(|e| e.contains("not commit-deterministic")),
-            ".git read must refuse as non-commit-deterministic"
-        );
-        let target = hermetic_checkout_input_disposition_under(&dir, "target/receipt.txt");
-        assert!(
-            target
-                .err()
-                .is_some_and(|e| e.contains("not commit-deterministic")),
-            "target read must refuse as non-commit-deterministic"
-        );
+        for path in [".git/HEAD", "target/receipt.txt"] {
+            let result = hermetic_checkout_input_disposition_under(&dir, path);
+            assert!(
+                result
+                    .as_ref()
+                    .is_err_and(|error| error.contains("not commit-deterministic")),
+                "unexpected checkout disposition for {path}: {result:?}"
+            );
+        }
     }
 }
 
@@ -25059,7 +24863,6 @@ mod wall_deadline_kill_tests {
 #[cfg(test)]
 mod emit_host_admission_flip_test {
     use crate::cli_run::CliInterpreterContext;
-    use std::rc::Rc;
 
     use super::{require_permitted_transport, ExecutionMode, InterpContext, Value};
 
@@ -25068,11 +24871,7 @@ mod emit_host_admission_flip_test {
     }
 
     fn verdict(ctx: &InterpContext, variant: &str) -> Value {
-        Value::Variant {
-            type_name: ctx.sym("AccessDecision"),
-            variant_name: ctx.sym(variant),
-            fields: Rc::new(vec![]),
-        }
+        super::variant_value(ctx, "AccessDecision", variant, vec![])
     }
 
     /// The flip: a Permit decision runs in EVERY mode — hermetic included — because
@@ -25104,11 +24903,7 @@ mod emit_host_admission_flip_test {
     #[test]
     fn permit_arm_from_another_carrier_refuses() {
         let ctx = ctx_in(ExecutionMode::Wet);
-        let forged = Value::Variant {
-            type_name: ctx.sym("UnrelatedDecision"),
-            variant_name: ctx.sym("Permit"),
-            fields: Rc::new(vec![]),
-        };
+        let forged = super::variant_value(&ctx, "UnrelatedDecision", "Permit", vec![]);
         let err = require_permitted_transport(Some(&forged), "emit_host_run_transport")
             .expect_err("a Permit arm outside AccessDecision must not authorize a host effect");
         let msg = format!("{err:?}");
@@ -29518,11 +29313,7 @@ mod coproduct_scope_refusal_tests {
                 }),
             }),
         };
-        let value = Value::Variant {
-            type_name: ctx.sym("Tree"),
-            variant_name: ctx.sym("Bare"),
-            fields: Rc::new(vec![]),
-        };
+        let value = super::variant_value(ctx, "Tree", "Bare", vec![]);
         match_pattern(&pattern, &value, ctx).is_some()
     }
 

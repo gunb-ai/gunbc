@@ -104,6 +104,7 @@
 // src/std_literal_elaboration.rs
 // src/std_machine_constraints.rs
 // src/std_measure.rs
+// src/std_module_heads.rs
 // src/std_nat.rs
 // src/std_node.rs
 // src/std_occurrence_binding.rs
@@ -138,7 +139,6 @@
 // src/v1_compiler_complexity.rs
 // src/v1_compiler_dag_collect.rs
 // src/v1_compiler_dag_collect_support.rs
-// src/v1_compiler_effect_derivation.rs
 // src/v1_compiler_emit.rs
 // src/v1_compiler_emit_core_support.rs
 // src/v1_compiler_emit_go.rs
@@ -146,7 +146,6 @@
 // src/v1_compiler_emit_rust.rs
 // src/v1_compiler_emitted_workspace.rs
 // src/v1_compiler_expected_red_roster_join.rs
-// src/v1_compiler_frontend_observation.rs
 // src/v1_compiler_infer.rs
 // src/v1_compiler_infer_access.rs
 // src/v1_compiler_infer_cycle.rs
@@ -180,10 +179,9 @@
 // src/v1_compiler_trait_bound_witness.rs
 // src/v1_compiler_trait_derive_emit.rs
 // src/v1_compiler_type_head_exposure.rs
-// src/v1_compiler_workspace_members.rs
 // src/v1_gunbc_namespace_reference_derived_closure_production_observations.rs
 // src/v1_gunbc_occurrence_binding_parser_walk.rs
 // src/v1_gunbc_parsed_import_statements.rs
+// src/v1_gunbc_parsed_module_heads.rs
 // src/v1_rt.rs
 // src/v1_std_core.rs
-// src/v1_tests_claim_carrier_realization_census.rs

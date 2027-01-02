@@ -45,35 +45,15 @@ fn validation_oracle_source_identity(source: String) -> std.content_hash.Fnv1a64
   )
 }
 
-data validation_oracle_declaration_keywords: std.types.List<String> = ["fn ", "test fn "]
-
-fn validation_oracle_declaration_line_matches(
-  line: String,
-  function: std.types.NonEmptyStr,
-) -> Bool {
-  starts_with(s: line, prefix: join(["test data ", function as String, ":"], "")) || any(
-    validation_oracle_declaration_keywords,
-    keyword => starts_with(
-      s: line,
-      prefix: join([keyword, function as String, "("], ""),
-    ) || starts_with(
-      s: line,
-      prefix: join([keyword, function as String, "<"], ""),
-    ),
-  )
-}
-
 fn validation_oracle_declaration_count(
-  source: String,
+  heads: std.module_heads.ModuleHeads,
   function: std.types.NonEmptyStr,
 ) -> Int {
-  count(filter(
-    xs: split(s: source, delimiter: "\n"),
-    predicate: line => validation_oracle_declaration_line_matches(
-      line: line,
-      function: function,
-    ),
-  ))
+  match heads {
+    std.module_heads.ModuleHeadsRead { module_path: _, declarations, body_refusal: _ } =>
+      count(filter(declarations, d => d.name == (function as String) && (d.is_function || d.is_test)))
+    std.module_heads.ModuleHeadsRefused { cause: _ } => 0
+  }
 }
 
 type OracleInputs {
@@ -96,9 +76,9 @@ fn pin_oracle_helper(
   else {
     match read(path) {
       extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => oracle_input_missing(inputs: inputs, name: name)
-      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => match gunbc.compute.test_selection.module_path_of(content: content) {
-        Absent => oracle_input_missing(inputs: inputs, name: name)
-        Present { value: declared } =>
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => match v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: path, source: content) {
+        std.module_heads.ModuleHeadsRefused { cause: _ } => oracle_input_missing(inputs: inputs, name: name)
+        std.module_heads.ModuleHeadsRead { module_path: declared, declarations: _, body_refusal: _ } =>
           if declared != name { oracle_input_missing(inputs: inputs, name: name) }
           else {
             let next = OracleInputs {
@@ -166,9 +146,15 @@ fn validation_oracle_observe_in_tree(
       }
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source } => {
       let whole = (oracle.function as String) == "all"
-      let names = if whole { gunbc.compute.test_selection.test_declaration_names(content: source) } else { [] }
+      let heads = v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: oracle.entry as String, source: source)
+      let names = match std.module_heads.marked_tests(heads: heads) {
+        std.module_heads.AllMarkedTests { names: marked } => if whole { marked } else { [] }
+        std.module_heads.SomeMarkedTests { names: _, cause: _ } => []
+        std.module_heads.MarkedTestsUnreadable { cause: _ } => []
+      }
+      let unparsed = std.module_heads.parse_refusal(heads: heads)
       let declarations = if whole { count(names) } else {
-        validation_oracle_declaration_count(source: source, function: oracle.function)
+        validation_oracle_declaration_count(heads: heads, function: oracle.function)
       }
       let ambiguous = if whole {
         match std.list.first_duplicate_by_key(xs: concat(["all"], names), key: name => name) {
@@ -176,14 +162,16 @@ fn validation_oracle_observe_in_tree(
           Absent => false
         }
       } else { declarations > 1 }
-      if declarations == 0 {
+      if declarations == 0 || unparsed != Absent {
         OracleMissing {
           oracle: oracle,
           detail: join([
             "validation oracle source at ",
             oracle.entry as String,
-            " declares no ",
-            if whole { "marked tests" } else { oracle.function as String },
+            match unparsed {
+              Present { value: cause } => concat(" could not be read whole: ", cause)
+              Absent => concat(" declares no ", if whole { "marked tests" } else { oracle.function as String })
+            },
           ], ""),
         }
       } else if ambiguous {

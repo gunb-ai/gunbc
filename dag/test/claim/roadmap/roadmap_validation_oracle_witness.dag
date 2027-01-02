@@ -133,6 +133,32 @@ test fn a_named_test_data_check_pins_only_the_declared_name() -> Bool {
   }
 }
 
+test fn only_a_function_or_a_marked_test_answers_to_a_name() -> Bool {
+  let heads = v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: "x.dag", source: "module x\npattern shape() -> Bool { true }\nfn plain() -> Bool { true }\ntest fn marked() -> Bool { true }\ntest data row: Bool = true\ndata value: Bool = true\n")
+  map(["shape", "plain", "marked", "row", "value"], n => gunbc.roadmap.roadmap_validation_oracle.validation_oracle_declaration_count(heads: heads, function: n as std.types.NonEmptyStr)) == [0, 1, 1, 1, 0]
+}
+
+test fn a_source_that_does_not_parse_is_missing_and_says_where() -> Bool {
+  match observe_owed_module(source: "module test.claim.example\ntest fn one( -> Bool { true }\n") {
+    gunbc.roadmap.roadmap_validation_oracle.OracleMissing { oracle: _, detail } => std.algebra.string_contains(s: detail, pattern: "dag/test/claim/example.dag:2:")
+    _ => false
+  }
+}
+
+test fn a_source_read_only_in_part_is_never_pinned() -> Bool {
+  let readable = "module test.claim.example\ntest fn visible() -> Bool { true }\ndata n: Int = 1 test fn hidden() -> Bool { false }\n"
+  let torn = concat(readable, "fn broken() -> Bool { let = true }\n")
+  let pinned = (source, function) => match gunbc.roadmap.roadmap_validation_oracle.validation_oracle_observe_from_source(
+    oracle: gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef { entry: "dag/test/claim/example.dag" as std.types.FilePath, function: function as std.types.NonEmptyStr },
+    source_read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source },
+  ) {
+    gunbc.roadmap.roadmap_validation_oracle.OracleFound { oracle: _, identity: _, members } => concat("found ", to_string(value: count(members)))
+    gunbc.roadmap.roadmap_validation_oracle.OracleMissing { oracle: _, detail } => if std.algebra.string_contains(s: detail, pattern: "dag/test/claim/example.dag:4:") { "torn" } else { "missing" }
+    _ => "other"
+  }
+  [pinned(readable, "all"), pinned(readable, "visible"), pinned(torn, "all"), pinned(torn, "visible")] == ["found 2", "found 0", "torn", "torn"]
+}
+
 test fn all_pins_the_module_including_each_test_body() -> Bool {
   let source = "module test.claim.example\ntest fn one() -> Bool { true }\ntest data two: Bool = true\n"
   match observe_owed_module(source: source) {
@@ -254,7 +280,7 @@ test fn readable_source_without_the_declaration_is_also_missing() -> Bool {
 test fn duplicated_declaration_answers_oracle_ambiguous() -> Bool {
   let source = witness_source_with_duplicate_declaration()
   gunbc.roadmap.roadmap_validation_oracle.validation_oracle_declaration_count(
-    source: source,
+    heads: v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: oracle_entry_path as String, source: source),
     function: oracle_function_name,
   ) == 2
     && match gate_for(source_readable: true, source: source) {
@@ -278,7 +304,7 @@ test fn declaration_scan_ignores_the_name_inside_a_note() -> Bool {
     "data a_note: String = \"see fn frontier_generator_attribution_holds( for the bar\"\n",
   ], "")
   gunbc.roadmap.roadmap_validation_oracle.validation_oracle_declaration_count(
-    source: source,
+    heads: v2.workflow.parsed_module_heads_production.parsed_module_heads_live(file: oracle_entry_path as String, source: source),
     function: oracle_function_name,
   ) == 1
 }

@@ -4,8 +4,6 @@
 pub use crate::std_termination::{ProofEdge, TerminationProof};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::NonEmptyBTreeSet;
-use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
@@ -56,9 +54,8 @@ pub fn build_call_graph_from_proof_edges(
     edges: Rc<Vec<Rc<ProofEdge>>>,
 ) -> Rc<CallGraph> {
     Rc::new(CallGraph {
-        edges: Rc::new({
-            let mut __result = Vec::new();
-            for e in {
+        edges: Rc::new(
+            {
                 let mut __result = std::vec::Vec::new();
                 for e in edges.iter().cloned() {
                     if (e.caller.clone() != e.callee.clone()) {
@@ -68,14 +65,14 @@ pub fn build_call_graph_from_proof_edges(
                 __result
             }
             .into_iter()
-            {
-                __result.push(Rc::new(GraphEdge {
+            .map(|e| {
+                Rc::new(GraphEdge {
                     caller: e.caller.clone(),
                     callee: e.callee.clone(),
-                }));
-            }
-            __result
-        }),
+                })
+            })
+            .collect::<Vec<_>>(),
+        ),
     })
 }
 
@@ -396,27 +393,23 @@ pub fn graph_cycle_members(names: Rc<Vec<String>>, graph: Rc<CallGraph>) -> Rc<V
         let self_cycles = self_scan.order.clone();
         v1_rt::concat(
             self_cycles.clone(),
-            Rc::new({
-                let mut __result = Vec::new();
-                for member in graph_multi_node_scc_members(names, graph.clone())
+            Rc::new(
+                graph_multi_node_scc_members(names, graph.clone())
                     .iter()
                     .cloned()
-                {
-                    if !{
-                        let mut __found = false;
-                        for self_cycle in self_cycles.iter().cloned() {
-                            if (self_cycle.clone() == member.clone()) {
-                                __found = true;
-                                break;
-                            }
+                    .filter_map(|member| {
+                        if !self_cycles
+                            .iter()
+                            .cloned()
+                            .any(|self_cycle| (self_cycle.clone() == member.clone()))
+                        {
+                            std::option::Option::Some(member)
+                        } else {
+                            std::option::Option::None
                         }
-                        __found
-                    } {
-                        __result.push(member);
-                    }
-                }
-                __result
-            }),
+                    })
+                    .collect::<Vec<_>>(),
+            ),
         )
     }
 }
@@ -434,15 +427,21 @@ pub fn graph_reverse_reachable_members_from_views(
                 members: Rc::new(vec![]),
             }),
         );
-        Rc::new({
-            let mut __result = Vec::new();
-            for member in reached.members.clone().iter().cloned() {
-                if (member.clone() != start.clone()) {
-                    __result.push(member);
-                }
-            }
-            __result
-        })
+        Rc::new(
+            reached
+                .members
+                .clone()
+                .iter()
+                .cloned()
+                .filter_map(|member| {
+                    if (member.clone() != start.clone()) {
+                        std::option::Option::Some(member)
+                    } else {
+                        std::option::Option::None
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 }
 
@@ -459,8 +458,7 @@ pub fn is_lexicographic_descent(
 ) -> bool {
     {
         loop {
-            #[allow(unused_mut)]
-            let mut evidence = __tco_loop_evidence;
+            let evidence = __tco_loop_evidence;
             match crate::std_algebra::list_head(evidence.clone()) {
                 std::option::Option::None => {
                     break false;
@@ -470,8 +468,7 @@ pub fn is_lexicographic_descent(
                         break true;
                     }
                     crate::std_termination::DescentEvidence::NonIncreasing => {
-                        let __tco_0 = crate::std_algebra::skip(evidence, 1);
-                        __tco_loop_evidence = __tco_0;
+                        __tco_loop_evidence = crate::std_algebra::skip(evidence, 1);
                         continue;
                     }
                     crate::std_termination::DescentEvidence::DescentUnknown => {
@@ -486,27 +483,25 @@ pub fn is_lexicographic_descent(
 pub fn is_valid_proof(proof: Rc<TerminationProof>, edges: Rc<Vec<Rc<ProofEdge>>>) -> bool {
     {
         let expected_dims = (proof.dimensions.clone().len() as i64);
-        let non_descending = Rc::new({
-            let mut __result = Vec::new();
-            for e in edges.iter().cloned() {
-                if (((e.evidence.clone().len() as i64) != expected_dims.clone())
-                    || (is_lexicographic_descent(e.evidence.clone()) == false))
-                {
-                    __result.push(e);
-                }
-            }
-            __result
-        });
-        let has_self_cycle = {
-            let mut __found = false;
-            for e in non_descending.iter().cloned() {
-                if (e.caller.clone() == e.callee.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
+        let non_descending = Rc::new(
+            edges
+                .iter()
+                .cloned()
+                .filter_map(|e| {
+                    if (((e.evidence.clone().len() as i64) != expected_dims.clone())
+                        || (is_lexicographic_descent(e.evidence.clone()) == false))
+                    {
+                        std::option::Option::Some(e)
+                    } else {
+                        std::option::Option::None
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
+        let has_self_cycle = non_descending
+            .iter()
+            .cloned()
+            .any(|e| (e.caller.clone() == e.callee.clone()));
         if has_self_cycle.clone() {
             false
         } else {

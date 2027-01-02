@@ -4,6 +4,7 @@ module test.claim.v1_source_audit_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data core_path: String = "src/v1/00_core.dag"
+data node_path: String = "dag/std/node.dag"
 data parse_path: String = "src/v1/02_parse.dag"
 data resolve3_path: String = "src/v1/03_resolve.dag"
 data env_path: String = "src/v1/04_env.dag"
@@ -12,6 +13,7 @@ data patterns_path: String = "src/v1/04_patterns.dag"
 data resolve4_path: String = "src/v1/04_resolve.dag"
 data sigs_path: String = "src/v1/04_sigs.dag"
 data emit_path: String = "src/v1/05_emit.dag"
+data emit_support_path: String = "src/v1/05_emit_core_support.dag"
 data emit_go_path: String = "src/v1/05_emit_go.dag"
 data emit_python_path: String = "src/v1/05_emit_python.dag"
 data rust_render_path: String = "src/v1/05_rust_render.dag"
@@ -32,16 +34,17 @@ data infer_env_stage0_path: String = "src/v1/stage0/src/v1_compiler_infer_env.rs
 data parse_stage0_path: String = "src/v1/stage0/src/v1_compiler_parse.rs"
 
 data rust_syntax_spec_path: String = "dag/extdeps/languages/rust/syntax.dag"
+data rust_emit_path: String = "dag/extdeps/languages/rust/emit.dag"
 data rust_types_path: String = "dag/extdeps/languages/rust/types.dag"
 
 fn src_has(path: String, needle: String) -> Bool {
-  let r = filesystem_read(path: path)
-  string_contains(s: r.content, pattern: needle)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess)
+  r.success && string_contains(s: r.content, pattern: needle)
 }
 
 fn src_lacks(path: String, needle: String) -> Bool {
-  let r = filesystem_read(path: path)
-  !string_contains(s: r.content, pattern: needle)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess)
+  r.success && !string_contains(s: r.content, pattern: needle)
 }
 
 fn rust_emitter_lacks(needle: String) -> Bool {
@@ -76,14 +79,16 @@ test fn parse_continuation_derives_from_operator_table_not_shape_allowlist() -> 
   src_lacks(parse_path, "fn is_continuation_shape(")
     && src_lacks(parse_path, "is_pipe_arrow_shape(shape: shape) || is_dot_shape(shape: shape)")
     && src_has(parse_path, "is_operator_continuation_token")
-    && src_has(parse_path, "find_operator_bp(ops: dag_syntax_spec.operators")
+    && src_has(parse_path, "find_operator_bp(ops: env.syntax_spec.operators")
 }
 
 test fn parse_prefix_emits_only_not_and_neg_unary_ops() -> Bool {
-  src_has(parse_path, "ExprUnaryOp { op: Not }")
-    && src_has(parse_path, "ExprUnaryOp { op: Neg }")
+  src_has(parse_path, "ExprUnaryOp { op: v1.std.core.Not }")
+    && src_has(parse_path, "ExprUnaryOp { op: v1.std.core.Neg }")
     && src_lacks(parse_path, "ExprUnaryOp { op: Add }")
+    && src_lacks(parse_path, "ExprUnaryOp { op: v1.std.core.Add }")
     && src_lacks(parse_path, "ExprUnaryOp { op: Sub }")
+    && src_lacks(parse_path, "ExprUnaryOp { op: v1.std.core.Sub }")
 }
 
 test fn parser_uses_expected_token_api_for_control_flow() -> Bool {
@@ -110,7 +115,8 @@ test fn emit_has_tco_support() -> Bool {
     && src_has(emit_rust_path, "emit_typed_tco_expr")
     && src_has(emit_rust_path, "emit_tco_params")
     && src_has(emit_rust_path, "loop \{")
-    && src_has(emit_rust_path, "continue;")
+    && src_has(emit_rust_path, "language_spec(target: v1.compiler.artifact.Rust).tco.continue_str")
+    && src_has(languages_path, "continue_str: \"continue;\"")
     && src_has(emit_rust_path, "break ")
     && src_has(emit_python_path, "emit_tco_unified")
     && src_has(emit_path, "fn emit_unified_tco_expr")
@@ -129,8 +135,10 @@ test fn parse_supports_where_clause() -> Bool {
 }
 
 test fn parse_supports_response_blocks() -> Bool {
-  src_has(parse_path, "parse_optional_response_block")
-    && src_has(parse_path, "parse_optional_mock_response_block")
+  src_has(parse_path, "fn parse_optional_status_block(")
+    && src_has(parse_path, "parse_optional_status_block(tokens: tokens, ctx: ctx, kind: ResponseBlock)")
+    && src_has(parse_path, "parse_optional_status_block(tokens: tokens, ctx: ctx, kind: MockResponseBlock)")
+    && src_has(parse_path, "MockResponseBlock => parse_mock_entry_discriminator(")
 }
 
 test fn typecheck_has_cycle_detection() -> Bool {
@@ -195,8 +203,9 @@ test fn complexity_source_and_stage0_stay_in_parity_on_classifier_hooks() -> Boo
     && src_has(std_graph_stage0_path, "pub fn dfs_finish_order(")
     && src_has(std_graph_stage0_path, "pub fn dfs_collect_component(")
     && src_has(complexity_path, "fn max_path_self_calls(")
-    && src_has(complexity_path, "fn max_path_self_calls_with_cont(")
-    && src_has(complexity_path, "fn max_path_self_calls_block(")
+    && src_has(complexity_path, "type CallPathTarget")
+    && src_has(complexity_path, "fn max_path_calls_with_cont(")
+    && src_has(complexity_path, "fn max_path_target_calls(")
     && src_has(complexity_path, "fn build_scc_measure_params(")
     && src_has(complexity_path, "fn normalize_asymptotic(")
     && src_has(complexity_path, "fn format_cost_class(")
@@ -205,8 +214,9 @@ test fn complexity_source_and_stage0_stay_in_parity_on_classifier_hooks() -> Boo
     && src_has(complexity_path, "fn classify_complexity(")
     && src_has(complexity_path, "ExprReturn")
     && src_has(complexity_stage0_path, "pub fn max_path_self_calls(")
-    && src_has(complexity_stage0_path, "pub fn max_path_self_calls_with_cont(")
-    && src_has(complexity_stage0_path, "pub fn max_path_self_calls_block(")
+    && src_has(complexity_stage0_path, "pub enum CallPathTarget")
+    && src_has(complexity_stage0_path, "pub fn max_path_calls_with_cont(")
+    && src_has(complexity_stage0_path, "pub fn max_path_target_calls(")
     && src_has(complexity_stage0_path, "pub fn build_scc_measure_params(")
     && src_has(complexity_stage0_path, "pub fn normalize_asymptotic(")
     && src_has(complexity_stage0_path, "pub fn format_cost_class(")
@@ -240,7 +250,9 @@ test fn parser_progress_witness_hooks_live_in_parse_layer() -> Bool {
     && src_has(parse_stage0_path, "pub fn parser_helper_identity(")
     && src_has(parse_stage0_path, "pub fn parser_passthrough_state_expr(")
     && src_has(parse_stage0_path, "pub fn parser_result_witness(")
-    && src_has(complexity_path, "import v1.compiler.parse \{")
+    && src_has(complexity_path, "v1.compiler.parse.parser_passthrough_state_expr(")
+    && src_has(complexity_path, "v1.compiler.parse.parser_progress_flag_var(")
+    && src_has(complexity_path, "v1.compiler.parse.parser_result_witness(")
     && src_lacks(complexity_path, "\"skip_newlines\"")
     && src_lacks(complexity_path, "\"skip_continuation_newlines\"")
 }
@@ -250,13 +262,13 @@ test fn recursive_variant_witnesses_are_structural() -> Bool {
     && src_has(env_path, "fn merge_inductive_fields(")
     && src_has(infer_env_stage0_path, "pub fn put_inductive_field(")
     && src_has(infer_env_stage0_path, "pub fn merge_inductive_fields(")
-    && src_has(infer_path, "import std.node { compiler_inductive_fields")
-    && src_has(infer_path, "inductive_fields_list_to_map(fields: compiler_inductive_fields)")
+    && src_has(node_path, "data compiler_inductive_fields:")
+    && src_has(infer_path, "inductive_fields_list_to_map(fields: std.node.compiler_inductive_fields)")
 }
 
 test fn compile_gate_keeps_infer_errors_blocking_in_stage0() -> Bool {
   src_has(compile_path, "analyze_complexity: false")
-    && src_has(compile_path, "let blocking = resolved.diagnostics |> filter(d => is_interpreter_blocking_diagnostic(d: d.diagnostic))")
+    && src_has(compile_path, "let blocking = resolved.diagnostics |> filter(d => v1.std.core.is_interpreter_blocking_diagnostic(d: d.diagnostic))")
     && src_lacks(compile_path, "bootstrap_mode")
     && src_has(compile_stage0_path, "typed_diags")
     && src_lacks(compile_stage0_path, "BOOTSTRAP_MODE")
@@ -277,22 +289,32 @@ test fn testgen_emits_valid_rust() -> Bool {
     && rust_emitter_lacks("Ok(Default::default())")
     && src_has(emit_rust_path, "has_mock_prefix")
     && rust_emitter_lacks("starts_with_prefix")
-    && src_has(emit_path, "extract_test_projections")
-    && src_has(emit_path, "TestProjection")
-    && src_has(languages_path, "Rc<dyn Fn(")
-    && src_has(languages_path, "callable_type_template")
+    && src_has(emit_support_path, "fn extract_test_projections(")
+    && src_has(emit_rust_path, "v1.compiler.emit_core_support.extract_test_projections(")
+    && src_has(emit_support_path, "type TestProjection")
+    && src_has(languages_path, "callable_type_template: extdeps.languages.rust.emit.rust_callable_type_template")
+    && src_has(rust_emit_path, "rust_callable_type_template: String = concat(\"Rc<\", rust_dyn_prefix, rust_fn_trait_signature(")
+    && src_has(rust_emit_path, "rust_dyn_prefix: String = \"dyn \"")
+    && src_has(rust_emit_path, "rust_fn_trait_name: String = \"Fn\"")
+    && src_has(rust_emit_path, "concat(rust_fn_trait_name, \"(\", params")
     && src_has(emit_path, "callable_type_template")
+}
+
+fn mock_emitter_lacks(needle: String) -> Bool {
+  src_lacks(emit_path, needle) && src_lacks(emit_support_path, needle) && src_lacks(emit_rust_path, needle)
 }
 
 test fn testgen_service_mock_source_gate() -> Bool {
   src_has(emit_rust_path, "emit_test_file")
-    && src_has(emit_path, "extract_test_projections")
-    && src_has(emit_path, "has_mock_prefix")
-    && src_lacks(emit_path, "Ok(Default::default())")
-    && src_lacks(emit_path, "Value::Object(Default::default())")
-    && src_lacks(emit_path, "_ => \"null\"")
-    && src_lacks(emit_path, "extract_mock_props")
-    && src_lacks(emit_path, "starts_with_prefix")
+    && src_has(emit_support_path, "fn extract_test_projections(")
+    && src_has(emit_rust_path, "v1.compiler.emit_core_support.extract_test_projections(")
+    && src_has(emit_support_path, "fn has_mock_prefix(")
+    && src_has(emit_rust_path, "v1.compiler.emit_core_support.has_mock_prefix(")
+    && mock_emitter_lacks("Ok(Default::default())")
+    && mock_emitter_lacks("Value::Object(Default::default())")
+    && mock_emitter_lacks("_ => \"null\"")
+    && mock_emitter_lacks("extract_mock_props")
+    && mock_emitter_lacks("starts_with_prefix")
 }
 
 test fn canonical_accessors_exist_in_core() -> Bool {
@@ -343,7 +365,7 @@ test fn parse_item_keyword_arm_count() -> Bool {
 }
 
 test fn second_syntax_spec_exists() -> Bool {
-  src_has(rust_syntax_spec_path, "rust_syntax_spec: SyntaxSpec")
+  src_has(rust_syntax_spec_path, "rust_syntax_spec: std.syntax.SyntaxSpec")
     && src_has(rust_syntax_spec_path, "rust_item_forms")
     && src_has(rust_syntax_spec_path, "rust_operators")
     && src_has(rust_syntax_spec_path, "rust_keyword_literals")
