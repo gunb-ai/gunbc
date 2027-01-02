@@ -32,7 +32,7 @@ fn legacy_unconverted() -> gunbc.scm.repository_envelope.RepositoryEnvelope? {
     build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "src/a.dag", text: "A at R0"), path: "src/other.dag", text: "O at R0"), path: "src/up.dag", text: "U at R0"),
     message: join(["project base: ", legacy_r0_hex], ""),
   )
-  let c1 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: base, path: "src/other.dag", text: "O as worker 1 left it"), message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: legacy_node, attempt_key: "1") as String)
+  let c1 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: base, path: "src/other.dag", text: "O as worker 1 left it"), message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: test.fixture.legacy_intake_scene.legacy_node, attempt_key: "1") as String)
   match c1 {
     test.fixture.scm_repository_builder.MbSetupFailed => none
     test.fixture.scm_repository_builder.MbBuilt { repository, at: _ } =>
@@ -40,7 +40,7 @@ fn legacy_unconverted() -> gunbc.scm.repository_envelope.RepositoryEnvelope? {
         gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: _ } =>
           match test.fixture.scm_repository_builder.mb_commit(
             build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: (test.fixture.scm_repository_builder.MbBuilt { repository: merged, at: none }), target: legacy_ref(ordinal: 0)), path: "src/b.dag", text: "B as worker 3 left it"),
-            message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: legacy_node, attempt_key: "3") as String,
+            message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: test.fixture.legacy_intake_scene.legacy_node, attempt_key: "3") as String,
           ) {
             test.fixture.scm_repository_builder.MbSetupFailed => none
             test.fixture.scm_repository_builder.MbBuilt { repository: with_c3, at: _ } => aged_through_v8(repository: with_c3)
@@ -96,16 +96,16 @@ fn legacy_corrective_scene() -> gunbc.scm.repository_envelope.RepositoryEnvelope
               )
               let recapture = test.fixture.scm_repository_builder.mb_capture(
                 build: test.fixture.scm_repository_builder.mb_remove(build: test.fixture.scm_repository_builder.mb_stage(build: advanced, path: "src/other.dag", text: "O as worker 1 left it"), path: "src/new.dag"),
-                message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: legacy_node, attempt_key: "1") as String,
-                work: gunbc.scm.intake.CaptureWork { unit: legacy_node as std.types.NonEmptyStr, attempt: "1" as std.types.NonEmptyStr },
+                message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: test.fixture.legacy_intake_scene.legacy_node, attempt_key: "1") as String,
+                work: gunbc.scm.intake.CaptureWork { unit: test.fixture.legacy_intake_scene.legacy_node as std.types.NonEmptyStr, attempt: "1" as std.types.NonEmptyStr },
               )
               match recapture {
                 test.fixture.scm_repository_builder.MbSetupFailed => none
                 test.fixture.scm_repository_builder.MbBuilt { repository, at: _ } =>
                   match test.fixture.scm_repository_builder.mb_capture(
                     build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: (test.fixture.scm_repository_builder.MbBuilt { repository: repository, at: none }), target: legacy_ref(ordinal: 4)), path: "src/c.dag", text: "C"),
-                    message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: legacy_node, attempt_key: "6") as String,
-                    work: (gunbc.scm.intake.CaptureWork { unit: legacy_node as std.types.NonEmptyStr, attempt: "6" as std.types.NonEmptyStr }),
+                    message: gunbc.roadmap.roadmap_belt_commit.belt_candidate_commit_message(node_id: test.fixture.legacy_intake_scene.legacy_node, attempt_key: "6") as String,
+                    work: (gunbc.scm.intake.CaptureWork { unit: test.fixture.legacy_intake_scene.legacy_node as std.types.NonEmptyStr, attempt: "6" as std.types.NonEmptyStr }),
                   ) {
                     test.fixture.scm_repository_builder.MbSetupFailed => none
                     test.fixture.scm_repository_builder.MbBuilt { repository: scene, at: _ } => Present { value: scene }
