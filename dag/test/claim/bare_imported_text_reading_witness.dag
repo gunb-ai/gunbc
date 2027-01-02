@@ -2,6 +2,9 @@ module test.claim.bare_imported_text_reading_witness
 
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+data q_qualified_source: String = "module probe_qualified\nimport v2.std.text { string_is_empty }\nfn text_len(t: v2.std.text.String) -> Int { string_length(s: t) }\n"
+data q_qualified_twin_source: String = "module probe_qualified\nimport v2.std.text { string_is_empty }\nfn text_len(t: String) -> Int { string_length(s: t) }\n"
+
 
 test data s_bare_imported_v2_string_into_kernel_primitive_admitted_today: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_census(
@@ -10,10 +13,19 @@ test data s_bare_imported_v2_string_into_kernel_primitive_admitted_today: gunbc.
   )
 
 test data q_qualified_v2_string_into_kernel_primitive_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_census(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_qualified\nimport v2.std.text { string_is_empty }\nfn text_len(t: v2.std.text.String) -> Int { string_length(s: t) }\n")),
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
     rows: [
-      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "text representation crossing: argument 's' of string_length is host text, and…", count: 1)
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.bare_imported_text_reading_witness.q_qualified_source)),
+          rendered_path: "src/probe_qualified.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "text representation crossing: argument 's' of string_length is host text, and…")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.bare_imported_text_reading_witness.q_qualified_twin_source)),
+          emitted_file: "src/probe_qualified.rs",
+          includes: ["pub fn text_len(t: String) -> i64 {\n    v1_rt::string_length(&t)\n}"],
+          excludes: ["compile_error!("]
+        )
     ]
   )
 

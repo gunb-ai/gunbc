@@ -2,25 +2,47 @@ module test.claim.annotation_inside_body_witness
 
 
 
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
 data commented_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  // inside the body, before the first statement\n  let base = 1 // trailing after a let\n  match o {\n    // inside the match, above an arm\n    Present { value: v } => v + base // trailing on an arm\n    Absent => base\n  }\n  // before the closing brace\n}\ndata zqx_rows: List<Int> = [\n  1, // trailing on a list element\n  // between list elements\n  2,\n]\n"
 
 data stripped_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  let base = 1\n  match o {\n    Present { value: v } => v + base\n    Absent => base\n  }\n}\ndata zqx_rows: List<Int> = [\n  1,\n  2,\n]\n"
 
 data broken_source: String = "module zqx_annot_body\nimport std.types { Int, List }\nimport std.optional { Optional, Absent, Present }\nfn zqx_pick(o: Optional<Int>) -> Int {\n  let base = zqx_not_declared\n  match o {\n    Present { value: v } => v + base\n    Absent => base\n  }\n}\ndata zqx_rows: List<Int> = [\n  1,\n  2,\n]\n"
 
-
 test fn w_in_body_comments_leave_the_census_unchanged() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: commented_source)),
-    source_b: stripped_source,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_histograms_equal()
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.annotation_inside_body_witness.commented_source)),
+          emitted_file: "src/zqx_annot_body.rs",
+          includes: ["pub fn zqx_pick(o: Option<i64>) -> i64 {\n    {\n        let base = 1;\nmatch o.clone() {\n    Some(v) => v1_rt::int_add(v.clone(), base.clone()),\n    std::option::Option::None => base.clone(),\n}\n}\n}\n\npub fn zqx_rows() -> Rc<Vec<i64>> {\n    thread_local! {\n        static CACHED: Rc<Vec<i64>> = {\n            Rc::new(vec![1, 2])\n        };\n    }\n    CACHED.with(|c: &Rc<Vec<i64>>| c.clone())\n}"],
+          excludes: ["compile_error!("]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.annotation_inside_body_witness.stripped_source)),
+          emitted_file: "src/zqx_annot_body.rs",
+          includes: ["pub fn zqx_pick(o: Option<i64>) -> i64 {\n    {\n        let base = 1;\nmatch o.clone() {\n    Some(v) => v1_rt::int_add(v.clone(), base.clone()),\n    std::option::Option::None => base.clone(),\n}\n}\n}\n\npub fn zqx_rows() -> Rc<Vec<i64>> {\n    thread_local! {\n        static CACHED: Rc<Vec<i64>> = {\n            Rc::new(vec![1, 2])\n        };\n    }\n    CACHED.with(|c: &Rc<Vec<i64>>| c.clone())\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
   )
 }
 
 test fn w_census_sees_a_blocking_error_in_the_fixture() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: broken_source)),
-    source_b: stripped_source,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.annotation_inside_body_witness.broken_source)),
+          rendered_path: "src/zqx_annot_body.rs",
+          rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "variable:zqx_not_declared")]
+        ),
+      gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+          fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.annotation_inside_body_witness.stripped_source)),
+          emitted_file: "src/zqx_annot_body.rs",
+          includes: ["pub fn zqx_pick(o: Option<i64>) -> i64 {\n    {\n        let base = 1;\nmatch o.clone() {\n    Some(v) => v1_rt::int_add(v.clone(), base.clone()),\n    std::option::Option::None => base.clone(),\n}\n}\n}\n\npub fn zqx_rows() -> Rc<Vec<i64>> {\n    thread_local! {\n        static CACHED: Rc<Vec<i64>> = {\n            Rc::new(vec![1, 2])\n        };\n    }\n    CACHED.with(|c: &Rc<Vec<i64>>| c.clone())\n}"],
+          excludes: ["compile_error!("]
+        )
+    ]
   )
 }
