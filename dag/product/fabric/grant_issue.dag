@@ -79,10 +79,10 @@ fn commit_reservations<Q: std.measure.Quantity, S: std.measure.Scale>(
   }
 }
 
-fn grant_identity_material<P>(
-  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
-  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
-  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+fn grant_identity_material(
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
   lease: product.fabric.execution.LeaseIdentity,
 ) -> std.types.NonEmptyStr {
   fold(
@@ -102,10 +102,10 @@ fn grant_identity_material<P>(
   )
 }
 
-fn derive_grant_key<P>(
-  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
-  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
-  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+fn derive_grant_key(
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
   lease: product.fabric.execution.LeaseIdentity,
 ) -> product.fabric.identity.GrantKey {
   std.content_hash.serialize_content_hash(
@@ -137,11 +137,11 @@ type GrantIssue<P, Q: std.measure.Quantity, S: std.measure.Scale>
     }
   | GrantRefused { refusal: GrantIssueRefusal<P, Q, S> }
 
-fn issue_grant<P, Q: std.measure.Quantity, S: std.measure.Scale>(
-  work: product.fabric.work.Work<P>,
-  attempt: product.fabric.execution.Attempt<P>,
-  selected: product.fabric.selection.SelectedOffer<P>,
-  outstanding: std.types.List<product.fabric.execution.ExecutionGrant<P>>,
+fn issue_grant<Q: std.measure.Quantity, S: std.measure.Scale>(
+  work: product.fabric.work.Work<std.types.NonEmptyStr>,
+  attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>,
+  selected: product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>,
+  outstanding: std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>,
   account: product.fabric.budget.MoneyAccount,
   money_request: product.fabric.budget.MoneyReservationRequest,
   ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S>,
@@ -149,10 +149,10 @@ fn issue_grant<P, Q: std.measure.Quantity, S: std.measure.Scale>(
   resource_liability: std.measure.Measure<Q, S, std.nat.Nat>,
   lease: product.fabric.execution.LeaseIdentity,
   acquired_fence: std.durable_fence.Fence,
-  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
   evidence: product.fabric.execution.FabricGrantEvidence,
   issued_at: std.types.Timestamp,
-) -> GrantIssue<P, Q, S> {
+) -> product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, Q, S> {
   if !product.fabric.identity.fabric_identity_eq(left: attempt.work, right: work.id) {
     GrantRefused {
       refusal: AttemptNamesAnotherWork { attempt_work: attempt.work, subject_work: work.id },
