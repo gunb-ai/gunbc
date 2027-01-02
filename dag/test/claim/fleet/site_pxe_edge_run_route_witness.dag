@@ -990,6 +990,7 @@ test fn the_removals_and_the_second_reading_come_after_the_gate_reads() -> Bool 
     && activation > first_write
     && second_reading > activation
     && removal > second_reading
+    && edge_removal_whole_command(run: run, path: stray)
     && edge_removed_paths(run: run) == [stray]
     && edge_leftover_paths(run: run) == []
     && edge_run_succeeded(run: run)
@@ -1077,6 +1078,8 @@ test fn the_run_names_only_the_clients_own_stale_install_file() -> Bool {
     && daily_removed == [unowned]
     && edge_leftover_paths(run: client) == [other, unowned]
     && edge_leftover_paths(run: daily) == [own, other]
+    && edge_removal_whole_command(run: client, path: own)
+    && edge_removal_whole_command(run: daily, path: unowned)
     && edge_run_succeeded(run: client)
     && edge_run_succeeded(run: daily)
 }
@@ -1590,4 +1593,63 @@ fn edge_run_text(run: EdgeRun) -> String {
     EdgeRunReturned { run: r, legs: _, route: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: r, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: r))
     EdgeRunEnded { cause: why, legs: _ } => why
   }
+}
+
+fn edge_stage_own_path() -> String {
+  join([gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tftp_root as String, "/grub/install/", extdeps.network.mac.render_mac_address(addr: gunbc.host.host_primary_network_observed.butch_x550_port0_mac) as String, ".install"], "")
+}
+
+fn edge_removal_whole_at(run: EdgeRun, path: String, i: Int) -> Bool {
+  match get(xs: edge_route_word_list(run: run), index: i) {
+    std.optional.Absent => false
+    std.optional.Present { value: w } =>
+      if string_contains(s: edge_normalize(command: w), pattern: join(["rm -f -- ", path], "")) {
+        true
+      } else {
+        edge_removal_whole_at(run: run, path: path, i: i + 1)
+      }
+  }
+}
+
+fn edge_removal_whole_command(run: EdgeRun, path: String) -> Bool {
+  edge_removal_whole_at(run: run, path: path, i: 0)
+}
+
+fn edge_stale_is_none(run: EdgeRun) -> Bool {
+  match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => r.stale_install_files == gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone
+    EdgeRunEnded { cause: _, legs: _ } => false
+  }
+}
+
+test fn the_stage_binding_run_removes_its_own_stale_file_before_the_first_write() -> Bool {
+  let own = edge_stage_own_path()
+  let other = edge_stale_other_path()
+  let unowned = edge_stale_unowned_path()
+  let scenario = edge_scenario(files: [own, other, unowned], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
+  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding, requests: [edge_srv14_request()])
+  let removed = match run {
+    EdgeRunReturned { run: r, legs: _, route: _ } => match r.stale_install_files {
+      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: removed, not_tried: _, outcome: _, dirs: _ } => removed
+      _ => []
+    }
+    EdgeRunEnded { cause: _, legs: _ } => []
+  }
+  edge_cause(run: run) == ""
+    && removed == [own]
+    && edge_removal_whole_command(run: run, path: own)
+    && edge_rm_index_of(run: run, path: own, i: 0) < edge_first_index(run: run, category: "file-compare")
+    && edge_leftover_paths(run: run) == [other, unowned]
+    && edge_run_succeeded(run: run)
+}
+
+test fn the_stage_binding_run_with_a_closed_gate_removes_nothing() -> Bool {
+  let own = edge_stage_own_path()
+  let other = edge_stale_other_path()
+  let unowned = edge_stale_unowned_path()
+  let scenario = edge_scenario(files: [own, other, unowned], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: false)
+  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.StageBinding, requests: [edge_srv14_request()])
+  !edge_removes_path(run: run, path: own)
+    && edge_stale_is_none(run: run)
+    && !edge_run_succeeded(run: run)
 }
