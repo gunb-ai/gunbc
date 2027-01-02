@@ -5,6 +5,7 @@ type Phase = Reading | Writing
 
 type PhaseReading {
   seconds: std.nat.Nat
+  unread: std.nat.Nat
   cards: std.nat.Nat
   busy_together: std.nat.Nat
   busiest: std.nat.Nat
@@ -26,7 +27,7 @@ type MeasuredPhase {
   reading: PhaseReading
 }
 
-type UnknownCause = NotRecorded | TooShort | HeldBelowItsPowerLimit | HeatNotRecorded
+type UnknownCause = NotRecorded | SamplesMissing | TooShort | HeldBelowItsPowerLimit | HeatNotRecorded
 
 type PhaseLimit
   = PowerLimit { held: std.nat.Nat }
@@ -51,7 +52,8 @@ fn idle_limit(r: PhaseReading) -> PhaseLimit {
 
 fn limit_of(r: PhaseReading) -> PhaseLimit {
   let heat = match r.heat_held { std.optional.Present { value: h } => h, std.optional.Absent => 0 }
-  if r.seconds < fewest_seconds { UnknownLimit { why: TooShort } }
+  if r.unread > 0 { UnknownLimit { why: SamplesMissing } }
+  else if r.seconds < fewest_seconds { UnknownLimit { why: TooShort } }
   else if matters(held: heat) && heat >= r.power_held { HeatLimit { held: heat } }
   else if matters(held: r.power_held) { if draws_its_limit(r: r) { PowerLimit { held: r.power_held } } else { UnknownLimit { why: HeldBelowItsPowerLimit } } }
   else if r.heat_held == std.optional.Absent { UnknownLimit { why: HeatNotRecorded } }
@@ -66,6 +68,7 @@ fn phase_limits(rows: std.types.List<MeasuredPhase>, setup: std.types.NonEmptySt
 fn cause_text(why: UnknownCause) -> String {
   match why {
     NotRecorded => "unknown: not recorded"
+    SamplesMissing => "unknown: some samples were not read"
     TooShort => "unknown: too short to tell"
     HeldBelowItsPowerLimit => "unknown: slowed while drawing less than its power limit"
     HeatNotRecorded => "unknown: heat was not recorded"

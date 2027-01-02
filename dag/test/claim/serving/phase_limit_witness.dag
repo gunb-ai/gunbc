@@ -2,7 +2,7 @@ module test.claim.serving.phase_limit_witness
 
 
 fn read(busiest: std.nat.Nat, together: std.nat.Nat, cards: std.nat.Nat, power: std.nat.Nat, draw: std.nat.Nat, heat: std.nat.Nat?) -> gunbc.serving.phase_limit.PhaseReading {
-  gunbc.serving.phase_limit.PhaseReading { seconds: 30, cards: cards, busy_together: together, busiest: busiest, power_held: power, heat_held: heat, held_watts: draw, power_limit: 100, degrees: 70, megahertz: 1000 }
+  gunbc.serving.phase_limit.PhaseReading { seconds: 30, unread: 0, cards: cards, busy_together: together, busiest: busiest, power_held: power, heat_held: heat, held_watts: draw, power_limit: 100, degrees: 70, megahertz: 1000 }
 }
 
 fn heat(n: std.nat.Nat) -> std.nat.Nat? { std.optional.Present { value: n } }
@@ -71,7 +71,7 @@ test fn the_busiest_card_is_chosen_before_rounding() -> Bool {
 test fn a_power_limit_follows_the_board_the_recording_names() -> Bool {
   let body = join(map(["10", "11", "12", "13"], s => concat(sample(second: s, card: "0", watts: "94", busy: "90", held: "100"), sample(second: s, card: "1", watts: "50", busy: "20", held: "0"))), "")
   let of = fn(header) { figures(r: gunbc.serving.phase_records.phase_reading(dmon: concat(header, body), heat: "", limits: boards, windows: window(from: 9, to: 13))) }
-  of("#boards 0=a 1=b\n") == [4, 110, 90, 100, 94, 150] && of("#boards 0=b 1=a\n") == [4, 110, 90, 100, 94, 100] && of("#boards 0=c 1=a\n") == []
+  of("#boards 0=a 1=b\n") == [4, 110, 90, 100, 94, 150] && of("#boards 0=b 1=a\n") == [4, 110, 90, 100, 94, 100] && of("#boards 0=c 1=a\n") == [] && of("#boards 0=a\n") == [] && of("#boards 0=a 1=c\n") == []
 }
 
 fn heat_seen(slow_busy: String, slow_clock: String) -> std.nat.Nat? {
@@ -89,8 +89,23 @@ fn flag_of(flags: String, place: std.nat.Nat) -> std.nat.Nat? {
 
 test fn an_unread_flag_keeps_its_place_and_a_lost_one_makes_the_rest_unknown() -> Bool {
   let unread = "Not Active\nNot Active\n[N/A]\nActive\nNot Active\nActive\n"
-  flag_of(flags: unread, place: 0) == std.optional.Present { value: 0 } && flag_of(flags: unread, place: 1) == std.optional.Present { value: 100 }
+  flag_of(flags: unread, place: 0) == std.optional.Absent && flag_of(flags: unread, place: 1) == std.optional.Present { value: 100 }
     && flag_of(flags: "Not Active\nNot Active\nActive\nNot Active\nActive\n", place: 0) == std.optional.Absent
+}
+
+test fn a_clock_drop_is_a_share_of_the_whole_phase() -> Bool {
+  let text = concat("#Date Time\n", join(map(["10", "11", "12", "13"], s => clocked_at(second: s, card: "0", busy: if s == "13" { "90" } else { "20" }, clock: if s == "13" { "400" } else { "1000" })), ""))
+  match gunbc.serving.phase_records.phase_reading(dmon: text, heat: "", limits: [board(name: "a", watts: 150)], windows: window(from: 9, to: 13)) { std.optional.Present { value: p } => p.heat_held == std.optional.Present { value: 25 }, std.optional.Absent => false }
+}
+
+fn limit_with(held: String, late: std.nat.Nat) -> gunbc.serving.phase_limit.PhaseLimit? {
+  let text = concat("#Date Time\n", join(map(["10", "11", "12", "13", "14", "15", "16", "17"], s => sample(second: s, card: "0", watts: "97", busy: "90", held: if s == "13" { held } else { "0" })), ""))
+  match gunbc.serving.phase_records.phase_reading(dmon: text, heat: join(map(["10", "11", "12", "13", "14", "15", "16", "17"], s => "Not Active"), "\n"), limits: [board(name: "a", watts: 100)], windows: window(from: 9, to: late)) { std.optional.Present { value: p } => std.optional.Present { value: limit(r: p) }, std.optional.Absent => std.optional.Absent }
+}
+
+test fn a_sample_that_was_not_read_makes_its_phase_unknown() -> Bool {
+  limit_with(held: "100", late: 17) == std.optional.Present { value: gunbc.serving.phase_limit.PowerLimit { held: 12 } }
+    && limit_with(held: "-", late: 17) == std.optional.Present { value: gunbc.serving.phase_limit.UnknownLimit { why: gunbc.serving.phase_limit.SamplesMissing } }
 }
 
 fn asked(session: std.nat.Nat, first: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
@@ -99,12 +114,36 @@ fn asked(session: std.nat.Nat, first: std.nat.Nat) -> extdeps.gpu_bench.request_
 
 fn at_second(n: std.nat.Nat) -> String { join(["19700101 00:16:", to_string(40 + n), " 0 95 60 - 90 10 0 0 0 0 5000 900 ", if n > 8 { "100" } else { "0" }, " 0 1 1 1\n"], "") }
 
-test fn writing_starts_when_every_request_has_finished_reading() -> Bool {
-  let telemetry = gunbc.serving.phase_records.SavedTelemetry {
-    setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: 6300, width: 2, run: "fixture", limits: [board(name: "a", watts: 100)], requests: [asked(session: 0, first: 2), asked(session: 1, first: 8)], heat: "",
+fn telemetry_of(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.phase_records.SavedTelemetry {
+  gunbc.serving.phase_records.SavedTelemetry {
+    setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: 6300, width: 2, run: "fixture", limits: [board(name: "a", watts: 100)], requests: requests, heat: "",
     dmon: concat("#Date Time\n", join(map([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], n => at_second(n: n)), "")),
   }
-  map(gunbc.serving.phase_records.measured_phases(s: telemetry), m => m.reading.seconds) == [11] && map(gunbc.serving.phase_records.measured_phases(s: telemetry), m => m.reading.power_held) == [100]
+}
+
+fn writing_of(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.phase_limit.MeasuredPhase> {
+  filter(gunbc.serving.phase_records.measured_phases(s: telemetry_of(requests: concat([read_first()], requests))), m => m.phase == gunbc.serving.phase_limit.Writing)
+}
+
+fn read_first() -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+  test.claim.serving.compute_benchmark_witness.request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, round: 0, active: 1, session: 0, start: 0, first: 1, end: 1, prompt: 6300, cached: 0, generated: 1)
+}
+
+test fn writing_starts_when_every_request_has_finished_reading() -> Bool {
+  map(writing_of(requests: [asked(session: 0, first: 2), asked(session: 1, first: 8)]), m => [m.reading.seconds, m.reading.power_held, m.reading.unread, std.measure.milli_tokens_per_second_count(r: m.rate)]) == [[11, 100, 0, 7071]]
+}
+
+fn without_first_token(q: extdeps.gpu_bench.request_v4.GpuBenchRequestV4) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+  extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+    run: q.run, phase: q.phase, round: q.round, n_active: q.n_active, retained: q.retained, session: q.session, max_tokens: q.max_tokens, delta_tokens: q.delta_tokens, delta_words: q.delta_words,
+    tokens_per_word_milli: q.tokens_per_word_milli, delta_sha256: q.delta_sha256, messages_sha256: q.messages_sha256, t_start: q.t_start, t_first: std.optional.Absent, t_end: q.t_end,
+    prompt_tokens: q.prompt_tokens, completion_tokens: q.completion_tokens, cached_tokens: q.cached_tokens, status: q.status, engine: q.engine,
+  }
+}
+
+test fn a_run_missing_a_request_or_its_first_token_gives_no_phase() -> Bool {
+  let unanswered = without_first_token(q: asked(session: 1, first: 8))
+  count(writing_of(requests: [asked(session: 0, first: 2)])) == 0 && count(writing_of(requests: [asked(session: 0, first: 2), unanswered])) == 0
 }
 
 test fn a_heat_flag_counts_only_for_its_card_and_its_seconds() -> Bool {

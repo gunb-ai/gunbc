@@ -969,8 +969,8 @@ fn publish_phases(date: String, runs: String) -> std.process.ProcessExit {
   let paths = filter(split(s: listed.content, delimiter: "\n"), l => l != "")
   let found = flat_map(paths, p => match telemetry_at(path: p) { std.optional.Present { value: s } => [s], std.optional.Absent => [] })
   let read = map(found, s => gunbc.serving.phase_records.measured_phases(s: s))
-  let silent = count(filter(read, rs => count(rs) == 0))
-  if !listed.success || count(paths) == 0 || count(found) != count(paths) || silent > 0 { std.process.exit_failure(reason: join(["read ", to_string(count(found)), " of ", to_string(count(paths)), " runs, and ", to_string(silent), " of those gave no phase; nothing was written"], "")) } else {
+  let silent = count(filter(read, rs => count(rs) != 2))
+  if !listed.success || count(paths) == 0 || count(found) != count(paths) || silent > 0 { std.process.exit_failure(reason: join(["read ", to_string(count(found)), " of ", to_string(count(paths)), " runs, and ", to_string(silent), " of those did not give both phases; nothing was written"], "")) } else {
     exit_of(o: save(path: join(["dag/gunbc/serving/phase_readings_", date, ".dag"], ""), content: gunbc.serving.phase_records.rows_module(date: date, rows: flat_map(read, rs => rs))))
   }
 }

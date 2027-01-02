@@ -6,6 +6,7 @@ fn inside(at: std.nat.Nat, windows: std.types.List<gunbc.serving.compute_benchma
 type FlagCount {
   at: std.nat.Nat
   seen: std.nat.Nat
+  unread: std.nat.Nat
   active: std.nat.Nat
 }
 
@@ -22,11 +23,11 @@ fn flag_share(heat: String, place: std.nat.Nat, cards: std.nat.Nat, from: std.na
   let lines = flat_map(parts, p => p)
   let step = std.nat.nat_saturating_sub(a: to, b: from) / std.nat.nat_max(a: count(lines) / std.nat.nat_max(a: cards, b: 1), b: 1)
   if cards == 0 || any(parts, p => count(p) % cards != 0) { std.optional.Absent } else {
-    let counted = fold(lines, init: FlagCount { at: 0, seen: 0, active: 0 }, f: (acc, l) => {
-      let own = (l == "Active" || l == "Not Active") && acc.at % cards == place && inside(at: from + acc.at / cards * step, windows: windows)
-      FlagCount { at: acc.at + 1, seen: acc.seen + one_if(counted: own), active: acc.active + one_if(counted: own && l == "Active") }
+    let counted = fold(lines, init: FlagCount { at: 0, seen: 0, unread: 0, active: 0 }, f: (acc, l) => {
+      let own = acc.at % cards == place && inside(at: from + acc.at / cards * step, windows: windows)
+      FlagCount { at: acc.at + 1, seen: acc.seen + one_if(counted: own), unread: acc.unread + one_if(counted: own && l != "Active" && l != "Not Active"), active: acc.active + one_if(counted: own && l == "Active") }
     })
-    if counted.seen == 0 { std.optional.Absent } else { std.optional.Present { value: share(part: counted.active, whole: counted.seen) } }
+    if counted.seen == 0 || counted.unread > 0 { std.optional.Absent } else { std.optional.Present { value: share(part: counted.active, whole: counted.seen) } }
   }
 }
 
@@ -46,9 +47,14 @@ type BoardLimit {
 fn limit_at(dmon: String, limits: std.types.List<BoardLimit>, card: std.nat.Nat, place: std.nat.Nat) -> std.nat.Nat? {
   let named = gunbc.serving.card_temperature.cards_named(text: dmon)
   if string_contains(s: dmon, pattern: gunbc.serving.card_temperature.boards_line) {
-    first(flat_map(filter(named, n => n.card == card), n => map(filter(limits, l => l.board == n.board), l => l.watts)))
+    if count(named) != count(limits) || any(limits, l => !any(named, n => n.board == l.board)) { std.optional.Absent }
+    else { first(flat_map(filter(named, n => n.card == card), n => map(filter(limits, l => l.board == n.board), l => l.watts))) }
   } else { match get(xs: limits, index: place) { std.optional.Present { value: l } => std.optional.Present { value: l.watts }, std.optional.Absent => std.optional.Absent } }
 }
+
+data needed_columns: std.types.List<std.nat.Nat> = [2, 3, 4, 6, 12, 13, 14]
+
+fn read_in_full(cells: std.types.List<String>) -> Bool { all(needed_columns, i => gunbc.fleet.part_heat_recordings.number_at(fields: cells, at: i) != std.optional.Absent) }
 
 fn phase_reading(dmon: String, heat: String, limits: std.types.List<BoardLimit>, windows: std.types.List<gunbc.serving.compute_benchmark_records.Window>) -> gunbc.serving.phase_limit.PhaseReading? {
   let cell = fn(r, i) { gunbc.serving.compute_benchmark_records.reading(cells: r, i: i) }
@@ -66,10 +72,10 @@ fn phase_reading(dmon: String, heat: String, limits: std.types.List<BoardLimit>,
       let flagged = flag_share(heat: heat, place: place, cards: count(cards), from: gunbc.serving.compute_benchmark.at_percent(values: all_times, percent: 0), to: gunbc.serving.compute_benchmark.at_percent(values: all_times, percent: 100), windows: windows)
       let usual = gunbc.serving.compute_benchmark.at_percent(values: map(filter(timed, t => cell(t.cells, 2) == b.card), t => cell(t.cells, 12)), percent: 100)
       let working = filter(b.rows, r => cell(r, 6) >= 50 && cell(r, 12) > 0)
-      let fallen = share(part: count(filter(working, r => cell(r, 12) * 2 < usual)), whole: count(working))
+      let fallen = share(part: count(filter(working, r => cell(r, 12) * 2 < usual)), whole: count(b.rows))
       let mean = fn(i) { gunbc.serving.compute_benchmark_records.mean_reading(rows: b.rows, i: i) }
       match limit_at(dmon: dmon, limits: limits, card: b.card, place: place) { std.optional.Absent => std.optional.Absent, std.optional.Present { value: limit } => std.optional.Present { value: gunbc.serving.phase_limit.PhaseReading {
-        seconds: count(b.rows), cards: count(cards), busy_together: gunbc.serving.compute_benchmark.total(xs: map(phases, p => p.busy_thousandths)) / 1000, busiest: b.busy_thousandths / 1000, power_held: mean(14),
+        seconds: count(b.rows), unread: count(filter(timed, t => inside(at: t.micros, windows: windows) && !read_in_full(cells: t.cells))), cards: count(cards), busy_together: gunbc.serving.compute_benchmark.total(xs: map(phases, p => p.busy_thousandths)) / 1000, busiest: b.busy_thousandths / 1000, power_held: mean(14),
         heat_held: gunbc.serving.compute_benchmark_records.slowed_percent(flagged: flagged, fallen: fallen), held_watts: gunbc.serving.compute_benchmark.total(xs: map(b.rows, r => cell(r, 3) * cell(r, 14))) / std.nat.nat_max(a: gunbc.serving.compute_benchmark.total(xs: map(b.rows, r => cell(r, 14))), b: 1),
         power_limit: limit, degrees: mean(4), megahertz: mean(13),
       } } }
@@ -92,7 +98,14 @@ fn rate_over(requests: std.types.List<gunbc.serving.compute_benchmark.PhaseReque
   gunbc.serving.compute_benchmark.milli_rate(tokens: gunbc.serving.compute_benchmark.total(xs: map(requests, q => tokens(q))), over: gunbc.serving.compute_benchmark.total(xs: map(requests, q => took(q))))
 }
 
-fn measured_phases(s: SavedTelemetry) -> std.types.List<gunbc.serving.phase_limit.MeasuredPhase> {
+fn run_is_whole(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> Bool {
+  let cold = gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime))
+  count(gunbc.serving.compute_benchmark.run_gaps(requests: requests)) == 0 && count(gunbc.serving.compute_benchmark.width_gaps(requests: cold)) == 0
+}
+
+fn measured_phases(s: SavedTelemetry) -> std.types.List<gunbc.serving.phase_limit.MeasuredPhase> { if run_is_whole(requests: s.requests) { phases_of(s: s) } else { [] } }
+
+fn phases_of(s: SavedTelemetry) -> std.types.List<gunbc.serving.phase_limit.MeasuredPhase> {
   let of = fn(phase) { gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: s.requests, phase: phase)) }
   let only_reading = gunbc.serving.compute_benchmark_records.round_windows(requests: s.requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, keep: qs => qs, window: round => gunbc.serving.compute_benchmark_records.Window {
     from: gunbc.serving.compute_benchmark_records.earliest(round: round, of: q => q.started), to: gunbc.serving.compute_benchmark_records.earliest(round: round, of: q => q.first_token),
@@ -108,7 +121,7 @@ fn measured_phases(s: SavedTelemetry) -> std.types.List<gunbc.serving.phase_limi
   }
   concat(
     row(gunbc.serving.phase_limit.Reading, rate_over(requests: of(extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), tokens: q => std.nat.nat_saturating_sub(a: q.prompt, b: q.reused), took: q => std.nat.nat_saturating_sub(a: q.first_token, b: q.started)), only_reading),
-    row(gunbc.serving.phase_limit.Writing, rate_over(requests: of(extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), tokens: q => q.generated, took: q => std.nat.nat_saturating_sub(a: q.completed, b: q.first_token)), only_writing))
+    row(gunbc.serving.phase_limit.Writing, rate_over(requests: of(extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm), tokens: q => gunbc.serving.compute_benchmark.after_first(q: q), took: q => std.nat.nat_saturating_sub(a: q.completed, b: q.first_token)), only_writing))
 }
 
 fn row_source(m: gunbc.serving.phase_limit.MeasuredPhase) -> String {
@@ -116,7 +129,7 @@ fn row_source(m: gunbc.serving.phase_limit.MeasuredPhase) -> String {
   let phase = match m.phase { gunbc.serving.phase_limit.Reading => "gunbc.serving.phase_limit.Reading", gunbc.serving.phase_limit.Writing => "gunbc.serving.phase_limit.Writing" }
   let heat = match r.heat_held { std.optional.Present { value: h } => join(["std.optional.Present \{ value: ", to_string(h), " }"], ""), std.optional.Absent => "std.optional.Absent" }
   join(["  gunbc.serving.phase_limit.MeasuredPhase \{ setup: \"", m.setup as String, "\" as std.types.NonEmptyStr, prompt: ", to_string(m.prompt), ", width: ", to_string(m.width), ", run: \"", m.run as String, "\" as std.types.NonEmptyStr, phase: ", phase, ", rate: std.measure.milli_tokens_per_second(count: ", to_string(std.measure.milli_tokens_per_second_count(r: m.rate)), ")",
-    ", reading: gunbc.serving.phase_limit.PhaseReading \{ seconds: ", to_string(r.seconds), ", cards: ", to_string(r.cards), ", busy_together: ", to_string(r.busy_together), ", busiest: ", to_string(r.busiest), ", power_held: ", to_string(r.power_held), ", heat_held: ", heat,
+    ", reading: gunbc.serving.phase_limit.PhaseReading \{ seconds: ", to_string(r.seconds), ", unread: ", to_string(r.unread), ", cards: ", to_string(r.cards), ", busy_together: ", to_string(r.busy_together), ", busiest: ", to_string(r.busiest), ", power_held: ", to_string(r.power_held), ", heat_held: ", heat,
     ", held_watts: ", to_string(r.held_watts), ", power_limit: ", to_string(r.power_limit), ", degrees: ", to_string(r.degrees), ", megahertz: ", to_string(r.megahertz), " } },\n"], "")
 }
 
