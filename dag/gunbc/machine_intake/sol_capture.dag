@@ -327,15 +327,22 @@ fn sol_release(
   gunbc.machine_intake.sol_release_answer.SolReleaseAttempt { issued: true, answer: std.optional.Present { value: answer }, answer_recorded: gunbc.machine_intake.sol_release_answer.sol_release_answer_write(capture_path: capture_path, answer: answer) }
 }
 
+fn sol_release_answer_record(
+  outcome: SolReleaseOutcome,
+  attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt,
+  capture_path: String,
+) -> String {
+  concat(sol_workflow_event_prefix, concat(sol_release_outcome_text(outcome: outcome), gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: attempt, capture_path: capture_path)))
+}
+
 fn sol_release_answer_recorded(
   capture_path: String,
   outcome: SolReleaseOutcome,
   attempt: gunbc.machine_intake.sol_release_answer.SolReleaseAttempt,
 ) -> Bool {
   let events_path = gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path)
-  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path)
-  let line = concat(sol_workflow_event_prefix, concat(sol_release_outcome_text(outcome: outcome), gunbc.machine_intake.sol_release_answer.sol_release_answer_clause(attempt: attempt, capture_path: capture_path)))
-  extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(line, "\n"))).success
+  let events = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path, expect: gunbc.output_policy.OutcomeIsData)
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: events_path, content: concat(if events.success { events.content } else { "" }, concat(sol_release_answer_record(outcome: outcome, attempt: attempt, capture_path: capture_path), "\n")), expect: gunbc.output_policy.ExpectSuccess).success
 }
 
 fn sol_bind_capture_to_attempt(capture_path: String) -> Bool {
