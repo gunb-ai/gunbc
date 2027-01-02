@@ -167,3 +167,18 @@ test fn a_returned_piece_waits_for_every_piece_returned_less_often() -> Bool {
   heads(items: start) == ["new"] && heads(items: once) == ["middle"] && heads(items: twice) == ["old"]
     && heads(items: all_back) == ["old"] && heads(items: sent_back(items: all_back, id: "old")) == ["middle"]
 }
+
+test fn the_document_and_the_judge_agree_on_transitive_pauses() -> Bool {
+  let below = queued_piece(id: "below", needs: ["middle"], state: "finished", verdict: "", sequence: 2)
+  let middle = queued_piece(id: "middle", needs: ["above"], state: "open", verdict: "", sequence: 0)
+  let above = queued_piece(id: "above", needs: [], state: "finished", verdict: "reject", sequence: 1)
+  let s = context(items: [below, middle, above], more: []).snapshot
+  let doc = gunbc.roadmap.piece_snapshot.document(snapshot: s)
+  match gunbc.roadmap.piece_history.items(doc: doc, key: "pieces").first() {
+    Absent => false
+    Present { value: row } =>
+      gunbc.roadmap.piece_history.strings(doc: row, key: "paused_by") == ["above"]
+        && !gunbc.roadmap.piece_history.yes(doc: row, key: "judgeable")
+        && !gunbc.roadmap.piece_snapshot.judgeable(items: s.items, item: below, pulls: s.pulls)
+  }
+}
