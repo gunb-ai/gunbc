@@ -52,7 +52,7 @@ type CasStoreFailure
   | CasGenerationSpaceExhausted { head: CasGeneration }
 
 type CasOutcome<T>
-  = CasCommitted { committed: CasSlotVersion<T> }
+  = CasCommittedRenamed { committed: CasSlotVersion<T> }
   | CasPreconditionFailed {
       expected: CasExpectation
       observed: CasReadableSlot<T>
@@ -167,7 +167,7 @@ fn cas_decide_readable<T>(
     match cas_committed_generation(readable: readable) {
       CasSuccessorExhausted { head: h } => cas_generation_exhausted(head: h)
       CasSuccessorGeneration { generation: g } =>
-        CasCommitted {
+        CasCommittedRenamed {
           committed: CasSlotVersion {
             generation: g,
             content: attempt.proposed_content,
